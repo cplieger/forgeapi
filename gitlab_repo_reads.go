@@ -15,8 +15,7 @@ import (
 )
 
 // gitlabTreePrefix opens a ListDir continuation: the pinned commit's id and
-// the forge's token for the next page, base64url since the token is the
-// forge's own spelling.
+// the forge's token for the next page.
 const gitlabTreePrefix = "t"
 
 // gitlabTreePageMax is the most entries one keyset page of the tree route
@@ -76,11 +75,8 @@ func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	resp, err := c.send(ctx, "GET /projects/{id}/repository/blobs/{sha}/raw", &transport.Request{
 		Op: op, Method: http.MethodGet, Built: blob, RawAnswer: true, MaxBytes: set.maxBytes,
 	})
-	if err != nil {
-		return File{}, err
-	}
-	if err := c.unmoved(ctx, op, resp); err != nil {
-		return File{}, err
+	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
+		return File{}, refused
 	}
 	if refused := blobRefusal(ctx, c.core, op, newHash, entry.SHA, resp); refused != nil {
 		return File{}, refused
@@ -121,7 +117,7 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 			return Page[DirEntry]{}, err
 		}
 	}
-	entries, next, resp, err := c.treePage(ctx, op, repo, sha, path, min(set.PageBound, gitlabTreePageMax), token)
+	entries, next, _, err := c.treePage(ctx, op, repo, sha, path, min(set.PageBound, gitlabTreePageMax), token)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
@@ -130,11 +126,11 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	}
 	page := Page[DirEntry]{Items: entries}
 	if next != "" {
-		page.Next = Cursor(pages.MintPosition(gitlabTreePrefix, sha, base64.RawURLEncoding.EncodeToString([]byte(next))))
-	}
-	if err := ValidateCursor(page.Next); err != nil {
-		return Page[DirEntry]{}, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			transport.Own("the next page's token is longer than a continuation can carry"))
+		minted, err := pages.MintUpstream(gitlabTreePrefix, next, sha)
+		if err != nil {
+			return Page[DirEntry]{}, err
+		}
+		page.Next = Cursor(minted)
 	}
 	return page, nil
 }
@@ -172,11 +168,8 @@ func (c *gitlabClient) dirCommit(ctx context.Context, op string, repo RepoRef, r
 func (c *gitlabClient) commitAt(ctx context.Context, op string, repo RepoRef, ref string) (Commit, error) {
 	var record gitlabwire.Commit
 	resp, err := c.readCommit(ctx, op, repo, ref, &record)
-	if err != nil {
-		return Commit{}, err
-	}
-	if err := c.unmoved(ctx, op, resp); err != nil {
-		return Commit{}, err
+	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
+		return Commit{}, refused
 	}
 	commit := Commit{
 		SHA: record.ID, Message: record.Message, Author: record.AuthorName,
@@ -195,10 +188,16 @@ func (c *gitlabClient) readCommit(ctx context.Context, op string, repo RepoRef, 
 		append(gitlabProjectRoute(repo, "/repository/commits/"), transport.Ref(ref)), url.Values{"stats": {memberFalse}}, nil, out)
 }
 
-func (c *gitlabClient) unmoved(ctx context.Context, op string, resp *transport.Response) error {
-	moved, err := c.listMoved(ctx, op, resp)
-	if err == nil && moved != nil {
-		err = c.movedRead(ctx, op, resp, moved)
+// unmoved is the verdict on one project-addressed read: a hop the transport
+// followed is the moved refusal, whether the read after it answered or
+// failed, so a ref the new home lacks still names that home.
+func (c *gitlabClient) unmoved(ctx context.Context, op string, resp *transport.Response, err error) error {
+	moved, movedErr := c.listMoved(ctx, op, resp)
+	switch {
+	case movedErr != nil:
+		return movedErr
+	case moved != nil:
+		return c.movedRead(ctx, op, resp, moved)
 	}
 	return err
 }
@@ -240,9 +239,8 @@ func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, sha,
 	return DirEntry{}, lookupCut(position)
 }
 
-// treePage is one keyset page of the tree at path and the forge's token for
-// the next. The route answers a tree by its path, so each row's path, not a
-// tree id, holds the answer to the tree asked for.
+// treePage holds each row to the tree asked for by its path: the route
+// answers a tree by its path, not by a tree id.
 func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sha, path string, perPage int, token string) ([]DirEntry, string, *transport.Response, error) {
 	query := url.Values{gitlabKeyRef: {sha}, "pagination": {"keyset"}, gitlabKeyPerPage: {strconv.Itoa(perPage)}}
 	if path != "" {
@@ -253,11 +251,8 @@ func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sh
 	}
 	var rows []gitlabwire.TreeEntry
 	resp, err := c.readListed(ctx, op, "GET /projects/{id}/repository/tree", gitlabProjectRoute(repo, "/repository/tree"), query, nil, &rows)
-	if err != nil {
-		return nil, "", resp, err
-	}
-	if err := c.unmoved(ctx, op, resp); err != nil {
-		return nil, "", resp, err
+	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
+		return nil, "", resp, refused
 	}
 	if rows == nil {
 		return nil, "", resp, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,

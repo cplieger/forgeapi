@@ -146,6 +146,28 @@ func positionMinted(t *testing.T) Cursor {
 	return newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).MintPosition("g", "Y3Vyc29y")
 }
 
+// A forge's token rides its continuation base64url, after the fields before
+// it; one whose continuation would pass the byte cap every resume holds it to
+// is the forge's answer refused, never a continuation its resume refuses.
+func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
+	call := newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(7)))
+	got, err := call.MintUpstream("g", "cursor", "7")
+	if err != nil || got != call.MintPosition("g", "7", "Y3Vyc29y") {
+		t.Errorf("MintUpstream(cursor) = (%q, %v), want %q", got, err, call.MintPosition("g", "7", "Y3Vyc29y"))
+	}
+	room := MaxPathValueBytes - len(call.MintPosition("g", "7", ""))
+	fits := strings.Repeat("a", room/4*3)
+	if got, err := call.MintUpstream("g", fits, "7"); err != nil || len(got) > MaxPathValueBytes {
+		t.Errorf("MintUpstream of a %d-byte token = (%d bytes, %v), want a continuation within the cap", len(fits), len(got), err)
+	}
+	over := fits + "aaa"
+	got, err = call.MintUpstream("g", over, "7")
+	var fe *Failure
+	if !errors.As(err, &fe) || fe.Code != codes.AnswerMismatch || fe.Kind != codes.KindUpstream || fe.Retryable || got != "" {
+		t.Errorf("MintUpstream of a %d-byte token = (%q, %v), want %s, upstream, no continuation", len(over), got, err, codes.AnswerMismatch)
+	}
+}
+
 // A position continuation carries no bound, since an upstream position resumes at any
 // page size, so the call that minted it resumes it under another bound.
 func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {

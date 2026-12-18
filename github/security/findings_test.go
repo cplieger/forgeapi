@@ -3,6 +3,7 @@ package security_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -351,6 +352,30 @@ func TestListFindingsPagesEachClassAsGitHubDoes(t *testing.T) {
 				t.Errorf("sent %d requests, want 2: %v", got, routes(f, n))
 			}
 		})
+	}
+}
+
+// A Dependabot page is a keyset page: its next link carries the after
+// cursor, so a link field with the next relation and no bracketed target
+// names a next page and no position, and an after cursor too long for a
+// continuation names one no resume could read.
+func TestADependabotPageWhoseNextLinkNamesNoUsableCursorIsRefused(t *testing.T) {
+	row, err := json.Marshal([]map[string]any{records(t, "dependabot-alerts-for-repository.json")[0]})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for _, link := range []string{
+		`rel="next"`,
+		`https://api.github.com/repositories/4242/dependabot/alerts?after=b; rel="next"`,
+		`<https://api.github.com/repositories/4242/dependabot/alerts?after=` + strings.Repeat("a", 400) + `>; rel="next"`,
+	} {
+		f := estate(t, forgeapi.ProductGitHubCom, roleAdmin)
+		f.Answer(depList, http.StatusOK, http.Header{"Link": {link}}, string(row))
+		c := f.Client(t, "tok")
+		page, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
+		if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || e.Kind != forgeapi.KindUpstream || page.Items != nil || page.Next != "" {
+			t.Errorf("ListFindings under the link %q = (%+v, %v), want %s and no page", link, page, err, forgeapi.CodeAnswerMismatch)
+		}
 	}
 }
 

@@ -166,7 +166,11 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	page := Page[Repository]{Items: visibleRows(set, items), Next: githubDocumentNext(call, rows.PageInfo)}
+	next, err := githubDocumentNext(call, rows.PageInfo)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	page := Page[Repository]{Items: visibleRows(set, items), Next: next}
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
@@ -175,9 +179,9 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 
 // githubDocumentNext is the continuation one page of a document connection mints for call,
 // empty on its last page.
-func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) Cursor {
+func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) (Cursor, error) {
 	if !info.HasNextPage {
-		return ""
+		return "", nil
 	}
 	return githubEncodeAfter(call, info.EndCursor)
 }

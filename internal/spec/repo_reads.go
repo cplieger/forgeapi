@@ -28,6 +28,11 @@ func repoReadsEntries() []Entry {
 		giteaResolve   = "GET /repos/{owner}/{repo}/git/commits/{ref}"
 		giteaRepo      = "GET /repos/{owner}/{repo}"
 		giteaMoved     = "where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home"
+		giteaTree      = "GET /repos/{owner}/{repo}/git/trees/{sha}"
+		giteaRaw       = "GET /repos/{owner}/{repo}/raw/{filepath}"
+		giteaSettings  = "GET /settings/api"
+		giteaRefused   = "; a read the new path refuses after the hop refused repo_ref_stale naming no new home, 1 more"
+		giteaWalk      = "GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false resolves the ref as ResolveRef does; then GET /api/v1/repos/{owner}/{repo}/git/trees/{sha} with page and per_page the instance's default_git_trees_per_page for each path component, from the commit's own id, which both products read as its root tree, every component but the last a directory, each tree read in pages until its total_count is covered, at most the list page budget's per tree; GET /api/v1/settings/api first where the client holds no default_git_trees_per_page, which Open's walk reads and a pinned connection does not, 1 more; a component its tree lacks is not found, one the budget ended the reading before refused list_incomplete; a tree page missing its entry count or stating another than the tree's earlier pages, naming another tree or page, holding other than the entries its page size and count leave it, or holding a tree entry no read may hand out, refused answer_mismatch"
 		staleNote      = ", which the stale refusal carries"
 		answerMismatch = "; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch"
 	)
@@ -37,11 +42,20 @@ func repoReadsEntries() []Entry {
 			Exercises: text, Requests: requests, Support: Supported,
 		}
 	}
-	gitea := func(p Product) Entry {
-		return entry(methodResolveRef, p, giteaResolve,
-			[]Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaRepo)},
-			"GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; "+giteaMoved+staleNote+answerMismatch,
-			Requests{Min: 1, Max: 3})
+	gitea := func(p Product) []Entry {
+		walkRows := []Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaTree, "page", "per_page"), anonRead(p, giteaSettings), anonRead(p, giteaRepo)}
+		return []Entry{
+			entry(methodReadFile, p, giteaResolve, append(slices.Clone(walkRows), anonRead(p, giteaRaw, "ref")),
+				giteaWalk+"; then GET /api/v1/repos/{owner}/{repo}/raw/{filepath} with ref the resolved id for a regular file alone, each path component escaped once, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 2 requests, each further page of a tree 1 more; "+giteaMoved+staleNote+", 2 more"+giteaRefused+"; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
+				Requests{Min: 1, Max: 4, PerName: 1, Named: walkPage}),
+			entry(methodListDir, p, giteaResolve, walkRows,
+				giteaWalk+"; then the directory's own tree, a page of the smaller of the page bound and default_git_trees_per_page entries, the next while total_count is not covered, which states the page's Total; the first page of a path of n components costs n + 2 requests, a later page reads the tree the first pinned alone, 1 request, each further page of a walked tree 1 more, and a zero page budget sends none; a continuation minted at another page bound refused cursor_invalid before any request, one whose page size the connection's tree page size no longer gives refused cursor_invalid after the settings read; "+giteaMoved+staleNote+", 2 more"+giteaRefused,
+				Requests{Min: 0, Max: 4, PerNameCeiling: 1, Named: walkPage}),
+			entry(methodResolveRef, p, giteaResolve,
+				[]Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaRepo)},
+				"GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; "+giteaMoved+staleNote+giteaRefused+answerMismatch,
+				Requests{Min: 1, Max: 3}),
+		}
 	}
 	githubWalkRows := []Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubTree), anonRead(GitHub, githubRepoID), githubVersionsAnon}
 	gitlabWalkRows := []Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabTree, "ref", "pagination", "per_page", "path", "page_token"), anonRead(GitLab, gitlabRepoID)}
@@ -49,7 +63,7 @@ func repoReadsEntries() []Entry {
 		gitlabWalk+"; then the directory's own listing, a page of the page bound up to 100 entries, the next by the page_token its next link names; the first page of a path of n components costs n + 2 requests, a later page reads the pinned commit's listing alone, 1 request, each further page of a walked listing 1 more, and a zero page budget sends none; a page token too long for a continuation refused answer_mismatch; "+gitlabMoved+staleNote+", 2 more",
 		Requests{Min: 0, Max: 4, PerNameCeiling: 1, Named: walkPage})
 	gitlabDir.Departures = []Departure{{Field: "Items[].Size", Kind: CannotSupply, Says: "CountUnknown: the tree route answers no entry's size"}}
-	return []Entry{
+	return slices.Concat([]Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
 			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
 			Requests{Min: 1, Max: 6, PerName: 1, Named: pathComponent}),
@@ -68,7 +82,5 @@ func repoReadsEntries() []Entry {
 			[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; "+gitlabMoved+staleNote+answerMismatch,
 			Requests{Min: 1, Max: 3}),
-		gitea(Gitea),
-		gitea(Forgejo),
-	}
+	}, gitea(Gitea), gitea(Forgejo))
 }

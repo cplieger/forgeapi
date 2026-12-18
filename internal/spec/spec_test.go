@@ -314,12 +314,14 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		// family's reqRepoReader group of the git routes.
 		"Client.ResolveRef": Products[:],
 		// A public repository's git trees and blobs answer an anonymous
-		// caller on GitHub, as every REST read of a public repository does,
-		// and on GitLab, whose repositories API reads code under
+		// caller on GitHub, as every REST read of a public repository does;
+		// on GitLab, whose repositories API reads code under
 		// authorize_read_code! (lib/api/repositories.rb:77), which a public
-		// project passes with no credential.
-		"Client.ReadFile": {GitHub, GitLab},
-		"Client.ListDir":  {GitHub, GitLab},
+		// project passes with no credential; and on the Gitea family, whose
+		// git trees and raw routes sit in the reqRepoReader groups the
+		// commits route does.
+		"Client.ReadFile": Products[:],
+		"Client.ListDir":  Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

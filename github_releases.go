@@ -397,13 +397,14 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 // draftRecord is repo's one draft of tag on the release list, read up to
 // the list page budget: the by-tag read's refusal unread where the whole
 // list carries no such row, [CodeListIncomplete] where the budget ended the
-// list before any release of the tag, and [CodeRequestInvalid] where two
+// list, or a page answered partial with the kind [ListAll] gives that page,
+// before any release of the tag, and [CodeRequestInvalid] where two
 // drafts the lookup read carry the tag, each with nothing written. A draft
 // read before the budget ends the list is written, since refusing every cut
 // list would refuse each draft write past the budget's releases.
 func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef, tag string, unread error) (githubwire.RestRelease, error) {
 	set := transport.ListSettings{PageBound: githubRestPerPageMax}
-	var cut bool
+	var cut *Partial
 	var found []githubwire.RestRelease
 	for {
 		var rows []githubwire.RestRelease
@@ -420,13 +421,16 @@ func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef,
 			}
 		}
 		if next == "" || partial != nil {
-			cut = partial != nil
+			cut = partial
 			break
 		}
 		set.After = transport.Cursor(next)
 	}
 	switch {
-	case len(found) == 0 && cut:
+	case len(found) == 0 && cut != nil:
+		if refused := pageVerdict(&Page[githubwire.RestRelease]{Partial: cut}); refused != nil {
+			return githubwire.RestRelease{}, refused
+		}
 		return githubwire.RestRelease{}, listIncomplete(codes.KindUpstream, false, "the list page budget ended the release list before a draft of this tag was found")
 	case len(found) == 0:
 		return githubwire.RestRelease{}, unread

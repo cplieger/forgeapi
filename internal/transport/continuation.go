@@ -212,6 +212,22 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 	return Cursor(c)
 }
 
+// MintUpstream is [PageCall.MintPosition] for a position ending in a forge's
+// own token, carried base64url since its spelling is the forge's: fields,
+// then the token. A token too long for the continuation to stay within
+// [MaxPathValueBytes], which every resume refuses, is refused
+// [codes.AnswerMismatch] with [codes.KindUpstream] instead, so no page
+// hands out a continuation its own resume would refuse.
+func (p PageCall) MintUpstream(prefix, token string, fields ...string) (Cursor, error) {
+	c := p.MintPosition(prefix, append(slices.Clip(fields), base64.RawURLEncoding.EncodeToString([]byte(token)))...)
+	if len(c) > MaxPathValueBytes {
+		fe := local(codes.AnswerMismatch, "the forge named a next-page position longer than a continuation can carry")
+		fe.Kind = codes.KindUpstream
+		return "", fe
+	}
+	return c, nil
+}
+
 // ResumePosition reads the count fields of the position a continuation this call
 // minted with [PageCall.MintPosition] under prefix names, refusing another encoding
 // and another call's continuation with [codes.CursorInvalid]. Whether each

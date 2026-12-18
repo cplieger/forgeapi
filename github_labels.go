@@ -61,7 +61,11 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 			CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
 		}))
 	}
-	page := Page[Label]{Items: items, Next: githubDocumentNext(pc, r.Labels.PageInfo), Total: new(r.Labels.TotalCount)}
+	next, err := githubDocumentNext(pc, r.Labels.PageInfo)
+	if err != nil {
+		return Page[Label]{}, err
+	}
+	page := Page[Label]{Items: items, Next: next, Total: new(r.Labels.TotalCount)}
 	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 	}

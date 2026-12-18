@@ -15,8 +15,8 @@ const headerLink = "Link"
 
 // nextLinkQuery is the query of the next page a response's link header
 // names, and whether it names a next page at all: a field carrying the next
-// relation names one, and one whose target does not parse answers an empty
-// query.
+// relation names one, and one whose target is not a bracketed URL that
+// parses (RFC 8288 section 3) answers an empty query.
 func nextLinkQuery(header http.Header) (url.Values, bool) {
 	for _, value := range header.Values(headerLink) {
 		for field := range strings.SplitSeq(value, ",") {
@@ -24,8 +24,10 @@ func nextLinkQuery(header http.Header) (url.Values, bool) {
 				continue
 			}
 			target, _, _ := strings.Cut(field, ";")
-			u, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
-			if err != nil {
+			inner, bracketed := strings.CutPrefix(strings.TrimSpace(target), "<")
+			inner, closed := strings.CutSuffix(inner, ">")
+			u, err := url.Parse(inner)
+			if !bracketed || !closed || err != nil {
 				return url.Values{}, true
 			}
 			return u.Query(), true

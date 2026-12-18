@@ -226,15 +226,14 @@ func (c *githubClient) countEnvelope(resp *transport.Response, errs []githubwire
 // githubEncodeAfter turns this product's own opaque list cursor into the continuation call
 // mints, which crosses the surface, and decodeAfter turns it back.
 //
-// The cursor is base64url without padding, because the raw cursor is base64 of an
-// upstream token and its standard alphabet carries bytes [ValidateCursor]
-// refuses. The call's digest rides beside it, because upstream accepts the position
-// in any repository's or state's connection and would resume another walk there.
-func githubEncodeAfter(call transport.PageCall, cursor string) Cursor {
+// The call's digest rides beside it, because upstream accepts the position in any
+// repository's or state's connection and would resume another walk there.
+func githubEncodeAfter(call transport.PageCall, cursor string) (Cursor, error) {
 	if cursor == "" {
-		return ""
+		return "", nil
 	}
-	return Cursor(call.MintPosition(githubDocumentPrefix, base64.RawURLEncoding.EncodeToString([]byte(cursor))))
+	next, err := call.MintUpstream(githubDocumentPrefix, cursor)
+	return Cursor(next), err
 }
 
 // githubDecodeAfter recovers the upstream cursor from a continuation call minted, refusing

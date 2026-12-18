@@ -1,7 +1,10 @@
 package forgeapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -38,9 +41,6 @@ type gitlabReply struct {
 	body           string
 }
 
-// gitlabTargetHarness answers each request by its method and raw target,
-// the query included, from replies; a target no reply names answers 500.
-// Every target that arrived is recorded in order.
 func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...Option) *gitlabHarness {
 	t.Helper()
 	in := gitlabNewInstance()
@@ -70,8 +70,6 @@ func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...O
 	return gitlabNewHarnessOver(t, in, opts...)
 }
 
-// glEntry is the tree entry at path as the tree route answers it: its last
-// component as its name, and the type its mode names.
 func glEntry(id, path, mode string) string {
 	kind := map[string]string{"040000": "tree", "160000": "commit"}[mode]
 	if kind == "" {
@@ -297,43 +295,101 @@ func TestGitLabReadFileHoldsTheBlobToItsIdAndCap(t *testing.T) {
 }
 
 // GitLab answers a moved project's path with a 301 to its route by id
-// (lib/api/helpers.rb:200-204), whose project one further read names.
-func TestGitLabRepositoryReadsRefuseAMoveMetOnATreeOrBlobRead(t *testing.T) {
+// (lib/api/helpers.rb:200-204), whose project one further read names; the
+// read after the hop may answer, or refuse a ref or blob the new home lacks.
+func TestGitLabRepositoryReadsRefuseAMoveMetOnAnyRead(t *testing.T) {
 	home := gitlabReply{body: `{"id":9,"path_with_namespace":"example/renamed","namespace":{"id":7,"kind":"group","full_path":"example"}}`}
+	readFile := func(h *gitlabHarness) error {
+		_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+		return err
+	}
 	for _, test := range []struct {
 		name, at string
 		read     func(h *gitlabHarness) error
 		before   []string
 	}{
-		{"read_file_tree", glDocs, func(h *gitlabHarness) error {
-			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+		{"resolve_ref", glResolve, func(h *gitlabHarness) error {
+			_, err := h.driver.resolveRef(t.Context(), gitlabRepoRef("example/example"), "main")
 			return err
-		}, []string{glResolve, glRoot}},
-		{"read_file_blob", glBlob, func(h *gitlabHarness) error {
-			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
-			return err
-		}, []string{glResolve, glRoot, glDocs}},
+		}, nil},
+		{"read_file_tree", glDocs, readFile, []string{glResolve, glRoot}},
+		{"read_file_blob", glBlob, readFile, []string{glResolve, glRoot, glDocs}},
 		{"list_dir_tree", glDocs, func(h *gitlabHarness) error {
 			_, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
 			return err
 		}, []string{glResolve, glRoot}},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			replies := gitlabFiles()
-			moved := strings.Replace(test.at, "/projects/example%2Fexample/", "/projects/9/", 1)
-			replies[moved], replies[test.at] = replies[test.at], gitlabReply{location: strings.TrimPrefix(moved, "GET ")}
-			replies["GET /api/v4/projects/9"] = home
-			h := gitlabTargetHarness(t, replies)
-			err := test.read(h)
-			if fe := asError(t, err); fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 9 ||
-				fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
-				t.Errorf("a move met at %s = %v, want %s naming example/renamed", test.at, err, CodeRepoRefStale)
-			}
-			want := append(slices.Clone(test.before), test.at, moved, "GET /api/v4/projects/9")
-			if sent := h.instance.arrived(); !slices.Equal(sent, want) {
-				t.Errorf("sent %v, want %v: the hop and the new home's read after the reads before it", sent, want)
-			}
-		})
+		for _, after := range []struct {
+			name  string
+			reply func(answered gitlabReply) gitlabReply
+		}{
+			{"answered", func(answered gitlabReply) gitlabReply { return answered }},
+			{"not_found", func(gitlabReply) gitlabReply {
+				return gitlabReply{status: http.StatusNotFound, body: `{"message":"404 Not Found"}`}
+			}},
+		} {
+			t.Run(test.name+"/"+after.name, func(t *testing.T) {
+				replies := gitlabFiles()
+				moved := strings.Replace(test.at, "/projects/example%2Fexample/", "/projects/9/", 1)
+				replies[moved], replies[test.at] = after.reply(replies[test.at]), gitlabReply{location: strings.TrimPrefix(moved, "GET ")}
+				replies["GET /api/v4/projects/9"] = home
+				h := gitlabTargetHarness(t, replies)
+				err := test.read(h)
+				if fe := asError(t, err); fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 9 ||
+					fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
+					t.Errorf("a move met at %s = %v, want %s naming example/renamed", test.at, err, CodeRepoRefStale)
+				}
+				want := append(slices.Clone(test.before), test.at, moved, "GET /api/v4/projects/9")
+				if sent := h.instance.arrived(); !slices.Equal(sent, want) {
+					t.Errorf("sent %v, want %v: the hop and the new home's read after the reads before it", sent, want)
+				}
+			})
+		}
+	}
+}
+
+// cancelOnRead ends a context at the first read of the body of the answer
+// to target, the moment a read after a hop can see the context end.
+type cancelOnRead struct {
+	base   http.RoundTripper
+	cancel context.CancelFunc
+	target string
+}
+
+func (c cancelOnRead) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.base.RoundTrip(r)
+	if err == nil && r.Method+" "+r.URL.RequestURI() == c.target {
+		resp.Body = cancelledBody{resp.Body, c.cancel}
+	}
+	return resp, err
+}
+
+type cancelledBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelledBody) Read([]byte) (int, error) {
+	b.cancel()
+	return 0, context.Canceled
+}
+
+// A context that ends while the answer after a hop is read answers the
+// context's sentinel, never the moved refusal.
+func TestGitLabRepositoryReadsAnswerTheContextsEndAfterAHop(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	moved := strings.Replace(glResolve, "/projects/example%2Fexample/", "/projects/9/", 1)
+	replies := gitlabFiles()
+	replies[moved], replies[glResolve] = replies[glResolve], gitlabReply{location: strings.TrimPrefix(moved, "GET ")}
+	replies["GET /api/v4/projects/9"] = gitlabReply{body: `{"id":9,"path_with_namespace":"example/renamed","namespace":{"id":7,"kind":"group","full_path":"example"}}`}
+	in := gitlabTargetHarness(t, replies).instance
+	h := gitlabNewHarnessOver(t, in, WithWireTransport(cancelOnRead{base: in.server.Client().Transport, cancel: cancel, target: moved}))
+	if _, err := h.driver.resolveRef(ctx, gitlabRepoRef("example/example"), "main"); !errors.Is(err, context.Canceled) {
+		t.Errorf("resolveRef cancelled after a hop = %v, want %v", err, context.Canceled)
+	}
+	if sent := in.arrived(); !slices.Equal(sent, []string{glResolve, moved}) {
+		t.Errorf("resolveRef cancelled after a hop sent %v, want the hop alone and no read of the new home", sent)
 	}
 }
 
@@ -477,6 +533,9 @@ func TestNextLinkQueryReadsEveryFieldCarryingTheNextRelation(t *testing.T) {
 		{"previous_only", `<https://forge.example/x?after=a>; rel="prev"`, "", false},
 		{"canonical", `<https://forge.example/x?after=a>; rel="prev", <https://forge.example/x?after=b>; rel="next"`, "b", true},
 		{"no_target", `rel="next"`, "", true},
+		{"a_query_after_the_relation", `rel="next"?after=a`, "", true},
+		{"an_unbracketed_target", `https://forge.example/x?after=a; rel="next"`, "", true},
+		{"an_unclosed_target", `<https://forge.example/x?after=a; rel="next"`, "", true},
 		{"unparsable_target", `<https://forge.example/x?after=%zz>; rel="next"`, "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

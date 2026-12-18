@@ -296,7 +296,11 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	if err != nil {
 		return "", nil, err
 	}
-	if bounded, ok := c.unpagedList[struct{}](githubKeysetMint(call, page, after)); ok {
+	here, err := githubKeysetMint(call, page, after)
+	if err != nil {
+		return "", nil, err
+	}
+	if bounded, ok := c.unpagedList[struct{}](here); ok {
 		return bounded.Next, bounded.Partial, nil
 	}
 	if req.Query == nil {
@@ -319,7 +323,9 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	linked, more := nextLinkQuery(resp.Header)
 	switch cursor := linked.Get(githubKeyAfter); {
 	case cursor != "":
-		next = githubKeysetMint(call, page+1, cursor)
+		if next, err = githubKeysetMint(call, page+1, cursor); err != nil {
+			return "", nil, err
+		}
 	case more:
 		return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
 			transport.Own("the next page's link names no after cursor"))
@@ -328,8 +334,9 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 }
 
 // githubKeysetMint is the continuation reading page at cursor after.
-func githubKeysetMint(call transport.PageCall, page int, after string) Cursor {
-	return Cursor(call.MintPosition(githubKeysetPrefix, strconv.Itoa(page), base64.RawURLEncoding.EncodeToString([]byte(after))))
+func githubKeysetMint(call transport.PageCall, page int, after string) (Cursor, error) {
+	next, err := call.MintUpstream(githubKeysetPrefix, after, strconv.Itoa(page))
+	return Cursor(next), err
 }
 
 // githubKeysetAt is the page and after cursor a keyset continuation call

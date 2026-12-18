@@ -75,19 +75,16 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the search answered an issueCount below zero, which counts nothing")
 	}
-	items := make([]Issue, 0, len(search.Nodes))
-	for _, node := range search.Nodes {
-		if node == nil || node.Typename != "Issue" {
-			if !result.Partial {
-				return Page[Issue]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
-					"the search answered a row that is no Issue with no error beside it to say why")
-			}
-			continue
-		}
-		items = append(items, c.normalizeDocIssue(node))
+	items, err := c.searchedIssues(ctx, op, &result, search.Nodes)
+	if err != nil {
+		return Page[Issue]{}, err
 	}
 	served += len(items)
-	page := Page[Issue]{Items: items, Next: githubSearchNext(pc, search.PageInfo, served), Indexed: true}
+	next, err := githubSearchNext(pc, search.PageInfo, served)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	page := Page[Issue]{Items: items, Next: next, Indexed: true}
 	switch {
 	case result.Partial:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
@@ -96,6 +93,21 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		page.Partial.OmittedAtLeast = search.IssueCount - served
 	}
 	return page, nil
+}
+
+func (c *githubClient) searchedIssues(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchIssue) ([]Issue, error) {
+	items := make([]Issue, 0, len(nodes))
+	for _, node := range nodes {
+		if node == nil || node.Typename != "Issue" {
+			if !result.Partial {
+				return nil, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+					"the search answered a row that is no Issue with no error beside it to say why")
+			}
+			continue
+		}
+		items = append(items, c.normalizeDocIssue(node))
+	}
+	return items, nil
 }
 
 // normalizeDocIssue is the search row normalizer; the row carries its own
@@ -136,11 +148,12 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 // githubSearchNext is the continuation one search page mints, empty where no
 // further page is reached: the rows the walk has been served, this page's
 // included, beside the connection's own position.
-func githubSearchNext(call transport.PageCall, info githubwire.DocPageInfo, served int) Cursor {
+func githubSearchNext(call transport.PageCall, info githubwire.DocPageInfo, served int) (Cursor, error) {
 	if !info.HasNextPage || info.EndCursor == "" {
-		return ""
+		return "", nil
 	}
-	return Cursor(call.MintPosition(githubSearchPrefix, strconv.Itoa(served), base64.RawURLEncoding.EncodeToString([]byte(info.EndCursor))))
+	next, err := call.MintUpstream(githubSearchPrefix, info.EndCursor, strconv.Itoa(served))
+	return Cursor(next), err
 }
 
 // githubDecodeSearchAfter recovers the upstream position and the rows served
@@ -230,7 +243,11 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	served += len(items)
-	page := Page[PullRequest]{Items: items, Next: githubSearchNext(pc, search.PageInfo, served), Indexed: true}
+	next, err := githubSearchNext(pc, search.PageInfo, served)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	page := Page[PullRequest]{Items: items, Next: next, Indexed: true}
 	switch {
 	case result.Partial:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))

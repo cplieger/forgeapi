@@ -335,9 +335,10 @@ const (
 	// a page partial for a reason no continuation answers, named in the
 	// message, or a continuation that did not advance; or a repository read
 	// whose lookup of a path's entry reached the list budget, or met a
-	// listing the forge cut, before the entry. Kind is [KindRateLimited] on a
-	// rate-limited page, [KindForbidden] on a page the credential reaches
-	// only in part, else [KindUpstream].
+	// listing the forge cut, before the entry; or a GitHub release write
+	// whose lookup of its tag's draft on the release list did. Kind is
+	// [KindRateLimited] on a rate-limited page, [KindForbidden] on a page the
+	// credential reaches only in part, else [KindUpstream].
 	CodeListIncomplete = codes.ListIncomplete
 	// CodeRefInvalid is a commit ref the call cannot use: one unsafe to
 	// interpolate into an API path, refused by [ValidateRef] before any

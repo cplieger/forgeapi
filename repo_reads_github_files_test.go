@@ -302,6 +302,14 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 		if sent := gl.instance.arrived(); !slices.Equal(sent, []string{glResolve}) {
 			t.Errorf("GitLab readFile sent %v, want the ref's first read alone", sent)
 		}
+		gt := giteaTargetHarness(t, giteaFiles())
+		got, err = gt.driver.readFile(t.Context(), giteaTestRef(), "main", "docs/a.txt")
+		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 || got.Content != nil {
+			t.Errorf("Gitea readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
+		}
+		if sent := gt.instance.arrived(); !slices.Equal(sent, []string{gtResolve}) {
+			t.Errorf("Gitea readFile sent %v, want the ref's first read alone", sent)
+		}
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode$", "-test.count=1", "-test.v", "--", fipsChild)

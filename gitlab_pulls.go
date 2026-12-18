@@ -101,9 +101,11 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	if p.Pulls.PageInfo.HasNextPage && p.Pulls.PageInfo.EndCursor != "" {
-		page.Next = Cursor(pc.MintPosition(gitlabDocumentPrefix, base64.RawURLEncoding.EncodeToString([]byte(p.Pulls.PageInfo.EndCursor))))
+	next, refused := gitlabDocumentNext(pc, p.Pulls.PageInfo)
+	if refused != nil {
+		return Page[PullRequest]{}, refused
 	}
+	page.Next = next
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
@@ -111,6 +113,16 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		c.directOn(ctx, op, forgeID, page.Items)
 	}
 	return page, nil
+}
+
+// gitlabDocumentNext is the continuation one page of a document connection
+// mints for call, empty on its last page.
+func gitlabDocumentNext(call transport.PageCall, info gitlabwire.PageInfo) (Cursor, error) {
+	if !info.HasNextPage || info.EndCursor == "" {
+		return "", nil
+	}
+	next, err := call.MintUpstream(gitlabDocumentPrefix, info.EndCursor)
+	return Cursor(next), err
 }
 
 // directOn sets whether the base merges and cancels each of items, rows of

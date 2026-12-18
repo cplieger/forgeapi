@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -444,42 +443,6 @@ func TestGitHubResolveRefRefusesAMoveMetOnTheObjectRead(t *testing.T) {
 	}
 	if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, want) {
 		t.Errorf("ResolveRef sent %v, want %v", sent, want)
-	}
-}
-
-// GitLab answers a moved project's path with a 301 to its route by id
-// (lib/api/helpers.rb:200-204), whose project one further read names.
-func TestGitLabResolveRefOnAMovedProjectRefusesWithItsNewHome(t *testing.T) {
-	in := gitlabNewInstance()
-	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		in.mu.Lock()
-		in.requests = append(in.requests, r.Method+" "+r.URL.EscapedPath())
-		in.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.EscapedPath() {
-		case "/api/v4/projects/example%2Fexample/repository/commits/main":
-			http.Redirect(w, r, "/api/v4/projects/9/repository/commits/main?"+r.URL.RawQuery, http.StatusMovedPermanently)
-		case "/api/v4/projects/9/repository/commits/main":
-			_, _ = w.Write([]byte(`{"id":"` + resolveSHA + `"}`))
-		case "/api/v4/projects/9":
-			_, _ = w.Write([]byte(`{"id":9,"path_with_namespace":"example/renamed","namespace":{"id":7,"kind":"group","full_path":"example"}}`))
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-	t.Cleanup(in.server.Close)
-	h := gitlabNewHarnessOver(t, in)
-	_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), "main")
-	var fe *Error
-	if !gitlabAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 9 ||
-		fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
-		t.Fatalf("ResolveRef on a moved project = %v, want %s naming example/renamed", err, CodeRepoRefStale)
-	}
-	want := []string{
-		"GET /api/v4/projects/example%2Fexample/repository/commits/main", "GET /api/v4/projects/9/repository/commits/main", "GET /api/v4/projects/9",
-	}
-	if !slices.Equal(in.arrived(), want) {
-		t.Errorf("ResolveRef sent %v, want %v", in.arrived(), want)
 	}
 }
 

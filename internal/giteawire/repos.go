@@ -30,4 +30,21 @@ type (
 	CommitParent struct {
 		SHA string `json:"sha"`
 	}
+
+	// Tree is one page of a tree object, read without recursion; Entries,
+	// TotalCount and Page are nil where the answer omits them or sends null.
+	Tree struct {
+		Entries    *[]TreeEntry `json:"tree"`
+		TotalCount *int         `json:"total_count"`
+		Page       *int         `json:"page"`
+		SHA        string       `json:"sha"`
+	}
+
+	// TreeEntry is one entry of a tree page, its name as Path.
+	TreeEntry struct {
+		Size *int64 `json:"size"`
+		Path string `json:"path"`
+		Mode string `json:"mode"`
+		SHA  string `json:"sha"`
+	}
 )
