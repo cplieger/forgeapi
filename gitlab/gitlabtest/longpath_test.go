@@ -26,7 +26,9 @@ func TestTheClientListsALongPathDirectoryAcrossThreePages(t *testing.T) {
 	}
 	f := seeded(t)
 	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: longSHA, Branches: []string{"long"}, Files: files})
-	answers := &treeAnswers{rt: new(http.Transport)}
+	rt := new(http.Transport)
+	t.Cleanup(rt.CloseIdleConnections)
+	answers := &treeAnswers{rt: rt}
 	c := f.Client(t, "glpat-example", forgeapi.WithWireTransport(answers))
 	var got []string
 	var cursors []forgeapi.Cursor

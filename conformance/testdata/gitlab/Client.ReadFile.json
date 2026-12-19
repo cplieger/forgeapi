@@ -1,9 +1,9 @@
 {
-  "//": "cut from the \"Get a single commit\", \"List all repository trees in a project\" and \"Retrieve raw blob content\" responses GitLab documents in its commits and repositories API documentation, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file",
+  "//": "cut from the \"Get a single commit\", \"List all repository trees in a project\" and \"Retrieve raw blob content\" responses GitLab documents in its commits and repositories API documentation, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it",
   "routes": [
     {
       "method": "GET",
-      "path": "/api/v4/projects/example%2Fexample/repository/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "path": "/api/v4/projects/example%2Fexample/repository/commits/main",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"

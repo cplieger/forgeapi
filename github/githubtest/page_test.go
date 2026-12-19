@@ -76,18 +76,28 @@ func TestADependabotListPagesByItsAfterCursor(t *testing.T) {
 
 // Every alert list answers newest created first, each list's default sort and
 // direction, whether a fixture states the time as a time.Time or as its text.
+// Alert 1 is the newer and is added last, so neither the numbers' order nor the
+// order added is the answer's.
 func TestEveryAlertListAnswersNewestCreatedFirst(t *testing.T) {
-	for _, class := range []githubtest.AlertClass{githubtest.AlertCode, githubtest.AlertDependabot, githubtest.AlertSecret} {
-		t.Run(string(class), func(t *testing.T) {
-			f := seeded(t, forgeapi.ProductGitHubCom)
-			f.Security.Add("example/example", class, map[string]any{"number": 1, "state": "open", "created_at": time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)})
-			f.Security.Add("example/example", class, map[string]any{"number": 2, "state": "open", "created_at": "2026-01-02T00:00:00Z"})
-			status, _, body := fetchAs(t, f.APIURL()+"/repos/example/example/"+string(class)+"/alerts")
-			var alerts []struct {
-				Number int `json:"number"`
-			}
-			if err := json.Unmarshal(body, &alerts); status != http.StatusOK || err != nil || len(alerts) != 2 || alerts[0].Number != 1 || alerts[1].Number != 2 {
-				t.Errorf("GET the %s alerts = %d %s, want alert 1, created last, then alert 2", class, status, body)
+	newer, older := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	for name, times := range map[string]struct{ newer, older any }{
+		"the_newer_a_time":   {newer, older.Format(time.RFC3339)},
+		"the_newer_its_text": {newer.Format(time.RFC3339), older},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, class := range []githubtest.AlertClass{githubtest.AlertCode, githubtest.AlertDependabot, githubtest.AlertSecret} {
+				t.Run(string(class), func(t *testing.T) {
+					f := seeded(t, forgeapi.ProductGitHubCom)
+					f.Security.Add("example/example", class, map[string]any{"number": 2, "state": "open", "created_at": times.older})
+					f.Security.Add("example/example", class, map[string]any{"number": 1, "state": "open", "created_at": times.newer})
+					status, _, body := fetchAs(t, f.APIURL()+"/repos/example/example/"+string(class)+"/alerts")
+					var alerts []struct {
+						Number int `json:"number"`
+					}
+					if err := json.Unmarshal(body, &alerts); status != http.StatusOK || err != nil || len(alerts) != 2 || alerts[0].Number != 1 || alerts[1].Number != 2 {
+						t.Errorf("GET the %s alerts = %d %s, want alert 1, created last, then alert 2", class, status, body)
+					}
+				})
 			}
 		})
 	}

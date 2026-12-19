@@ -647,12 +647,19 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			h.instance.serve(githubRunsRoute, b.String())
 			after := runCursor(t, h.client, githubSinceWalk{page: 9, window: 9, fetched: 800}, opts...)
 			page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
-			answered, created := 1+len(ids), ">=2026-01-01T00:00:00+00:00"
+			want, created := append([]int64{1}, ids...), ">=2026-01-01T00:00:00+00:00"
 			if c.heldBack {
-				answered, created = 1, "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"
+				want, created = []int64{1}, "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"
 			}
-			if err != nil || len(page.Items) != answered || page.Next == "" || len(page.Next) > githubSinceSplitBytes {
-				t.Fatalf("ListRuns(page 9, then %d runs of one second) = %d runs, Next of %d bytes, error %v, want %d runs and a continuation of 512 bytes at most", len(ids), len(page.Items), len(page.Next), err, answered)
+			if err != nil || page.Next == "" || len(page.Next) > githubSinceSplitBytes {
+				t.Fatalf("ListRuns(page 9, then %d runs of one second) = Next of %d bytes, error %v, want a continuation of 512 bytes at most", len(ids), len(page.Next), err)
+			}
+			got := make([]int64, len(page.Items))
+			for i, run := range page.Items {
+				got[i] = run.Ref.ID
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("ListRuns(page 9, then %d runs of one second) answered runs %v, want %v", len(ids), got, want)
 			}
 			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...); err != nil {
 				t.Fatalf("ListRuns(WithAfter(Next)) = %v, want the page", err)
@@ -690,29 +697,46 @@ func TestABoundedRunPageServingNoRowPastTheSplitBudgetHoldsItsSecondBack(t *test
 	}
 }
 
-// An open range's state carrying ids at the budget is one no walk mints, since the
-// state held back from it would pass the budget; resumed on a linked page with no row,
-// it is refused rather than handing out a continuation its next call refuses.
+// A 512-byte state carrying ids is one no walk mints where a continuation it goes on
+// to would pass the budget: an open range's, whose second held back alone would, and
+// a second's own range's, whose window's last page would. Each is refused before any
+// request rather than after a page it cannot hand a continuation for. At a page bound
+// of 50 the second range's last page keeps the page and window widths, so its runs
+// alone, past 1,000, carry it over.
 func TestABoundedRunStateLeadingPastTheSplitBudgetIsRefused(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	opts := []ListOption{WithPageBound(100), WithSince(bound)}
-	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":5000,"workflow_runs":[]}`}, WithListPages(40))
-	h.instance.answerHeaders(githubRunsRoute, nextLink)
-	call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
-	state := func(ids []int64) githubSinceWalk {
-		return githubSinceWalk{call: call, seen: second.Unix(), ids: ids, page: 9, window: 9, fetched: 800}
-	}
-	at := state(idsMinting(t, githubSinceSplitBytes, state))
-	page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
-	var fe *Error
-	if !githubAsError(err, &fe) || fe.Code != CodeCursorInvalid {
-		t.Errorf("ListRuns(an open range's 512-byte state, then a page with no row) = Next of %d bytes, %v, want code %q", len(page.Next), err, CodeCursorInvalid)
+	for name, c := range map[string]struct {
+		pageBound int
+		walk      githubSinceWalk
+	}{
+		"open_range":        {100, githubSinceWalk{seen: second.Unix(), page: 9, window: 9, fetched: 800}},
+		"second_range":      {100, githubSinceWalk{kind: githubSecondRange, seen: second.Unix(), page: 9, window: 8, fetched: 799}},
+		"second_range_runs": {50, githubSinceWalk{kind: githubSecondRange, seen: second.Unix(), page: 20, window: 10, fetched: 900}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts, walk := []ListOption{WithPageBound(c.pageBound), WithSince(bound)}, c.walk
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":5000,"workflow_runs":[]}`}, WithListPages(40))
+			h.instance.answerHeaders(githubRunsRoute, nextLink)
+			call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
+			state := func(ids []int64) githubSinceWalk {
+				w := walk
+				w.call, w.ids = call, ids
+				return w
+			}
+			at := state(idsMinting(t, githubSinceSplitBytes, state))
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
+			var fe *Error
+			if !githubAsError(err, &fe) || fe.Code != CodeCursorInvalid || h.instance.count() != 0 {
+				t.Errorf("ListRuns(a %s's 512-byte state) = Next of %d bytes, %v after %d request(s), want code %q before any request", name, len(page.Next), err, h.instance.count(), CodeCursorInvalid)
+			}
+		})
 	}
 }
 
 // The walk mints no continuation past its budget, so a longer one is refused before
-// any request and one at the budget is read.
+// any request and one at the budget is read. Each is a second's own range at the
+// window's last page, from which the walk mints none longer.
 func TestABoundedRunContinuationPastTheSplitBudgetIsRefused(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
@@ -725,7 +749,7 @@ func TestABoundedRunContinuationPastTheSplitBudgetIsRefused(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":0,"workflow_runs":[]}`}, WithListPages(40))
 			call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
 			state := func(ids []int64) githubSinceWalk {
-				return githubSinceWalk{call: call, kind: githubSecondRange, seen: second.Unix(), ids: ids, page: 12, window: 2, fetched: 1100}
+				return githubSinceWalk{call: call, kind: githubSecondRange, seen: second.Unix(), ids: ids, page: 20, window: 10, fetched: 1900}
 			}
 			at := state(idsMinting(t, c.bytes, state))
 			_, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
@@ -735,6 +759,33 @@ func TestABoundedRunContinuationPastTheSplitBudgetIsRefused(t *testing.T) {
 				t.Errorf("ListRuns(a continuation of %d bytes) = %v after %d request(s), want code %q before any request", c.bytes, err, h.instance.count(), CodeCursorInvalid)
 			case !c.refused && (err != nil || h.instance.count() == 0):
 				t.Errorf("ListRuns(a continuation of %d bytes) = %v after %d request(s), want the page", c.bytes, err, h.instance.count())
+			}
+		})
+	}
+}
+
+// A page breaking the listing's own paging is refused, since the walk's budget counts
+// each page's runs: more runs than the page size it asked at, the bound's runs or
+// not, or one run twice.
+func TestABoundedRunPageBreakingItsPagingIsRefused(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		pageBound int
+		body      string
+	}{
+		"a_run_past_the_bound":       {2, boundedRunsPage(3, 5000)},
+		"a_run_past_githubs_maximum": {200, boundedRunsPage(101, 5000)},
+		"a_run_before_the_bound_past_it": {2, `{"total_count":5000,"workflow_runs":[{"id":3,"created_at":"2026-01-02T00:00:01Z"},` +
+			`{"id":2,"created_at":"2026-01-02T00:00:00Z"},{"id":1,"created_at":"2025-12-31T00:00:00Z"}]}`},
+		"one_run_twice": {2, `{"total_count":5000,"workflow_runs":[{"id":2,"created_at":"2026-01-02T00:00:00Z"},{"id":2,"created_at":"2026-01-02T00:00:00Z"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: c.body}, WithListPages(40))
+			h.instance.answerHeaders(githubRunsRoute, nextLink)
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithPageBound(c.pageBound), WithSince(bound))
+			var fe *Error
+			if !githubAsError(err, &fe) || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+				t.Errorf("ListRuns(bound %d, %s) = %d run(s), %v, want code %q of kind %v", c.pageBound, name, len(page.Items), err, CodeAnswerMismatch, KindUpstream)
 			}
 		})
 	}

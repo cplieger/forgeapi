@@ -640,8 +640,9 @@ func spacesToCommas(s string) string {
 // issueNode is is as the IssueMine document's Issue answers it, its enums
 // in GraphQL's spelling.
 func issueNode(web, repo string, is *Issue) map[string]any {
-	labels := make([]map[string]any, 0, len(is.Labels))
-	for _, l := range seam.First(is.Labels, labelsWindow) {
+	held := seam.First(is.Labels, labelsWindow)
+	labels := make([]map[string]any, 0, len(held))
+	for _, l := range held {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	var issueType any

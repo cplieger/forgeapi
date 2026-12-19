@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,7 +20,11 @@ const (
 	filePath      = "docs/a.txt"
 	fileBlobSHA   = "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0"
 	fileContent   = "hello"
+	dirTreeSHA    = "65829399355e5929e44741d637d52c614ac21bc3"
 )
+
+// treeReads are the cases that read at the subject's treeRef.
+var treeReads = []string{"Client.ReadFile", "Client.ListDir"}
 
 var repoReadOperations = []operation{
 	{
@@ -28,13 +33,13 @@ var repoReadOperations = []operation{
 		names:   2,
 		resolve: resolvePaths,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReadFile(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.file})
+			return c.ReadFile(ctx, s.repo, forgeapi.TreePath{Ref: s.treeRef, Path: s.file})
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.File)
 			return []check{
 				eq("Path", g.Path, filePath),
-				eq("Ref", g.Ref, headSHA),
+				eq("Ref", g.Ref, targetBranch),
 				eq("SHA", g.SHA, fileBlobSHA),
 				eq("Size", g.Size, int64(len(fileContent))),
 				eq("Content", string(g.Content), fileContent),
@@ -47,7 +52,7 @@ var repoReadOperations = []operation{
 		names:   1,
 		resolve: resolvePaths,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ListDir(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.dir})
+			return c.ListDir(ctx, s.repo, forgeapi.TreePath{Ref: s.treeRef, Path: s.dir})
 		},
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.DirEntry]).Items) },
 		expect: func(_ spec.Product, got any) []check {
@@ -97,4 +102,35 @@ func resolvePaths(t *testing.T, _ *forgeapi.Client, s *subject) {
 		t.Skipf("%s or %s is unset, so no file or directory is known to exist on the live subject", liveVar(s.product, "FILE"), liveVar(s.product, "DIR"))
 	}
 	s.file, s.dir = file, dir
+}
+
+// A root listing reads at the listing's page size, which the family's ListDir
+// fixture states for its directory: GitHub's tree read takes none.
+func TestListDirOfTheEmptyPathListsTheRoot(t *testing.T) {
+	for _, p := range spec.Products {
+		t.Run(string(p), func(t *testing.T) {
+			f, err := loadFixture(p, "Client.ListDir")
+			if err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			client, rec := fixtureClient(t, p, f)
+			before := rec.count()
+			page, err := client.ListDir(t.Context(), repoRef(p), forgeapi.TreePath{Ref: targetBranch})
+			want := []forgeapi.DirEntry{{Name: dirPath, Path: dirPath, SHA: dirTreeSHA, Kind: forgeapi.EntryDir, Size: int64(forgeapi.CountUnknown)}}
+			if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil {
+				t.Errorf("ListDir(%s, the root) on %s = %+v, %v, want %+v alone and no continuation", targetBranch, p, page, err, want)
+			}
+			sent := rec.since(before)
+			if len(sent) == 0 {
+				t.Fatalf("ListDir(%s, the root) on %s sent nothing, want the root listing", targetBranch, p)
+			}
+			wantSize := "100"
+			if p == spec.GitHub {
+				wantSize = ""
+			}
+			if last := sent[len(sent)-1]; last.query.Get("per_page") != wantSize {
+				t.Errorf("ListDir(%s, the root) on %s listed it with %s?%s, want per_page %q", targetBranch, p, last, last.query.Encode(), wantSize)
+			}
+		})
+	}
 }

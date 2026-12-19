@@ -1,9 +1,9 @@
 {
-  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type, and \"Get a commit object\", \"Get a tree\" and \"Get a blob\" under its raw media type of the Git database API, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file",
+  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type, and \"Get a commit object\", \"Get a tree\" and \"Get a blob\" under its raw media type of the Git database API, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it",
   "routes": [
     {
       "method": "GET",
-      "path": "/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "path": "/repos/example/example/commits/main",
       "accept": "application/vnd.github.sha",
       "status": 200,
       "text": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"

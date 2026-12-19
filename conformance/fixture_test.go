@@ -202,18 +202,21 @@ func tablePaths(e *spec.Entry) []string {
 		if i := strings.IndexByte(path, '?'); i >= 0 {
 			path = path[:i]
 		}
-		out = append(out, resolvePlaceholders(path, e.Product))
+		out = append(out, resolvePlaceholders(path, e))
 	}
 	return out
 }
 
 // resolvePlaceholders rewrites the table's own path placeholders onto the canonical
-// subject, so a table row and a fixture route can be compared as strings. The run
-// id becomes the any-segment wildcard, because nothing this library publishes pins
-// which run a re-run addresses.
-func resolvePlaceholders(path string, p spec.Product) string {
-	id := selector
-	if p == spec.GitLab {
+// subject, so a table row and a fixture route can be compared as strings: the ref
+// is the one e's case reads. The run id becomes the any-segment wildcard, because
+// nothing this library publishes pins which run a re-run addresses.
+func resolvePlaceholders(path string, e *spec.Entry) string {
+	id, ref := selector, headSHA
+	if slices.Contains(treeReads, e.Method) {
+		ref = targetBranch
+	}
+	if e.Product == spec.GitLab {
 		id = strings.ReplaceAll(selector, "/", "%2F")
 	}
 	return strings.NewReplacer(
@@ -224,7 +227,7 @@ func resolvePlaceholders(path string, p spec.Product) string {
 		"{index}", "1",
 		"{id}", id,
 		"{sha}", headSHA,
-		"{ref}", headSHA,
+		"{ref}", ref,
 		"{run}", "{}",
 		"{name}", labelName,
 		"{label_id}", "{}",

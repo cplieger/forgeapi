@@ -28,8 +28,13 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 	f.Pulls.Add("example/example", &githubtest.PullRequest{
 		Number: 2, Title: "Many", State: "OPEN", Author: "example-user", AuthorType: "User", HeadRef: "example-feature", BaseRef: "main",
 		HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Labels: labels,
-		Reviews:   append(slices.Repeat([]string{"APPROVED"}, 20), "CHANGES_REQUESTED"),
-		Requested: append(slices.Repeat([]string{"example-reviewer"}, 10), "example-user"),
+		Reviews: append(rowsOf(20, func(i int) string { return reviewStates[i%2] }), "COMMENTED"),
+		Requested: append(rowsOf(10, func(i int) string {
+			if i == viewerRequest {
+				return "example-user"
+			}
+			return "example-reviewer"
+		}), "example-user"),
 	})
 	topical := repo
 	topical.ID, topical.Name, topical.Topics = 4, "topical", make([]string, 21)
@@ -37,34 +42,56 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 		topical.Topics[i] = "topic-" + strconv.Itoa(i)
 	}
 	f.AddRepo(&topical)
-	pr := answerOf(t, f, `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":2,"reviews":true}}`, "repository", "pullRequest")
-	for key, want := range map[string]struct {
-		nodes, total int
-		last         string
-	}{
-		"labels":                   {100, 101, `{"color":"ededed","description":"","name":"label-99"}`},
-		"latestOpinionatedReviews": {20, 21, `{"state":"APPROVED"}`},
-		"reviewRequests":           {10, 11, `{"requestedReviewer":{"__typename":"User","isViewer":false}}`},
-	} {
-		list, _ := pr[key].(map[string]any)
-		nodes, _ := list["nodes"].([]any)
-		total, _ := list["totalCount"].(float64)
-		if len(nodes) == 0 {
-			t.Errorf("PRRead's %s = %v, want %d nodes", key, list, want.nodes)
-			continue
+	labelRows := rowsOf(100, func(i int) string {
+		return `{"color":"ededed","description":"","name":"label-` + strconv.Itoa(i) + `"}`
+	})
+	t.Run("PRRead", func(t *testing.T) {
+		pr := answerOf(t, f, `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":2,"reviews":true}}`, "repository", "pullRequest")
+		for key, want := range map[string]struct {
+			rows  []string
+			total int
+		}{
+			"labels":                   {labelRows, 101},
+			"latestOpinionatedReviews": {rowsOf(20, func(i int) string { return `{"state":"` + reviewStates[i%2] + `"}` }), 21},
+			"reviewRequests": {rowsOf(10, func(i int) string {
+				return `{"requestedReviewer":{"__typename":"User","isViewer":` + strconv.FormatBool(i == viewerRequest) + `}}`
+			}), 11},
+		} {
+			list, _ := pr[key].(map[string]any)
+			nodes, _ := list["nodes"].([]any)
+			total, _ := list["totalCount"].(float64)
+			if got := jsonsOf(t, nodes); !slices.Equal(got, want.rows) || int(total) != want.total {
+				t.Errorf("PRRead's %s = %v, totalCount %v, want %v and %d", key, got, list["totalCount"], want.rows, want.total)
+			}
 		}
-		if len(nodes) != want.nodes || int(total) != want.total || jsonOf(t, nodes[len(nodes)-1]) != want.last {
-			t.Errorf("PRRead's %s = %d nodes, the last %s, totalCount %v, want %d, the last %s, and %d", key, len(nodes), jsonOf(t, nodes[len(nodes)-1]), list["totalCount"], want.nodes, want.last, want.total)
+	})
+	t.Run("IssueMine", func(t *testing.T) {
+		search := answerOf(t, f, `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`, "search")
+		if got := jsonsOf(t, nestedOf(t, search, "number", 2.0, "labels")); !slices.Equal(got, labelRows) {
+			t.Errorf("IssueMine's labels on issue 2 = %v, want %v", got, labelRows)
 		}
+	})
+	t.Run("RepoOwned", func(t *testing.T) {
+		owner := answerOf(t, f, `{"operationName":"RepoOwned","variables":{"owner":"example","first":100}}`, "repositoryOwner", "repositories")
+		want := rowsOf(20, func(i int) string { return `{"topic":{"name":"topic-` + strconv.Itoa(i) + `"}}` })
+		if got := jsonsOf(t, nestedOf(t, owner, "nameWithOwner", "example/topical", "repositoryTopics")); !slices.Equal(got, want) {
+			t.Errorf("RepoOwned's repositoryTopics on example/topical = %v, want %v", got, want)
+		}
+	})
+}
+
+// The reviews alternate their states and the viewer's request sits among the
+// others, so each selected list's order shows in its rows.
+var reviewStates = [2]string{"APPROVED", "CHANGES_REQUESTED"}
+
+const viewerRequest = 3
+
+func rowsOf(n int, row func(i int) string) []string {
+	rows := make([]string, n)
+	for i := range rows {
+		rows[i] = row(i)
 	}
-	search := answerOf(t, f, `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`, "search")
-	if got := nestedOf(t, search, "number", 2.0, "labels"); len(got) != 100 || jsonOf(t, got[99]) != `{"color":"ededed","description":"","name":"label-99"}` {
-		t.Errorf("IssueMine's labels on issue 2 = %d nodes, want 100, label-0 to label-99", len(got))
-	}
-	owner := answerOf(t, f, `{"operationName":"RepoOwned","variables":{"owner":"example","first":100}}`, "repositoryOwner", "repositories")
-	if got := nestedOf(t, owner, "nameWithOwner", "example/topical", "repositoryTopics"); len(got) != 20 || jsonOf(t, got[19]) != `{"topic":{"name":"topic-19"}}` {
-		t.Errorf("RepoOwned's repositoryTopics on example/topical = %d nodes, want 20, topic-0 to topic-19", len(got))
-	}
+	return rows
 }
 
 // answerOf is the object at path below data in f's answer to the document
@@ -111,12 +138,15 @@ func nestedOf(t *testing.T, list map[string]any, key string, value any, nested s
 	return nil
 }
 
-// jsonOf is v as JSON, its keys sorted.
-func jsonOf(t *testing.T, v any) string {
+func jsonsOf(t *testing.T, nodes []any) []string {
 	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
+	rows := make([]string, len(nodes))
+	for i, node := range nodes {
+		b, err := json.Marshal(node)
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		rows[i] = string(b)
 	}
-	return string(b)
+	return rows
 }

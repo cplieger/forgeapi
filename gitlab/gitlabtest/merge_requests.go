@@ -109,8 +109,9 @@ const nestedWindow = 100
 // The merge state rides the document's own @include, so a document sent
 // mergeState false answers neither field.
 func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews bool, labels map[string]Label) map[string]any {
-	nodes := make([]map[string]any, 0, len(mr.Labels))
-	for _, name := range seam.First(mr.Labels, nestedWindow) {
+	heldLabels := seam.First(mr.Labels, nestedWindow)
+	nodes := make([]map[string]any, 0, len(heldLabels))
+	for _, name := range heldLabels {
 		l := labels[name]
 		nodes = append(nodes, map[string]any{keyTitle: name, "color": l.Color, keyDescription: l.Description})
 	}
@@ -135,8 +136,9 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 	if mergeState {
 		node["mergeable"], node["detailedMergeStatus"] = mr.Mergeable, mr.DetailedMergeStatus
 	}
-	reviewers := make([]map[string]any, 0, len(mr.Reviewers))
-	for _, r := range seam.First(mr.Reviewers, nestedWindow) {
+	heldReviewers := seam.First(mr.Reviewers, nestedWindow)
+	reviewers := make([]map[string]any, 0, len(heldReviewers))
+	for _, r := range heldReviewers {
 		reviewers = append(reviewers, map[string]any{keyID: userGID(r.UserID), "mergeRequestInteraction": map[string]any{"reviewState": r.State}})
 	}
 	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: len(reviewers) < len(mr.Reviewers)}, keyNodes: reviewers}

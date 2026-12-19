@@ -42,7 +42,6 @@ func TestAGitHubComNextLinkIsHTTPSBehindTheReroute(t *testing.T) {
 	}
 }
 
-// linkOf is the Link field client's answer to a GET of target carries.
 func linkOf(t *testing.T, client http.Client, target string) string {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)

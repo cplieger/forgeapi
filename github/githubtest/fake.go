@@ -376,10 +376,9 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	}
 }
 
-// rerouted sends every request to the fake's server over scheme, its target
-// the absolute URL the client asked, which the fake reads as the address the
-// request arrived at, and answers as that address, so a client reads no
-// redirect into the reroute.
+// rerouted sends every request to the fake's server over scheme and answers
+// as the address the client asked, so a client reads no redirect into the
+// reroute.
 type rerouted struct {
 	rt     http.RoundTripper
 	scheme string
@@ -388,6 +387,8 @@ type rerouted struct {
 
 func (r rerouted) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
+	// Over plaintext the absolute target alone still names the https address
+	// the client asked; HTTP/2 sends the path alone.
 	out.URL.Opaque = req.URL.Scheme + "://" + req.URL.Host + cmp.Or(req.URL.EscapedPath(), "/")
 	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, req.URL.Host
 	resp, err := r.rt.RoundTrip(out)
@@ -1378,8 +1379,9 @@ func (f *Fake) node(x *Repo) map[string]any {
 	if x.DefaultBranch != "" {
 		branch = map[string]any{keyName: x.DefaultBranch}
 	}
-	topics := make([]map[string]any, 0, len(x.Topics))
-	for _, t := range seam.First(x.Topics, topicsWindow) {
+	held := seam.First(x.Topics, topicsWindow)
+	topics := make([]map[string]any, 0, len(held))
+	for _, t := range held {
 		topics = append(topics, map[string]any{"topic": map[string]any{keyName: t}})
 	}
 	return map[string]any{

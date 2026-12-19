@@ -55,7 +55,8 @@ type githubSinceWalk struct {
 // githubSinceWalkAt reads where a run walk stands from its continuation, the empty one being
 // the first page of the open range. It refuses, before any request, a continuation of
 // another encoding or call, one longer than any the walk mints, and one whose numbers
-// break a relation every continuation the walk mints keeps between them.
+// break a relation every continuation the walk mints keeps between them, the split
+// budget of each continuation the walk goes on to among them.
 func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (githubSinceWalk, error) {
 	since := set.Since.Unix()
 	if set.After == "" {
@@ -74,14 +75,12 @@ func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (gi
 	}
 	w, ok := githubSinceWalkFrom(call, p, since)
 	perPage := min(set.PageBound, githubRestPerPageMax)
-	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) {
+	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) || !w.held(perPage) {
 		return githubSinceWalk{}, githubWalkUnreached()
 	}
 	return w, nil
 }
 
-// githubWalkUnreached refuses a continuation naming a position no run walk under its
-// bound reaches, which a resumed one leading past the walk's split budget names too.
 func githubWalkUnreached() error {
 	return transport.Local(CodeCursorInvalid, "continuation names no position a run walk under this bound reaches")
 }
@@ -182,6 +181,21 @@ func (w *githubSinceWalk) fits(perPage int) bool {
 		page: w.page + githubRunWindow + 1, window: githubRunWindow, fetched: w.fetched + githubRunWindow + 2*perPage, omitted: w.omitted,
 	}
 	return len(w.mint()) <= githubSinceSplitBytes && len(longest.mint()) <= githubSinceSplitBytes
+}
+
+// held reports whether every continuation the walk mints from w on stays inside the
+// split budget, as it does from each position the walk mints: an open or bound range
+// [githubSinceWalk.fits], and a second's own range at the window's last page, the
+// furthest its pages of at most perPage runs take it.
+func (w *githubSinceWalk) held(perPage int) bool {
+	if w.kind != githubSecondRange {
+		return w.fits(perPage)
+	}
+	last, left := *w, githubWindowPages(perPage)-w.window
+	last.page += left
+	last.window += left
+	last.fetched += left * perPage
+	return len(last.mint()) <= githubSinceSplitBytes
 }
 
 // query is the request for the page w stands at. created takes the search syntax

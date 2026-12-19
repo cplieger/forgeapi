@@ -3,6 +3,7 @@ package gitlabtest_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,27 +15,38 @@ import (
 // documents' first: (internal/gitlabwire mergeRequestFields): hasNextPage true where
 // the fake holds more and false at exactly 100, the labels' count every one.
 func TestAMergeRequestsNestedListsAnswerAtMostTheirFirstRows(t *testing.T) {
-	f := seeded(t)
-	for iid, rows := range map[int]int{2: 101, 3: 100} {
-		mr := gitlabtest.MergeRequest{IID: iid, Title: "Many", State: "opened", Author: "example-user", SourceBranch: "second", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha}
-		for i := range rows {
-			mr.Labels = append(mr.Labels, "label-"+strconv.Itoa(i))
-			mr.Reviewers = append(mr.Reviewers, gitlabtest.Reviewer{UserID: int64(1000 + i), State: "UNREVIEWED"})
-		}
-		f.MergeRequests.Add(projectID, &mr)
+	wantLabels, wantReviewers := make([]string, 100), make([]string, 100)
+	for i := range 100 {
+		wantLabels[i], wantReviewers[i] = "label-"+strconv.Itoa(i), "gid://gitlab/User/"+strconv.Itoa(1000+i)
 	}
-	for iid, want := range map[int]struct {
-		count int
-		more  bool
-	}{2: {101, true}, 3: {100, false}} {
-		got := readMR(t, f, iid)
-		l, r := got.Labels, got.Reviewers
-		switch {
-		case len(l.Nodes) != 100 || l.Nodes[99].Title != "label-99" || l.Count == nil || *l.Count != want.count || l.PageInfo.HasNextPage == nil || *l.PageInfo.HasNextPage != want.more:
-			t.Errorf("PRRead !%d's labels = %d nodes, count %v, hasNextPage %v, want label-0 to label-99, %d and %t", iid, len(l.Nodes), l.Count, l.PageInfo.HasNextPage, want.count, want.more)
-		case len(r.Nodes) != 100 || r.Nodes[99].ID != "gid://gitlab/User/1099" || r.PageInfo.HasNextPage == nil || *r.PageInfo.HasNextPage != want.more:
-			t.Errorf("PRRead !%d's reviewers = %d nodes, hasNextPage %v, want users 1000 to 1099 and %t", iid, len(r.Nodes), r.PageInfo.HasNextPage, want.more)
-		}
+	for name, c := range map[string]struct {
+		rows int
+		more bool
+	}{"past_the_window": {101, true}, "at_the_window": {100, false}} {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t)
+			mr := gitlabtest.MergeRequest{IID: 2, Title: "Many", State: "opened", Author: "example-user", SourceBranch: "second", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha}
+			for i := range c.rows {
+				mr.Labels = append(mr.Labels, "label-"+strconv.Itoa(i))
+				mr.Reviewers = append(mr.Reviewers, gitlabtest.Reviewer{UserID: int64(1000 + i), State: "UNREVIEWED"})
+			}
+			f.MergeRequests.Add(projectID, &mr)
+			got := readMR(t, f, 2)
+			l, r := got.Labels, got.Reviewers
+			labels, reviewers := make([]string, len(l.Nodes)), make([]string, len(r.Nodes))
+			for i, n := range l.Nodes {
+				labels[i] = n.Title
+			}
+			for i, n := range r.Nodes {
+				reviewers[i] = n.ID
+			}
+			if !slices.Equal(labels, wantLabels) || l.Count == nil || *l.Count != c.rows || l.PageInfo.HasNextPage == nil || *l.PageInfo.HasNextPage != c.more {
+				t.Errorf("PRRead !2's labels = %v, count %v, hasNextPage %v, want label-0 to label-99, %d and %t", labels, l.Count, l.PageInfo.HasNextPage, c.rows, c.more)
+			}
+			if !slices.Equal(reviewers, wantReviewers) || r.PageInfo.HasNextPage == nil || *r.PageInfo.HasNextPage != c.more {
+				t.Errorf("PRRead !2's reviewers = %v, hasNextPage %v, want users 1000 to 1099 and %t", reviewers, r.PageInfo.HasNextPage, c.more)
+			}
+		})
 	}
 }
 
@@ -54,7 +66,6 @@ type mrLists struct {
 	Reviewers nestedList `json:"reviewers"`
 }
 
-// readMR is f's PRRead answer for merge request iid of the example project.
 func readMR(t *testing.T, f *gitlabtest.Fake, iid int) mrLists {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.WebURL()+"/api/graphql",

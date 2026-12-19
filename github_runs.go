@@ -456,33 +456,38 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
-	if err := c.sinceEnd(&page, &walk, next, len(answer)); err != nil {
-		return Page[Run]{}, err
-	}
+	c.sinceEnd(&page, &walk, next, len(answer))
 	return page, nil
 }
 
-// sinceEnd sets page's continuation and marker, page being the one walk stood at,
-// answering answered runs, and next the walk after it, nil where it ended.
-func (c *githubClient) sinceEnd(page *Page[Run], walk, next *githubSinceWalk, answered int) error {
+func (c *githubClient) sinceEnd(page *Page[Run], walk, next *githubSinceWalk, answered int) {
 	switch {
 	case next == nil && walk.omitted > 0:
 		page.Partial = c.partial(PartialResultWindow, walk.fetched+answered)
 		page.Partial.OmittedAtLeast = walk.omitted
 	case next != nil:
-		if page.Next = next.mint(); len(page.Next) > githubSinceSplitBytes {
-			return githubWalkUnreached()
-		}
+		page.Next = next.mint()
 		page.Partial = c.pagePartial(len(page.Items), page.Next, walk.page)
 	}
-	return nil
 }
 
 // sinceRows is one page's rows created at or after set's bound, refusing a
-// row [githubClient.checkRun] refuses.
+// page that breaks the listing's paging, which the walk's split budget counts
+// on: more runs than the page size it was asked at, or one run twice. It also
+// refuses a row [githubClient.checkRun] refuses.
 func (c *githubClient) sinceRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.WorkflowRun, set *transport.ListSettings) ([]githubwire.WorkflowRun, error) {
+	if size := min(set.PageBound, githubRestPerPageMax); len(rows) > size {
+		return nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the run list served "+strconv.Itoa(len(rows))+" runs on a page of at most "+strconv.Itoa(size))
+	}
 	kept := make([]githubwire.WorkflowRun, 0, len(rows))
+	ids := make(map[int64]bool, len(rows))
 	for i := range rows {
+		if ids[rows[i].ID] {
+			return nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+				"the run list served one run twice on a page")
+		}
+		ids[rows[i].ID] = true
 		if refused := c.checkRun(ctx, op, resp, &rows[i], set); refused != nil {
 			return nil, refused
 		}

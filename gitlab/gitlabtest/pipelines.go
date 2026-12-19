@@ -55,8 +55,10 @@ type Commit struct {
 	Author string
 	// Files is the commit's files by path from the root, whose trees and blobs
 	// the fake answers under git's ids.
-	Files    map[string]File
-	tree     seam.Tree
+	Files map[string]File
+	tree  seam.Tree
+	// Branches are branches at the commit: where several commits list one,
+	// it names the last one added, as a push moves it.
 	Branches []string
 	// Parents are the parents' ids, in the order the commit records them.
 	Parents []string
