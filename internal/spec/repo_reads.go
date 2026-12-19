@@ -82,7 +82,7 @@ func repoReadsEntries() []Entry {
 		{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the keyset tree listing states no count"},
 	}
 	githubDir := entry(methodListDir, GitHub, githubResolve, githubWalkRows,
-		githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the continuation counts no pages, so a positive page budget marks no page pagination_cap; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+		githubWalk+"; then the directory's own tree, cut into pages of the page bound, a continuation whose entry offset lies past the pinned tree's end refused cursor_invalid; a tree answered truncated marks its last page partial_result_window; the continuation counts no pages, so a positive page budget marks no page pagination_cap; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
 		Requests{Min: 0, Max: 6, PerNameCeiling: 1, Named: pathComponent})
 	githubDir.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the tree route states no entry count"}}
 	githubCommitList := entry(methodCommits, GitHub, githubResolve,

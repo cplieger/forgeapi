@@ -293,11 +293,11 @@ const (
 	// PartialResultWindow means the route stopped serving rows while its stated
 	// total says more, or it cut the list stating no exact total, and no
 	// continuation reaches them: [Client.ListDir] on a tree GitHub marks
-	// truncated. It arrives with no [Cursor], on the page where the walk
-	// ends. [Partial.Fetched] counts the rows served over
-	// the whole walk and [Partial.OmittedAtLeast] bounds the rest from below,
-	// at least 1 where no total was stated. A consumer renders it as a list
-	// holding more rows than the route serves; docs/pagination.md names them.
+	// truncated. It arrives with no [Cursor], on the page where the walk ends.
+	// [Partial.Fetched] counts the rows served over the whole walk and
+	// [Partial.OmittedAtLeast] bounds the rest from below, at least 1 where no
+	// total was stated. A consumer renders it as a list holding more rows than
+	// the route serves; each list that answers it says so in its documentation.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its

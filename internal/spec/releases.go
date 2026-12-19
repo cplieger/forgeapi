@@ -180,7 +180,7 @@ func releasesEntries() []Entry {
 	noTotal := Departure{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the route states no total"}
 	githubTagsEntry := entry(methodListTags, GitHub, githubTags,
 		[]Row{anonRead(GitHub, githubTags, "page", "per_page"), anonRead(GitHub, githubRefs), anonRead(GitHub, githubRepoID), githubVersionsAnon},
-		"GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped; "+githubMoved+"; "+githubVersionsNote,
+		"GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped, and its one continuation, which only a zero page budget hands back, records the page bound as a page-numbered list's does; "+githubMoved+"; "+githubVersionsNote,
 		Requests{Min: 0, Max: 3, Paged: true}, append(tagFields(GitHub, "Items[]."), noTotal,
 			Departure{Field: underPrefix, Kind: DiffersInShape, Says: "empty for an annotated tag, whose ref names its tag object rather than a commit (REST git-ref object.type tag), where the list without a prefix names the commit"},
 			Departure{Field: nextPrefix, Kind: DiffersInShape, Says: "empty: the matching-refs route takes no page and answers every matching tag at once, whatever the page bound"}))
