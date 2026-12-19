@@ -149,43 +149,61 @@ func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
 }
 
 // History is the commits git log lists from the commit whose id is from, in
-// its walk order: each step takes the newest committed of the commits the
-// walk has reached, the first reached breaking a tie, and reaches its
-// parents. With at set, it lists only the commits whose entry at at's path
-// differs from every parent's, a root commit's from none, and walks only the
-// first parent whose entry equals a commit's where one does, as git log --
-// path simplifies a history by default; no rename is followed.
+// its walk order: each step takes the newest committed, to the second, of
+// the commits the walk has reached, the first reached breaking a tie, and
+// reaches its parents. With at set, it lists only the commits whose entry at
+// at's path differs from every parent's, a root commit's from none, and
+// walks only the first parent whose entry equals a commit's where one does,
+// as git log -- path simplifies a history by default; no rename is followed.
 func (v Revisions[C]) History(from string, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) []C {
 	var history, reached []C
 	seen := map[string]bool{}
-	reach := func(id string) {
-		if c, ok := v.full(id); ok && !seen[v.ID(&c)] {
-			seen[v.ID(&c)] = true
-			reached = append(reached, c)
+	reach := func(c *C) {
+		if id := v.ID(c); !seen[id] {
+			seen[id] = true
+			reached = append(reached, *c)
 		}
 	}
-	reach(from)
+	if c, ok := v.full(from); ok {
+		reach(&c)
+	}
 	for len(reached) > 0 {
 		next := newest(reached, committed)
 		c := reached[next]
 		reached = slices.Delete(reached, next, next+1)
-		follow, listed := v.step(&c, parents(&c), at)
+		follow, listed := step(&c, v.parentsOf(&c, parents), at)
 		if listed {
 			history = append(history, c)
 		}
-		for _, p := range follow {
-			reach(p)
+		for i := range follow {
+			reach(&follow[i])
 		}
 	}
 	return history
 }
 
-// newest is the index of the newest committed of commits, the first of them
-// breaking a tie.
+// parentsOf is c's parents as the fake holds them. A parent it holds no
+// commit of panics: git refuses a history that misses an object, so no seed
+// can stand for one.
+func (v Revisions[C]) parentsOf(c *C, parents func(*C) []string) []C {
+	ids := parents(c)
+	held := make([]C, len(ids))
+	for i, id := range ids {
+		p, ok := v.full(id)
+		if !ok {
+			panic("seam: commit " + v.ID(c) + " names parent " + id + ", which the fake holds no commit of")
+		}
+		held[i] = p
+	}
+	return held
+}
+
+// newest is the index of the newest committed of commits, to the second, as
+// git dates a commit, the first of them breaking a tie.
 func newest[C any](commits []C, committed func(*C) time.Time) int {
 	next := 0
 	for i := range commits {
-		if committed(&commits[i]).After(committed(&commits[next])) {
+		if committed(&commits[i]).Unix() > committed(&commits[next]).Unix() {
 			next = i
 		}
 	}
@@ -193,19 +211,12 @@ func newest[C any](commits []C, committed func(*C) time.Time) int {
 }
 
 // step is the parents a [Revisions.History] walk reaches from c, and
-// whether it lists c; a parent the history lacks holds no entry.
-func (v Revisions[C]) step(c *C, parents []string, at func(*C) string) (follow []string, listed bool) {
+// whether it lists c.
+func step[C any](c *C, parents []C, at func(*C) string) (follow []C, listed bool) {
 	if at == nil {
 		return parents, true
 	}
-	same := slices.IndexFunc(parents, func(id string) bool {
-		entry := ""
-		if p, ok := v.full(id); ok {
-			entry = at(&p)
-		}
-		return entry == at(c)
-	})
-	if same >= 0 {
+	if same := slices.IndexFunc(parents, func(p C) bool { return at(&p) == at(c) }); same >= 0 {
 		return parents[same : same+1], false
 	}
 	return parents, len(parents) > 0 || at(c) != ""

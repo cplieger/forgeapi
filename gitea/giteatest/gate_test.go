@@ -81,7 +81,7 @@ func TestOnlyTheIssueSearchsMethodPassesTheGate(t *testing.T) {
 			t.Errorf("%v: PATCH /repos/issues/search with no token = %d %s, want the private repository's 404", p, got.Code, got.Body)
 		}
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
-			if got := gateDo(t, f, gateCall{method: method, path: "/repos/issues/search", token: "", body: ""}); got.Code != http.StatusUnauthorized {
+			if got := gateDo(t, f, gateCall{method: method, path: "/repos/issues/search", token: ""}); got.Code != http.StatusUnauthorized {
 				t.Errorf("%v: %s /repos/issues/search with no token = %d %s, want the search's 401", p, method, got.Code, got.Body)
 			}
 		}

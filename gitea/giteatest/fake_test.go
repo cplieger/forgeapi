@@ -64,6 +64,8 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
 	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
+	// The canonical commit's parent, a root holding no file.
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Checks.AddCommit(repo, &giteatest.Commit{
 		SHA: sha, Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature", "example-other"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),

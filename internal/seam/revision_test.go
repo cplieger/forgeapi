@@ -145,11 +145,12 @@ func TestHEADWithNoDefaultBranchNamesNothing(t *testing.T) {
 }
 
 // historyCommit is one commit of a History case: its id, its parents, its
-// committer time in minutes, and its entry at the listed path.
+// committer time in minutes and milliseconds, and its entry at the listed
+// path.
 type historyCommit struct {
-	sha, entry string
-	parents    []string
-	minute     int
+	sha, entry    string
+	parents       []string
+	minute, milli int
 }
 
 // history lists from commits[0] under the path where under is set.
@@ -160,7 +161,7 @@ func history(under bool, commits ...historyCommit) []string {
 		at = func(c *historyCommit) string { return c.entry }
 	}
 	listed := v.History(commits[0].sha, func(c *historyCommit) []string { return c.parents }, func(c *historyCommit) time.Time {
-		return time.Date(2026, 1, 1, 0, c.minute, 0, 0, time.UTC)
+		return time.Date(2026, 1, 1, 0, c.minute, 0, c.milli*int(time.Millisecond), time.UTC)
 	}, at)
 	shas := make([]string, len(listed))
 	for i := range listed {
@@ -221,6 +222,38 @@ func TestHistoryUnderAPathSimplifiesAsGitLogDoes(t *testing.T) {
 			if got := history(true, c.commits...); !slices.Equal(got, c.want) {
 				t.Errorf("History under the path = %v, want %v", got, c.want)
 			}
+		})
+	}
+}
+
+// git dates a commit to the second, so two reached commits committed within
+// one second tie, and the walk takes the first it reached.
+func TestHistoryTakesTheFirstReachedOfCommitsInOneSecond(t *testing.T) {
+	got := history(false,
+		historyCommit{sha: "m", parents: []string{"y", "z"}, minute: 9},
+		historyCommit{sha: "y", parents: []string{"x"}, minute: 4, milli: 100},
+		historyCommit{sha: "z", parents: []string{"x"}, minute: 4, milli: 900},
+		historyCommit{sha: "x", minute: 1},
+	)
+	if want := []string{"m", "y", "z", "x"}; !slices.Equal(got, want) {
+		t.Errorf("a merge's sides committed in one second = %v, want %v", got, want)
+	}
+}
+
+// A merge whose first parent the fake lacks would read that parent's entry
+// as absent and drop the second parent's history, so the walk refuses it.
+func TestHistoryPanicsOnAParentTheFakeHoldsNoCommitOf(t *testing.T) {
+	for name, under := range map[string]bool{"without_a_path": false, "under_a_path": true} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("History over a parent the fake holds no commit of returned, want a panic")
+				}
+			}()
+			history(under,
+				historyCommit{sha: "m", parents: []string{"gone", "y"}, minute: 9},
+				historyCommit{sha: "y", entry: "1", minute: 4},
+			)
 		})
 	}
 }

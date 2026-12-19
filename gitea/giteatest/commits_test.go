@@ -155,21 +155,42 @@ func TestListCommitsRefusesAResumeTheServerNowPagesAtAnotherWidth(t *testing.T) 
 }
 
 // The list page budget counts the pages a walk returns, each slice of a
-// server page one: under WithListPages(2) the second slice is capped.
+// server page one, and never a read of page 1 that confirms a width: under
+// WithListPages(n) the n-th slice is the first capped.
 func TestListCommitsCountsTheListPageBudgetInPagesReturned(t *testing.T) {
-	f, _ := chain(t, forgeapi.ProductGitea, 6)
-	f.Checks.SetCommitsRangeSize(3)
-	c := f.Client(t, "example-token", forgeapi.WithListPages(2))
-	var after forgeapi.Cursor
-	for i, capped := range []bool{false, true, true, false} {
-		page, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(2), forgeapi.WithPath("docs/a.txt"), forgeapi.WithAfter(after))
-		if err != nil {
-			t.Fatalf("page %d = %v", i+1, err)
-		}
-		if got := page.Partial != nil && page.Partial.Reason == forgeapi.PartialPaginationCap; got != capped {
-			t.Errorf("page %d Partial = %+v, want pagination_cap %v", i+1, page.Partial, capped)
-		}
-		after = page.Next
+	for name, c := range map[string]struct {
+		commits, budget int
+		capped          []bool
+		serverPagesRead []string
+	}{
+		"six_commits_budget_2": {commits: 6, budget: 2, capped: []bool{false, true, true, false}, serverPagesRead: []string{"1", "1", "2", "2"}},
+		"six_commits_budget_3": {commits: 6, budget: 3, capped: []bool{false, false, true, false}, serverPagesRead: []string{"1", "1", "2", "2"}},
+		// Server pages 2 and 3 each fit two widths, so every resume into one
+		// reads page 1 again.
+		"seven_commits_budget_4": {
+			commits: 7, budget: 4, capped: []bool{false, false, false, true, false}, serverPagesRead: []string{"1", "1", "2", "1", "2", "1", "3", "1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := chain(t, forgeapi.ProductGitea, c.commits)
+			f.Checks.SetCommitsRangeSize(3)
+			client := f.Client(t, "example-token", forgeapi.WithListPages(c.budget))
+			var after forgeapi.Cursor
+			from := len(f.Requests())
+			for i, capped := range c.capped {
+				page, err := client.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(2), forgeapi.WithPath("docs/a.txt"), forgeapi.WithAfter(after))
+				if err != nil {
+					t.Fatalf("page %d = %v", i+1, err)
+				}
+				if got := page.Partial != nil && page.Partial.Reason == forgeapi.PartialPaginationCap; got != capped {
+					t.Errorf("page %d Partial = %+v, want pagination_cap %v", i+1, page.Partial, capped)
+				}
+				after = page.Next
+			}
+			if got := pagesSent(f, from); !slices.Equal(got, c.serverPagesRead) {
+				t.Errorf("the walk read server pages %v, want %v", got, c.serverPagesRead)
+			}
+		})
 	}
 }
 
@@ -199,24 +220,23 @@ func TestListCommitsReadsPageOneOnceMoreWhereTwoWidthsFit(t *testing.T) {
 	}
 }
 
-// Each release answers a path no commit touched 404 with its own message,
-// FileCommitsCount before Gitea 1.27, and the client reads each as an empty
-// history.
+// Each release answers a path no commit touched 404 with its own body
+// (services/context/api.go at each tag), and the client reads each as an
+// empty history.
 func TestListCommitsOfAPathNoCommitTouchedIsAnEmptyHistory(t *testing.T) {
 	for name, c := range map[string]struct {
-		product          forgeapi.Product
-		version, message string
+		product       forgeapi.Product
+		version, body string
 	}{
-		"gitea_1_26_0":   {forgeapi.ProductGitea, "1.26.0", "FileCommitsCount"},
-		"gitea_1_27_3":   {forgeapi.ProductGitea, "1.27.3", "not found"},
-		"forgejo_17_0_3": {forgeapi.ProductForgejo, "17.0.3+gitea-1.22.0", "FileCommitsCount"},
+		"gitea_1_26_0":   {forgeapi.ProductGitea, "1.26.0", `{"errors":null,"message":"FileCommitsCount","url":"/api/swagger"}`},
+		"gitea_1_27_3":   {forgeapi.ProductGitea, "1.27.3", `{"message":"not found","url":"/api/swagger"}`},
+		"forgejo_17_0_3": {forgeapi.ProductForgejo, "17.0.3+gitea-1.22.0", `{"errors":[],"message":"FileCommitsCount","url":"/api/swagger"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _ := chain(t, c.product, 2)
 			f.SetVersion(c.version)
-			status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?path=docs/none.txt")
-			if status != http.StatusNotFound || !strings.Contains(string(body), `"message":"`+c.message+`"`) {
-				t.Errorf("the list under a path no commit touched = %d %s, want 404 with the message %q", status, body, c.message)
+			if status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?path=docs/none.txt"); status != http.StatusNotFound || string(body) != c.body {
+				t.Errorf("the list under a path no commit touched = %d %s, want 404 %s", status, body, c.body)
 			}
 			page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("docs/none.txt"))
 			if err != nil || len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.Next != "" {

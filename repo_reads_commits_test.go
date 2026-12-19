@@ -72,7 +72,7 @@ func TestGiteaListCommitsRefusesAFirstPageItsCountDoesNotExplain(t *testing.T) {
 		"rows_past_count":  gtCommitRows(gtSpan{total: 1, from: 0, to: 2}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2, path: ""}): reply})
+			h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2}): reply})
 			page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2))
 			if codeOf(err) != CodeAnswerMismatch || len(page.Items) != 0 {
 				t.Errorf("ListCommits = (%+v, %v), want %s", page, err, CodeAnswerMismatch)
@@ -99,16 +99,17 @@ func TestGiteaListCommitsRefusesAResumedPageNoWalkOfItsWidthExplains(t *testing.
 		"page_one_at_another_width": {
 			total: 5, second: gtCommitRows(gtSpan{total: 5, from: 3, to: 5}), verify: gtCommitRows(gtSpan{total: 5, from: 0, to: 2}), code: CodeCursorInvalid,
 		},
-		"not_found": {total: 6, second: giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}, code: CodeRepoOrPRNotVisible},
+		"an_empty_page_stating_another_count": {total: 6, second: gtCommitRows(gtSpan{total: 7, from: 0, to: 0}), code: CodeAnswerMismatch},
+		"not_found":                           {total: 6, second: giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}, code: CodeRepoOrPRNotVisible},
 	} {
 		t.Run(name, func(t *testing.T) {
-			replies := map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 3, path: ""}): gtCommitRows(gtSpan{total: c.total, from: 0, to: 3})}
+			replies := map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 3}): gtCommitRows(gtSpan{total: c.total, from: 0, to: 3})}
 			h := giteaCommitsHarness(t, replies)
 			first, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(3))
 			if err != nil || first.Next == "" {
 				t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation", first, err)
 			}
-			replies[gtCommitsAt(gtList{page: 2, limit: 3, path: ""})], replies[gtCommitsAt(gtList{page: 1, limit: 3, path: ""})] = c.second, c.verify
+			replies[gtCommitsAt(gtList{page: 2, limit: 3})], replies[gtCommitsAt(gtList{page: 1, limit: 3})] = c.second, c.verify
 			page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(3), WithAfter(first.Next))
 			if codeOf(err) != c.code || len(page.Items) != 0 {
 				t.Errorf("the resume = (%v, %v), want %s and no row", page.Items, err, c.code)
@@ -127,21 +128,26 @@ func TestGiteaListCommitsReadsAFirstPage404UnderAPathAsAnEmptyHistory(t *testing
 		"gitea_1_27_3":   `{"message":"not found","url":"https://forge.example/api/swagger"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2, path: "docs/none"}): {status: http.StatusNotFound, body: body}})
+			list := gtCommitsAt(gtList{page: 1, limit: 2, path: "docs/none"})
+			h := giteaCommitsHarness(t, map[string]giteaReply{list: {status: http.StatusNotFound, body: body}})
 			page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs/none"))
 			if err != nil || len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.Next != "" {
 				t.Errorf("ListCommits = (%+v, %v), want an empty history, Total 0", page, err)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, list}) {
+				t.Errorf("ListCommits sent %v, want the resolve and one list read", sent)
 			}
 		})
 	}
 }
 
-// Every other 404 is the read's own answer: without a path, on a resume into
-// server page 1, and where the 404's body was cut short.
+// Every other 404 is the read's own answer: without a path, on a resume, its
+// read of page 1 that confirms a width included, and where the call lost the
+// 404's body, cut short or read as the context ended.
 func TestGiteaListCommitsReadsNoOther404AsAnEmptyHistory(t *testing.T) {
 	notFound := giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}
 	t.Run("without_a_path", func(t *testing.T) {
-		h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2, path: ""}): notFound})
+		h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2}): notFound})
 		if _, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2)); codeOf(err) != CodeRepoOrPRNotVisible {
 			t.Errorf("ListCommits without a path answered 404 = %v, want the repository's not-found refusal", err)
 		}
@@ -159,6 +165,31 @@ func TestGiteaListCommitsReadsNoOther404AsAnEmptyHistory(t *testing.T) {
 			t.Errorf("the resume answered 404 = %v, want the repository's not-found refusal", err)
 		}
 	})
+	t.Run("the_read_of_page_1_that_confirms_a_width", func(t *testing.T) {
+		pageOne := gtCommitsAt(gtList{page: 1, limit: 3, path: "docs"})
+		replies := map[string]giteaReply{pageOne: gtCommitRows(gtSpan{total: 5, from: 0, to: 3})}
+		h := giteaCommitsHarness(t, replies)
+		first, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(3), WithPath("docs"))
+		if err != nil || first.Next == "" {
+			t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation into server page 2", first, err)
+		}
+		replies[gtCommitsAt(gtList{page: 2, limit: 3, path: "docs"})], replies[pageOne] = gtCommitRows(gtSpan{total: 5, from: 3, to: 5}), notFound
+		_, err = h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(3), WithPath("docs"), WithAfter(first.Next))
+		if codeOf(err) != CodeRepoOrPRNotVisible {
+			t.Errorf("the resume whose read of page 1 answered 404 = %v, want the repository's not-found refusal", err)
+		}
+	})
+	t.Run("a_context_ended_while_it_is_read", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		list := gtCommitsAt(gtList{page: 1, limit: 2, path: "docs"})
+		in := giteaCommitsHarness(t, map[string]giteaReply{list: notFound}).instance
+		h := giteaNewHarnessOver(t, in, time.Now, WithWireTransport(cancelOnRead{base: in.server.Client().Transport, cancel: cancel, target: list}))
+		page, err := h.driver.listCommits(ctx, giteaTestRef(), "main", WithPageBound(2), WithPath("docs"))
+		if !errors.Is(err, context.Canceled) || page.Total != nil {
+			t.Errorf("ListCommits whose context ended as its 404 was read = (%+v, %v), want %v", page, err, context.Canceled)
+		}
+	})
 	t.Run("a_body_cut_short", func(t *testing.T) {
 		cut := giteaReply{status: http.StatusNotFound, header: http.Header{"Content-Length": {"1000"}}, body: `{"message":"not found"}`}
 		h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 2, path: "docs"}): cut}, WithRetries(0))
@@ -167,6 +198,23 @@ func TestGiteaListCommitsReadsNoOther404AsAnEmptyHistory(t *testing.T) {
 			t.Errorf("ListCommits whose 404 body was cut = (%+v, %v), want the lost answer refused", page, err)
 		}
 	})
+}
+
+// A resume into the rest of server page 1 answered with no row holds none of
+// the rows the walk left there, which no page width explains.
+func TestGiteaListCommitsRefusesAnEmptyResumeIntoServerPage1(t *testing.T) {
+	list := gtCommitsAt(gtList{page: 1, limit: 2, path: "docs"})
+	replies := map[string]giteaReply{list: gtCommitRows(gtSpan{total: 6, from: 0, to: 3})}
+	h := giteaCommitsHarness(t, replies)
+	first, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs"))
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation into the rest of server page 1", first, err)
+	}
+	replies[list] = gtCommitRows(gtSpan{total: 6, from: 0, to: 0})
+	page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs"), WithAfter(first.Next))
+	if codeOf(err) != CodeAnswerMismatch || len(page.Items) != 0 {
+		t.Errorf("the resume answered no row = (%v, %v), want %s", page.Items, err, CodeAnswerMismatch)
+	}
 }
 
 // Gitea's Link and X-PageCount count pages of the limit it may not page at,
@@ -230,7 +278,7 @@ func TestGiteaListCommitsServesAPagesRestUnderTheLargestBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 50, path: ""}): gtCommitRows(gtSpan{total: 3, from: 0, to: 3})})
+	h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 50}): gtCommitRows(gtSpan{total: 3, from: 0, to: 3})})
 	pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: giteaTestRef().Encode(), Ref: "main"}, &set)
 	after := Cursor(pages.MintPinned(giteaCommitsPrefix, transport.Pin(filesCommit), 1, 1, 3, 50, 3))
 	page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(math.MaxInt), WithAfter(after))

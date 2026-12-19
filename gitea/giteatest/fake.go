@@ -531,10 +531,14 @@ func sendAt(w http.ResponseWriter, status int, v any) {
 
 func send(w http.ResponseWriter, v any) { sendAt(w, http.StatusOK, v) }
 
-// apiError is both products' error body, a message and the API document's
+// errorBody is both products' error body, a message and the API document's
 // address (gitea-src services/context/api.go:69-74, :149-166).
+func errorBody(message string) map[string]any {
+	return map[string]any{keyMessage: message, keyURL: "/api/swagger"}
+}
+
 func apiError(w http.ResponseWriter, status int, message string) {
-	sendAt(w, status, map[string]any{keyMessage: message, keyURL: "/api/swagger"})
+	sendAt(w, status, errorBody(message))
 }
 
 // notFound is the products' 404 (gitea-src services/context/api.go:141-147).

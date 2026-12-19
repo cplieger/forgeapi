@@ -60,6 +60,8 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
+	// The canonical commit's parent, a root holding no file.
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Commits.Add("example/example", &githubtest.Commit{
 		SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
@@ -411,7 +413,7 @@ func TestAScopedInstallationReadsOnlyTheRepositoriesItReaches(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body)
 	}
-	status, minted := get(request{path: "/app/installations/42/access_tokens", auth: ""})
+	status, minted := get(request{path: "/app/installations/42/access_tokens"})
 	var token struct {
 		Token string `json:"token"`
 	}
@@ -630,17 +632,17 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 	if _, ok := got["inner"]; ok {
 		t.Error("a ref took its tag object's name inner")
 	}
-	if status, answer := call(request{method: http.MethodGet, path: at + "/git/matching-refs/tags/v8", body: ""}); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
+	if status, answer := call(request{method: http.MethodGet, path: at + "/git/matching-refs/tags/v8"}); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
 		t.Errorf("the matching refs under v8 = %d %s, want both refs naming the tag object %s", status, answer, object.SHA)
 	}
-	if status, answer := call(request{method: http.MethodDelete, path: at + "/git/refs/tags/v8.0.0", body: ""}); status != http.StatusNoContent {
+	if status, answer := call(request{method: http.MethodDelete, path: at + "/git/refs/tags/v8.0.0"}); status != http.StatusNoContent {
 		t.Fatalf("deleting the ref v8.0.0 = %d %s, want 204", status, answer)
 	}
 	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/v8.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusCreated || !strings.Contains(answer, `"sha":"`+object.SHA+`"`) {
 		t.Errorf("the deleted ref v8.0.0 written again at its tag object = %d %s, want 201 naming %s", status, answer, object.SHA)
 	}
 	f.Releases.AddTag("example/other", got["v8.0.0"])
-	status, answer := call(request{method: http.MethodGet, path: "/repos/example/other/git/matching-refs/tags/v8", body: ""})
+	status, answer := call(request{method: http.MethodGet, path: "/repos/example/other/git/matching-refs/tags/v8"})
 	var copied []struct {
 		Ref    string `json:"ref"`
 		Object struct {

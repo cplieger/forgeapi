@@ -64,6 +64,8 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
 	})
+	// The canonical commit's parent, a root holding no file.
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{
 		SHA: sha, Title: "Example commit.", Message: "Example commit.\n\nThe example body.", Author: "Example User", Branches: []string{"main", "example-feature"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),

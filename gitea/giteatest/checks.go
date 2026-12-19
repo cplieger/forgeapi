@@ -272,15 +272,11 @@ func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 }
 
 // listCommits answers the commit list as each product pages it: the history
-// of the commit sha names, the default branch where none, newest first,
-// under path where one is named ([seam.Revisions.History]). A page holds
-// limit rows, capped at max_response_items and the range size
-// ([Checks.SetCommitsRangeSize]), but on Gitea under a path, which ignores
-// limit, range size rows. X-Total-Count is the history's count; Link,
-// X-PerPage, X-PageCount and X-HasMore count pages of the capped limit, as
-// both products compute them. An empty repository answers 409, a sha naming
-// no commit 404, and so does a path no commit touched, with the message
-// FileCommitsCount before Gitea 1.27 ([giteaBareNoHistory]).
+// of the commit sha names, the default branch where none, under path where
+// one is named ([seam.Revisions.History]), in pages of the capped limit, or
+// on Gitea under a path of the range size; Link, X-PerPage, X-PageCount and
+// X-HasMore count pages of the limit. An empty repository answers 409, a sha
+// naming no commit 404, and a path no commit touched [Checks.noHistory].
 func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
 	q := r.URL.Query()
 	owner, name, _ := strings.Cut(repo, "/")
@@ -307,11 +303,8 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 	case !ok:
 		notFound(w)
 		return
-	case path != "" && len(history) == 0 && !s.f.serves(giteaBareNoHistory, never):
-		apiError(w, http.StatusNotFound, "FileCommitsCount")
-		return
 	case path != "" && len(history) == 0:
-		notFound(w)
+		s.noHistory(w)
 		return
 	}
 	page, limit := commitPaging(q, rangeSize)
@@ -337,6 +330,23 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 		rows = append(rows, s.commitRecord(repo, &history[start+i]))
 	}
 	send(w, rows)
+}
+
+// noHistory is each release's 404 for a path no commit touched: the bare
+// not found from Gitea 1.27 ([giteaBareNoHistory]); before it the message
+// FileCommitsCount, its errors null on Gitea and [] on Forgejo
+// (services/context/api.go APIErrorNotFound at v1.26.0, NotFound at v17.0.3).
+func (s *Checks) noHistory(w http.ResponseWriter) {
+	if s.f.serves(giteaBareNoHistory, never) {
+		notFound(w)
+		return
+	}
+	body := errorBody("FileCommitsCount")
+	body["errors"] = []string(nil)
+	if s.f.forgejo() {
+		body["errors"] = []string{}
+	}
+	sendAt(w, http.StatusNotFound, body)
 }
 
 func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {

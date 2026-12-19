@@ -187,10 +187,12 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
 }
 
 // list answers the commit list: the history of the commit sha names, a
-// revision or the default branch where none, newest first, under path where
-// one is named ([seam.Revisions.History]), in pages with a next link; 404
-// for a revision naming no commit and 409 for a repository holding none
-// (https://docs.github.com/en/rest/commits/commits#list-commits).
+// revision or the default branch where none, under path where one is named,
+// in pages with a next link; 404 for a revision naming no commit and 409 for
+// a repository holding none
+// (https://docs.github.com/en/rest/commits/commits#list-commits). The history
+// is git log's default walk ([seam.Revisions.History]); GitHub's walk of a
+// merge is unverified.
 func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	q := r.URL.Query()
 	ref := q.Get(keySHA)

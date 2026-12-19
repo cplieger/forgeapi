@@ -292,10 +292,11 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 }
 
 // listCommits answers the commit list: the history of the commit ref_name
-// names, the default branch where none, newest first, under path where one
-// is named ([seam.Revisions.History]), in offset pages without x-total and
-// x-total-pages, which the route withholds; 404 "Commit Not Found" for a
-// revision naming no commit (gitlab-src lib/api/commits.rb:31-110).
+// names, the default branch where none, under path where one is named, in
+// offset pages without x-total and x-total-pages, which the route withholds;
+// 404 "Commit Not Found" for a revision naming no commit (gitlab-src
+// lib/api/commits.rb:31-110). The history is git log's default walk
+// ([seam.Revisions.History]); Gitaly's walk of a merge is unverified.
 func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
 	tags := s.f.Releases.tagCommits(p.id)

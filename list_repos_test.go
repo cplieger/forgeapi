@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -424,6 +426,23 @@ func TestAContinuationNamesTheVisibilityItWasMintedUnder(t *testing.T) {
 	}
 	if _, err := c.ListRepos(t.Context(), WithPageBound(1), WithAfter(first.Next), WithVisibility(VisibilityPrivate)); err != nil {
 		t.Errorf("ListRepos under the minting visibility = %v, want the next page", err)
+	}
+}
+
+// An owner-repository continuation is the caller's to hand back, so one
+// naming a page whose first row an int cannot hold ends the walk.
+func TestAGiteaOwnerPageFarPastTheStatedCountEndsTheWalk(t *testing.T) {
+	f := newRepoListForge(map[string]repoListAnswer{repoListGiteaOwner: {header: http.Header{"X-Total-Count": {"4"}}, body: repoRows(giteaListRow(3, false))}})
+	c := repoListClient(t, "gitea", f, "28.0.0")
+	first, err := c.ListRepos(t.Context(), WithPageBound(2), WithOwner("example"))
+	if err != nil || !strings.HasPrefix(string(first.Next), giteaCursorPrefix+"2.2.") {
+		t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation to page 2 at a limit of 2", first, err)
+	}
+	far := math.MaxInt/2 + 1
+	after := Cursor(giteaCursorPrefix + strconv.Itoa(far) + strings.TrimPrefix(string(first.Next), giteaCursorPrefix+"2"))
+	page, err := c.ListRepos(t.Context(), WithPageBound(2), WithOwner("example"), WithAfter(after))
+	if err != nil || page.Next != "" {
+		t.Errorf("ListRepos at page %d of 4 rows = (Next %q, %v), want the walk ended", far, page.Next, err)
 	}
 }
 
