@@ -174,6 +174,22 @@ func (t Tree) Blob(id string) ([]byte, bool) {
 	return bytes.Clone(b), ok
 }
 
+// At is the mode and id of the entry at path, as git compares one path
+// across two commits; "" where t holds none, and for the root.
+func (t Tree) At(path string) string {
+	if id, ok := t.dirs[path]; ok && path != "" {
+		return "040000 " + id
+	}
+	f, ok := t.files[path]
+	switch {
+	case !ok:
+		return ""
+	case f.Mode == "160000":
+		return f.Mode + " " + GitID(string(f.Content))
+	}
+	return f.Mode + " " + objectID("blob", f.Content)
+}
+
 // File is the file at path with its mode, false where path names no file;
 // a submodule is a file here, its content its pinned id.
 func (t Tree) File(path string) (File, bool) {

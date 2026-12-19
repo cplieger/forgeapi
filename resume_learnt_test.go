@@ -30,6 +30,7 @@ func TestALearntContinuationCheckRefusesOnlyUnderAPageBudget(t *testing.T) {
 		"gitea_listdir_another_tree_page_size_on_a_warm_client":                  giteaDirAnotherTreeSize(true),
 		"gitea_list_another_limit_on_a_warm_client":                              giteaListAnotherLimit,
 		"gitea_listruns_another_limit_on_a_warm_client":                          giteaRunsAnotherLimit,
+		"gitea_listcommits_another_limit_on_a_warm_client":                       giteaCommitsAnotherLimit,
 		"gitlab_owner_now_of_another_kind":                                       gitlabMyIssuesOwner{now: gitlabAliceGroup, code: CodeCursorInvalid, says: "another kind of owner"}.learnt,
 		"gitlab_owner_now_without_its_namespace":                                 gitlabMyIssuesOwner{now: gitlabOwnerNeither, code: CodeOwnerUnresolved, says: "no namespace the route reads"}.learnt,
 		"gitlab_listrepos_numeric_owner_minted_on_the_user_route_now_a_group":    gitlabNumericOwner{now: gitlabNumericGroup}.learnt,
@@ -175,6 +176,27 @@ func giteaRunsAnotherLimit(t *testing.T) learnt {
 		after: first.Next, sent: h.instance.arrived, code: CodeCursorInvalid, says: "records pages sent at a limit of",
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(pages)).client.ListRuns(t.Context(), giteaTestRef(), WithPageBound(2), WithAfter(first.Next))
+			return page.Next, page.Partial, err
+		},
+	}
+}
+
+// giteaCommitsAnotherLimit mints a commit walk sent at a limit of 1 and
+// resumes it on a client holding a maximum giving 2, which fixes its limit
+// past the zero-budget return.
+func giteaCommitsAnotherLimit(t *testing.T) learnt {
+	h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(1, 1, ""): gtCommitRows(3, 0, 1)})
+	h.driver.maxItems = 1
+	first, err := h.client.ListCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2))
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: ListCommits = Next %q, %v, want a continuation", first.Next, err)
+	}
+	return learnt{
+		after: first.Next, sent: h.instance.arrived, code: CodeCursorInvalid, says: "records pages sent at a limit of",
+		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
+			resumer := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(pages))
+			resumer.driver.maxItems = 50
+			page, err := resumer.client.ListCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithAfter(first.Next))
 			return page.Next, page.Partial, err
 		},
 	}

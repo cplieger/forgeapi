@@ -285,6 +285,9 @@ func fullCommitID(id string) bool {
 	return true
 }
 
+// keySHA is the query and body key every family names a commit id by.
+const keySHA = "sha"
+
 // The ids of the objects a read walks, as a forge answered them or a
 // continuation recorded them, against a ref a caller names.
 type (
@@ -386,5 +389,41 @@ func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts .
 //	Total         cannot supply  nil: the keyset tree listing states no count
 func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error) {
 	v, err := c.d.listDir(ctx, repo, at, opts...)
+	return v, errOf(err)
+}
+
+// ListCommits lists one page of the history of the commit ref resolves to,
+// newest first in the forge's history order, which follows parents, so a
+// commit can carry a later CommittedAt than one listed before it: every
+// commit the ref reaches, or under [WithPath] those that touched that path.
+// Its continuation pins the resolved commit, so later pages read that
+// history with no resolve and a push between pages moves nothing; one bound
+// to another call, another ref or another path included, is refused as
+// [WithAfter] states. It takes [WithPageBound], [WithAfter] and [WithPath].
+// A ref outside [ValidateRef]'s form is refused [CodeRefInvalid] and
+// [WithSince] [CodeListSinceInvalid], both before any request.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type resolves the ref to its commit id on a first page, as ResolveRef's first read does; then GET /repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, page, and per_page the page bound up to 100, the next page while the next link names one; a row naming no full commit id, for the commit or a parent, refused answer_mismatch; a page at or past the list page budget that names a next page marked pagination_cap; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none; each count is of fresh answers, since an authorized read GitHub answers not modified bills none; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home, which the stale refusal carries, 2 more; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 more, 0 to 5 requests
+//	GitLab   GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, the next page while x-next-page names one; a row naming no full commit id, for the commit or a parent, refused answer_mismatch; a page at or past the list page budget that names a next page marked pagination_cap; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, which the stale refusal carries, 2 more, 0 to 4 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false resolves the ref to its commit on a first page; then GET /api/v1/repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, stat, verification and files false, page, and limit the smaller of the page bound and the instance's max_response_items, read from GET /api/v1/settings/api where the client holds none, 1 more; Gitea ignores the limit under a path and pages at its COMMITS_RANGE_SIZE, so the walk trusts each answer's row count and X-Total-Count alone, never its Link or X-PageCount, takes the first page's rows as the server's page width, and serves each server page in slices of the page bound, each stating the history's count as Total; a 404 with the message FileCommitsCount on a first page under WithPath is an empty history, and elsewhere refused answer_mismatch; an answer without its count, a first page holding no row or more than its count, or a later page stating another count or holding rows no page width explains, refused answer_mismatch; a later page that only another width explains refused cursor_invalid; where the walk's width and another both explain it, page 1 is read once more, billed and not counted against the list page budget, and a width other than the walk's refused cursor_invalid; a continuation recording another limit refused cursor_invalid; a row naming no full commit id, for the commit or a parent, refused answer_mismatch; a page at or past the list page budget that names a next page marked pagination_cap; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none, each further slice of a server page a full read again, since the family sends no validators; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 2 more; a read the new path refuses after the hop refused repo_ref_stale naming no new home, 1 more, 0 to 5 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false resolves the ref to its commit on a first page; then GET /api/v1/repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, stat, verification and files false, page, and limit the smaller of the page bound and the instance's max_response_items, read from GET /api/v1/settings/api where the client holds none, 1 more; Gitea ignores the limit under a path and pages at its COMMITS_RANGE_SIZE, so the walk trusts each answer's row count and X-Total-Count alone, never its Link or X-PageCount, takes the first page's rows as the server's page width, and serves each server page in slices of the page bound, each stating the history's count as Total; a 404 with the message FileCommitsCount on a first page under WithPath is an empty history, and elsewhere refused answer_mismatch; an answer without its count, a first page holding no row or more than its count, or a later page stating another count or holding rows no page width explains, refused answer_mismatch; a later page that only another width explains refused cursor_invalid; where the walk's width and another both explain it, page 1 is read once more, billed and not counted against the list page budget, and a width other than the walk's refused cursor_invalid; a continuation recording another limit refused cursor_invalid; a row naming no full commit id, for the commit or a parent, refused answer_mismatch; a page at or past the list page budget that names a next page marked pagination_cap; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none, each further slice of a server page a full read again, since the family sends no validators; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 2 more; a read the new path refuses after the hop refused repo_ref_stale naming no new home, 1 more, 0 to 5 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListCommits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].Author       differs in shape  empty, and AuthoredAt zero, where the list answers a null git author, which its schema allows
+//	Items[].CommittedAt  differs in shape  zero where the list answers a null git committer, which its schema allows
+//	Total                cannot supply     nil: the commit list states no count
+//
+// GitLab departs from the normalized contract:
+//
+//	Total  cannot supply  nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)
+func (c *Client) ListCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error) {
+	v, err := c.d.listCommits(ctx, repo, ref, opts...)
 	return v, errOf(err)
 }

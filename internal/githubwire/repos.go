@@ -18,6 +18,20 @@ type (
 		Parents   []GitObjectRef `json:"parents"`
 	}
 
+	// ListedCommit is one row of the commit list
+	// (https://docs.github.com/en/rest/commits/commits#list-commits), whose
+	// schema allows a null git author and committer.
+	ListedCommit struct {
+		SHA    string `json:"sha"`
+		WebURL string `json:"html_url"`
+		Commit struct {
+			Author    *GitSignature `json:"author"`
+			Committer *GitSignature `json:"committer"`
+			Message   string        `json:"message"`
+		} `json:"commit"`
+		Parents []GitObjectRef `json:"parents"`
+	}
+
 	// GitSignature is a git commit's author or committer.
 	GitSignature struct {
 		Date time.Time `json:"date"`

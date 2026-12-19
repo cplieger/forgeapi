@@ -1,6 +1,7 @@
 package gitlabtest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -162,6 +163,7 @@ func (s *Pipelines) routes(m *seam.Mux) {
 	m.HandleFunc("GET "+one, s.f.inProject(s.withPipeline(s.read)))
 	m.HandleFunc("POST "+one+"/cancel", s.f.writing(s.f.inProject(s.withPipeline(s.cancel))))
 	m.HandleFunc("POST "+one+"/retry", s.f.writing(s.f.inProject(s.withPipeline(s.retry))))
+	m.HandleFunc("GET /projects/{id}/repository/commits", s.f.inProject(s.listCommits))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}", s.f.inProject(s.readCommit))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}/statuses", s.f.inProject(s.listStatuses))
 	m.HandleFunc("POST /projects/{id}/statuses/{sha}", s.f.writing(s.f.inProject(s.setStatus)))
@@ -287,6 +289,40 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 		return
 	}
 	send(w, s.f.commitRecord(p, &c))
+}
+
+// listCommits answers the commit list: the history of the commit ref_name
+// names, the default branch where none, newest first, under path where one
+// is named ([seam.Revisions.History]), in offset pages without x-total and
+// x-total-pages, which the route withholds; 404 "Commit Not Found" for a
+// revision naming no commit (gitlab-src lib/api/commits.rb:31-110).
+func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
+	q := r.URL.Query()
+	tags := s.f.Releases.tagCommits(p.id)
+	s.mu.Lock()
+	revs := s.revisions(p, tags)
+	from, ok := revs.Revision(cmp.Or(q.Get("ref_name"), p.head))
+	var history []Commit
+	if ok {
+		var at func(*Commit) string
+		if path := q.Get("path"); path != "" {
+			at = func(c *Commit) string { return c.tree.At(path) }
+		}
+		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+	}
+	s.mu.Unlock()
+	if !ok {
+		notFound(w, "Commit")
+		return
+	}
+	served := paged(w, r, history)
+	w.Header().Del("X-Total")
+	w.Header().Del("X-Total-Pages")
+	rows := make([]map[string]any, len(served))
+	for i := range served {
+		rows[i] = s.f.commitRecord(p, &served[i])
+	}
+	send(w, rows)
 }
 
 func (f *Fake) commitRecord(p project, c *Commit) map[string]any {

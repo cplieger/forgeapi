@@ -70,6 +70,7 @@ type driver interface {
 	resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error)
 	readFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error)
 	listDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error)
+	listCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error)
 	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
 	createPR(ctx context.Context, repo RepoRef, req *NewPullRequest) (PullRequest, error)
 	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)

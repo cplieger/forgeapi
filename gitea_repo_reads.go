@@ -14,6 +14,9 @@ import (
 
 const giteaTreePrefix = "t"
 
+// giteaCommitsPrefix opens a ListCommits continuation ([giteaCommitWalk]).
+const giteaCommitsPrefix = "c"
+
 // The query keys the tree and raw routes take where the family's lists
 // take limit.
 const (
@@ -198,18 +201,22 @@ func (c *giteaClient) commitAt(ctx context.Context, op string, addr *giteaAddres
 	if refused := c.unmoved(ctx, op, addr, err); refused != nil {
 		return Commit{}, refused
 	}
-	parents := make([]string, 0, len(record.Parents))
-	for _, p := range record.Parents {
-		parents = append(parents, p.SHA)
-	}
-	commit := Commit{
-		SHA: record.SHA, Message: record.Commit.Message, Author: record.Commit.Author.Name,
-		AuthoredAt: record.Commit.Author.Date, CommittedAt: record.Commit.Committer.Date, WebURL: record.WebURL, Parents: parents,
-	}
+	commit := giteaCommitOf(&record)
 	if !fullCommit(&commit, ref) {
 		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
 	}
 	return commit, nil
+}
+
+func giteaCommitOf(record *giteawire.Commit) Commit {
+	parents := make([]string, 0, len(record.Parents))
+	for _, p := range record.Parents {
+		parents = append(parents, p.SHA)
+	}
+	return Commit{
+		SHA: record.SHA, Message: record.Commit.Message, Author: record.Commit.Author.Name,
+		AuthoredAt: record.Commit.Author.Date, CommittedAt: record.Commit.Committer.Date, WebURL: record.WebURL, Parents: parents,
+	}
 }
 
 func (c *giteaClient) unmoved(ctx context.Context, op string, addr *giteaAddress, err error) error {

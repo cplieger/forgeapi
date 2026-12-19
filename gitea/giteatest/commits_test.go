@@ -1,0 +1,262 @@
+package giteatest_test
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
+)
+
+const commitsRoute = "GET /repos/example/example/commits"
+
+// chain seeds repo on p with n commits on main, the first oldest, each a
+// minute after the last and each changing docs/a.txt, the instance's range
+// size set to rangeSize, and answers the ids newest first.
+func chain(t *testing.T, p forgeapi.Product, n, rangeSize int) (*giteatest.Fake, []string) {
+	t.Helper()
+	f := giteatest.New(t, p)
+	f.SetUser(&user)
+	f.AddRepo(&example)
+	f.Checks.SetCommitsRangeSize(rangeSize)
+	ids := make([]string, n)
+	for i := range n {
+		ids[n-1-i] = fmt.Sprintf("%040x", 0xc0+i)
+		c := &giteatest.Commit{
+			SHA: fmt.Sprintf("%040x", 0xc0+i), Message: "change " + fmt.Sprint(i), Author: "Example User", Branches: []string{"main"},
+			AuthoredAt: day.Add(time.Duration(i) * time.Minute), CommittedAt: day.Add(time.Duration(i) * time.Minute),
+			Files: map[string]giteatest.File{"docs/a.txt": {Content: []byte(fmt.Sprint(i))}},
+		}
+		if i > 0 {
+			c.Parents = []string{fmt.Sprintf("%040x", 0xc0+i-1)}
+		}
+		f.Checks.AddCommit(repo, c)
+	}
+	return f, ids
+}
+
+func isCode(err error, code string) bool {
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	return ok && fe.Code == code
+}
+
+func shas(items []forgeapi.Commit) []string {
+	out := make([]string, len(items))
+	for i := range items {
+		out[i] = items[i].SHA
+	}
+	return out
+}
+
+// pagesSent is the page each commit list request since from asked for.
+func pagesSent(f *giteatest.Fake, from int) []string {
+	var out []string
+	for _, r := range f.Requests()[from:] {
+		if r.Route == commitsRoute {
+			q, _ := url.ParseQuery(r.Query)
+			out = append(out, q.Get("page"))
+		}
+	}
+	return out
+}
+
+func TestListCommitsServesTheHistoryInSlicesOfThePageBound(t *testing.T) {
+	// serverPagesRead names each page a call read: where a resumed page's rows
+	// fit the walk's width and another, page 1 follows it.
+	type c struct {
+		product         forgeapi.Product
+		commits, size   int
+		bound           int
+		path            bool
+		want            [][]int
+		serverPagesRead []string
+	}
+	for name, tc := range map[string]c{
+		// Gitea ignores the limit under a path and pages at its range size.
+		"gitea_path_two_full_server_pages": {product: forgeapi.ProductGitea, commits: 6, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}, {5}}, serverPagesRead: []string{"1", "1", "2", "2"}},
+		"gitea_path_short_last_page":       {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}}, serverPagesRead: []string{"1", "1", "2", "1"}},
+		"gitea_path_one_full_server_page":  {product: forgeapi.ProductGitea, commits: 3, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}}, serverPagesRead: []string{"1", "1"}},
+		"gitea_without_a_path":             {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
+		"forgejo_path_limit_held":          {product: forgeapi.ProductForgejo, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
+		// A range below the bound gives short pages, each with a next one.
+		"forgejo_range_below_the_bound": {product: forgeapi.ProductForgejo, commits: 5, size: 2, bound: 3, path: true, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, ids := chain(t, tc.product, tc.commits, tc.size)
+			c := f.Client(t, "example-token")
+			opts := []forgeapi.ListOption{forgeapi.WithPageBound(tc.bound)}
+			if tc.path {
+				opts = append(opts, forgeapi.WithPath("docs/a.txt"))
+			}
+			var after forgeapi.Cursor
+			from := len(f.Requests())
+			for i, want := range tc.want {
+				page, err := c.ListCommits(t.Context(), exampleRef, "main", append(slices.Clip(opts), forgeapi.WithAfter(after))...)
+				wantIDs := make([]string, len(want))
+				for j, k := range want {
+					wantIDs[j] = ids[k]
+				}
+				if err != nil || !slices.Equal(shas(page.Items), wantIDs) || page.Total == nil || *page.Total != tc.commits {
+					t.Fatalf("page %d = (%v, Total %v, %v), want %v of %d", i+1, shas(page.Items), page.Total, err, wantIDs, tc.commits)
+				}
+				if last := i == len(tc.want)-1; last != (page.Next == "") {
+					t.Fatalf("page %d Next = %q, want one on every page but the last", i+1, page.Next)
+				}
+				after = page.Next
+			}
+			if got := pagesSent(f, from); !slices.Equal(got, tc.serverPagesRead) {
+				t.Errorf("the walk read server pages %v, want %v", got, tc.serverPagesRead)
+			}
+		})
+	}
+}
+
+func TestListCommitsRefusesAResumeTheServerNowPagesAtAnotherWidth(t *testing.T) {
+	f, _ := chain(t, forgeapi.ProductGitea, 5, 3)
+	c := f.Client(t, "example-token")
+	opts := []forgeapi.ListOption{forgeapi.WithPageBound(2), forgeapi.WithPath("docs/a.txt")}
+	first, err := c.ListCommits(t.Context(), exampleRef, "main", opts...)
+	if err != nil {
+		t.Fatalf("Setup: page 1 = %v", err)
+	}
+	second, err := c.ListCommits(t.Context(), exampleRef, "main", append(opts, forgeapi.WithAfter(first.Next))...)
+	if err != nil || second.Next == "" {
+		t.Fatalf("Setup: page 2 = (%+v, %v), want a continuation into server page 2", second, err)
+	}
+	f.Checks.SetCommitsRangeSize(2)
+	from := len(f.Requests())
+	page, err := c.ListCommits(t.Context(), exampleRef, "main", append(opts, forgeapi.WithAfter(second.Next))...)
+	if !isCode(err, forgeapi.CodeCursorInvalid) || len(page.Items) != 0 {
+		t.Errorf("a resume after the range size moved from 3 to 2 = (%v, %v), want %s and no row", shas(page.Items), err, forgeapi.CodeCursorInvalid)
+	}
+	if got := pagesSent(f, from); !slices.Equal(got, []string{"2", "1"}) {
+		t.Errorf("the refused resume read server pages %v, want 2, then 1 to tell the widths apart", got)
+	}
+}
+
+// Page 2 of a 5-commit history holding 2 rows is a full page of width 2 or the
+// short last page of width 3; page 1 decides, read once more beside the serving
+// read even where the list page budget is 1.
+func TestListCommitsReadsPageOneOnceMoreWhereTwoWidthsFit(t *testing.T) {
+	f, ids := chain(t, forgeapi.ProductGitea, 5, 3)
+	opts := []forgeapi.ListOption{forgeapi.WithPageBound(2), forgeapi.WithPath("docs/a.txt")}
+	c := f.Client(t, "example-token")
+	first, err := c.ListCommits(t.Context(), exampleRef, "main", opts...)
+	if err != nil {
+		t.Fatalf("Setup: page 1 = %v", err)
+	}
+	second, err := c.ListCommits(t.Context(), exampleRef, "main", append(opts, forgeapi.WithAfter(first.Next))...)
+	if err != nil {
+		t.Fatalf("Setup: page 2 = %v", err)
+	}
+	from := len(f.Requests())
+	page, err := f.Client(t, "example-token", forgeapi.WithListPages(1)).ListCommits(t.Context(), exampleRef, "main", append(opts, forgeapi.WithAfter(second.Next))...)
+	if err != nil || !slices.Equal(shas(page.Items), ids[3:]) || page.Next != "" {
+		t.Errorf("the resume into server page 2 under WithListPages(1) = (%v, Next %q, %v), want %v and no continuation", shas(page.Items), page.Next, err, ids[3:])
+	}
+	if got := pagesSent(f, from); !slices.Equal(got, []string{"2", "1"}) {
+		t.Errorf("the resume read server pages %v, want 2, then 1 to confirm the width", got)
+	}
+}
+
+func TestListCommitsOfAPathNoCommitTouchedIsAnEmptyHistory(t *testing.T) {
+	for dir, p := range products {
+		t.Run(dir, func(t *testing.T) {
+			f, _ := chain(t, p, 2, 50)
+			page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("docs/none.txt"))
+			if err != nil || len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.Next != "" {
+				t.Errorf("ListCommits under a path no commit touched = (%+v, %v), want no row, Total 0 and no continuation", page, err)
+			}
+		})
+	}
+}
+
+func TestListCommitsResumesInsideThePinnedHistory(t *testing.T) {
+	f, ids := chain(t, forgeapi.ProductForgejo, 3, 50)
+	c := f.Client(t, "example-token")
+	first, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(2))
+	if err != nil {
+		t.Fatalf("Setup: page 1 = %v", err)
+	}
+	pushed := fmt.Sprintf("%040x", 0xff)
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: pushed, Branches: []string{"main"}, Parents: []string{ids[0]}, CommittedAt: day.Add(time.Hour)})
+	from := len(f.Requests())
+	rest, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(2), forgeapi.WithAfter(first.Next))
+	if err != nil || !slices.Equal(shas(rest.Items), ids[2:]) || rest.Next != "" {
+		t.Errorf("the resume after a push = (%v, %v), want %v alone", shas(rest.Items), err, ids[2:])
+	}
+	for _, r := range f.Requests()[from:] {
+		if r.Route != commitsRoute {
+			t.Errorf("the resume sent %s, want the pinned history's page alone", r.Route)
+		}
+	}
+	again, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(2))
+	if err != nil || !slices.Equal(shas(again.Items), []string{pushed, ids[0]}) {
+		t.Errorf("a new walk after the push = (%v, %v), want the pushed commit first", shas(again.Items), err)
+	}
+}
+
+func TestListCommitsAnswersTheHistoryOfAPathTheTipDeleted(t *testing.T) {
+	for dir, p := range products {
+		t.Run(dir, func(t *testing.T) {
+			f := giteatest.New(t, p)
+			f.SetUser(&user)
+			f.AddRepo(&example)
+			id := func(i int) string { return fmt.Sprintf("%040x", 0xd0+i) }
+			files := []map[string]giteatest.File{
+				{"x.txt": {Content: []byte("1")}},
+				{"x.txt": {Content: []byte("2")}},
+				{"docs/a.txt": {Content: []byte("3")}},
+				{"docs/a.txt": {Content: []byte("4")}},
+			}
+			for i, fs := range files {
+				c := &giteatest.Commit{SHA: id(i), Branches: []string{"main"}, CommittedAt: day.Add(time.Duration(i) * time.Minute), Files: fs}
+				if i > 0 {
+					c.Parents = []string{id(i - 1)}
+				}
+				f.Checks.AddCommit(repo, c)
+			}
+			page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("x.txt"))
+			if want := []string{id(2), id(1), id(0)}; err != nil || !slices.Equal(shas(page.Items), want) {
+				t.Errorf("ListCommits under a path the tip deleted = (%v, %v), want its deletion, change and addition %v", shas(page.Items), err, want)
+			}
+		})
+	}
+}
+
+func TestListCommitsRefusesAContinuationOfAnotherRefOrPathUnsent(t *testing.T) {
+	f, _ := chain(t, forgeapi.ProductGitea, 3, 50)
+	c := f.Client(t, "example-token")
+	first, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(1), forgeapi.WithPath("docs/a.txt"))
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation", first, err)
+	}
+	for name, call := range map[string]func() error{
+		"another_path": func() error {
+			_, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(1), forgeapi.WithPath("docs"), forgeapi.WithAfter(first.Next))
+			return err
+		},
+		"no_path": func() error {
+			_, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(1), forgeapi.WithAfter(first.Next))
+			return err
+		},
+		"another_ref": func() error {
+			_, err := c.ListCommits(t.Context(), exampleRef, "heads/main", forgeapi.WithPageBound(1), forgeapi.WithPath("docs/a.txt"), forgeapi.WithAfter(first.Next))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			from := len(f.Requests())
+			if err := call(); !isCode(err, forgeapi.CodeCursorInvalid) {
+				t.Errorf("the resume = %v, want %s", err, forgeapi.CodeCursorInvalid)
+			}
+			if sent := f.Requests()[from:]; len(sent) != 0 {
+				t.Errorf("the refused resume sent %v, want nothing", sent)
+			}
+		})
+	}
+}

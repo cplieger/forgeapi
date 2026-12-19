@@ -124,6 +124,7 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 }
 
 func (s *Commits) routes(m *seam.Mux) {
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits", s.f.withRepo(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.withRepo(s.read))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.withRepo(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
@@ -183,6 +184,57 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
 		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA,
 		keyCommit: map[string]any{keyMessage: c.Message},
 	})
+}
+
+// list answers the commit list: the history of the commit sha names, a
+// revision or the default branch where none, newest first, under path where
+// one is named ([seam.Revisions.History]), in pages with a next link; 404
+// for a revision naming no commit and 409 for a repository holding none
+// (https://docs.github.com/en/rest/commits/commits#list-commits).
+func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
+	q := r.URL.Query()
+	ref := q.Get(keySHA)
+	if ref == "" {
+		ref = repo.DefaultBranch
+	}
+	s.mu.Lock()
+	revs := s.revisions(repo)
+	empty := len(revs.Commits) == 0
+	from, ok := revs.Revision(ref)
+	var history []Commit
+	if ok {
+		var at func(*Commit) string
+		if path := q.Get("path"); path != "" {
+			at = func(c *Commit) string { return c.tree.At(path) }
+		}
+		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+	}
+	s.mu.Unlock()
+	switch {
+	case empty:
+		raw(w, http.StatusConflict, `{"message":"Git Repository is empty.","documentation_url":"https://docs.github.com/rest/commits/commits#list-commits","status":"409"}`)
+		return
+	case !ok:
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	served := paged(w, r, history)
+	rows := make([]map[string]any, len(served))
+	for i := range served {
+		c := &served[i]
+		parents := make([]map[string]any, len(c.Parents))
+		for j, p := range c.Parents {
+			parents[j] = map[string]any{keySHA: p}
+		}
+		rows[i] = map[string]any{
+			keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA, "parents": parents,
+			keyCommit: map[string]any{
+				keyMessage: c.Message, keyAuthor: map[string]any{keyName: c.Author, keyDate: stamp(c.AuthoredAt)},
+				"committer": map[string]any{keyDate: stamp(c.CommittedAt)},
+			},
+		}
+	}
+	send(w, rows)
 }
 
 // object answers the git commit object a commit id names, 404 where the

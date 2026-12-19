@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -51,7 +52,9 @@ func giteaTargetHarness(t *testing.T, replies map[string]giteaReply, opts ...Opt
 		case reply.location != "":
 			http.Redirect(w, r, reply.location, http.StatusMovedPermanently)
 			return
-		case reply.status != 0:
+		}
+		maps.Copy(w.Header(), reply.header)
+		if reply.status != 0 {
 			w.WriteHeader(reply.status)
 		}
 		githubWrite(t, w, reply.body)

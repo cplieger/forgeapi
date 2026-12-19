@@ -237,7 +237,7 @@ func (c *gitlabClient) sendMerge(ctx context.Context, op string, t *gitlabTarget
 // gitlabMergeBody is the merge route's body: the pinned head, and the one
 // auto-merge parameter the version takes, never both and never squash.
 func gitlabMergeBody(req *MergeRequest, ed gitlabEdition) map[string]any {
-	body := map[string]any{"sha": req.HeadSHA}
+	body := map[string]any{keySHA: req.HeadSHA}
 	if req.DeleteBranch {
 		body["should_remove_source_branch"] = true
 	}

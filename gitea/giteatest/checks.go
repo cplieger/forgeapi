@@ -1,14 +1,17 @@
 package giteatest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -83,6 +86,20 @@ type Checks struct {
 	statuses map[string][]Status
 	runs     map[string][]Run
 	mu       sync.Mutex
+	// rangeSize is git.COMMITS_RANGE_SIZE, 0 for its default.
+	rangeSize int
+}
+
+// defaultRangeSize is git.COMMITS_RANGE_SIZE's default (gitea-src
+// modules/setting/git.go).
+const defaultRangeSize = 50
+
+// SetCommitsRangeSize sets the instance's git.COMMITS_RANGE_SIZE, which caps
+// a commit list page's limit and, on Gitea under a path, sizes every page.
+func (s *Checks) SetCommitsRangeSize(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rangeSize = n
 }
 
 // AddCommit adds a copy of c to repository repo. It panics on files no
@@ -149,6 +166,7 @@ func (s *Checks) routes(m *seam.Mux) {
 	in := s.f.inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{ref}", in(s.commit))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits", in(s.listCommits))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(in(s.setStatus)))
 	m.HandleFunc("GET "+runsPath, s.f.from(giteaRuns, always, in(s.list)))
 	m.HandleFunc("GET "+one, in(s.withRun(s.read)))
@@ -212,17 +230,99 @@ func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
 		notFound(w)
 		return
 	}
+	send(w, s.commitRecord(repo, &c))
+}
+
+// commitPaging is the page and limit a commit list request asks for, the
+// limit capped at max_response_items and the range size.
+func commitPaging(q url.Values, rangeSize int) (page, limit int) {
+	page, err := strconv.Atoi(q.Get("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	limit, err = strconv.Atoi(q.Get(keyLimit))
+	if err != nil || limit < 1 {
+		limit = defaultLimit
+	}
+	return page, min(limit, maxResponseItems, rangeSize)
+}
+
+func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 	parents := make([]map[string]any, len(c.Parents))
 	for i, p := range c.Parents {
 		parents[i] = map[string]any{keySHA: p, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + p}
 	}
-	send(w, map[string]any{
+	return map[string]any{
 		keySHA: c.SHA, keyWebURL: s.f.WebURL() + "/" + repo + "/commit/" + c.SHA, "parents": parents,
 		keyCommit: map[string]any{
 			keyMessage: c.Message, "author": map[string]any{keyName: c.Author, "date": stamp(c.AuthoredAt)},
 			"committer": map[string]any{"date": stamp(c.CommittedAt)},
 		},
-	})
+	}
+}
+
+// listCommits answers the commit list as each product pages it: the history
+// of the commit sha names, the default branch where none, newest first,
+// under path where one is named ([seam.Revisions.History]). A page holds
+// limit rows, capped at max_response_items and the range size
+// ([Checks.SetCommitsRangeSize]), but on Gitea under a path, which ignores
+// limit, range size rows. X-Total-Count is the history's count; Link,
+// X-PerPage, X-PageCount and X-HasMore count pages of the capped limit, as
+// both products compute them. A path no commit touched answers 404, with
+// the message FileCommitsCount on Forgejo, and so does a sha naming no
+// commit (routers/api/v1/repo/commits.go GetAllCommits at Gitea v1.27.3 and
+// Forgejo v17.0.3).
+func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
+	q := r.URL.Query()
+	refs := s.f.headsOf(repo)
+	path := q.Get("path")
+	s.mu.Lock()
+	revs := s.revisions(repo, refs)
+	from, ok := revs.Revision(cmp.Or(q.Get(keySHA), refs.head))
+	var history []Commit
+	if ok {
+		var at func(*Commit) string
+		if path != "" {
+			at = func(c *Commit) string { return c.tree.At(path) }
+		}
+		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+	}
+	rangeSize := cmp.Or(s.rangeSize, defaultRangeSize)
+	s.mu.Unlock()
+	switch {
+	case !ok:
+		notFound(w)
+		return
+	case path != "" && len(history) == 0 && s.f.product == forgeapi.ProductForgejo:
+		apiError(w, http.StatusNotFound, "FileCommitsCount")
+		return
+	case path != "" && len(history) == 0:
+		notFound(w)
+		return
+	}
+	page, limit := commitPaging(q, rangeSize)
+	width := limit
+	if path != "" && s.f.product == forgeapi.ProductGitea {
+		width = rangeSize
+	}
+	start, end := seam.Page{Number: page, Size: width}.In(len(history))
+	pageCount := (len(history) + limit - 1) / limit
+	h := w.Header()
+	h.Set("X-Total-Count", strconv.Itoa(len(history)))
+	h.Set("X-Total", strconv.Itoa(len(history)))
+	h.Set("X-Page", strconv.Itoa(page))
+	h.Set("X-PerPage", strconv.Itoa(limit))
+	h.Set("X-PageCount", strconv.Itoa(pageCount))
+	h.Set("X-HasMore", strconv.FormatBool(page < pageCount))
+	if page < pageCount {
+		q.Set("page", strconv.Itoa(page+1))
+		h.Set("Link", seam.NextLink(r, q))
+	}
+	rows := make([]map[string]any, 0, end-start)
+	for i := range history[start:end] {
+		rows = append(rows, s.commitRecord(repo, &history[start+i]))
+	}
+	send(w, rows)
 }
 
 func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {

@@ -18,6 +18,14 @@ import (
 // the forge's token for the next page.
 const gitlabTreePrefix = "t"
 
+// gitlabCommitsPrefix opens a ListCommits continuation: the pinned commit
+// and the page it reads.
+const gitlabCommitsPrefix = "c"
+
+// gitlabCommitsPageMax is the most commits one page of the commit list
+// answers (doc/api/rest/_index.md, offset-based pagination).
+const gitlabCommitsPageMax = 100
+
 // gitlabTreePageMax is the most entries one keyset page of the tree route
 // answers (doc/api/rest/_index.md, keyset-based pagination).
 const gitlabTreePageMax = 100
@@ -132,6 +140,72 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	return page, nil
 }
 
+func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error) {
+	const op = "ListCommits"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Page[Commit]{}, err
+	}
+	set, err := resolveHistory(ref, opts)
+	if err != nil {
+		return Page[Commit]{}, err
+	}
+	pages := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode(), Ref: ref}, &set)
+	pin, page, err := gitlabCommitsAt(pages, Cursor(set.After))
+	if err != nil {
+		return Page[Commit]{}, err
+	}
+	if bounded, ok := c.unpagedList[Commit](Cursor(set.After)); ok {
+		return bounded, nil
+	}
+	if pin == "" {
+		var resolved Commit
+		if resolved, err = c.commitAt(ctx, op, repo, ref); err != nil {
+			return Page[Commit]{}, err
+		}
+		pin = commitID(resolved.SHA)
+	}
+	query := url.Values{"ref_name": {string(pin)}, gitlabKeyPage: {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(min(set.PageBound, gitlabCommitsPageMax))}}
+	if set.PathSet {
+		query.Set("path", set.Path)
+		query.Set("follow", memberFalse)
+	}
+	var rows []gitlabwire.Commit
+	resp, err := c.readListed(ctx, op, "GET /projects/{id}/repository/commits", gitlabProjectRoute(repo, "/repository/commits"), query, nil, &rows)
+	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
+		return Page[Commit]{}, refused
+	}
+	listed := Page[Commit]{Items: make([]Commit, 0, len(rows))}
+	for i := range rows {
+		commit := gitlabCommitOf(&rows[i])
+		if !fullCommit(&commit, "") {
+			return Page[Commit]{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
+		}
+		listed.Items = append(listed.Items, commit)
+	}
+	if next, ok := gitlabNextPage(resp.Header); ok {
+		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), next))
+	}
+	listed.Partial = c.pagePartial(len(listed.Items), listed.Next, page)
+	return listed, nil
+}
+
+// gitlabCommitsAt reads a ListCommits continuation's pinned commit and page,
+// none and the first page for an empty one.
+func gitlabCommitsAt(call transport.PageCall, c Cursor) (pin commitID, page int, err error) {
+	if c == "" {
+		return "", 1, nil
+	}
+	held, n, err := call.ResumePinned(transport.Cursor(c), gitlabCommitsPrefix, 1)
+	if err != nil {
+		return "", 0, err
+	}
+	if !fullCommitID(string(held)) || n[0] < 2 {
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
+	}
+	return commitID(held), n[0], nil
+}
+
 func gitlabTreeAt(call transport.PageCall, c Cursor) (sha commitID, token string, err error) {
 	if c == "" {
 		return "", "", nil
@@ -168,14 +242,18 @@ func (c *gitlabClient) commitAt(ctx context.Context, op string, repo RepoRef, re
 	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
 		return Commit{}, refused
 	}
-	commit := Commit{
-		SHA: record.ID, Message: record.Message, Author: record.AuthorName,
-		AuthoredAt: record.AuthoredDate, CommittedAt: record.CommittedDate, WebURL: record.WebURL, Parents: record.ParentIDs,
-	}
+	commit := gitlabCommitOf(&record)
 	if !fullCommit(&commit, ref) {
 		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return commit, nil
+}
+
+func gitlabCommitOf(record *gitlabwire.Commit) Commit {
+	return Commit{
+		SHA: record.ID, Message: record.Message, Author: record.AuthorName,
+		AuthoredAt: record.AuthoredDate, CommittedAt: record.CommittedDate, WebURL: record.WebURL, Parents: record.ParentIDs,
+	}
 }
 
 // readCommit reads the commit ref names into out. The route computes diff

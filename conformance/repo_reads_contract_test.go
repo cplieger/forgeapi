@@ -71,6 +71,33 @@ var repoReadOperations = []operation{
 		},
 	},
 	{
+		method:  "Client.ListCommits",
+		zero:    forgeapi.Page[forgeapi.Commit]{},
+		resolve: resolvePaths,
+		ref:     targetBranch,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListCommits(ctx, s.repo, s.ref, forgeapi.WithPath(s.file))
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Commit]).Items) },
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Commit])
+			row := first(g.Items)
+			return []check{
+				eq("Items[].SHA", row.SHA, headSHA),
+				eq("Items[].Message", row.Message, commitMessage),
+				eq("Items[].Author", row.Author, accountName),
+				eq("Items[].AuthoredAt", row.AuthoredAt, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+				eq("Items[].CommittedAt", row.CommittedAt, updatedAt),
+				eq("Items[].WebURL", row.WebURL, repoWebURL+"/commit/"+headSHA),
+				eq("Items[].Parents", row.Parents, []string{parentSHA}),
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}
+		},
+	},
+	{
 		method: "Client.ResolveRef",
 		zero:   forgeapi.Commit{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {

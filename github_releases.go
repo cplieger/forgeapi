@@ -269,7 +269,7 @@ func (c *githubClient) createTag(ctx context.Context, repo RepoRef, req *NewTag)
 	}
 	_, err = c.send(ctx, "POST /repos/{owner}/{repo}/git/refs", &transport.Request{
 		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, "/git/refs"),
-		Body: map[string]string{"ref": "refs/tags/" + req.Name, "sha": ref},
+		Body: map[string]string{"ref": "refs/tags/" + req.Name, keySHA: ref},
 	})
 	return out, err
 }

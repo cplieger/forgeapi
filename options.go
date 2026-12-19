@@ -408,9 +408,13 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 
 // resolveHistory resolves [Client.ListCommits]'s options as [resolveList]
 // does, but takes [WithPath], refused [CodeRequestInvalid] outside the form
-// [Client.ReadFile] takes; every other filter is refused ([fixedListing]).
-func resolveHistory(opts []ListOption) (transport.ListSettings, error) {
+// [Client.ReadFile] takes; every other filter is refused ([fixedListing]),
+// and so is a ref [ValidateRef] refuses.
+func resolveHistory(ref string, opts []ListOption) (transport.ListSettings, error) {
 	s, err := resolveListing(opts)
+	if err == nil {
+		err = ValidateRef(ref)
+	}
 	if err != nil {
 		return transport.ListSettings{}, err
 	}

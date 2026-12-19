@@ -202,6 +202,7 @@ func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req 
 func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
+func (c *Client) ListCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error)
 func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
@@ -1587,6 +1588,7 @@ func (s *Checks) AddCommit(repo string, c *Commit)
 func (s *Checks) AddRun(repo string, run *Run)
 func (s *Checks) AddStatus(repo, sha string, st *Status)
 func (s *Checks) Run(repo string, id int64) (Run, bool)
+func (s *Checks) SetCommitsRangeSize(n int)
 func (s *Checks) Statuses(repo, sha string) []Status
 type Commit struct {
 	AuthoredAt time.Time

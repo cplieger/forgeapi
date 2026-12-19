@@ -6,6 +6,7 @@ const (
 	methodResolveRef = "Client.ResolveRef"
 	methodReadFile   = "Client.ReadFile"
 	methodListDir    = "Client.ListDir"
+	methodCommits    = "Client.ListCommits"
 )
 
 func repoReadsEntries() []Entry {
@@ -14,6 +15,11 @@ func repoReadsEntries() []Entry {
 		githubCommit   = "GET /repos/{owner}/{repo}/git/commits/{sha}"
 		githubTree     = "GET /repos/{owner}/{repo}/git/trees/{sha}"
 		githubBlob     = "GET /repos/{owner}/{repo}/git/blobs/{sha}"
+		githubCommits  = "GET /repos/{owner}/{repo}/commits"
+		gitlabCommits  = "GET /projects/{id}/repository/commits"
+		giteaCommits   = "GET /repos/{owner}/{repo}/commits"
+		listedMismatch = "; a row naming no full commit id, for the commit or a parent, refused answer_mismatch"
+		commitsPaging  = "; a page at or past the list page budget that names a next page marked pagination_cap; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none"
 		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a commit naming no root tree of its own id width, or a tree answer missing its entry list or cut flag, naming another tree, or holding an entry no read may hand out, refused answer_mismatch"
 		githubFresh    = "each count is of fresh answers, since an authorized read GitHub answers not modified bills none"
 		pathComponent  = "path component"
@@ -43,6 +49,12 @@ func repoReadsEntries() []Entry {
 			Exercises: text, Requests: requests, Support: Supported,
 		}
 	}
+	commitsEntry := func(p Product) Entry {
+		return entry(methodCommits, p, giteaResolve,
+			[]Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaCommits, "sha", "path", "page", "limit", "stat", "verification", "files"), anonRead(p, giteaSettings), anonRead(p, giteaRepo)},
+			"GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false resolves the ref to its commit on a first page; then GET /api/v1/repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, stat, verification and files false, page, and limit the smaller of the page bound and the instance's max_response_items, read from GET /api/v1/settings/api where the client holds none, 1 more; Gitea ignores the limit under a path and pages at its COMMITS_RANGE_SIZE, so the walk trusts each answer's row count and X-Total-Count alone, never its Link or X-PageCount, takes the first page's rows as the server's page width, and serves each server page in slices of the page bound, each stating the history's count as Total; a 404 with the message FileCommitsCount on a first page under WithPath is an empty history, and elsewhere refused answer_mismatch; an answer without its count, a first page holding no row or more than its count, or a later page stating another count or holding rows no page width explains, refused answer_mismatch; a later page that only another width explains refused cursor_invalid; where the walk's width and another both explain it, page 1 is read once more, billed and not counted against the list page budget, and a width other than the walk's refused cursor_invalid; a continuation recording another limit refused cursor_invalid"+listedMismatch+commitsPaging+", each further slice of a server page a full read again, since the family sends no validators; "+giteaMoved+staleNote+", 2 more"+giteaRefused,
+			Requests{Min: 0, Max: 5})
+	}
 	gitea := func(p Product) []Entry {
 		walkRows := []Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaTree, "page", "per_page"), anonRead(p, giteaSettings), anonRead(p, giteaRepo)}
 		return []Entry{
@@ -52,6 +64,7 @@ func repoReadsEntries() []Entry {
 			entry(methodListDir, p, giteaResolve, walkRows,
 				giteaWalk+"; then the directory's own tree, a page of the smaller of the page bound and default_git_trees_per_page entries, the next while total_count is not covered, which states the page's Total; a page at or past the list page budget that names a next page marked pagination_cap; the first page of a path of n components costs n + 2 requests, a later page reads the tree the first pinned alone, 1 request, each further page of a walked tree 1 more, and a zero page budget sends none; a continuation recording another page bound refused cursor_invalid before any request, one whose page size the connection's tree page size no longer gives refused cursor_invalid under a page budget above zero, once that size is known from the settings the client holds or reads; "+giteaMoved+staleNote+", 2 more"+giteaRefused,
 				Requests{Min: 0, Max: 4, PerNameCeiling: 1, Named: walkPage}),
+			commitsEntry(p),
 			entry(methodResolveRef, p, giteaResolve,
 				[]Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaRepo)},
 				"GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; "+giteaMoved+staleNote+giteaRefused+answerMismatch,
@@ -71,11 +84,26 @@ func repoReadsEntries() []Entry {
 		githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the continuation counts no pages, so a positive page budget marks no page pagination_cap; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
 		Requests{Min: 0, Max: 6, PerNameCeiling: 1, Named: pathComponent})
 	githubDir.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the tree route states no entry count"}}
+	githubCommitList := entry(methodCommits, GitHub, githubResolve,
+		[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommits, "sha", "path", "page", "per_page"), anonRead(GitHub, githubRepoID), githubVersionsAnon},
+		"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type resolves the ref to its commit id on a first page, as ResolveRef's first read does; then GET /repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, page, and per_page the page bound up to 100, the next page while the next link names one"+listedMismatch+commitsPaging+"; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+		Requests{Min: 0, Max: 5})
+	githubCommitList.Departures = []Departure{
+		{Field: "Items[].Author", Kind: DiffersInShape, Says: "empty, and AuthoredAt zero, where the list answers a null git author, which its schema allows"},
+		{Field: "Items[].CommittedAt", Kind: DiffersInShape, Says: "zero where the list answers a null git committer, which its schema allows"},
+		{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the commit list states no count"},
+	}
+	gitlabCommitList := entry(methodCommits, GitLab, gitlabResolve,
+		[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabCommits, "ref_name", "path", "follow", "page", "per_page"), anonRead(GitLab, gitlabRepoID)},
+		"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, the next page while x-next-page names one"+listedMismatch+commitsPaging+"; "+gitlabMoved+staleNote+", 2 more",
+		Requests{Min: 0, Max: 4})
+	gitlabCommitList.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)"}}
 	return slices.Concat([]Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
 			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
 			Requests{Min: 1, Max: 6, PerNameCeiling: 1, Named: pathComponent}),
 		githubDir,
+		githubCommitList,
 		entry(methodResolveRef, GitHub, githubResolve,
 			[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubRepoID), githubVersionsAnon},
 			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, an answer over 128 bytes refused response_too_large, the ref sent as one argument, the 422 it answers a ref naming no commit read as not found; then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote+"; a move met on the second read costs both reads, the hop and the new home's",
@@ -84,6 +112,7 @@ func repoReadsEntries() []Entry {
 			gitlabWalk+"; then GET /api/v4/projects/{id}/repository/blobs/{sha}/raw for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 2 requests, each further page of a listing 1 more; "+gitlabMoved+staleNote+", 2 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
 			Requests{Min: 1, Max: 4, PerName: 1, Named: walkPage}),
 		gitlabDir,
+		gitlabCommitList,
 		entry(methodResolveRef, GitLab, gitlabResolve,
 			[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; "+gitlabMoved+staleNote+answerMismatch,

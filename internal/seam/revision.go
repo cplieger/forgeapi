@@ -3,6 +3,7 @@ package seam
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 // Revisions is a test fake's commits of one repository as git names them:
@@ -145,4 +146,37 @@ func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
 	}
 	var none C
 	return none, false
+}
+
+// History is the commits the commit whose id is from reaches along its
+// parents, from included, each once, newest first by committed, the walk's
+// order breaking a tie. With at set, it holds only those whose entry at
+// at's path differs from their first parent's, a root commit's from none,
+// as git log -- path lists them, with no merge simplification past the
+// first parent and no rename followed.
+func (v Revisions[C]) History(from string, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) []C {
+	var history []C
+	seen := map[string]bool{}
+	for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
+		c, ok := v.full(queue[0])
+		if !ok || seen[v.ID(&c)] {
+			continue
+		}
+		seen[v.ID(&c)] = true
+		history = append(history, c)
+		queue = append(queue, parents(&c)...)
+	}
+	slices.SortStableFunc(history, func(a, b C) int { return committed(&b).Compare(committed(&a)) })
+	if at == nil {
+		return history
+	}
+	return slices.DeleteFunc(history, func(c C) bool {
+		before := ""
+		if up := parents(&c); len(up) > 0 {
+			if p, ok := v.full(up[0]); ok {
+				before = at(&p)
+			}
+		}
+		return at(&c) == before
+	})
 }

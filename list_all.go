@@ -16,7 +16,7 @@ import (
 // that [ValidateCursor] passes are refused [CodeRequestInvalid] before any
 // request; docs/pagination.md lists every way the walk ends short of the whole list.
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
-	set, err := resolveList(opts...)
+	set, err := resolveListing(opts)
 	if err != nil {
 		return nil, err
 	}

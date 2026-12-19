@@ -184,6 +184,7 @@ Client.EditRelease: conformance.workItemOperations (test)
 Client.EditRepo: conformance.repoWriteOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.LatestRelease: conformance.workItemOperations (test)
+Client.ListCommits: conformance.repoReadOperations (test)
 Client.ListDir: conformance.TestListDirOfTheEmptyPathListsTheRoot (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
@@ -322,14 +323,14 @@ Comment.CreatedAt: forgeapi.giteaClient.addComment
 Comment.ForgeID: forgeapi.giteaClient.addComment
 Comment.UpdatedAt: forgeapi.giteaClient.addComment
 Comment.WebURL: forgeapi.giteaClient.addComment
-Commit: forgeapi.Client.ResolveRef
-Commit.Author: forgeapi.giteaClient.commitAt
-Commit.AuthoredAt: forgeapi.giteaClient.commitAt
-Commit.CommittedAt: forgeapi.giteaClient.commitAt
-Commit.Message: forgeapi.giteaClient.commitAt
+Commit: forgeapi.Client.ListCommits
+Commit.Author: forgeapi.giteaCommitOf
+Commit.AuthoredAt: forgeapi.giteaCommitOf
+Commit.CommittedAt: forgeapi.giteaCommitOf
+Commit.Message: forgeapi.giteaCommitOf
 Commit.Parents: forgeapi.fullCommit
 Commit.SHA: forgeapi.fullCommit
-Commit.WebURL: forgeapi.giteaClient.commitAt
+Commit.WebURL: forgeapi.giteaCommitOf
 CommitChecks: forgeapi.ActionState.setChecks
 CommitChecks.Cancelled: forgeapi.ActionState.setChecks
 CommitChecks.Contexts: forgeapi.CommitChecks.countContexts
@@ -1137,7 +1138,7 @@ WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAGiteaFamilySendsTheWriteAfterAStalledRefresh (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
-WithPath: forgeapi.TestAPathFilterIsTakenByTheCommitListAlone (test)
+WithPath: conformance.repoReadOperations (test)
 WithPlaintextHTTP: giteatest.Fake.Connection
 WithPrivateAddresses: giteatest.Fake.Connection
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
@@ -1162,6 +1163,7 @@ errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
+giteaClient.listCommits: forgeapi.TestGiteaListCommitsReadsAFirstPage404UnderAPathAsAnEmptyHistory (test)
 giteaClient.listDir: forgeapi.TestGiteaListDirListsADirectorysEntries (test)
 giteaClient.lockIssue: forgeapi.TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost (test)
 giteaClient.readFile: forgeapi.TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode (test)
@@ -1219,7 +1221,8 @@ localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 parseNextLink: forgeapi.readNextLink
-resolveList: forgeapi.ListAll
+resolveHistory: forgeapi.giteaClient.listCommits
+resolveList: forgeapi.giteaListOptions
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps

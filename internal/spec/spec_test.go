@@ -322,6 +322,11 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		// commits route does.
 		"Client.ReadFile": Products[:],
 		"Client.ListDir":  Products[:],
+		// The commit list sits beside the single commit read on every
+		// family: GitHub's REST read of a public repository, GitLab's
+		// commits API under authorize_read_code!, and the Gitea family's
+		// reqRepoReader commits group.
+		"Client.ListCommits": Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

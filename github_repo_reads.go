@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 
@@ -27,6 +28,10 @@ const githubRawMedia = "application/vnd.github.raw+json"
 // offset of its next entry. The ref and path the call asked for ride the call's
 // digest, whose fixed length keeps a continuation for a long path inside the cap.
 const githubDirPrefix = "d"
+
+// githubCommitsPrefix opens a ListCommits continuation: the pinned commit and
+// the page it reads.
+const githubCommitsPrefix = "c"
 
 func (c *githubClient) resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error) {
 	const op = "ResolveRef"
@@ -224,6 +229,99 @@ func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 		}
 	}
 	return entry, nil
+}
+
+func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error) {
+	const op = "ListCommits"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return Page[Commit]{}, err
+	}
+	set, err := resolveHistory(ref, opts)
+	if err != nil {
+		return Page[Commit]{}, err
+	}
+	pages := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode(), Ref: ref}, &set)
+	walk, err := githubCommitsAt(pages, Cursor(set.After))
+	if err != nil {
+		return Page[Commit]{}, err
+	}
+	if bounded, ok := c.unpagedList[Commit](Cursor(set.After)); ok {
+		return bounded, nil
+	}
+	var moved githubRename
+	if walk.pin == "" {
+		if walk.pin, err = c.commitSHA(ctx, op, repo, ref, &moved); err != nil {
+			return Page[Commit]{}, err
+		}
+	}
+	size := min(set.PageBound, githubRestPerPageMax)
+	query := url.Values{keySHA: {string(walk.pin)}, githubKeyPage: {strconv.Itoa(walk.page)}, githubKeyPerPage: {strconv.Itoa(size)}}
+	if set.PathSet {
+		query.Set("path", set.Path)
+	}
+	var rows []githubwire.ListedCommit
+	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/commits", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/commits"), Query: query, Page: walk.page, Into: &rows,
+	})
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return Page[Commit]{}, refused
+	}
+	page := Page[Commit]{Items: make([]Commit, 0, len(rows))}
+	for i := range rows {
+		listed := githubListedCommit(&rows[i])
+		if !fullCommit(&listed, "") {
+			return Page[Commit]{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
+		}
+		page.Items = append(page.Items, listed)
+	}
+	more, err := githubMore(ctx, c.core, op, resp, len(rows) >= size)
+	if err != nil {
+		return Page[Commit]{}, err
+	}
+	if more {
+		page.Next = githubCommitsWalk{pin: walk.pin, page: walk.page + 1}.mint(pages)
+	}
+	page.Partial = c.listPartial(resp, len(rows), page.Next, walk.page)
+	return page, nil
+}
+
+type githubCommitsWalk struct {
+	pin  commitID
+	page int
+}
+
+func githubCommitsAt(call transport.PageCall, c Cursor) (githubCommitsWalk, error) {
+	if c == "" {
+		return githubCommitsWalk{page: 1}, nil
+	}
+	pin, n, err := call.ResumePinned(transport.Cursor(c), githubCommitsPrefix, 1)
+	if err != nil {
+		return githubCommitsWalk{}, err
+	}
+	if !fullCommitID(string(pin)) || n[0] < 2 {
+		return githubCommitsWalk{}, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
+	}
+	return githubCommitsWalk{pin: commitID(pin), page: n[0]}, nil
+}
+
+// mint is the continuation resuming at w, in the order [githubCommitsAt] reads.
+func (w githubCommitsWalk) mint(call transport.PageCall) Cursor {
+	return Cursor(call.MintPinned(githubCommitsPrefix, transport.Pin(w.pin), w.page))
+}
+
+func githubListedCommit(row *githubwire.ListedCommit) Commit {
+	listed := Commit{SHA: row.SHA, Message: row.Commit.Message, WebURL: row.WebURL, Parents: make([]string, 0, len(row.Parents))}
+	if a := row.Commit.Author; a != nil {
+		listed.Author, listed.AuthoredAt = a.Name, a.Date
+	}
+	if c := row.Commit.Committer; c != nil {
+		listed.CommittedAt = c.Date
+	}
+	for _, p := range row.Parents {
+		listed.Parents = append(listed.Parents, p.SHA)
+	}
+	return listed
 }
 
 // commitSHA is the full id of the commit ref names, read as text.
