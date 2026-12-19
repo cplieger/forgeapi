@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A continuation carries up to 4,096 bytes
+
+A `Cursor` and a `RotationCursor` are now bounded at 4,096 bytes, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` pages a directory of long paths to its end. `ValidateCursor` and every list's `WithAfter` admit up to 4,096 bytes, and `Page.Next` can be longer than 512 bytes. The workflow-run walk under `WithSince` keeps its own split point, so its listings do not change.
+
+### Edits, in order
+
+1. Where you store a cursor, size the field for 4,096 bytes.
+2. Where a cursor rides in a URL, leave room for its 4,096 bytes beside the rest of the request target under any length limit on the way, such as a proxy's.
+
 ## The read-only store takes sealed's read-only opener
 
 This change lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.

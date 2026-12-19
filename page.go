@@ -251,22 +251,16 @@ func relationType(s string) bool {
 // users holds each user to what that user may read itself.
 type Cursor string
 
-// ValidateCursor refuses a [Cursor] that is not a well-formed continuation: a
-// byte cap and the allowed character class of this library's own encoding,
-// checked WITHOUT interpreting it. A failure is [CodeCursorInvalid] and never a
-// request.
-//
-// It is exported for the same reason [ValidateSelector] is, and it is the half of
-// [Cursor]'s contract a consumer cannot write for itself: a cursor comes back
-// from a client as untrusted input on its way into an upstream request, the
-// library owns the encoding, and a consumer that validated by parsing would be
-// interpreting a value this type says it must not. Every list performs the
-// same check on [WithAfter].
-//
-// The empty Cursor is valid and means the first page.
+// ValidateCursor refuses a [Cursor] that is not a well-formed continuation, a
+// cursor that comes back as untrusted input: over 4,096 bytes, or a byte
+// outside this library's encoding, checked without interpreting it. A failure
+// is [CodeCursorInvalid] and never a request; every list makes the same check
+// on [WithAfter]. No list hands out a longer one: a forge position too long to
+// carry is refused [CodeAnswerMismatch] on the page that names it. The empty
+// Cursor is valid and means the first page.
 func ValidateCursor(c Cursor) error {
 	switch {
-	case len(c) > transport.MaxPathValueBytes:
+	case len(c) > transport.MaxCursorBytes:
 		return localError(CodeCursorInvalid, "continuation is over the byte cap")
 	case !transport.ValidCursor(transport.Cursor(c)):
 		return localError(CodeCursorInvalid, "continuation carries a byte outside this library's encoding")

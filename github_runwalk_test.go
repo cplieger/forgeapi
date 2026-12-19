@@ -618,7 +618,7 @@ func TestABoundedRunRangeEndingShortOfItsTotalBelowTheWindowFails(t *testing.T) 
 }
 
 // A page whose oldest second's runs fill its continuation to within 5 bytes of the
-// cap holds that second back for its own range: that range runs to a later page
+// walk's 512-byte split budget holds that second back for its own range: that range runs to a later page
 // and more answers, whose longer numbers would leave a continuation carrying the
 // same runs over the cap.
 func TestABoundedRunPageFillingItsContinuationHoldsItsOldestSecondBack(t *testing.T) {

@@ -369,7 +369,7 @@ func TestADependabotPageWhoseNextLinkNamesNoUsableCursorIsRefused(t *testing.T) 
 		`https://api.github.com/repositories/4242/dependabot/alerts?after=b; rel="next"`,
 		`<https://api.github.com/repositories/4242/dependabot/alerts?after=b>; rel="next"; title="open`,
 		`<https://api.github.com/repositories/4242/dependabot/alerts?per_page=100>; rel="next"`,
-		`<https://api.github.com/repositories/4242/dependabot/alerts?after=` + strings.Repeat("a", 400) + `>; rel="next"`,
+		`<https://api.github.com/repositories/4242/dependabot/alerts?after=` + strings.Repeat("a", 3100) + `>; rel="next"`,
 	} {
 		f := estate(t, forgeapi.ProductGitHubCom, roleAdmin)
 		f.Answer(depList, http.StatusOK, http.Header{"Link": {link}}, string(row))

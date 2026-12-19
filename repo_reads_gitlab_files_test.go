@@ -595,11 +595,11 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 
 func TestGitLabListDirRefusesATokenNoContinuationCanCarry(t *testing.T) {
 	replies := gitlabFiles()
-	replies[glDocs] = gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 400) + `>; rel="next"`, body: replies[glDocs].body}
+	replies[glDocs] = gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 3100) + `>; rel="next"`, body: replies[glDocs].body}
 	h := gitlabTargetHarness(t, replies)
 	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs"})
 	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || fe.Status != http.StatusOK || page.Items != nil {
-		t.Errorf("listDir with a 400-byte next page token = (%+v, %v), want %s on the listing's answer, status 200, and no entries", page, err, CodeAnswerMismatch)
+		t.Errorf("listDir with a 3,100-byte next page token = (%+v, %v), want %s on the listing's answer, status 200, and no entries", page, err, CodeAnswerMismatch)
 	}
 }
 

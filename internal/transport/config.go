@@ -88,12 +88,19 @@ func (e *SourceRefusal) Unwrap() error { return e.Refusal }
 // same string.
 type Cursor string
 
-// ValidCursor reports whether c is empty or within [MaxPathValueBytes] and
+// MaxCursorBytes bounds a continuation. A forge's position can carry a path
+// (GitLab's tree page token holds the page's last row), so it is above the
+// 3,886 bytes of that token's continuation for a 512-byte directory and a
+// name of 255 bytes, the usual filesystem limit, each byte JSON-escaped to
+// six, under SHA-256 ids, and within what a URL carries.
+const MaxCursorBytes = 4096
+
+// ValidCursor reports whether c is empty or within [MaxCursorBytes] and
 // made of the bytes this library's continuation encoding uses: ASCII letters,
 // digits and "-_.=:". The check is over the class alone, since a cursor is
 // opaque by contract.
 func ValidCursor(c Cursor) bool {
-	if len(c) > MaxPathValueBytes {
+	if len(c) > MaxCursorBytes {
 		return false
 	}
 	for i := range len(c) {

@@ -159,15 +159,20 @@ func (w *githubSinceWalk) mint() Cursor {
 	return Cursor(w.call.MintWide(githubSincePrefix, position...))
 }
 
-// fits reports whether w's continuation stays inside the cursor's byte cap, and so
-// does the longest one a range of seen alone, carrying w's ids, mints: that range
-// serves at most one window and starts on the page after w's at the latest.
+// githubSinceSplitBytes is how long a run walk's continuation may grow before the
+// walk reads a busy second on its own range. It stays 512 bytes, apart from the
+// cursor cap, so a walk's listings do not move with that cap.
+const githubSinceSplitBytes = 512
+
+// fits reports whether w's continuation stays inside the walk's split budget, and
+// so does the longest one a range of seen alone, carrying w's ids, mints: that
+// range serves at most one window and starts on the page after w's at the latest.
 func (w *githubSinceWalk) fits(perPage int) bool {
 	longest := githubSinceWalk{
 		call: w.call, ids: w.ids, kind: githubSecondRange, seen: w.seen,
 		page: w.page + githubRunWindow + 1, window: githubRunWindow, fetched: w.fetched + githubRunWindow + 2*perPage, omitted: w.omitted,
 	}
-	return ValidateCursor(w.mint()) == nil && ValidateCursor(longest.mint()) == nil
+	return len(w.mint()) <= githubSinceSplitBytes && len(longest.mint()) <= githubSinceSplitBytes
 }
 
 // query is the request for the page w stands at. created takes the search syntax

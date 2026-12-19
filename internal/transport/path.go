@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// MaxPathValueBytes bounds a selector, a ref or a cursor. It is well above every
+// MaxPathValueBytes bounds a selector, a ref or a path. It is well above every
 // name a forge issues and well below what an interpolated path should carry.
 const MaxPathValueBytes = 512
 

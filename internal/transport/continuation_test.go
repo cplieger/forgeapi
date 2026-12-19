@@ -1,7 +1,9 @@
 package transport
 
 import (
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -158,9 +160,9 @@ func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
 	if err != nil || got != call.MintPosition("g", "7", "Y3Vyc29y") {
 		t.Errorf("MintUpstream(cursor) = (%q, %v), want %q", got, err, call.MintPosition("g", "7", "Y3Vyc29y"))
 	}
-	room := MaxPathValueBytes - len(call.MintPosition("g", "7", ""))
+	room := MaxCursorBytes - len(call.MintPosition("g", "7", ""))
 	fits := strings.Repeat("a", room/4*3)
-	if got, err := call.MintUpstream(t.Context(), ex, answer, "g", fits, "7"); err != nil || len(got) > MaxPathValueBytes {
+	if got, err := call.MintUpstream(t.Context(), ex, answer, "g", fits, "7"); err != nil || len(got) > MaxCursorBytes {
 		t.Errorf("MintUpstream of a %d-byte token = (%d bytes, %v), want a continuation within the cap", len(fits), len(got), err)
 	}
 	over := fits + "aaa"
@@ -168,6 +170,22 @@ func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
 	var fe *Failure
 	if !errors.As(err, &fe) || fe.Code != codes.AnswerMismatch || fe.Kind != codes.KindUpstream || fe.Retryable || fe.Status != http.StatusOK || got != "" {
 		t.Errorf("MintUpstream of a %d-byte token = (%q, %v), want %s, upstream, the answer's status 200, no continuation", len(over), got, err, codes.AnswerMismatch)
+	}
+}
+
+// GitLab's tree page token for a 512-byte directory and a 255-byte name, the
+// usual filesystem limit, each of its bytes JSON-escaped to six, under
+// SHA-256 ids (gitaly-src 19.6.3 get_tree_entries.go, encodePageToken), makes
+// a continuation of 3,886 bytes, within the cap.
+func TestMintUpstreamCarriesTheTokenOfALongPathAndA255ByteName(t *testing.T) {
+	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall("ListDir", pageRepo("example/repo"), pageSettings(t))
+	token, err := json.Marshal(map[string]string{"file_name": strings.Repeat("d", 170) + "/" + strings.Repeat("e", 170) + "/" + strings.Repeat("f", 170) + "/" + strings.Repeat("<", 255), "tree_oid": strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	got, err := call.MintUpstream(t.Context(), REST(http.MethodGet), &Response{Status: http.StatusOK}, "t", base64.StdEncoding.EncodeToString(token), strings.Repeat("b", 64))
+	if err != nil || len(got) != 3886 || !ValidCursor(got) {
+		t.Errorf("MintUpstream of a GitLab tree token for a 512-byte directory and an escaped 255-byte name = (%d bytes, %v), want a valid continuation of 3,886 bytes", len(got), err)
 	}
 }
 

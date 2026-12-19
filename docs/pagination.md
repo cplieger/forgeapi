@@ -45,6 +45,8 @@ Equal counts and unique keys do not prove a list whole: a row that left and anot
 
 ## Continuations
 
+A continuation is at most 4,096 bytes of ASCII letters, digits and `-_.=:`, which a URL carries without escaping, and `ValidateCursor` checks both without reading it. A forge position too long for that, such as GitLab's page token for a page that ends on an entry with a name of thousands of bytes, is refused with `CodeAnswerMismatch` on that page.
+
 Pass a `Next` back only to the call that produced it, on a client for the same API base. Every continuation names the call and the connection that produced it, which means the family, the API base URL, the operation, the repository, the owner scope, every filter (visibility, state, labels, review request, run state, since bound and tag prefix) and, on `ListDir`, the ref and the path. Handed to a call that differs in any of them, it is refused with `CodeCursorInvalid` before any request.
 
 The API base is compared after its scheme and host are lowercased, a default port is dropped and a trailing slash is trimmed. So a continuation survives a restart and resumes on any client built for the same base. A client that names the same instance by another host name starts the walk again.

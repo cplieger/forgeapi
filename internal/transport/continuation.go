@@ -220,14 +220,13 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 
 // MintUpstream is [PageCall.MintPosition] for a position ending in a forge's
 // own token, which answer, the answer to exchange ex, named: fields, then the
-// token base64url, since its spelling is the forge's. A token too long for
-// the continuation to stay within [MaxPathValueBytes], which every resume
-// refuses, is refused [codes.AnswerMismatch] with [codes.KindUpstream] on
-// that answer, as [Conn.FailQuoted] makes a refusal of a forge's answer, so
-// no page hands out a continuation its own resume would refuse.
+// token base64url, since its spelling is the forge's. A token whose
+// continuation would pass [MaxCursorBytes] is refused [codes.AnswerMismatch]
+// with [codes.KindUpstream] on that answer, so no page hands out a
+// continuation its own resume would refuse.
 func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, prefix, token string, fields ...string) (Cursor, error) {
 	c := p.MintPosition(prefix, append(slices.Clip(fields), base64.RawURLEncoding.EncodeToString([]byte(token)))...)
-	if len(c) > MaxPathValueBytes {
+	if len(c) > MaxCursorBytes {
 		return "", p.conn.FailQuoted(ctx, p.op, ex, answer, codes.AnswerMismatch, codes.KindUpstream,
 			own("the forge named a next-page position longer than a continuation can carry"))
 	}
