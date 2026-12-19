@@ -321,12 +321,9 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 		apiError(w, http.StatusUnprocessableEntity, "Invalid PullRequest: There are no changes between the head and the base")
 		return
 	}
-	named := s.f.headsOf(repo)
-	s.f.Checks.mu.Lock()
-	refs := s.f.Checks.revisions(repo, named)
+	refs := s.f.Checks.revisions(repo, s.f.headsOf(repo))
 	base, baseBranch, baseOK := guessed(refs, body.Base)
 	head, headBranch, headOK := guessed(refs, body.Head)
-	s.f.Checks.mu.Unlock()
 	switch {
 	case !baseOK || !headOK:
 		notFound(w)

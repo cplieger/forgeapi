@@ -29,10 +29,7 @@ func (s *Pipelines) treeRoutes(m *seam.Mux) {
 // service/commit/get_tree_entries.go).
 func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
-	tags := s.f.Releases.tagCommits(p.id)
-	s.mu.Lock()
-	c, ok := s.revisions(p, tags).Revision(cmp.Or(q.Get("ref"), p.head))
-	s.mu.Unlock()
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(cmp.Or(q.Get("ref"), p.head))
 	if !ok {
 		notFound(w, "Tree")
 		return

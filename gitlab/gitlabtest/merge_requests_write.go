@@ -47,9 +47,7 @@ func (s *MergeRequests) create(w http.ResponseWriter, r *http.Request, p project
 		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "title is missing, source_branch is missing, target_branch is missing"})
 		return
 	}
-	s.f.Pipelines.mu.Lock()
 	head, ok := s.f.Pipelines.revisions(p, nil).Branch(*body.SourceBranch)
-	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		sendAt(w, http.StatusBadRequest, map[string]any{keyMessage: map[string]any{keySource: []string{"does not exist"}}})
 		return

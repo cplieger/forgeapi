@@ -268,11 +268,14 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// revisions is the project's commits and branches, with tags, as its routes
-// resolve a ref; s.mu is held.
+// revisions is a copy of the project's commits and branches, with tags, as
+// its routes resolve a ref. It takes s.mu for the copy alone, so no walk of
+// the copy holds the lock.
 func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return seam.Revisions[Commit]{
-		Commits: s.commits[p.id], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Commits: slices.Clone(s.commits[p.id]), ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
 		Tags: tags, Head: p.head,
 	}
 }
@@ -281,10 +284,7 @@ func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[
 // where none (gitlab-src lib/api/commits.rb:454,
 // lib/api/entities/commit.rb:6-49).
 func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project) {
-	tags := s.f.Releases.tagCommits(p.id)
-	s.mu.Lock()
-	c, ok := s.revisions(p, tags).Revision(r.PathValue(keySHA))
-	s.mu.Unlock()
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w, "Commit")
 		return
@@ -301,9 +301,7 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 // walk of a merge is unverified.
 func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
-	tags := s.f.Releases.tagCommits(p.id)
-	s.mu.Lock()
-	revs := s.revisions(p, tags)
+	revs := s.revisions(p, s.f.Releases.tagCommits(p.id))
 	from, ok := revs.Revision(cmp.Or(q.Get("ref_name"), p.head))
 	var history []Commit
 	var err error
@@ -314,7 +312,6 @@ func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p projec
 		}
 		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
 	}
-	s.mu.Unlock()
 	switch {
 	case !ok:
 		notFound(w, "Commit")
@@ -403,14 +400,14 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 		name = "default"
 	}
 	now, id, author := s.f.now(), s.f.nextID(), s.f.author()
-	branch, tags := s.f.defaultBranch(p.id), s.f.Releases.tagCommits(p.id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c, ok := s.revisions(p, tags).Revision(r.PathValue(keySHA))
+	branch := s.f.defaultBranch(p.id)
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w, "Commit")
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	sha := c.SHA
 	ref := body.Ref
 	if ref == "" {

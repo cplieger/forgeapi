@@ -370,9 +370,7 @@ type tagRequest struct {
 // from a commit SHA, another tag name, or branch name").
 func (s *Releases) makeTag(p project, req tagRequest, now time.Time) (Tag, bool) {
 	tags := tagIndex(s.tags[p.id])
-	s.f.Pipelines.mu.Lock()
 	c, ok := s.f.Pipelines.revisions(p, tags).Revision(req.ref)
-	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		return Tag{}, false
 	}
@@ -411,9 +409,7 @@ func (s *Releases) tagRecord(p project, t *Tag) map[string]any {
 	if i := slices.IndexFunc(s.releases[p.id], func(rel Release) bool { return rel.TagName == t.Name }); i >= 0 {
 		release = map[string]any{keyTagName: t.Name, keyDescription: s.releases[p.id][i].Description}
 	}
-	s.f.Pipelines.mu.Lock()
 	c, ok := s.f.Pipelines.revisions(p, nil).Commit(t.Commit)
-	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		c = Commit{SHA: t.Commit}
 	}

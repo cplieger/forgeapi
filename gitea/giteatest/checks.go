@@ -200,12 +200,15 @@ func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, ru
 	send(w, s.record(repo, run))
 }
 
-// revisions is the repository's commits and branches, with tags, as its
-// routes resolve a ref, each through git's object lookup
-// (modules/git/repo_commit_nogogit.go ConvertToGitID); s.mu is held.
+// revisions is a copy of the repository's commits and branches, with tags,
+// as its routes resolve a ref, each through git's object lookup
+// (modules/git/repo_commit_nogogit.go ConvertToGitID). It takes s.mu for
+// the copy alone, so no walk of the copy holds the lock.
 func (s *Checks) revisions(repo string, refs heads) seam.Revisions[Commit] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return seam.Revisions[Commit]{
-		Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Commits: slices.Clone(s.commits[repo]), ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
 		Tags: refs.tags, Head: refs.head,
 	}
 }
@@ -227,10 +230,7 @@ func (f *Fake) headsOf(repo string) heads {
 // commit answers the commit a revision names, 404 where none
 // (routers/api/v1/repo/commits.go GetSingleCommit).
 func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
-	refs := s.f.headsOf(repo)
-	s.mu.Lock()
-	c, ok := s.revisions(repo, refs).Revision(r.PathValue("ref"))
-	s.mu.Unlock()
+	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue("ref"))
 	if !ok {
 		notFound(w)
 		return
@@ -277,9 +277,9 @@ func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 // one is named ([seam.Revisions.History]), in pages of the limit
 // [commitPaging] caps, or on Gitea under a path of the range size
 // [Checks.SetCommitsRangeSize] sets; X-Total-Count is the history's count,
-// and Link, X-PerPage, X-PageCount and X-HasMore count pages of the limit. An
-// empty repository answers 409, a sha naming no commit 404, a path no commit
-// touched [Checks.noHistory], and a history missing a parent 500.
+// and Link, X-PerPage, X-PageCount and X-HasMore count pages of the limit. A
+// repository marked Empty answers 409, a sha naming no commit 404, a path no
+// commit touched [Checks.noHistory], and a history missing a parent 500.
 func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
 	q := r.URL.Query()
 	owner, name, _ := strings.Cut(repo, "/")
@@ -289,7 +289,6 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 	}
 	refs := s.f.headsOf(repo)
 	path := q.Get("path")
-	s.mu.Lock()
 	revs := s.revisions(repo, refs)
 	from, ok := revs.Revision(cmp.Or(q.Get(keySHA), refs.head))
 	var history []Commit
@@ -301,6 +300,7 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 		}
 		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
 	}
+	s.mu.Lock()
 	rangeSize := cmp.Or(s.rangeSize, defaultRangeSize)
 	s.mu.Unlock()
 	switch {
@@ -370,9 +370,8 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 // skipped, pending otherwise (gitea-src routers/api/v1/api.go:1475,
 // modules/commitstatus/commit_status.go:61-81).
 func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
-	refs := s.f.headsOf(repo)
+	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue("ref"))
 	s.mu.Lock()
-	c, ok := s.revisions(repo, refs).Revision(r.PathValue("ref"))
 	held := slices.Clone(s.statuses[repo+"@"+c.SHA])
 	s.mu.Unlock()
 	if !ok {
@@ -432,14 +431,14 @@ func (s *Checks) setStatus(w http.ResponseWriter, r *http.Request, repo string) 
 		apiError(w, http.StatusUnprocessableEntity, "[State]: Invalid")
 		return
 	}
-	now, id, refs := s.f.now(), s.f.nextID(), s.f.headsOf(repo)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c, ok := s.revisions(repo, refs).Revision(r.PathValue(keySHA))
+	now, id := s.f.now(), s.f.nextID()
+	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w)
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	sha := c.SHA
 	st := Status{ID: id, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
 	if s.statuses == nil {

@@ -240,9 +240,7 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, repo string) {
 		body.Target = x.DefaultBranch
 	}
 	now, login, id, refs := s.f.now(), s.f.login(), s.f.nextID(), s.f.headsOf(repo)
-	s.f.Checks.mu.Lock()
 	c, ok := s.f.Checks.revisions(repo, refs).Revision(body.Target)
-	s.f.Checks.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if slices.ContainsFunc(s.releases[repo], func(rel Release) bool { return rel.TagName == body.TagName }) {
@@ -471,10 +469,7 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string
 		x, _ := s.f.Repo(owner, name)
 		body.Target = x.DefaultBranch
 	}
-	refs := s.f.headsOf(repo)
-	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.revisions(repo, refs).Revision(body.Target)
-	s.f.Checks.mu.Unlock()
+	c, ok := s.f.Checks.revisions(repo, s.f.headsOf(repo)).Revision(body.Target)
 	if !ok {
 		apiError(w, http.StatusNotFound, "target not found: "+body.Target)
 		return

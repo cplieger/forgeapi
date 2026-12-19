@@ -274,8 +274,9 @@ func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk
 	if partial != nil || next != "" || rows.Window == nil {
 		return partial
 	}
-	// The window is divided by the page size, never the page multiplied: a
-	// continuation is the caller's to hand back, at any page.
+	// Dividing first proves the served count fits below the window before
+	// the page is multiplied: a caller may hand back a continuation at any
+	// page.
 	if left := *rows.Window - rows.Answered; left > 0 && walk.page-1 <= (left-1)/walk.size {
 		served := (walk.page-1)*walk.size + rows.Answered
 		partial = c.partial(PartialResultWindow, served)

@@ -117,6 +117,13 @@ func TestGiteaListCommitsRefusesAResumedPageNoWalkOfItsWidthExplains(t *testing.
 			if codeOf(err) != c.code || len(page.Items) != 0 {
 				t.Errorf("the resume = (%v, %v), want %s and no row", page.Items, err, c.code)
 			}
+			want := []string{gtResolve, gtCommitsAt(gtList{page: 1, limit: 3}), gtCommitsAt(gtList{page: 2, limit: 3})}
+			if c.verify.body != "" {
+				want = append(want, want[1])
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, want) {
+				t.Errorf("the walk sent %v, want %v", sent, want)
+			}
 		})
 	}
 }

@@ -518,9 +518,7 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request) {
 	}
 	repo, held := repoOf(r), admitted(r)
 	decoded := json.NewDecoder(r.Body).Decode(&body) == nil
-	s.f.Commits.mu.Lock()
 	head, found := s.f.Commits.revisions(&held).Branch(body.Head)
-	s.f.Commits.mu.Unlock()
 	if !decoded || body.Title == "" || body.Base == "" || !found {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return

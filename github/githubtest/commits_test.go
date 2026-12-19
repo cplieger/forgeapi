@@ -1,11 +1,11 @@
 package githubtest_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -20,8 +20,11 @@ func TestTheFakeAnswers500ForAHistoryMissingAParent(t *testing.T) {
 	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)})
 	status, body := fetch(t, f.APIURL()+"/repos/example/example/commits?sha="+orphan)
-	if want := "githubtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || !strings.Contains(string(body), want) {
-		t.Errorf("the list of a history missing a parent = %d %s, want 500 %q", status, body, want)
+	var answer struct {
+		Message string `json:"message"`
+	}
+	if want := "githubtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || json.Unmarshal(body, &answer) != nil || answer.Message != want {
+		t.Errorf("the list of a history missing a parent = %d %s, want 500 with message %q", status, body, want)
 	}
 	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
 	page, err := f.Client(t, "ghp_example").ListCommits(t.Context(), ref, "main")

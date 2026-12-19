@@ -30,18 +30,17 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	sha := r.PathValue(keySHA)
 	var entries []seam.Entry
 	found := false
-	s.mu.Lock()
-	for i := range s.commits[repo] {
-		t := &s.commits[repo][i].tree
+	commits := s.revisions(repo, heads{}).Commits
+	for i := range commits {
+		t := &commits[i].tree
 		id := sha
-		if strings.EqualFold(s.commits[repo][i].SHA, sha) {
+		if strings.EqualFold(commits[i].SHA, sha) {
 			id = t.Root
 		}
 		if entries, found = t.Entries(id); found {
 			break
 		}
 	}
-	s.mu.Unlock()
 	if !found {
 		apiError(w, http.StatusBadRequest, "sha not found ["+sha+"]")
 		return
@@ -89,9 +88,7 @@ func (s *Checks) readRaw(w http.ResponseWriter, r *http.Request, repo string) {
 	if ref == "" {
 		ref = refs.head
 	}
-	s.mu.Lock()
 	c, ok := s.revisions(repo, refs).Revision(ref)
-	s.mu.Unlock()
 	var f File
 	if ok {
 		f, ok = c.tree.File(r.PathValue("filepath"))
