@@ -179,17 +179,16 @@ type treeAnswer struct {
 	truncated bool
 }
 
-// treeRow is one entry of a tree as a forge answered it, its size nil where
-// the forge states none.
+// treeRow is a tree entry as a forge answered it, size nil where it states
+// none.
 type treeRow struct {
 	size           *int64
 	name, id, mode string
 }
 
-// treeEntry is row in a tree whose ids are width digits long, as [DirEntry]
-// holds it with its path unset, and false for an entry no read may hand out:
-// its name becomes one component of [DirEntry.Path], and its id must name an
-// object in the tree's own format.
+// treeEntry is row as [DirEntry] holds it, path unset, and false where no
+// read may hand it out: its name must be one path component and its id a
+// full id width digits long, the tree's own format.
 func treeEntry(row treeRow, width int) (DirEntry, bool) {
 	if len(row.id) != width || !fullCommitID(row.id) || strings.Trim(row.id, "0") == "" || row.mode == "" || strings.Trim(row.mode, "01234567") != "" ||
 		row.name == "" || row.name == "." || row.name == ".." || strings.ContainsAny(row.name, "/\x00") || (row.size != nil && *row.size < 0) {
@@ -215,10 +214,9 @@ func treeOf(entries []DirEntry, truncated bool) (treeAnswer, bool) {
 	return treeAnswer{entries: entries, truncated: truncated}, true
 }
 
-// objectHash is the hash a repository names its objects by, chosen by width,
-// the length of a full id the repository answered. A SHA-1 repository is
-// refused where Go's FIPS 140-only mode refuses SHA-1, before any file's bytes
-// are read that could not be held to their id.
+// objectHash is the hash of objects whose full ids are width digits long. It
+// refuses SHA-1 under Go's FIPS 140-only mode before any file is read, since
+// those bytes could not be held to their id.
 func objectHash(ctx context.Context, core *transport.Conn, op string, width int) (func() hash.Hash, error) {
 	switch {
 	case width == 2*sha256.Size:
@@ -287,14 +285,22 @@ func fullCommitID(id string) bool {
 	return true
 }
 
-// fullCommit reports whether c names itself and every parent by a full commit
-// id, as [Commit] promises, and may answer ref: where ref, its hex digits in
-// either case, is a full id of c's width, c must be that commit; any other
-// ref may name any commit.
-func fullCommit(c *Commit, ref string) bool {
+// commitID is a commit id a forge answered or a continuation recorded, as
+// against a ref a caller names.
+type commitID string
+
+// answersRef reports whether sha is a full commit id that may answer ref:
+// where ref, its hex digits in either case, is a full id of sha's width,
+// sha must be that id; any other ref may name any commit.
+func answersRef(sha commitID, ref string) bool {
 	asked := transport.FoldASCII(ref)
-	return fullCommitID(c.SHA) && (len(asked) != len(c.SHA) || !fullCommitID(asked) || c.SHA == asked) &&
-		!slices.ContainsFunc(c.Parents, func(id string) bool { return !fullCommitID(id) })
+	return fullCommitID(string(sha)) && (len(asked) != len(sha) || !fullCommitID(asked) || string(sha) == asked)
+}
+
+// fullCommit reports whether c answers ref as [answersRef] holds and names
+// every parent by a full commit id, as [Commit] promises.
+func fullCommit(c *Commit, ref string) bool {
+	return answersRef(commitID(c.SHA), ref) && !slices.ContainsFunc(c.Parents, func(id string) bool { return !fullCommitID(id) })
 }
 
 // commitMismatch is the refusal of an answer, on exchange ex, that names no

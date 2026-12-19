@@ -471,8 +471,6 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	return page, nil
 }
 
-// end sets page's continuation and partial mark once w has served it, next
-// being the walk the following page resumes, nil where none follows.
 func (w *githubSinceWalk) end(c *githubClient, page *Page[Run], next *githubSinceWalk, answered int) {
 	switch {
 	case next == nil && w.omitted > 0:

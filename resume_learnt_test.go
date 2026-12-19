@@ -19,22 +19,21 @@ type learnt struct {
 	says   string
 }
 
-// [WithAfter] owns the order this pins. The rows are the checks a list makes
-// past its zero-budget return that need a fact the call learns, one row for
-// each, a warm one where the client can hold that fact before the call.
 func TestALearntContinuationCheckRefusesOnlyUnderAPageBudget(t *testing.T) {
 	for name, setup := range map[string]func(t *testing.T) learnt{
 		"github_listdir_offset_past_its_tree":                                    githubDirPastItsTree,
 		"github_listowners_fine_grained_token":                                   githubOwnerResume{minter: "unit-placeholder", token: "github_pat_placeholder", prefix: githubCursorPrefix, says: "one page"}.learnt,
 		"github_listowners_app_walk_on_another_kind":                             githubOwnerResume{minter: "ghu_placeholder", token: "unit-placeholder", prefix: githubOrgsCursorPrefix, says: "another kind of token"}.learnt,
-		"github_listowners_app_walk_under_a_classic_token_on_a_warm_client":      githubOwnerResume{minter: "ghu_placeholder", token: "ghp_placeholder", prefix: githubOrgsCursorPrefix, says: "another kind of token", warm: true}.learnt,
-		"github_listowners_app_walk_under_a_fine_grained_token_on_a_warm_client": githubOwnerResume{minter: "ghu_placeholder", token: "github_pat_placeholder", prefix: githubOrgsCursorPrefix, says: "one page", warm: true}.learnt,
+		"github_listowners_app_walk_under_a_classic_token_on_a_warm_client":      githubOwnerResume{minter: "ghu_placeholder", token: "ghp_placeholder", prefix: githubOrgsCursorPrefix, says: "another kind of token", held: TokenClassic}.learnt,
+		"github_listowners_app_walk_under_a_fine_grained_token_on_a_warm_client": githubOwnerResume{minter: "ghu_placeholder", token: "github_pat_placeholder", prefix: githubOrgsCursorPrefix, says: "one page", held: TokenFineGrained}.learnt,
 		"gitea_listdir_another_tree_page_size":                                   giteaDirAnotherTreeSize(false),
 		"gitea_listdir_another_tree_page_size_on_a_warm_client":                  giteaDirAnotherTreeSize(true),
 		"gitea_list_another_limit_on_a_warm_client":                              giteaListAnotherLimit,
 		"gitea_listruns_another_limit_on_a_warm_client":                          giteaRunsAnotherLimit,
 		"gitlab_owner_now_of_another_kind":                                       gitlabOwnerOfAnotherKind,
-		"gitlab_listrepos_numeric_owner_now_without_its_namespace":               gitlabNumericOwnerGone,
+		"gitlab_listrepos_numeric_owner_now_without_its_namespace":               gitlabNumericOwner{now: gitlabNumericNeither}.learnt,
+		"gitlab_listrepos_numeric_owner_minted_on_the_user_route_now_a_group":    gitlabNumericOwner{now: gitlabNumericGroup}.learnt,
+		"gitlab_listrepos_numeric_owner_minted_on_the_group_route_now_a_user":    gitlabNumericOwner{onGroup: true, now: gitlabNumericUser}.learnt,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := setup(t)
@@ -74,9 +73,10 @@ func githubDirPastItsTree(t *testing.T) learnt {
 	}
 }
 
+// A held kind other than TokenUnknown resumes on a client already holding it.
 type githubOwnerResume struct {
 	minter, token, prefix, says string
-	warm                        bool
+	held                        TokenKind
 }
 
 func (o githubOwnerResume) learnt(t *testing.T) learnt {
@@ -89,13 +89,13 @@ func (o githubOwnerResume) learnt(t *testing.T) learnt {
 	}
 	warmed := map[int]*Client{}
 	for _, pages := range []int{0, 1} {
-		if o.warm {
+		if o.held != TokenUnknown {
 			warmed[pages] = ownerClientOn(t, "github", srv, tokens(o.token), WithListPages(pages))
 			if _, err := warmed[pages].Whoami(t.Context()); err != nil {
 				t.Fatalf("Setup: Whoami under %s = %v", o.token, err)
 			}
-			if held := tokenKindOf(warmed[pages].d.(*githubClient).credential, githubTokenKind); held != githubTokenKind(o.token) || held == TokenUnknown {
-				t.Fatalf("Setup: the warm client holds the token kind %v, want %v", held, githubTokenKind(o.token))
+			if held := tokenKindOf(warmed[pages].d.(*githubClient).credential, githubTokenKind); held != o.held {
+				t.Fatalf("Setup: the warm client holds the token kind %v, want %v", held, o.held)
 			}
 		}
 	}
@@ -110,7 +110,7 @@ func (o githubOwnerResume) learnt(t *testing.T) learnt {
 			return page.Next, page.Partial, err
 		},
 	}
-	if o.warm {
+	if o.held != TokenUnknown {
 		l.first = nil
 	}
 	return l
@@ -207,21 +207,37 @@ func gitlabOwnerOfAnotherKind(t *testing.T) learnt {
 	}
 }
 
-// An all-digit owner is resolved through the lookup, which the resumed walk
-// sends past its zero-budget return.
-func gitlabNumericOwnerGone(t *testing.T) learnt {
+const (
+	gitlabNumericUser    = `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabNumericGroup   = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"123","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabNumericNeither = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+)
+
+// An all-digit owner is resolved by the lookup, which a resumed walk sends
+// past its zero-budget return.
+type gitlabNumericOwner struct {
+	now     string
+	onGroup bool
+}
+
+func (o gitlabNumericOwner) learnt(t *testing.T) learnt {
 	lookup := gitlabDocumentRoute + " OwnerLookup"
-	h := gitlabNewHarness(t, map[string]string{
-		lookup:                           gitlabAliceLookup,
-		"GET /api/v4/users/456/projects": `[{"id":5,"path_with_namespace":"alice/a","namespace":{"id":900,"kind":"user","full_path":"alice"},"visibility":"public"}]`,
-	})
+	routes := map[string]string{
+		lookup:                           gitlabNumericUser,
+		"GET /api/v4/users/456/projects": `[{"id":5,"path_with_namespace":"123/a","namespace":{"id":900,"kind":"user","full_path":"123"},"visibility":"public"}]`,
+	}
+	if o.onGroup {
+		routes[lookup] = gitlabNumericGroup
+		routes["GET /api/v4/groups/789/projects"] = `[{"id":7,"path_with_namespace":"123/b","namespace":{"id":789,"kind":"group","full_path":"123"},"visibility":"public"}]`
+	}
+	h := gitlabNewHarness(t, routes)
 	h.instance.answerHeader("X-Next-Page", "2")
 	first, err := h.client.ListRepos(t.Context(), WithOwner("123"), WithPageBound(1))
 	if err != nil || first.Next == "" {
-		t.Fatalf("Setup: ListRepos = (%+v, %v), want a continuation on the user route", first, err)
+		t.Fatalf("Setup: ListRepos = (%+v, %v), want a continuation", first, err)
 	}
 	h.instance.mu.Lock()
-	h.instance.routes[lookup] = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	h.instance.routes[lookup] = o.now
 	h.instance.mu.Unlock()
 	return learnt{
 		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, code: CodeOwnerUnresolved, says: "no namespace the route reads",

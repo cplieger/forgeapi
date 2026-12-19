@@ -238,8 +238,8 @@ func (c *githubClient) commitSHA(ctx context.Context, op string, repo RepoRef, r
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
 		return "", refused
 	}
-	if sha := string(resp.Body); fullCommit(&Commit{SHA: sha}, ref) {
-		return sha, nil
+	if sha := commitID(resp.Body); answersRef(sha, ref) {
+		return string(sha), nil
 	}
 	return "", commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 }

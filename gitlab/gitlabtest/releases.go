@@ -361,17 +361,13 @@ func (s *Releases) tagNamed(projectID int64, name string) (Tag, bool) {
 	return s.tags[projectID][i], true
 }
 
-// tagRequest is a tag to create: its name, the revision it points at and its
-// message, empty for a lightweight tag.
 type tagRequest struct {
 	name, ref, message string
 }
 
-// makeTag adds the tag req names at the commit its revision names, another
-// tag included, annotated where its message is set; false where the revision
-// names no commit the fake holds; s.mu is held
-// (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag from a
-// commit SHA, another tag name, or branch name").
+// makeTag adds req; s.mu is held. Its ref may name a commit, another tag or
+// a branch (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag
+// from a commit SHA, another tag name, or branch name").
 func (s *Releases) makeTag(p project, req tagRequest, now time.Time) (Tag, bool) {
 	tags := tagIndex(s.tags[p.id])
 	s.f.Pipelines.mu.Lock()

@@ -567,7 +567,6 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
-// searchRow is one item a search reads, as viewer, the login @me names, sees it.
 type searchRow struct {
 	viewer       string
 	repo, author string

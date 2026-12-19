@@ -317,11 +317,8 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 		}
 		named, ids = append(named, tokenRepo(&reach[i])), append(ids, id)
 	}
-	perms := req.Permissions
-	if perms == nil {
-		perms = permissionsOf(&in)
-	}
-	if !grantsAll(&in, perms) {
+	perms, ok := granted(&in, req.Permissions)
+	if !ok {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"The permissions requested are not granted to this installation.","documentation_url":"https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app","status":"422"}`)
 		return
 	}
@@ -368,16 +365,17 @@ const (
 
 var levels = map[string]int{levelRead: 1, levelWrite: 2, levelAdmin: 3}
 
-// grantsAll reports whether in holds every permission asked at the level
-// asked or above.
-func grantsAll(in *Installation, asked map[string]string) bool {
+func granted(in *Installation, asked map[string]string) (map[string]string, bool) {
 	held := permissionsOf(in)
+	if asked == nil {
+		asked = held
+	}
 	for name, level := range asked {
 		if levels[level] == 0 || levels[level] > levels[held[name]] {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return asked, true
 }
 
 // permissionsOf is in's permissions with metadata read, which GitHub grants

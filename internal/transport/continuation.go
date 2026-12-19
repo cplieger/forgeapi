@@ -23,7 +23,7 @@ const pageSeparator = "."
 // the connection's length.
 const callDigestBytes = 12
 
-// PageCall mints and reads the continuations of one list call.
+// PageCall mints and reads the continuations of one call.
 type PageCall struct {
 	conn   *Conn
 	op     string
@@ -31,14 +31,15 @@ type PageCall struct {
 	bound  int
 }
 
-// CallName names one list call. Scope is the scope it addresses, encoded: the
-// encoded zero RepoRef for a list that addresses no repository. Ref and Path
-// are a repository read's, byte for byte, and empty on any other list.
+// CallName names the call a continuation belongs to. Scope is the scope it
+// addresses, encoded: the encoded zero RepoRef where it addresses no
+// repository. Ref and Path are a repository read's, byte for byte, and empty
+// on any other call.
 type CallName struct {
 	Op, Scope, Ref, Path string
 }
 
-// PageCall is the list call name makes on this connection.
+// PageCall is the call name makes on this connection.
 func (c *Conn) PageCall(name CallName, set *ListSettings) PageCall {
 	p := newPageCall(c.family, connectionOf(c.apiBase), name, set)
 	p.conn, p.op = c, name.Op
@@ -186,7 +187,7 @@ func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error
 // tree id: nonempty, and free of the separator.
 type Pin string
 
-// MintPinned is [PageCall.Mint] inside pin.
+// MintPinned is [PageCall.Mint] binding the continuation to pin.
 func (p PageCall) MintPinned(prefix string, pin Pin, position ...int) Cursor {
 	return p.Mint(prefix+pageSeparator+string(pin)+pageSeparator, position...)
 }
@@ -242,8 +243,8 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 	return Cursor(c)
 }
 
-// UpstreamPosition is a position ending in a forge's own token: Prefix, then
-// Fields, then Token base64url, since its spelling is the forge's.
+// UpstreamPosition is a position ending in a forge's own token, carried
+// base64url since its spelling is the forge's.
 type UpstreamPosition struct {
 	Prefix string
 	Token  string
@@ -251,7 +252,7 @@ type UpstreamPosition struct {
 }
 
 // MintUpstream is [PageCall.MintPosition] for at, the position the answer to
-// exchange ex named. A token whose continuation would pass [MaxCursorBytes] is
+// exchange ex named. A token whose continuation exceeds [MaxCursorBytes] is
 // refused [codes.AnswerMismatch] with [codes.KindUpstream] on that answer.
 func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, at UpstreamPosition) (Cursor, error) {
 	c := p.MintPosition(at.Prefix, append(slices.Clip(at.Fields), base64.RawURLEncoding.EncodeToString([]byte(at.Token)))...)

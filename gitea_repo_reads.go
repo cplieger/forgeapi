@@ -150,8 +150,10 @@ func (c *giteaClient) dirPageSize(ctx context.Context, op string, bound int, at 
 }
 
 type giteaTreeWalk struct {
-	tree              string
-	page, size, total int
+	tree       string
+	page, size int
+	// total is the count an earlier page stated, -1 before any.
+	total int
 }
 
 func giteaTreeAt(call transport.PageCall, c Cursor, bound int) (giteaTreeWalk, error) {
@@ -266,8 +268,7 @@ type giteaTreePage struct {
 
 // treePage decides the last page by the entry count alone: Forgejo sets
 // truncated from the whole tree's size, so it stays true on the last page
-// (services/repository/files/tree.go GetTreeBySHA). at's total is the count
-// an earlier page of the walk stated, -1 before any.
+// (services/repository/files/tree.go GetTreeBySHA).
 func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddress, at giteaTreeWalk) (giteaTreePage, error) {
 	var record giteawire.Tree
 	query := url.Values{giteaKeyPage: {strconv.Itoa(at.page)}, giteaKeyPerPage: {strconv.Itoa(at.size)}}

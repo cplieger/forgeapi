@@ -156,7 +156,6 @@ func (s *Commits) holds(r *http.Request, sha string) (string, bool) {
 	return c.SHA, ok
 }
 
-// docPage is the documentation page of a route, as GitHub's refusals name it.
 type docPage string
 
 // noCommit answers GitHub's refusal of a ref naming no commit, at the
