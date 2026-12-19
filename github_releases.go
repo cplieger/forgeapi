@@ -289,7 +289,8 @@ func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, t
 		target = record.DefaultBranch
 	}
 	var moved githubRename
-	return c.commitSHA(ctx, op, repo, target, &moved)
+	sha, err := c.commitSHA(ctx, op, repo, target, &moved)
+	return string(sha), err
 }
 
 func (c *githubClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {

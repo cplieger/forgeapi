@@ -285,9 +285,12 @@ func fullCommitID(id string) bool {
 	return true
 }
 
-// commitID is a commit id a forge answered or a continuation recorded, as
-// against a ref a caller names.
-type commitID string
+// The ids of the objects a read walks, as a forge answered them or a
+// continuation recorded them, against a ref a caller names.
+type (
+	commitID string
+	treeID   string
+)
 
 // answersRef reports whether sha is a full commit id that may answer ref:
 // where ref, its hex digits in either case, is a full id of sha's width,

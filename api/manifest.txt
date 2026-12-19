@@ -1199,7 +1199,6 @@ githubRepoRef: forgeapi.githubClient.issueTransferredTo
 githubRestWalk.here: forgeapi.githubClient.matchingTags
 githubSinceWalk.mint: forgeapi.githubClient.runsSince
 githubSinceWalkAt: forgeapi.githubClient.runsSince
-githubTokenKind: forgeapi.githubClient.listOwners
 gitlabCaps: forgeapi.gitlabClient.connectionCaps
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.directOn: forgeapi.gitlabClient.listPRs
@@ -1222,7 +1221,6 @@ ownerListing: forgeapi.giteaClient.listOwners
 parseNextLink: forgeapi.readNextLink
 resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
-tokenKindOf: forgeapi.githubClient.listOwners
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version

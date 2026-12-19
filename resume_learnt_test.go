@@ -30,8 +30,8 @@ func TestALearntContinuationCheckRefusesOnlyUnderAPageBudget(t *testing.T) {
 		"gitea_listdir_another_tree_page_size_on_a_warm_client":                  giteaDirAnotherTreeSize(true),
 		"gitea_list_another_limit_on_a_warm_client":                              giteaListAnotherLimit,
 		"gitea_listruns_another_limit_on_a_warm_client":                          giteaRunsAnotherLimit,
-		"gitlab_owner_now_of_another_kind":                                       gitlabOwnerOfAnotherKind,
-		"gitlab_listrepos_numeric_owner_now_without_its_namespace":               gitlabNumericOwner{now: gitlabNumericNeither}.learnt,
+		"gitlab_owner_now_of_another_kind":                                       gitlabMyIssuesOwner{now: gitlabAliceGroup, code: CodeCursorInvalid, says: "another kind of owner"}.learnt,
+		"gitlab_owner_now_without_its_namespace":                                 gitlabMyIssuesOwner{now: gitlabOwnerNeither, code: CodeOwnerUnresolved, says: "no namespace the route reads"}.learnt,
 		"gitlab_listrepos_numeric_owner_minted_on_the_user_route_now_a_group":    gitlabNumericOwner{now: gitlabNumericGroup}.learnt,
 		"gitlab_listrepos_numeric_owner_minted_on_the_group_route_now_a_user":    gitlabNumericOwner{onGroup: true, now: gitlabNumericUser}.learnt,
 	} {
@@ -91,11 +91,8 @@ func (o githubOwnerResume) learnt(t *testing.T) learnt {
 	for _, pages := range []int{0, 1} {
 		if o.held != TokenUnknown {
 			warmed[pages] = ownerClientOn(t, "github", srv, tokens(o.token), WithListPages(pages))
-			if _, err := warmed[pages].Whoami(t.Context()); err != nil {
-				t.Fatalf("Setup: Whoami under %s = %v", o.token, err)
-			}
-			if held := tokenKindOf(warmed[pages].d.(*githubClient).credential, githubTokenKind); held != o.held {
-				t.Fatalf("Setup: the warm client holds the token kind %v, want %v", held, o.held)
+			if who, err := warmed[pages].Whoami(t.Context()); err != nil || who.Credential != o.held {
+				t.Fatalf("Setup: Whoami under %s = (%v, %v), want the token kind %v", o.token, who.Credential, err, o.held)
 			}
 		}
 	}
@@ -183,7 +180,11 @@ func giteaRunsAnotherLimit(t *testing.T) learnt {
 	}
 }
 
-func gitlabOwnerOfAnotherKind(t *testing.T) learnt {
+// gitlabMyIssuesOwner mints a walk inside alice's user walk and resumes it
+// where the lookup now answers now.
+type gitlabMyIssuesOwner struct{ now, code, says string }
+
+func (o gitlabMyIssuesOwner) learnt(t *testing.T) learnt {
 	lookup := gitlabDocumentRoute + " OwnerLookup"
 	h := gitlabNewHarness(t, map[string]string{
 		lookup:                           gitlabAliceLookup,
@@ -196,10 +197,10 @@ func gitlabOwnerOfAnotherKind(t *testing.T) learnt {
 		t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation inside the user walk", first, err)
 	}
 	h.instance.mu.Lock()
-	h.instance.routes[lookup] = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"alice","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	h.instance.routes[lookup] = o.now
 	h.instance.mu.Unlock()
 	return learnt{
-		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, code: CodeCursorInvalid, says: "another kind of owner",
+		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, code: o.code, says: o.says,
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := gitlabNewHarnessOver(t, h.instance, WithListPages(pages)).client.ListMyIssues(t.Context(), WithOwner("alice"), WithAfter(first.Next))
 			return page.Next, page.Partial, err
@@ -208,9 +209,10 @@ func gitlabOwnerOfAnotherKind(t *testing.T) learnt {
 }
 
 const (
-	gitlabNumericUser    = `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`
-	gitlabNumericGroup   = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"123","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
-	gitlabNumericNeither = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabAliceGroup   = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"alice","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabNumericUser  = `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabNumericGroup = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"123","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	gitlabOwnerNeither = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
 )
 
 // An all-digit owner is resolved by the lookup, which a resumed walk sends
