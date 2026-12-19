@@ -286,7 +286,6 @@ func TestGiteaReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 		{"duplicate_name", docs(a, gtEntry(filesScript, "a.txt", "100755", 0)), badEntry},
 		{"another_tree", gtTree(filesImages, 1, 1, a), "another tree than the one asked for"},
 		{"no_entry_count", giteaReply{body: `{"sha":"` + filesDocs + `","tree":[` + a + `],"page":1}`}, count},
-		{"negative_entry_count", gtTree(filesDocs, 1, -1), count},
 		{"no_page", giteaReply{body: `{"sha":"` + filesDocs + `","tree":[` + a + `],"total_count":1}`}, number},
 		{"another_page", gtTree(filesDocs, 2, 1, a), number},
 		{"no_entry_list", giteaReply{body: `{"sha":"` + filesDocs + `","tree":null,"page":1,"total_count":1}`}, held},
@@ -305,6 +304,16 @@ func TestGiteaReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 				t.Errorf("readFile sent %v, want %v, ending at the altered answer", sent, want)
 			}
 		})
+	}
+}
+
+func TestGiteaReadFileRefusesATreePageStatingACountBelowZero(t *testing.T) {
+	replies := giteaFiles()
+	replies[gtDocs] = gtTree(filesDocs, 1, -1)
+	h := giteaTargetHarness(t, replies)
+	_, err := h.driver.readFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
+	if fe := asError(t, err); fe.Code != CodeValidation || fe.Kind != KindUpstream {
+		t.Errorf("readFile on a tree page stating -1 entries = %v, want %s, %v", err, CodeValidation, KindUpstream)
 	}
 }
 

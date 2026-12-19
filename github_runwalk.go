@@ -52,20 +52,17 @@ type githubSinceWalk struct {
 	omitted int
 }
 
-// githubSinceWalkAt reads where a run walk stands from its continuation, the empty one being
-// the first page of the open range, refusing before any request a position no walk under
-// set's bound reaches.
 func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (githubSinceWalk, error) {
 	since := set.Since.Unix()
 	if set.After == "" {
 		return githubSinceWalk{call: call, since: since, page: 1, window: 1}, nil
 	}
 	if len(set.After) > githubSinceSplitBytes {
-		return githubSinceWalk{}, githubWalkUnreached()
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is longer than a run walk's 512-byte budget")
 	}
 	count := strings.Count(string(set.After), ".") - 1
 	if count < githubSinceFixed {
-		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is not in this list's encoding")
 	}
 	p, err := call.ResumeWide(set.After, githubSincePrefix, count)
 	if err != nil {
@@ -74,13 +71,9 @@ func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (gi
 	w, ok := githubSinceWalkFrom(call, p, since)
 	perPage := min(set.PageBound, githubRestPerPageMax)
 	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) || !w.held(perPage) {
-		return githubSinceWalk{}, githubWalkUnreached()
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation's position fields break the run walk's rules under this bound")
 	}
 	return w, nil
-}
-
-func githubWalkUnreached() error {
-	return transport.Local(CodeCursorInvalid, "continuation names no position a run walk under this bound reaches")
 }
 
 func githubSinceWalkFrom(call transport.PageCall, p []int64, since int64) (githubSinceWalk, bool) {
@@ -96,9 +89,6 @@ func githubSinceWalkFrom(call transport.PageCall, p []int64, since int64) (githu
 	}, true
 }
 
-// ranged reports whether w's range stands where mint puts one: the open range on every
-// page before the walk's first narrower range, with no second behind it, and a range's
-// ids naming a second in it that one of its earlier pages served.
 func (w *githubSinceWalk) ranged() bool {
 	if w.page < 1 || w.window < 1 || w.omitted < 0 || w.omitted > 0 && w.kind == githubOpenRange {
 		return false
@@ -123,8 +113,6 @@ func (w *githubSinceWalk) servedSeen(upper int64) bool {
 	return w.seen >= w.since && w.seen <= upper
 }
 
-// counted reports whether the runs w's walk answered fit the pages before w's, each
-// answering at most perPage, and include its ids.
 func (w *githubSinceWalk) counted(perPage int) bool {
 	before := w.page - 1
 	return w.fetched >= len(w.ids) && (w.fetched == 0 || (w.fetched-1)/perPage < before)
@@ -196,31 +184,40 @@ func (w *githubSinceWalk) held(perPage int) bool {
 	return len(last.mint()) <= githubSinceSplitBytes
 }
 
-// span is the created range, in whole seconds, the page w stands at asks for, its
-// upper end math.MaxInt64 on the open range.
-func (w *githubSinceWalk) span() (lo, hi int64) {
-	switch w.kind {
-	case githubBoundRange:
-		return w.since, w.upper
-	case githubSecondRange:
-		return w.seen, w.seen
+// githubSpan is a created range in whole seconds, from lo on where hi is
+// math.MaxInt64: one value builds a run page's created filter and checks the
+// runs the page answers, so the request and the check never differ.
+type githubSpan struct{ lo, hi int64 }
+
+// created is s in the created filter's search syntax, ">=" for an open range and
+// an inclusive range otherwise:
+// https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates
+func (s githubSpan) created() string {
+	if s.hi == math.MaxInt64 {
+		return ">=" + time.Unix(s.lo, 0).UTC().Format("2006-01-02T15:04:05") + "+00:00"
 	}
-	return w.since, math.MaxInt64
+	return githubStampOf(s.lo) + ".." + githubStampOf(s.hi)
 }
 
-// query is the request for the page w stands at. created takes the search syntax
-// at whole seconds, ">=" for the open range and an inclusive range after it:
-// https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates
-func (w *githubSinceWalk) query(set *transport.ListSettings) url.Values {
-	lo, hi := w.span()
-	created := ">=" + time.Unix(lo, 0).UTC().Format("2006-01-02T15:04:05") + "+00:00"
-	if w.kind != githubOpenRange {
-		created = githubStampOf(lo) + ".." + githubStampOf(hi)
+func (s githubSpan) holds(t time.Time) bool {
+	return t.Unix() >= s.lo && t.Unix() <= s.hi
+}
+
+func (w *githubSinceWalk) span() githubSpan {
+	switch w.kind {
+	case githubBoundRange:
+		return githubSpan{w.since, w.upper}
+	case githubSecondRange:
+		return githubSpan{w.seen, w.seen}
 	}
+	return githubSpan{w.since, math.MaxInt64}
+}
+
+func (w *githubSinceWalk) query(set *transport.ListSettings) url.Values {
 	return url.Values{
 		githubKeyPage:    {strconv.Itoa(w.window)},
 		githubKeyPerPage: {strconv.Itoa(set.PageBound)},
-		"created":        {created},
+		"created":        {w.span().created()},
 	}
 }
 

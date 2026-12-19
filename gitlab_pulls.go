@@ -364,8 +364,6 @@ func gitlabSupport(b *bool) Support {
 	return gitlabSupportOf(*b)
 }
 
-// gitlabDecodeAfter recovers the upstream cursor from a continuation a list
-// document minted, refusing a REST list's and another call's.
 func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	if c == "" {
 		return "", nil
@@ -375,7 +373,7 @@ func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	if !strings.HasPrefix(string(c), gitlabDocumentPrefix) {
 		return "", transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's REST lists and this call reads a document, so it names no position here")
+			"continuation is not in the encoding of this family's list documents")
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), gitlabDocumentPrefix, 1)
 	if err != nil {
@@ -383,7 +381,7 @@ func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(position[0])
 	if err != nil || len(raw) == 0 {
-		return "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", transport.Local(CodeCursorInvalid, "continuation's forge cursor field is empty or not base64url")
 	}
 	return string(raw), nil
 }

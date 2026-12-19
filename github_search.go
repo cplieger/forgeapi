@@ -156,8 +156,6 @@ func githubSearchNext(ctx context.Context, call transport.PageCall, answer *tran
 	return Cursor(next), err
 }
 
-// githubDecodeSearchAfter recovers the upstream position and the rows served
-// from a search continuation call minted, the empty one being the first page.
 func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string, served int, err error) {
 	if c == "" {
 		return "", 0, nil
@@ -167,7 +165,7 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	}
 	if !strings.HasPrefix(string(c), githubSearchPrefix) {
 		return "", 0, transport.Local(CodeCursorInvalid,
-			"continuation was minted by another of this family's lists and this call reads a cross-repository search, so it names no position here")
+			"continuation is not in the encoding of this family's cross-repository searches")
 	}
 	fields, err := call.ResumePosition(transport.Cursor(c), githubSearchPrefix, 2)
 	if err != nil {
@@ -175,11 +173,11 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	}
 	served, notCount := strconv.Atoi(fields[0])
 	if notCount != nil || served < 0 || served > githubMaxSearchServed {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation names no count of the rows its walk was served")
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation's served count is not a number in range")
 	}
 	raw, notPosition := base64.RawURLEncoding.DecodeString(fields[1])
 	if notPosition != nil || len(raw) == 0 {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation's forge cursor field is empty or not base64url")
 	}
 	return string(raw), served, nil
 }

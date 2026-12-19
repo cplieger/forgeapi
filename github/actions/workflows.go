@@ -357,9 +357,9 @@ var runStatuses = map[forgeapi.RunState][]string{
 // no Total, a completed list leaving out runs held for a fork's approval; a
 // walk GitHub's 1,000-run status window stopped is marked
 // [forgeapi.PartialResultWindow]. A state GitHub spells several ways
-// ([forgeapi.RunQueued], [forgeapi.RunWaiting]) walks each to its end and
-// answers one page as [ListQueuedRuns] does, a run met twice once;
-// [forgeapi.WithAfter] is refused [forgeapi.CodeRequestInvalid] there.
+// ([forgeapi.RunQueued], [forgeapi.RunWaiting]) walks each to its end into one
+// page as [ListQueuedRuns] does, a run met twice once, and refuses a nonempty
+// cursor [forgeapi.ValidateCursor] passes [forgeapi.CodeRequestInvalid].
 //
 // Per forge:
 //

@@ -37,8 +37,7 @@ const (
 	glNext    = `<http://forge.invalid/api/v4/projects/example%2Fexample/repository/tree?page_token=tok2>; rel="next"`
 )
 
-// gitlabReply is one answer of a target harness: its status (200 where
-// zero), its Link and other headers, the redirect it answers and its body.
+// gitlabReply is one answer of a target harness, its status 200 where zero.
 type gitlabReply struct {
 	header         http.Header
 	link, location string

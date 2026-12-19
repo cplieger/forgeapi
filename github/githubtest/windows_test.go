@@ -94,7 +94,6 @@ var reviewStates = [2]string{"APPROVED", "CHANGES_REQUESTED"}
 
 const viewerRequest = 3
 
-// requests is eleven distinct reviewers, the fake's own user at index viewer.
 func requests(viewer int) []string {
 	return rowsOf(11, func(i int) string {
 		if i == viewer {

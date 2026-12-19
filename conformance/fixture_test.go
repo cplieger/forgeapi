@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,13 +191,38 @@ func tableDocument(e *spec.Entry) (string, bool) {
 }
 
 // A table row's {ref} is the ref its case names: the branch for a tree read, the
-// canonical commit's id for every other case, never both.
+// canonical commit's id for every other case. The positive paths are the fixture's,
+// so the expected ref does not come from the offline ref the verdict resolves.
 func TestARoutesRefIsTheOneItsCaseNames(t *testing.T) {
-	for method, ref := range map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA} {
-		e := spec.Entry{Method: method, Product: spec.Gitea}
-		got, want := resolvePlaceholders("/repos/{owner}/{repo}/commits/{ref}", &e), "/repos/"+owner+"/"+repository+"/commits/"+ref
-		if got != want {
-			t.Errorf("resolvePlaceholders(%s) = %q, want %q", method, got, want)
+	refs := map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA}
+	other := map[string]string{targetBranch: headSHA, headSHA: targetBranch}
+	checked := map[string]int{}
+	for _, e := range baseTable() {
+		ref, ok := refs[e.Method]
+		if !ok || e.Product != spec.Gitea {
+			continue
+		}
+		f, err := loadFixture(e.Product, e.Method)
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		for _, w := range f.Routes {
+			at := w.Path + "/"
+			if w.Method != http.MethodGet || !strings.Contains(at, "/"+ref+"/") {
+				continue
+			}
+			moved := strings.TrimSuffix(strings.Replace(at, "/"+ref+"/", "/"+other[ref]+"/", 1), "/")
+			_, took := routeVerdict(&e, f, sent{method: w.Method, path: w.Path})
+			_, tookMoved := routeVerdict(&e, f, sent{method: w.Method, path: moved})
+			if !took || tookMoved {
+				t.Errorf("%s on %s: the route check took %q %v and %q %v, want the first alone", e.Method, e.Product, w.Path, took, moved, tookMoved)
+			}
+			checked[e.Method]++
+		}
+	}
+	for method := range refs {
+		if checked[method] == 0 {
+			t.Errorf("%s on %s: no fixture route at its ref was checked", method, spec.Gitea)
 		}
 	}
 }
@@ -220,13 +246,13 @@ func tablePaths(e *spec.Entry) []string {
 }
 
 // resolvePlaceholders rewrites the table's own path placeholders onto the canonical
-// subject, so a table row and a fixture route can be compared as strings: {ref} is
-// the ref e's case names ([operation.call]). The run id becomes the any-segment
-// wildcard, because nothing this library publishes pins which run a re-run addresses.
+// subject, so a table row and a fixture route can be compared as strings. The run id
+// becomes the any-segment wildcard, because nothing this library publishes pins which
+// run a re-run addresses.
 func resolvePlaceholders(path string, e *spec.Entry) string {
 	id, ref := selector, headSHA
-	if op, ok := operationFor(e.Method); ok && op.ref != "" {
-		ref = op.ref
+	if op, ok := operationFor(e.Method); ok {
+		ref = op.offlineRef()
 	}
 	if e.Product == spec.GitLab {
 		id = strings.ReplaceAll(selector, "/", "%2F")

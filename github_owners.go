@@ -29,8 +29,8 @@ const githubDigestWords = sha256.Size / 4
 // listOwners reads by the token's kind, which the token's prefix names
 // ([githubTokenKind]): GET /user/orgs answers a fine-grained token an empty
 // list, and an App user token reaches the owners its App is installed on.
-// The kind is known only once a token was held, so a continuation is first
-// read as either walk's, refusing one neither minted before any request.
+// A continuation neither walk decodes is refused before any request, and one
+// the walk the token's kind selects does not decode once the pin is read.
 func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	const op = "ListOwners"
 	ctx = call(ctx, c.core, op, op)

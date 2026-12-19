@@ -349,8 +349,6 @@ func githubKeysetMint(ctx context.Context, call transport.PageCall, answer *tran
 	return Cursor(next), err
 }
 
-// githubKeysetAt is the page and after cursor a keyset continuation call
-// minted names, page 1 with no cursor for none.
 func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, err error) {
 	if c == "" {
 		return 1, "", nil
@@ -359,7 +357,7 @@ func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, 
 		return 0, "", invalid
 	}
 	if !strings.HasPrefix(string(c), githubKeysetPrefix) {
-		return 0, "", transport.Local(CodeCursorInvalid, "continuation was minted by another of this family's lists, so it names no position here")
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not in this list's encoding")
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), githubKeysetPrefix, 2)
 	if err != nil {
@@ -368,7 +366,7 @@ func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, 
 	page, err = strconv.Atoi(position[0])
 	raw, decoded := base64.RawURLEncoding.DecodeString(position[1])
 	if err != nil || decoded != nil || page < 1 || (page > 1) != (len(raw) > 0) {
-		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation's page and forge cursor fields name no keyset position")
 	}
 	return page, string(raw), nil
 }
@@ -381,9 +379,6 @@ type githubRestWalk struct {
 	size int
 }
 
-// githubRestWalkAt reads where a REST list call stands from its continuation, the empty one
-// being the first page, refusing one of another encoding and one another call minted
-// rather than resuming from garbage or at a row of another walk.
 func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error) {
 	if c == "" {
 		return githubRestWalk{call: call, page: 1}, nil
@@ -393,11 +388,11 @@ func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error)
 	}
 	if strings.HasPrefix(string(c), githubDocumentPrefix) {
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's documents and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's list documents and this call reads REST")
 	}
 	if strings.HasPrefix(string(c), githubSearchPrefix) {
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's cross-repository searches and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's cross-repository searches and this call reads REST")
 	}
 	position, err := call.Resume(transport.Cursor(c), githubCursorPrefix, 1)
 	if err != nil {

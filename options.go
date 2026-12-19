@@ -501,9 +501,8 @@ func ownerByte(b byte) bool {
 
 var ownerBytes = byteClass("-_.")
 
-// WithPageBound asks for n items per page. A page-numbered continuation
-// resumes only at the bound it was minted at, as [WithAfter] states, so such a
-// walk wanting another bound starts again from the first page.
+// WithPageBound asks for n items per page; [WithAfter] states how a bound
+// holds a resumed walk.
 //
 // Default: [DefaultPageBound]. A zero or negative n is refused with
 // [CodePageBoundInvalid] before any request.
@@ -511,12 +510,12 @@ func WithPageBound(n int) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.PageBound = n })
 }
 
-// WithAfter resumes a list from the opaque cursor a previous [Page] returned.
-// A malformed one is refused with [CodeCursorInvalid] before any request, the
-// check [ValidateCursor] makes. A call differing from the minting
-// one in family, API base, operation, repository, state filter, visibility, scope, since
-// bound or path refuses it with that code before any request. A page-numbered one is also refused at
-// another page bound; an upstream connection position resumes at any bound.
+// WithAfter resumes a list from the cursor a previous [Page] returned. Checks
+// needing no forge answer refuse it [CodeCursorInvalid] before the list's own
+// requests, which a cold client's version or API pin read may precede:
+// [ValidateCursor]'s, a binding or page bound other than the call's, a position
+// field failing its list's check; one needing an answer runs once it is known.
+// A passing position is read as any other (docs/pagination.md).
 //
 // Default: the first page.
 func WithAfter(c Cursor) ListOption {

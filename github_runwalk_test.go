@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -670,6 +671,16 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			if got := h.instance.query(githubRunsRoute, "created"); got != created {
 				t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, created)
 			}
+			if !c.heldBack {
+				return
+			}
+			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(last.Next))...); err != nil {
+				t.Fatalf("ListRuns(WithAfter(the held second's Next)) = %v, want the page", err)
+			}
+			below, at := h.instance.query(githubRunsRoute, "created"), h.instance.query(githubRunsRoute, githubKeyPage)
+			if below != "2026-01-01T00:00:00Z..2026-01-01T23:59:59Z" || at != "1" {
+				t.Errorf("ListRuns(WithAfter(the held second's Next)) sent created %q at page %q, want the bound to the second below the held one at page 1", below, at)
+			}
 		})
 	}
 }
@@ -793,7 +804,8 @@ func TestABoundedRunAnswerBreakingTheWalksStateIsRefused(t *testing.T) {
 		"a_run_outside_its_seconds_range": {CodeAnswerMismatch, []answer{
 			narrowed, {body: listed(2, run(3, second))}, {body: listed(1, run(4, second.Add(-time.Second)))},
 		}, 1},
-		"a_total_below_zero": {CodeValidation, []answer{{body: listed(-1)}}, 2},
+		"a_total_below_zero":                         {CodeValidation, []answer{{body: listed(-1)}}, 2},
+		"an_undated_run_after_one_outside_the_range": {CodeRunUndated, []answer{{listed(5000, run(2, bound.Add(-time.Second)), `{"id":3}`), true}}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := githubNewHarness(t, nil, WithListPages(40))
@@ -1055,6 +1067,19 @@ func TestAStagedRunListCountsHugeStatedTotalsAtTheLargestCount(t *testing.T) {
 	page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithRunState(RunQueued))
 	if err != nil || page.Partial == nil || page.Partial.Reason != PartialResultWindow || page.Partial.OmittedAtLeast != math.MaxInt {
 		t.Errorf("ListRuns(queued, each status stating %d runs) = Partial %+v, %v, want the result window omitting at least %d", math.MaxInt, page.Partial, err, math.MaxInt)
+	}
+}
+
+func TestAStagedRunListRefusesARunCreatedBeforeItsBound(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	early := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":1,"created_at":%q}]}`, bound.Add(-time.Second).Format(time.RFC3339))
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: early})
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithRunState(RunQueued), WithSince(bound))
+	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || !reflect.DeepEqual(page, Page[Run]{}) {
+		t.Errorf("ListRuns(queued, since %s) served a run a second before it = (%+v, %v), want %s of kind %v and the zero page", bound, page, err, CodeAnswerMismatch, KindUpstream)
+	}
+	if got := h.instance.query(githubRunsRoute, "created"); got != ">=2026-01-01T00:00:00+00:00" {
+		t.Errorf("ListRuns(queued, since %s) sent created %q, want >=2026-01-01T00:00:00+00:00", bound, got)
 	}
 }
 

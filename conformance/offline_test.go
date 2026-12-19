@@ -721,23 +721,27 @@ func checkRoute(t *testing.T, e spec.Entry, f fixture, arrived []sent) {
 		checkDocument(t, e, first)
 		return
 	}
-	named := tablePaths(&e)
+	named, reached := routeVerdict(&e, f, first)
 	if len(named) == 0 {
 		// A row that names no route at all: a capability read answered from a
 		// header that rode traffic already sent, or a governor read answered from
 		// a signal that did.
 		return
 	}
+	if !reached {
+		t.Errorf("%s on %s reached %q first, want one of the routes the table names in %q: %v",
+			e.Method, e.Product, first, e.Exercises, named)
+	}
+}
+
+func routeVerdict(e *spec.Entry, f fixture, first sent) (named []string, reached bool) {
+	named = tablePaths(e)
 	for _, w := range f.Routes {
-		if first.method != w.Method {
-			continue
-		}
-		if slices.ContainsFunc(named, func(p string) bool { return pathMatches(p, first.path) }) {
-			return
+		if first.method == w.Method && slices.ContainsFunc(named, func(p string) bool { return pathMatches(p, first.path) }) {
+			return named, true
 		}
 	}
-	t.Errorf("%s on %s reached %q first, want one of the routes the table names in %q: %v",
-		e.Method, e.Product, first, e.Exercises, named)
+	return named, false
 }
 
 // checkDocument holds one document request to the document the table names.

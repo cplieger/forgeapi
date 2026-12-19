@@ -236,13 +236,6 @@ func githubEncodeAfter(ctx context.Context, call transport.PageCall, answer *tra
 	return Cursor(next), err
 }
 
-// githubDecodeAfter recovers the upstream cursor from a continuation call minted, refusing
-// one of another encoding and one another call minted.
-//
-// It also refuses the PAGE-NUMBERED form, which is a real case rather than a
-// defensive one: this family mints both encodings, so a caller holding one from a
-// REST list can hand it to a repository's list document, and the message names the
-// change.
 func githubDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	if c == "" {
 		return "", nil
@@ -252,11 +245,11 @@ func githubDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	if strings.HasPrefix(string(c), githubSearchPrefix) {
 		return "", transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's cross-repository searches and this call reads a repository's list, so it names no position here")
+			"continuation has the prefix of this family's cross-repository searches and this call reads a list document")
 	}
 	if !strings.HasPrefix(string(c), githubDocumentPrefix) {
 		return "", transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's REST lists and this call reads a document, so it names no position here")
+			"continuation is not in the encoding of this family's list documents")
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), githubDocumentPrefix, 1)
 	if err != nil {
@@ -264,7 +257,7 @@ func githubDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(position[0])
 	if err != nil || len(raw) == 0 {
-		return "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", transport.Local(CodeCursorInvalid, "continuation's forge cursor field is empty or not base64url")
 	}
 	return string(raw), nil
 }

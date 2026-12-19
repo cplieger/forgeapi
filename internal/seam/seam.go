@@ -464,14 +464,12 @@ type Rows[T any] struct {
 	Answered int
 }
 
-// List reads one page of op's paged REST read on this client under opts as a base
-// page: call is the page's request, its page keys the walk's own, and rows decodes
-// each answer, held in a W, into the page's rows. Its continuation names the
-// operation, its variant, call's segments and query and the options, so
-// [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and [forgeapi.WithVisibility]
-// are refused [forgeapi.CodeRequestInvalid], [forgeapi.WithRunState] too off a run list, and
-// [forgeapi.WithSince] [forgeapi.CodeListSinceInvalid]; a page stating a count below zero is
-// refused [forgeapi.CodeValidation]. The row's query declares page and per_page.
+// List reads one page of op's paged REST read on this client under opts as a
+// base page, which [forgeapi.ListAll] walks. Before any page request, [forgeapi.WithOwner] and
+// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
+// [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
+// [forgeapi.CodeListSinceInvalid]; a page stating a count below zero is refused
+// [forgeapi.CodeValidation]. The row's query declares page and per_page.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
 	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)

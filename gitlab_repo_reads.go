@@ -142,7 +142,7 @@ func gitlabTreeAt(call transport.PageCall, c Cursor) (sha, token string, err err
 	}
 	raw, decodeErr := base64.RawURLEncoding.DecodeString(position[1])
 	if decodeErr != nil || len(raw) == 0 || !fullCommitID(position[0]) {
-		return "", "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", "", transport.Local(CodeCursorInvalid, "continuation's tree id is no full commit id, or its page token field is empty or not base64url")
 	}
 	return position[0], string(raw), nil
 }

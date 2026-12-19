@@ -209,9 +209,6 @@ func (w gitlabRestWalk) encoding() string {
 	return w.prefix
 }
 
-// gitlabRestWalkAt reads where a REST list call stands from its continuation, the empty one
-// being the first page, refusing one of another encoding and one another call minted
-// rather than resuming from garbage or at a row of another walk.
 func gitlabRestWalkAt(call transport.PageCall, c Cursor) (gitlabRestWalk, error) {
 	if c == "" {
 		return gitlabRestWalk{call: call, page: 1}, nil
@@ -221,7 +218,7 @@ func gitlabRestWalkAt(call transport.PageCall, c Cursor) (gitlabRestWalk, error)
 	}
 	if strings.HasPrefix(string(c), gitlabDocumentPrefix) {
 		return gitlabRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by this connection's list document and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's list documents and this call reads REST")
 	}
 	position, err := call.Resume(transport.Cursor(c), gitlabCursorPrefix, 1)
 	if err != nil {

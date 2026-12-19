@@ -10,28 +10,11 @@ import (
 
 // ListAll walks list from its first page to its last and answers every row,
 // or no rows and an error, for a caller that applies a list whole or not at
-// all. key is the row's own identity, such as a repository's forge id. list
-// is a list method value or a closure over one; opts are handed to every
-// page, with the walk's own [WithAfter] last.
-//
-// A [WithAfter] continuation in opts is refused with [CodeRequestInvalid]
-// before any request, since a walk begun past the first page answers only
-// the rest of the list. A page that answers an error ends the walk with that
-// error, and a context ended between pages with the context's error. Every
-// other way the walk cannot answer the whole list ends it with no rows:
-//   - a page partial for any reason but [PartialPaginationCap], or a page
-//     whose continuation is one the walk already asked or is empty on a
-//     capped page, [WithListPages] of 0 among them: [CodeListIncomplete];
-//     [PartialReserveHeld] answers [CodeReserveHeld], as a held call does;
-//   - a page whose repository moved: [CodeRepoRefStale], [KindMoved], with
-//     the page's [Move];
-//   - one key met twice, pages stating different totals, or a count other
-//     than the stated total: [CodeListChanged].
-//
-// Equal counts and unique keys do not prove a list whole: a row that left
-// and another that joined between two pages show neither, so a caller that
-// retires a stored row the walk lacks confirms its absence by an addressed
-// read first.
+// all. key is the row's own identity, such as a repository's forge id; list is
+// a list method value or a closure over one, handed opts on every page with
+// the walk's own [WithAfter] last. A nonempty [WithAfter] in opts that
+// [ValidateCursor] passes is refused [CodeRequestInvalid] before any request;
+// docs/pagination.md lists every way the walk ends short of the whole list.
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
 	set, err := resolveList(opts...)
 	if err != nil {

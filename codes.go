@@ -323,9 +323,9 @@ const (
 	// any write, the message naming what the record allows. Kind is
 	// [KindNotMergeable].
 	CodeStrategyRequired = codes.StrategyRequired
-	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
-	// [ValidateCursor] and by every list before any request, or one that names no position in the
-	// call it was handed to, as [WithAfter] states, refused by the family.
+	// CodeCursorInvalid is a cursor or ticket a call cannot take: a [Cursor]
+	// [ValidateCursor] refuses or failing a check [WithAfter] states, a
+	// malformed [RotationCursor], or a malformed or inapplicable [MergeTicket].
 	CodeCursorInvalid = codes.CursorInvalid
 	// CodeListChanged is a list that changed under a [ListAll] walk: one key met
 	// twice, pages stating different totals, or a count other than the

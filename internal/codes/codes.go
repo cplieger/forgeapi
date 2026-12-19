@@ -355,9 +355,9 @@ const (
 	// any write, the message naming what the record allows. Kind is
 	// [KindNotMergeable].
 	StrategyRequired = "strategy_required"
-	// CursorInvalid is a [Cursor] that is not well formed, refused by
-	// [ValidateCursor] and by every list before any request, or one that names no position in the
-	// call it was handed to, as [WithAfter] states, refused by the family.
+	// CursorInvalid is a cursor or ticket a call cannot take: a [Cursor]
+	// [ValidateCursor] refuses or failing a check [WithAfter] states, a
+	// malformed [RotationCursor], or a malformed or inapplicable [MergeTicket].
 	CursorInvalid = "cursor_invalid"
 	// ListChanged is a list that changed under a [ListAll] walk: one key met
 	// twice, pages stating different totals, or a count other than the

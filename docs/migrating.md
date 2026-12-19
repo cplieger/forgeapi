@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## A continuation can be up to 4,096 bytes
 
-A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` can page a directory of long paths. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it goes back to still checks, and `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its 512-byte split budget, so its continuations stay within 512 bytes.
+A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` can page a directory of long paths. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it goes back to checks as `WithAfter` states, and `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its 512-byte split budget, so its continuations stay within 512 bytes.
 
 ### Edits, in order
 

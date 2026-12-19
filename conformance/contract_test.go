@@ -87,12 +87,18 @@ type operation struct {
 	resolve func(t *testing.T, c *forgeapi.Client, s *subject)
 }
 
-// call drives op on s, naming op's offline ref on the canonical subject.
 func (op *operation) call(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-	if op.ref != "" && !s.live {
-		s.ref = op.ref
+	if !s.live {
+		s.ref = op.offlineRef()
 	}
 	return op.invoke(ctx, c, s)
+}
+
+func (op *operation) offlineRef() string {
+	if op.ref == "" {
+		return headSHA
+	}
+	return op.ref
 }
 
 // rerunScopeField is the table's field for the scope a re-run takes.

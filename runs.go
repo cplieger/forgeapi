@@ -277,13 +277,11 @@ func checkRunRef(run RunRef) error {
 // runAnswers reports whether a decoded run answers a list held to set's
 // state and since bound.
 func runAnswers(set *transport.ListSettings, run *Run) bool {
-	switch {
-	case set.RunStateSet && run.State != RunState(set.RunState):
-		return false
-	case set.SinceSet && run.CreatedAt.Before(set.Since):
-		return false
-	}
-	return true
+	return runInState(set, run) && (!set.SinceSet || !run.CreatedAt.Before(set.Since))
+}
+
+func runInState(set *transport.ListSettings, run *Run) bool {
+	return !set.RunStateSet || run.State == RunState(set.RunState)
 }
 
 // runCursorPrefix opens the continuation of a run list that walks its
@@ -309,8 +307,6 @@ type runWalk struct {
 	below  int64
 }
 
-// runWalkAt reads where a run list stands from its continuation, the empty
-// one its first page, refusing one another list or call minted.
 func runWalkAt(call transport.PageCall, c Cursor) (runWalk, error) {
 	if c == "" {
 		return runWalk{call: call, page: 1}, nil

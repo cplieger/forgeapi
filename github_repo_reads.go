@@ -163,7 +163,7 @@ func githubDirAt(call transport.PageCall, c Cursor) (tree string, offset int, er
 	}
 	offset, err = strconv.Atoi(position[1])
 	if err != nil || offset < 1 || !fullCommitID(position[0]) {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation carries an invalid tree id or entry offset")
 	}
 	return position[0], offset, nil
 }

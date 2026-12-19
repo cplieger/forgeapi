@@ -253,10 +253,8 @@ type Cursor string
 
 // ValidateCursor refuses a [Cursor] over 4,096 bytes or holding a byte outside
 // this library's encoding, for a cursor that comes back as untrusted input; a
-// failure is [CodeCursorInvalid] and never a request. A list that pages refuses
-// with the same code, before any request, one of another encoding or call or one
-// whose position breaks its walk's rules; an edit that keeps those rules is read
-// as any other position. No list hands out a longer one: a forge position too
+// failure is [CodeCursorInvalid] and never a request. [WithAfter] states what a
+// list checks beyond it. No list hands out a longer one: a forge position too
 // long to carry is refused [CodeAnswerMismatch] on the page that names it. The
 // empty Cursor is valid and means the first page.
 func ValidateCursor(c Cursor) error {

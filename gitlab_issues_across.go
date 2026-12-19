@@ -159,7 +159,7 @@ func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *
 	case ns.user != "" && (userWalk || after == ""):
 		return userItems(ctx, c, op, pc, ns.user, at, kind, filter)
 	}
-	return Page[T]{}, transport.Local(CodeCursorInvalid, "continuation was minted for another kind of owner than this one now is")
+	return Page[T]{}, transport.Local(CodeCursorInvalid, "continuation records another kind of owner than this one now is")
 }
 
 // gitlabUserWalkAt reads a user namespace walk's position from its
