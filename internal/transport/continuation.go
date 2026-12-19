@@ -31,13 +31,10 @@ type PageCall struct {
 	bound  int
 }
 
-// PageCall names the call one list operation is making on this connection: op as
-// its client method spells it; repo, what the call addresses as the caller encoded
-// it (a repository's derived identifier, the zero reference's where the call
-// addresses none, or the scope an extension's list names); set's owner scope,
-// visibility and filters; and at, what else the call names in order, such as a
-// repository read's ref and path, each byte for byte. An owner folds as repo's
-// encoding folds it, and the API base as [connectionOf] states.
+// PageCall names the call one list operation is making on this connection. The
+// caller passes repo as the scope it addresses, encoded (the zero reference's
+// where it addresses none), and at as whatever else the call names, in order
+// and byte for byte, such as a repository read's ref and path.
 func (c *Conn) PageCall(op, repo string, set *ListSettings, at ...string) PageCall {
 	p := newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
 	p.conn, p.op = c, op
@@ -151,7 +148,6 @@ func (p PageCall) Resume(c Cursor, prefix string, count int) ([]int, error) {
 	return numbers(fields)
 }
 
-// numbers is position fields read as the decimals [PageCall.Mint] writes.
 func numbers(fields []string) ([]int, error) {
 	position := make([]int, len(fields))
 	for i, field := range fields {
@@ -182,17 +178,20 @@ func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error
 	return position, nil
 }
 
-// MintPinned is [PageCall.Mint] inside the snapshot pin names, such as a pinned
-// commit or tree id: prefix, then pin as the first field, nonempty and free of
-// the separator, then Mint's fields.
-func (p PageCall) MintPinned(prefix, pin string, position ...int) Cursor {
-	return p.Mint(prefix+pageSeparator+pin+pageSeparator, position...)
+// Pin is the snapshot a pinned continuation resumes inside, such as a commit or
+// tree id: nonempty, and free of the separator.
+type Pin string
+
+// MintPinned is [PageCall.Mint] inside pin: prefix, then pin as the first
+// field, then Mint's fields.
+func (p PageCall) MintPinned(prefix string, pin Pin, position ...int) Cursor {
+	return p.Mint(prefix+pageSeparator+string(pin)+pageSeparator, position...)
 }
 
 // ResumePinned reads the pin and the count numbers [PageCall.MintPinned] minted
 // under prefix, refused as [PageCall.Resume] refuses and where the pin is empty;
 // the pin's form and each number's range are the family's to check.
-func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin string, position []int, err error) {
+func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin Pin, position []int, err error) {
 	fields, err := p.positionFields(c, prefix+pageSeparator, 1+count)
 	if err != nil {
 		return "", nil, err
@@ -203,12 +202,12 @@ func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin string, 
 	if position, err = numbers(fields[1:]); err != nil {
 		return "", nil, err
 	}
-	return fields[0], position, nil
+	return Pin(fields[0]), position, nil
 }
 
 // positionFields is the count position fields of a page-numbered continuation this
-// call minted under prefix, once its page bound is the call's own: a walk that
-// records its bound resumes at it alone.
+// call minted under prefix. A page number counts pages of the bound it was minted
+// under, so under another bound it names other rows.
 func (p PageCall) positionFields(c Cursor, prefix string, count int) ([]string, error) {
 	fields, err := p.fields(c, prefix, count+1)
 	if err != nil {

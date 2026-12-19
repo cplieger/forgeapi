@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaTreePrefix opens a ListDir continuation.
 const giteaTreePrefix = "t"
 
 // The query keys the tree and raw routes take where the family's lists
@@ -129,7 +128,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	}
 	page := Page[DirEntry]{Items: listed.entries, Total: new(listed.total)}
 	if listed.more {
-		page.Next = Cursor(pages.MintPinned(giteaTreePrefix, pos.tree, pos.page+1, size, listed.total))
+		page.Next = Cursor(pages.MintPinned(giteaTreePrefix, transport.Pin(pos.tree), pos.page+1, size, listed.total))
 	}
 	page.Partial = c.pagePartial(len(page.Items), page.Next, pos.page)
 	return page, nil
@@ -162,7 +161,7 @@ func giteaTreeAt(call transport.PageCall, c Cursor, bound int) (giteaTreeWalk, e
 	if err != nil {
 		return giteaTreeWalk{}, err
 	}
-	at := giteaTreeWalk{tree: tree, page: n[0], size: n[1], total: n[2]}
+	at := giteaTreeWalk{tree: string(tree), page: n[0], size: n[1], total: n[2]}
 	if !fullCommitID(at.tree) || at.size < 1 || at.size > bound || at.total < 1 || at.page < 2 || at.page > (at.total-1)/at.size+1 {
 		return giteaTreeWalk{}, transport.Local(CodeCursorInvalid, "continuation's tree id, page, size and count name no page of a tree walk")
 	}

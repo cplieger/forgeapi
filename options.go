@@ -510,12 +510,12 @@ func WithPageBound(n int) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.PageBound = n })
 }
 
-// WithAfter resumes a list from the cursor a previous [Page] returned. Checks on
-// the cursor and the call alone refuse it [CodeCursorInvalid] before the list's
-// own requests, though a cold client may first read its version or API pin:
-// [ValidateCursor]'s, the call and any page bound it records, each field's own.
-// A check needing a fact the call learns refuses it the same way once the call
-// holds that fact, and only under a positive [WithListPages] (docs/pagination.md).
+// WithAfter resumes a list from the cursor a previous [Page] returned. A cursor
+// failing [ValidateCursor], naming another call or page bound, or holding a field
+// its list refuses is refused [CodeCursorInvalid] before the list's own requests,
+// though a cold client may first read its version or API pin. A check needing a
+// fact the call learns refuses it [CodeCursorInvalid] once the call holds that
+// fact, and only under a positive [WithListPages] (docs/pagination.md).
 //
 // Default: the first page.
 func WithAfter(c Cursor) ListOption {

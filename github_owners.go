@@ -26,11 +26,10 @@ const (
 // rides a continuation as.
 const githubDigestWords = sha256.Size / 4
 
-// listOwners reads by the token's kind, which the token's prefix names
-// ([githubTokenKind]): GET /user/orgs answers a fine-grained token an empty
-// list, and an App user token reaches the owners its App is installed on.
-// A continuation is read by the walk its prefix names before any request,
-// and refused once the pin is read where the token's kind reads the other.
+// listOwners reads by the token's kind ([githubTokenKind]): GET /user/orgs
+// answers a fine-grained token an empty list, and an App user token reaches the
+// owners its App is installed on. The kind is known once a request has drawn
+// the token from its source ([tokenKindOf]), so the pin read comes first.
 func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	const op = "ListOwners"
 	ctx = call(ctx, c.core, op, op)

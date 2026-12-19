@@ -618,8 +618,6 @@ func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
 	}
 }
 
-// An App user token's walk records its page bound, so a resume at another bound
-// is refused naming both before any request, as every page-numbered list is.
 func TestAnAppUserOwnerWalkResumedAtAnotherBoundIsRefusedNamingBoth(t *testing.T) {
 	f := githubOwnerForge()
 	f.set(githubOrgsRoute, githubOrgs(7), githubOrgs(8))
