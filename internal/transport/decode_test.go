@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/limits"
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/jsonx/v2"
 )
 
 // numberArray renders a JSON array of n numbers. An array is a sequence of
