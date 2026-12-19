@@ -82,3 +82,29 @@ func TestTheFakeListsACommitHistoryToTheClient(t *testing.T) {
 		t.Errorf("the walk answered %v, Next %q, want %v and its end", got, after, want)
 	}
 }
+
+// Commits added while the client resolves a seeded one leave each read
+// whole: revisions copies the commits under the lock (the race detector
+// sees a read that does not). The client resolves once before the adds
+// start, so no lock its first reads take orders the adds before the reads.
+func TestTheFakeResolvesACommitWhileCommitsAreAdded(t *testing.T) {
+	f := seeded(t)
+	c := f.Client(t, "glpat-example")
+	if _, err := c.ResolveRef(t.Context(), exampleRef, sha); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	added := make(chan struct{})
+	go func() {
+		defer close(added)
+		for i := range 20 {
+			f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: fmt.Sprintf("%040x", 0xa0+i), Parents: []string{sha}, CommittedAt: time.Date(2026, 2, 1, 0, i, 0, 0, time.UTC)})
+		}
+	}()
+	for range 20 {
+		if got, err := c.ResolveRef(t.Context(), exampleRef, sha); err != nil || got.SHA != sha {
+			t.Errorf("ResolveRef(%s) while commits are added = (%s, %v), want %s", sha, got.SHA, err, sha)
+			break
+		}
+	}
+	<-added
+}

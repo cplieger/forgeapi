@@ -32,14 +32,14 @@ type PageCall struct {
 }
 
 // CallName names the call a continuation belongs to. Scope is the scope it
-// addresses, encoded: the encoded zero RepoRef where it addresses no
-// repository. Ref and Path are a repository read's, byte for byte, and empty
-// on any other call.
+// addresses, encoded; a list that addresses no repository encodes the zero
+// RepoRef. Ref and Path are a repository read's, byte for byte, and empty on
+// any other call.
 type CallName struct {
 	Op, Scope, Ref, Path string
 }
 
-// PageCall is the call name makes on this connection.
+// PageCall binds continuations to this connection and the named call.
 func (c *Conn) PageCall(name CallName, set *ListSettings) PageCall {
 	p := newPageCall(c.family, connectionOf(c.apiBase), name, set)
 	p.conn, p.op = c, name.Op
@@ -243,8 +243,9 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 	return Cursor(c)
 }
 
-// UpstreamPosition is a position ending in a forge's own token, carried
-// base64url since its spelling is the forge's.
+// UpstreamPosition is a position that ends in a forge's own token: Prefix
+// and Fields as [PageCall.MintPosition] takes them, and Token as the forge
+// spelt it.
 type UpstreamPosition struct {
 	Prefix string
 	Token  string
@@ -252,8 +253,10 @@ type UpstreamPosition struct {
 }
 
 // MintUpstream is [PageCall.MintPosition] for at, the position the answer to
-// exchange ex named. A token whose continuation exceeds [MaxCursorBytes] is
-// refused [codes.AnswerMismatch] with [codes.KindUpstream] on that answer.
+// exchange ex named. It carries the token base64url, so no byte of the
+// forge's spelling is the field separator. A token whose continuation
+// exceeds [MaxCursorBytes] is refused [codes.AnswerMismatch] with
+// [codes.KindUpstream] on that answer.
 func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, at UpstreamPosition) (Cursor, error) {
 	c := p.MintPosition(at.Prefix, append(slices.Clip(at.Fields), base64.RawURLEncoding.EncodeToString([]byte(at.Token)))...)
 	if len(c) > MaxCursorBytes {

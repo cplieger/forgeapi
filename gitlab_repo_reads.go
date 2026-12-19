@@ -285,10 +285,10 @@ func (c *gitlabClient) unmoved(ctx context.Context, op string, resp *transport.R
 	return err
 }
 
-// entryAt finds each component in its parent's listing from the root, since
-// the tree route lists by path: a path not proven a directory is never
-// listed, so GitLab's answer for a missing one (404 from 17.7, an empty
-// list before, doc/api/repositories.md) never decides a read.
+// entryAt finds each component in its parent's listing, from the root. A
+// path is listed only once proven a directory, so GitLab's answer for a
+// missing one (404 from 17.7, an empty list before,
+// doc/api/repositories.md) never decides a read.
 func (c *gitlabClient) entryAt(ctx context.Context, op string, repo RepoRef, commit commitID, names []string) (DirEntry, error) {
 	entry := DirEntry{Kind: EntryDir}
 	for i, name := range names {
@@ -322,8 +322,6 @@ func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, tree
 	return DirEntry{}, lookupCut(position)
 }
 
-// gitlabTree is the tree at path in commit, as GitLab's tree route names a
-// tree: by its path, not by a tree id.
 type gitlabTree struct {
 	commit commitID
 	path   string
@@ -332,6 +330,7 @@ type gitlabTree struct {
 // treePage holds each row to the tree asked for by its path.
 func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, tree gitlabTree, perPage int, token string) ([]DirEntry, string, *transport.Response, error) {
 	query := url.Values{gitlabKeyRef: {string(tree.commit)}, "pagination": {"keyset"}, gitlabKeyPerPage: {strconv.Itoa(perPage)}}
+	// The tree route names a tree by its path, not by a tree id.
 	if tree.path != "" {
 		query.Set("path", tree.path)
 	}

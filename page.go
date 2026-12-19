@@ -251,12 +251,13 @@ func relationType(s string) bool {
 // users holds each user to what that user may read itself.
 type Cursor string
 
-// ValidateCursor refuses a [Cursor] over 4,096 bytes or holding a byte outside
-// this library's encoding, for a cursor that comes back as untrusted input; a
-// failure is [CodeCursorInvalid] and never a request. [WithAfter] states what a
-// list checks beyond it. No list hands out a longer one: a forge position too
-// long to carry is refused [CodeAnswerMismatch] on the page that names it. The
-// empty Cursor is valid and means the first page.
+// ValidateCursor refuses a [Cursor] over 4,096 bytes or holding a byte
+// outside this library's encoding, for a cursor that comes back as untrusted
+// input; a failure is [CodeCursorInvalid] and never a request.
+// docs/pagination.md says what a list checks beyond it. No list hands out a
+// longer one: a forge position too long to carry is refused
+// [CodeAnswerMismatch] on the page that names it. The empty Cursor is valid
+// and means the first page.
 func ValidateCursor(c Cursor) error {
 	switch {
 	case len(c) > transport.MaxCursorBytes:

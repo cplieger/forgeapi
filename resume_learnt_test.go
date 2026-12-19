@@ -74,7 +74,6 @@ func githubDirPastItsTree(t *testing.T) learnt {
 	}
 }
 
-// A held kind other than TokenUnknown resumes on a client already holding it.
 type githubOwnerResume struct {
 	minter, token, prefix, says string
 	held                        TokenKind
@@ -237,8 +236,6 @@ const (
 	gitlabOwnerNeither = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
 )
 
-// An all-digit owner is resolved by the lookup, which a resumed walk sends
-// past its zero-budget return.
 type gitlabNumericOwner struct {
 	now     string
 	onGroup bool

@@ -258,10 +258,8 @@ func TestListCommitsOfAHistoryMissingAParentAnswers500(t *testing.T) {
 	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
 	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: day.Add(time.Hour)})
 	status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?sha="+orphan)
-	var answer struct {
-		Message string `json:"message"`
-	}
-	if want := "giteatest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || json.Unmarshal(body, &answer) != nil || answer.Message != want {
+	var answer map[string]any
+	if want := "giteatest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || json.Unmarshal(body, &answer) != nil || answer["message"] != want {
 		t.Errorf("the list of a history missing a parent = %d %s, want 500 with message %q", status, body, want)
 	}
 	page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main")
@@ -385,4 +383,30 @@ func TestListCommitsRefusesAContinuationOfAnotherRefOrPathUnsent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Commits added while the client resolves a seeded one leave each read
+// whole: revisions copies the commits under the lock (the race detector
+// sees a read that does not). The client resolves once before the adds
+// start, so no lock its first reads take orders the adds before the reads.
+func TestResolveRefReadsACommitWhileCommitsAreAdded(t *testing.T) {
+	f, ids := chain(t, forgeapi.ProductGitea, 1)
+	c := f.Client(t, "example-token")
+	if _, err := c.ResolveRef(t.Context(), exampleRef, ids[0]); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	added := make(chan struct{})
+	go func() {
+		defer close(added)
+		for i := range 20 {
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: fmt.Sprintf("%040x", 0xa0+i), Parents: []string{ids[0]}, CommittedAt: day.Add(time.Duration(i+1) * time.Minute)})
+		}
+	}()
+	for range 20 {
+		if got, err := c.ResolveRef(t.Context(), exampleRef, ids[0]); err != nil || got.SHA != ids[0] {
+			t.Errorf("ResolveRef(%s) while commits are added = (%s, %v), want %s", ids[0], got.SHA, err, ids[0])
+			break
+		}
+	}
+	<-added
 }

@@ -132,9 +132,11 @@ func (s *Commits) routes(m *seam.Mux) {
 	s.treeRoutes(m)
 }
 
-// revisions is a copy of repo's commits, branches and tags as its routes
-// resolve a ref. It takes Releases.mu for the tags, then s.mu for the
-// commits, each alone, so no walk of the copy holds a lock.
+// revisions is repo's commits and tags as its routes resolve a ref. It
+// copies the commit slice alone: each commit's branch and parent slices and
+// its tree are shared, since a commit is never edited once added. It takes
+// Releases.mu for the tags, then s.mu for the commits, each alone, so no
+// walk of it holds a lock.
 func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
 	name := repo.Owner.Login + "/" + repo.Name
 	tags := map[string]string{}

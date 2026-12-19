@@ -19,6 +19,20 @@ func (s *Checks) treeRoutes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/raw/{filepath...}", s.f.inRepo(s.readRaw))
 }
 
+// inTrees is the first of found's answers over repo's commits; it takes
+// s.mu, so a caller holding it deadlocks.
+func inTrees[T any](s *Checks, repo string, found func(*Commit) (T, bool)) (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.commits[repo] {
+		if v, ok := found(&s.commits[repo][i]); ok {
+			return v, true
+		}
+	}
+	var zero T
+	return zero, false
+}
+
 // readTree answers a page of the tree a whole id names, a commit's id read
 // as its root tree, under the id in lower case, as GetTreeBySHA pages it:
 // total_count in X-Total-Count too, truncated by the product's rule (Gitea:
@@ -28,19 +42,12 @@ func (s *Checks) treeRoutes(m *seam.Mux) {
 // 17.0.3 services/repository/files/tree.go, routers/api/v1/repo/tree.go).
 func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	sha := r.PathValue(keySHA)
-	var entries []seam.Entry
-	found := false
-	commits := s.revisions(repo, heads{}).Commits
-	for i := range commits {
-		t := &commits[i].tree
-		id := sha
-		if strings.EqualFold(commits[i].SHA, sha) {
-			id = t.Root
+	entries, found := inTrees(s, repo, func(c *Commit) ([]seam.Entry, bool) {
+		if strings.EqualFold(c.SHA, sha) {
+			return c.tree.Entries(c.tree.Root)
 		}
-		if entries, found = t.Entries(id); found {
-			break
-		}
-	}
+		return c.tree.Entries(sha)
+	})
 	if !found {
 		apiError(w, http.StatusBadRequest, "sha not found ["+sha+"]")
 		return

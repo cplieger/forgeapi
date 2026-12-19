@@ -20,10 +20,8 @@ func TestTheFakeAnswers500ForAHistoryMissingAParent(t *testing.T) {
 	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)})
 	status, body := fetch(t, f.APIURL()+"/repos/example/example/commits?sha="+orphan)
-	var answer struct {
-		Message string `json:"message"`
-	}
-	if want := "githubtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || json.Unmarshal(body, &answer) != nil || answer.Message != want {
+	var answer map[string]any
+	if want := "githubtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || json.Unmarshal(body, &answer) != nil || answer["message"] != want {
 		t.Errorf("the list of a history missing a parent = %d %s, want 500 with message %q", status, body, want)
 	}
 	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
@@ -78,4 +76,31 @@ func TestTheFakeListsACommitHistoryToTheClient(t *testing.T) {
 	if want := []string{ids[0], ids[1], ids[3], ids[4]}; !slices.Equal(got, want) || after != "" {
 		t.Errorf("the walk answered %v, Next %q, want %v and its end", got, after, want)
 	}
+}
+
+// Commits added while the client resolves a seeded one leave each read
+// whole: revisions copies the commits under the lock (the race detector
+// sees a read that does not). The client resolves once before the adds
+// start, so no lock its first reads take orders the adds before the reads.
+func TestTheFakeResolvesACommitWhileCommitsAreAdded(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGHES)
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	if _, err := c.ResolveRef(t.Context(), ref, sha); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	added := make(chan struct{})
+	go func() {
+		defer close(added)
+		for i := range 20 {
+			f.Commits.Add("example/example", &githubtest.Commit{SHA: fmt.Sprintf("%040x", 0xa0+i), Parents: []string{sha}, CommittedAt: time.Date(2026, 2, 1, 0, i, 0, 0, time.UTC)})
+		}
+	}()
+	for range 20 {
+		if got, err := c.ResolveRef(t.Context(), ref, sha); err != nil || got.SHA != sha {
+			t.Errorf("ResolveRef(%s) while commits are added = (%s, %v), want %s", sha, got.SHA, err, sha)
+			break
+		}
+	}
+	<-added
 }

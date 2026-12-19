@@ -202,10 +202,10 @@ type Run struct { //nolint:govet // fieldalignment: field order is the reading o
 }
 
 // WithRunState holds a run list to the runs in state s. A state outside
-// [RunQueued], [RunInProgress], [RunWaiting] and [RunCompleted], or the option
-// on a list of something other than runs, is refused with
-// [CodeRequestInvalid] before any request; a continuation names its state
-// ([WithAfter]).
+// [RunQueued], [RunInProgress], [RunWaiting] and [RunCompleted], or the
+// option on a list of something other than runs, is refused with
+// [CodeRequestInvalid] before any request; a continuation names its state,
+// and a call in another refuses it with [CodeCursorInvalid].
 //
 // Default: every state.
 func WithRunState(s RunState) ListOption {
@@ -215,12 +215,12 @@ func WithRunState(s RunState) ListOption {
 	})
 }
 
-// WithSince holds a run list to the runs created at or after t, read at
-// whole seconds, the precision every product stamps a run's creation at, so
-// a run created in t's own second is answered. The zero time, or the option
-// on a list of something other than runs, is refused with
-// [CodeListSinceInvalid] before any request; a continuation names its bound
-// ([WithAfter]).
+// WithSince holds a run list to the runs created at or after t, read at whole
+// seconds, the precision every product stamps a run's creation at, so a run
+// created in t's own second is answered. The zero time, or the option on a
+// list of something other than runs, is refused with [CodeListSinceInvalid]
+// before any request; a continuation names its bound, and a call with another
+// refuses it with [CodeCursorInvalid].
 //
 // Default: no bound.
 func WithSince(t time.Time) ListOption {

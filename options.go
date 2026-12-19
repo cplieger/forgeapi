@@ -501,8 +501,8 @@ func ownerByte(b byte) bool {
 
 var ownerBytes = byteClass("-_.")
 
-// WithPageBound asks for n items per page; [WithAfter] states when a resumed
-// walk must keep its bound.
+// WithPageBound asks for n items per page; docs/pagination.md says which
+// resumed walks must keep their bound.
 //
 // Default: [DefaultPageBound]. A zero or negative n is refused with
 // [CodePageBoundInvalid] before any request.
@@ -536,10 +536,11 @@ func WithOwner(owner string) ListOption {
 
 // WithVisibility holds [Client.ListRepos] to the rows whose
 // [Repository.Visibility] is v, a known member. Rows the forge's own filter
-// cannot hold to v are dropped after the read, so a page can hold
-// fewer rows than its bound, none included, with a [Page.Next] to follow and no
-// [Page.Total]. Any other value, or the option on another list, is refused with
-// [CodeRequestInvalid] before any request; a continuation names its filter ([WithAfter]).
+// cannot hold to v are dropped after the read, so a page can hold fewer rows
+// than its bound, none included, with a [Page.Next] to follow and no
+// [Page.Total]. Any other value, or the option on another list, is refused
+// with [CodeRequestInvalid] before any request; a continuation names its
+// filter, and a call with another refuses it with [CodeCursorInvalid].
 //
 // Default: every visibility.
 func WithVisibility(v Visibility) ListOption {
@@ -551,9 +552,10 @@ func WithVisibility(v Visibility) ListOption {
 
 // WithPath holds [Client.ListCommits] to the commits that changed path, a
 // file or a directory, whether or not the listed ref's own tree still holds
-// it, in the form [Client.ReadFile] takes. A path outside that form, the empty one
-// included, is refused with [CodeRequestInvalid] before any request, as is
-// the option on another list; a continuation names its path ([WithAfter]).
+// it, in the form [Client.ReadFile] takes. A path outside that form, the
+// empty one included, is refused with [CodeRequestInvalid] before any
+// request, as is the option on another list; a continuation names its path,
+// and a call with another refuses it with [CodeCursorInvalid].
 //
 // Default: every commit the ref reaches.
 func WithPath(path string) ListOption {
