@@ -391,26 +391,27 @@ func TestAScopedInstallationReadsOnlyTheRepositoriesItReaches(t *testing.T) {
 		f.Releases.Add(name, &githubtest.Release{ID: 42, TagName: "v1.0.0", Author: "example-user", CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0)})
 	}
 	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: org, Selected: true, Repos: []int64{3, 6}})
-	get := func(path, auth string) (int, string) {
+	type request struct{ path, auth string }
+	get := func(r request) (int, string) {
 		t.Helper()
-		method := http.MethodGet
+		method, auth := http.MethodGet, r.auth
 		if auth == "" {
 			method, auth = http.MethodPost, "Bearer a.b.c"
 		}
-		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+path, http.NoBody)
+		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+r.path, http.NoBody)
 		if err != nil {
 			t.Fatalf("Setup: NewRequest: %v", err)
 		}
 		req.Header.Set("Authorization", auth)
 		resp, err := http.DefaultTransport.RoundTrip(req)
 		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
+			t.Fatalf("%s %s: %v", method, r.path, err)
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body)
 	}
-	status, minted := get("/app/installations/42/access_tokens", "")
+	status, minted := get(request{path: "/app/installations/42/access_tokens", auth: ""})
 	var token struct {
 		Token string `json:"token"`
 	}
@@ -435,7 +436,7 @@ func TestAScopedInstallationReadsOnlyTheRepositoriesItReaches(t *testing.T) {
 		{"/repos/example/missing/commits/main", "Bearer ghp_example", http.StatusNotFound},
 		{"/repos/example/missing/releases", "Bearer ghp_example", http.StatusNotFound},
 	} {
-		if status, body := get(test.path, test.auth); status != test.status {
+		if status, body := get(request{path: test.path, auth: test.auth}); status != test.status {
 			t.Errorf("GET %s under %s = %d %s, want %d", test.path, test.auth[:len("Bearer ghs")], status, body, test.status)
 		}
 	}
@@ -533,29 +534,30 @@ func TestATagNamingNoCommitOfTheRepositoryIsRefusedAndWritesNothing(t *testing.T
 	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
 		t.Errorf("the refused tags left %d tags, want the seeded one: %+v", len(tags), tags)
 	}
-	post := func(repo, path, body string) (int, string) {
+	type request struct{ repo, path, body string }
+	post := func(r request) (int, string) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+path, strings.NewReader(body))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+r.repo+r.path, strings.NewReader(r.body))
 		if err != nil {
 			t.Fatalf("Setup: NewRequest: %v", err)
 		}
 		req.Header.Set("Authorization", "Bearer ghp_example")
 		resp, err := http.DefaultTransport.RoundTrip(req)
 		if err != nil {
-			t.Fatalf("POST %s: %v", path, err)
+			t.Fatalf("POST %s: %v", r.path, err)
 		}
 		defer resp.Body.Close()
 		answer, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(answer)
 	}
-	status, made := post("example/other", "/git/tags", `{"tag":"v9.0.0","message":"m","object":"`+elsewhere+`","type":"commit"}`)
+	status, made := post(request{repo: "example/other", path: "/git/tags", body: `{"tag":"v9.0.0","message":"m","object":"` + elsewhere + `","type":"commit"}`})
 	var object struct {
 		SHA string `json:"sha"`
 	}
 	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil {
 		t.Fatalf("Setup: the tag object in example/other = %d %s", status, made)
 	}
-	if status, answer := post("example/example", "/git/refs", `{"ref":"refs/tags/v9.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity {
+	if status, answer := post(request{repo: "example/example", path: "/git/refs", body: `{"ref":"refs/tags/v9.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusUnprocessableEntity {
 		t.Errorf("a ref in example/example at example/other's tag object = %d %s, want 422", status, answer)
 	}
 	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
@@ -578,23 +580,24 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 	other := repo
 	other.ID, other.Name = 5, "other"
 	f.AddRepo(&other)
-	call := func(method, path, body string) (int, string) {
+	type request struct{ method, path, body string }
+	call := func(r request) (int, string) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+path, strings.NewReader(body))
+		req, err := http.NewRequestWithContext(t.Context(), r.method, f.APIURL()+r.path, strings.NewReader(r.body))
 		if err != nil {
 			t.Fatalf("Setup: NewRequest: %v", err)
 		}
 		req.Header.Set("Authorization", "Bearer ghp_example")
 		resp, err := http.DefaultTransport.RoundTrip(req)
 		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
+			t.Fatalf("%s %s: %v", r.method, r.path, err)
 		}
 		defer resp.Body.Close()
 		answer, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(answer)
 	}
 	const at = "/repos/example/example"
-	status, made := call(http.MethodPost, at+"/git/tags", `{"tag":"inner","message":"m","object":"`+strings.ToUpper(tagged)+`","type":"commit"}`)
+	status, made := call(request{method: http.MethodPost, path: at + "/git/tags", body: `{"tag":"inner","message":"m","object":"` + strings.ToUpper(tagged) + `","type":"commit"}`})
 	var object struct {
 		SHA    string `json:"sha"`
 		Object struct {
@@ -605,14 +608,14 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 		t.Fatalf("Setup: the tag object of %s = %d %s, want one naming %s by an id with a hex letter", strings.ToUpper(tagged), status, made, tagged)
 	}
 	for _, write := range []struct{ ref, sha string }{{"light", strings.ToUpper(tagged)}, {"v8.0.0", object.SHA}, {"v8.1.0", strings.ToUpper(object.SHA)}} {
-		if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/`+write.ref+`","sha":"`+write.sha+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
+		if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/` + write.ref + `","sha":"` + write.sha + `"}`}); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
 			t.Errorf("the ref %s at %s = %d %s, want 201 under its own name", write.ref, write.sha, status, answer)
 		}
 	}
-	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/short","sha":"`+tagged[:12]+`"}`); status != http.StatusUnprocessableEntity {
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/short","sha":"` + tagged[:12] + `"}`}); status != http.StatusUnprocessableEntity {
 		t.Errorf("a ref at the abbreviated id %s = %d %s, want 422: a ref names a whole object id", tagged[:12], status, answer)
 	}
-	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/v8.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
 		t.Errorf("the ref v8.0.0 written again = %d %s, want 422 Reference already exists", status, answer)
 	}
 	got := map[string]githubtest.Tag{}
@@ -627,17 +630,17 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 	if _, ok := got["inner"]; ok {
 		t.Error("a ref took its tag object's name inner")
 	}
-	if status, answer := call(http.MethodGet, at+"/git/matching-refs/tags/v8", ""); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
+	if status, answer := call(request{method: http.MethodGet, path: at + "/git/matching-refs/tags/v8", body: ""}); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
 		t.Errorf("the matching refs under v8 = %d %s, want both refs naming the tag object %s", status, answer, object.SHA)
 	}
-	if status, answer := call(http.MethodDelete, at+"/git/refs/tags/v8.0.0", ""); status != http.StatusNoContent {
+	if status, answer := call(request{method: http.MethodDelete, path: at + "/git/refs/tags/v8.0.0", body: ""}); status != http.StatusNoContent {
 		t.Fatalf("deleting the ref v8.0.0 = %d %s, want 204", status, answer)
 	}
-	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"sha":"`+object.SHA+`"`) {
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/v8.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusCreated || !strings.Contains(answer, `"sha":"`+object.SHA+`"`) {
 		t.Errorf("the deleted ref v8.0.0 written again at its tag object = %d %s, want 201 naming %s", status, answer, object.SHA)
 	}
 	f.Releases.AddTag("example/other", got["v8.0.0"])
-	status, answer := call(http.MethodGet, "/repos/example/other/git/matching-refs/tags/v8", "")
+	status, answer := call(request{method: http.MethodGet, path: "/repos/example/other/git/matching-refs/tags/v8", body: ""})
 	var copied []struct {
 		Ref    string `json:"ref"`
 		Object struct {

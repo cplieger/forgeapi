@@ -35,12 +35,16 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 // c another (`git mktree`).
 const dTree = "2679cc52d4fabb04f4e1663e660a83fafd8828c4"
 
+// gitalyRow is the row a Gitaly page token names: its path and the listed
+// tree's id.
+type gitalyRow struct{ file, tree string }
+
 // gitalyToken is a page token as Gitaly mints one: standard base64 of the
-// JSON of the row's path and the listed tree's id (gitaly-src 19.6.3
+// JSON of the row (gitaly-src 19.6.3
 // internal/gitaly/service/commit/get_tree_entries.go, encodePageToken).
-func gitalyToken(t *testing.T, file, tree string) string {
+func gitalyToken(t *testing.T, row gitalyRow) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]string{"file_name": file, "tree_oid": tree})
+	b, err := json.Marshal(map[string]string{"file_name": row.file, "tree_oid": row.tree})
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -66,7 +70,7 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 			break
 		}
 		u, err := url.Parse(next)
-		if err != nil || u.Query().Get("ref") != "wide" || u.Query().Get("path") != "d" || u.Query().Get("per_page") != "1" || u.Query().Get("page_token") != gitalyToken(t, rows[0].Path, dTree) {
+		if err != nil || u.Query().Get("ref") != "wide" || u.Query().Get("path") != "d" || u.Query().Get("per_page") != "1" || u.Query().Get("page_token") != gitalyToken(t, gitalyRow{file: rows[0].Path, tree: dTree}) {
 			t.Fatalf("next link %q, want the request's query and Gitaly's token for %s in tree %s", next, rows[0].Path, dTree)
 		}
 		target = next
@@ -76,7 +80,7 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 	}
 	for name, query := range map[string]string{
 		"an object id at the listed ref":              "ref=wide&page_token=56a6051ca2b02b04ef92d5150c9ef600403cb1de",
-		"a minted position at a ref lacking the tree": "ref=main&page_token=" + url.QueryEscape(gitalyToken(t, "d/a", dTree)),
+		"a minted position at a ref lacking the tree": "ref=main&page_token=" + url.QueryEscape(gitalyToken(t, gitalyRow{file: "d/a", tree: dTree})),
 	} {
 		if status, _, rows := listed(t, tree+"?path=d&pagination=keyset&per_page=1&"+query); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "d/b" {
 			t.Errorf("%s = %d %v, want d/b, the row after the first the token names", name, status, rows)
@@ -87,10 +91,10 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 			t.Errorf("%s = %d, %d rows, next %q, want %d rows and a next link", query, status, len(rows), next, want)
 		}
 	}
-	if status, _, rows := listed(t, tree+"?ref=wide&path=d&pagination=keyset&per_page=1&page_token="+url.QueryEscape(gitalyToken(t, "", dTree))); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "d/a" {
+	if status, _, rows := listed(t, tree+"?ref=wide&path=d&pagination=keyset&per_page=1&page_token="+url.QueryEscape(gitalyToken(t, gitalyRow{file: "", tree: dTree}))); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "d/a" {
 		t.Errorf("a position naming no row's path = %d %v, want the tree's first row", status, rows)
 	}
-	for name, token := range map[string]string{"a token naming no row": "nowhere", "a position naming no row": gitalyToken(t, "d/z", dTree)} {
+	for name, token := range map[string]string{"a token naming no row": "nowhere", "a position naming no row": gitalyToken(t, gitalyRow{file: "d/z", tree: dTree})} {
 		if status, message := refusal(t, tree+"?ref=wide&path=d&pagination=keyset&page_token="+url.QueryEscape(token)); status != http.StatusInternalServerError || message != "500 Internal Server Error" {
 			t.Errorf("%s = %d %q, want GitLab's 500", name, status, message)
 		}
@@ -114,7 +118,7 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 		"a ref naming no commit":        {"?ref=nowhere", "404 Tree Not Found"},
 		"a path naming nothing":         {"?ref=main&path=nowhere", "404 invalid revision or path Not Found"},
 		"a path naming a file":          {"?ref=main&path=docs/a.txt", "404 path not treeish Not Found"},
-		"a position in a tree it lacks": {"?ref=wide&path=d&pagination=keyset&page_token=" + url.QueryEscape(gitalyToken(t, "d/a", "0123456789012345678901234567890123456789")), "404 invalid revision or path Not Found"},
+		"a position in a tree it lacks": {"?ref=wide&path=d&pagination=keyset&page_token=" + url.QueryEscape(gitalyToken(t, gitalyRow{file: "d/a", tree: "0123456789012345678901234567890123456789"})), "404 invalid revision or path Not Found"},
 	} {
 		if status, message := refusal(t, tree+want[0]); status != http.StatusNotFound || message != want[1] {
 			t.Errorf("%s = %d %q, want 404 %q", name, status, message, want[1])

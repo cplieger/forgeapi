@@ -95,8 +95,12 @@ type Checks struct {
 const defaultRangeSize = 50
 
 // SetCommitsRangeSize sets the instance's git.COMMITS_RANGE_SIZE, which caps
-// a commit list page's limit and, on Gitea under a path, sizes every page.
+// a commit list page's limit and, on Gitea under a path, sizes every page; 0
+// is its default of 50. It panics on a negative n.
 func (s *Checks) SetCommitsRangeSize(n int) {
+	if n < 0 {
+		panic("giteatest: COMMITS_RANGE_SIZE " + strconv.Itoa(n) + " is below zero")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rangeSize = n
@@ -233,6 +237,12 @@ func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
 	send(w, s.commitRecord(repo, &c))
 }
 
+// giteaBareNoHistory is the first Gitea release whose commit list answers a
+// path no commit touched with the bare not-found message, where Gitea
+// v1.26.0 and Forgejo v17.0.3 name FileCommitsCount
+// (routers/api/v1/repo/commits.go GetAllCommits at v1.26.0 and v1.27.0).
+var giteaBareNoHistory = release{1, 27}
+
 // commitPaging is the page and limit a commit list request asks for, the
 // limit capped at max_response_items and the range size.
 func commitPaging(q url.Values, rangeSize int) (page, limit int) {
@@ -268,12 +278,16 @@ func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 // ([Checks.SetCommitsRangeSize]), but on Gitea under a path, which ignores
 // limit, range size rows. X-Total-Count is the history's count; Link,
 // X-PerPage, X-PageCount and X-HasMore count pages of the capped limit, as
-// both products compute them. A path no commit touched answers 404, with
-// the message FileCommitsCount on Forgejo, and so does a sha naming no
-// commit (routers/api/v1/repo/commits.go GetAllCommits at Gitea v1.27.3 and
-// Forgejo v17.0.3).
+// both products compute them. An empty repository answers 409, a sha naming
+// no commit 404, and so does a path no commit touched, with the message
+// FileCommitsCount before Gitea 1.27 ([giteaBareNoHistory]).
 func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
 	q := r.URL.Query()
+	owner, name, _ := strings.Cut(repo, "/")
+	if x, _ := s.f.Repo(owner, name); x.Empty {
+		apiError(w, http.StatusConflict, "Git Repository is empty.")
+		return
+	}
 	refs := s.f.headsOf(repo)
 	path := q.Get("path")
 	s.mu.Lock()
@@ -293,7 +307,7 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 	case !ok:
 		notFound(w)
 		return
-	case path != "" && len(history) == 0 && s.f.product == forgeapi.ProductForgejo:
+	case path != "" && len(history) == 0 && !s.f.serves(giteaBareNoHistory, never):
 		apiError(w, http.StatusNotFound, "FileCommitsCount")
 		return
 	case path != "" && len(history) == 0:

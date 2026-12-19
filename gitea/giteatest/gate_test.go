@@ -10,13 +10,16 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
-// gateDo is f's answer to method on path below the API root under token,
-// none where "", with body.
-func gateDo(t *testing.T, f *Fake, method, path, token, body string) *httptest.ResponseRecorder {
+// gateCall is one request a gate case sends: its method, its path below the
+// API root, its token, none where "", and its body.
+type gateCall struct{ method, path, token, body string }
+
+// gateDo is f's answer to call.
+func gateDo(t *testing.T, f *Fake, call gateCall) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), method, f.mount+restRoot+path, strings.NewReader(body))
-	if token != "" {
-		req.Header.Set("Authorization", token)
+	req := httptest.NewRequestWithContext(t.Context(), call.method, f.mount+restRoot+call.path, strings.NewReader(call.body))
+	if call.token != "" {
+		req.Header.Set("Authorization", call.token)
 	}
 	got := httptest.NewRecorder()
 	f.serve(got, req)
@@ -48,7 +51,7 @@ func TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo(t *testi
 			} {
 				method, path := seam.Fill(pattern, map[string]string{"owner": "example", "repo": test.repo})
 				before := f.mux.Served()
-				if got := gateDo(t, f, method, path, test.token, body); got.Code != http.StatusNotFound || f.mux.Served() != before {
+				if got := gateDo(t, f, gateCall{method: method, path: path, token: test.token, body: body}); got.Code != http.StatusNotFound || f.mux.Served() != before {
 					t.Errorf("%v: %s %s as %s = %d %s, served %d times past the gate, want 404 from the gate", p, method, path, test.caller, got.Code, got.Body, f.mux.Served()-before)
 				}
 			}
@@ -58,7 +61,7 @@ func TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo(t *testi
 			} {
 				method, path := seam.Fill(pattern, map[string]string{"owner": "example", "repo": allowed.repo})
 				before := f.mux.Reached(pattern)
-				if got := gateDo(t, f, method, path, allowed.token, body); f.mux.Reached(pattern) != before+1 {
+				if got := gateDo(t, f, gateCall{method: method, path: path, token: allowed.token, body: body}); f.mux.Reached(pattern) != before+1 {
 					t.Errorf("%v: %s %s as %s = %d %s without reaching %s", p, method, path, allowed.caller, got.Code, got.Body, pattern)
 				}
 			}
@@ -74,11 +77,11 @@ func TestOnlyTheIssueSearchsMethodPassesTheGate(t *testing.T) {
 	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
 		f := New(t, p)
 		f.AddRepo(&Repo{ID: 4, Owner: "issues", Name: "search", Private: true, DefaultBranch: "main"})
-		if got := gateDo(t, f, http.MethodPatch, "/repos/issues/search", "", `{"description":"d"}`); got.Code != http.StatusNotFound {
+		if got := gateDo(t, f, gateCall{method: http.MethodPatch, path: "/repos/issues/search", token: "", body: `{"description":"d"}`}); got.Code != http.StatusNotFound {
 			t.Errorf("%v: PATCH /repos/issues/search with no token = %d %s, want the private repository's 404", p, got.Code, got.Body)
 		}
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
-			if got := gateDo(t, f, method, "/repos/issues/search", "", ""); got.Code != http.StatusUnauthorized {
+			if got := gateDo(t, f, gateCall{method: method, path: "/repos/issues/search", token: "", body: ""}); got.Code != http.StatusUnauthorized {
 				t.Errorf("%v: %s /repos/issues/search with no token = %d %s, want the search's 401", p, method, got.Code, got.Body)
 			}
 		}

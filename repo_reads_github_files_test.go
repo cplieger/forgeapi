@@ -340,8 +340,9 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 }
 
 func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
-	entry := func(name, extra string) string {
-		return `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"` + name + `","mode":"040000","sha":"` + filesDocs + `"` + extra + `}]}`
+	type treeRow struct{ name, extra string }
+	entry := func(row treeRow) string {
+		return `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"` + row.name + `","mode":"040000","sha":"` + filesDocs + `"` + row.extra + `}]}`
 	}
 	for _, test := range []struct {
 		name, route, body, code string
@@ -353,10 +354,10 @@ func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 		{"no_entries", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false}`, CodeAnswerMismatch, KindUpstream},
 		{"null_entries", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":null}`, CodeAnswerMismatch, KindUpstream},
 		{"no_cut_flag", filesRootGET, `{"sha":"` + filesRoot + `","tree":[]}`, CodeAnswerMismatch, KindUpstream},
-		{"name_with_separator", filesRootGET, entry("docs/x", ""), CodeAnswerMismatch, KindUpstream},
-		{"empty_name", filesRootGET, entry("", ""), CodeAnswerMismatch, KindUpstream},
-		{"dot_name", filesRootGET, entry(".", ""), CodeAnswerMismatch, KindUpstream},
-		{"negative_size", filesRootGET, entry("docs", `,"size":-1`), CodeAnswerMismatch, KindUpstream},
+		{"name_with_separator", filesRootGET, entry(treeRow{name: "docs/x", extra: ""}), CodeAnswerMismatch, KindUpstream},
+		{"empty_name", filesRootGET, entry(treeRow{name: "", extra: ""}), CodeAnswerMismatch, KindUpstream},
+		{"dot_name", filesRootGET, entry(treeRow{name: ".", extra: ""}), CodeAnswerMismatch, KindUpstream},
+		{"negative_size", filesRootGET, entry(treeRow{name: "docs", extra: `,"size":-1`}), CodeAnswerMismatch, KindUpstream},
 		{"no_mode", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"mode_not_octal", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"04000x","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"all_zero_id", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + strings.Repeat("0", 40) + `"}]}`, CodeAnswerMismatch, KindUpstream},

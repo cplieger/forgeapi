@@ -146,7 +146,10 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err := gitlabCheckRepo(repo); err != nil {
 		return Page[Commit]{}, err
 	}
-	set, err := resolveHistory(ref, opts)
+	set, err := resolveHistory(opts)
+	if err == nil {
+		err = ValidateRef(ref)
+	}
 	if err != nil {
 		return Page[Commit]{}, err
 	}

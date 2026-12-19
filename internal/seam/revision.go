@@ -148,35 +148,65 @@ func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
 	return none, false
 }
 
-// History is the commits the commit whose id is from reaches along its
-// parents, from included, each once, newest first by committed, the walk's
-// order breaking a tie. With at set, it holds only those whose entry at
-// at's path differs from their first parent's, a root commit's from none,
-// as git log -- path lists them, with no merge simplification past the
-// first parent and no rename followed.
+// History is the commits git log lists from the commit whose id is from, in
+// its walk order: each step takes the newest committed of the commits the
+// walk has reached, the first reached breaking a tie, and reaches its
+// parents. With at set, it lists only the commits whose entry at at's path
+// differs from every parent's, a root commit's from none, and walks only the
+// first parent whose entry equals a commit's where one does, as git log --
+// path simplifies a history by default; no rename is followed.
 func (v Revisions[C]) History(from string, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) []C {
-	var history []C
+	var history, reached []C
 	seen := map[string]bool{}
-	for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
-		c, ok := v.full(queue[0])
-		if !ok || seen[v.ID(&c)] {
-			continue
+	reach := func(id string) {
+		if c, ok := v.full(id); ok && !seen[v.ID(&c)] {
+			seen[v.ID(&c)] = true
+			reached = append(reached, c)
 		}
-		seen[v.ID(&c)] = true
-		history = append(history, c)
-		queue = append(queue, parents(&c)...)
 	}
-	slices.SortStableFunc(history, func(a, b C) int { return committed(&b).Compare(committed(&a)) })
+	reach(from)
+	for len(reached) > 0 {
+		next := newest(reached, committed)
+		c := reached[next]
+		reached = slices.Delete(reached, next, next+1)
+		follow, listed := v.step(&c, parents(&c), at)
+		if listed {
+			history = append(history, c)
+		}
+		for _, p := range follow {
+			reach(p)
+		}
+	}
+	return history
+}
+
+// newest is the index of the newest committed of commits, the first of them
+// breaking a tie.
+func newest[C any](commits []C, committed func(*C) time.Time) int {
+	next := 0
+	for i := range commits {
+		if committed(&commits[i]).After(committed(&commits[next])) {
+			next = i
+		}
+	}
+	return next
+}
+
+// step is the parents a [Revisions.History] walk reaches from c, and
+// whether it lists c; a parent the history lacks holds no entry.
+func (v Revisions[C]) step(c *C, parents []string, at func(*C) string) (follow []string, listed bool) {
 	if at == nil {
-		return history
+		return parents, true
 	}
-	return slices.DeleteFunc(history, func(c C) bool {
-		before := ""
-		if up := parents(&c); len(up) > 0 {
-			if p, ok := v.full(up[0]); ok {
-				before = at(&p)
-			}
+	same := slices.IndexFunc(parents, func(id string) bool {
+		entry := ""
+		if p, ok := v.full(id); ok {
+			entry = at(&p)
 		}
-		return at(&c) == before
+		return entry == at(c)
 	})
+	if same >= 0 {
+		return parents[same : same+1], false
+	}
+	return parents, len(parents) > 0 || at(c) != ""
 }

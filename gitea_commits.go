@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -47,13 +48,22 @@ func (w giteaCommitWalk) mint(call transport.PageCall) Cursor {
 	return Cursor(call.MintPinned(giteaCommitsPrefix, transport.Pin(w.pin), w.page, w.offset, w.width, w.limit, w.total))
 }
 
+// returned is the ordinal of the page the walk returns at w, which the list
+// page budget counts: every earlier server page was served in slices of bound.
+func (w giteaCommitWalk) returned(bound int) int {
+	return (w.page-1)*((w.width-1)/bound+1) + w.offset/bound + 1
+}
+
 func (c *giteaClient) listCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error) {
 	const op = "ListCommits"
 	ctx = call(ctx, c.core, op, op)
 	if err := giteaCheckRepo(repo); err != nil {
 		return Page[Commit]{}, err
 	}
-	set, err := resolveHistory(ref, opts)
+	set, err := resolveHistory(opts)
+	if err == nil {
+		err = ValidateRef(ref)
+	}
 	if err != nil {
 		return Page[Commit]{}, err
 	}
@@ -71,7 +81,7 @@ func (c *giteaClient) listCommits(ctx context.Context, repo RepoRef, ref string,
 	if err != nil {
 		return Page[Commit]{}, err
 	}
-	served, err := c.commitPage(ctx, op, addr, &set, walk, walk.page, first && set.PathSet)
+	served, err := c.commitPage(ctx, op, addr, &set, walk)
 	switch {
 	case err != nil:
 		return Page[Commit]{}, err
@@ -90,8 +100,6 @@ func (c *giteaClient) listCommits(ctx context.Context, repo RepoRef, ref string,
 	return c.slice(pages, walk, served, set.PageBound)
 }
 
-// pinAndLimit resolves a first page's ref to the commit the walk pins, and
-// fixes the limit the walk's pages are sent at.
 func (c *giteaClient) pinAndLimit(ctx context.Context, op string, addr *giteaAddress, ref string, bound int, walk *giteaCommitWalk) error {
 	if walk.pin == "" {
 		resolved, err := c.commitAt(ctx, op, addr, ref)
@@ -107,10 +115,8 @@ func (c *giteaClient) pinAndLimit(ctx context.Context, op string, addr *giteaAdd
 	return giteaFixLimit(&walk.limit, limit)
 }
 
-// slice is the page of server page walk.page's rows from the walk's offset,
-// at most bound of them, with the continuation past them.
 func (c *giteaClient) slice(pages transport.PageCall, walk giteaCommitWalk, served giteaCommitPage, bound int) (Page[Commit], error) {
-	end := min(walk.offset+bound, len(served.rows))
+	end := walk.offset + min(bound, len(served.rows)-walk.offset)
 	page := Page[Commit]{Items: make([]Commit, 0, end-walk.offset), Total: new(walk.total)}
 	for i := range served.rows[walk.offset:end] {
 		commit := giteaCommitOf(&served.rows[walk.offset+i])
@@ -127,7 +133,7 @@ func (c *giteaClient) slice(pages transport.PageCall, walk giteaCommitWalk, serv
 		next.page, next.offset = walk.page+1, 0
 		page.Next = next.mint(pages)
 	}
-	page.Partial = c.pagePartial(len(page.Items), page.Next, walk.page)
+	page.Partial = c.pagePartial(len(page.Items), page.Next, walk.returned(bound))
 	return page, nil
 }
 
@@ -141,31 +147,32 @@ type giteaCommitPage struct {
 	none     bool
 }
 
-// commitPage reads server page n. Under noHistory, a 404 is a path no commit
-// touched, which both products answer so right after the commit resolved
-// (Forgejo's message FileCommitsCount, Gitea 1.27's plain "not found").
-func (c *giteaClient) commitPage(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk, n int, noHistory bool) (giteaCommitPage, error) {
+// commitPage reads the walk's server page. A plain 404 to the first page of
+// a walk under WithPath is a path no commit touched, which both products
+// answer so once the commit resolved: Forgejo and Gitea before 1.27 with the
+// message FileCommitsCount, Gitea 1.27 with a bare "not found"
+// (routers/api/v1/repo/commits.go).
+func (c *giteaClient) commitPage(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk) (giteaCommitPage, error) {
 	query := url.Values{
-		keySHA: {string(walk.pin)}, giteaKeyPage: {strconv.Itoa(n)}, giteaKeyLimit: {strconv.Itoa(walk.limit)},
+		keySHA: {string(walk.pin)}, giteaKeyPage: {strconv.Itoa(walk.page)}, giteaKeyLimit: {strconv.Itoa(walk.limit)},
 		"stat": {memberFalse}, "verification": {memberFalse}, "files": {memberFalse},
 	}
 	if set.PathSet {
 		query.Set("path", set.Path)
 	}
 	var rows []giteawire.Commit
-	err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/commits", addr, "/commits", query, &rows)
-	answer := addr.answer
+	resp, err := c.get(ctx, op, "GET /repos/{owner}/{repo}/commits", addr.route("/commits"), query, 0, &rows)
 	served := giteaCommitPage{rows: rows, mismatch: func(message string) error {
-		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream, message)
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, message)
 	}}
-	if err != nil && noHistory && answer != nil && answer.Status == http.StatusNotFound && !answer.Redirected {
+	if set.After == "" && set.PathSet && giteaNotFoundHere(resp, err) {
 		served.none = true
 		return served, nil
 	}
-	if refused := c.unmoved(ctx, op, addr, err); refused != nil {
+	if refused := c.unmoved(ctx, op, addr, c.followAt(ctx, op, addr, resp, err)); refused != nil {
 		return giteaCommitPage{}, refused
 	}
-	total, ok := statedTotal(answer.Header, "X-Total-Count")
+	total, ok := statedTotal(resp.Header, "X-Total-Count")
 	if !ok || total == nil {
 		return giteaCommitPage{}, served.mismatch("the forge answered a commit page without its commit count")
 	}
@@ -173,18 +180,29 @@ func (c *giteaClient) commitPage(ctx context.Context, op string, addr *giteaAddr
 	return served, nil
 }
 
+// giteaNotFoundHere reports whether a read answered the not-found refusal
+// at the address it was sent to, which a body cut short or a call ended
+// while the 404 was read is not.
+func giteaNotFoundHere(resp *transport.Response, err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && fe.Kind == codes.KindNotFound && resp != nil && resp.Status == http.StatusNotFound && !resp.Redirected
+}
+
 // widthHeld checks that a resumed server page holds the rows the walk's
 // width leaves it. A count no width explains is refused answer_mismatch, and
-// one only another width explains cursor_invalid. Where the walk's width and
-// another both explain it, page 1 is read once more to tell them apart; the
-// two reads are taken to see one pagination state, which nothing the route
-// answers can prove.
+// one only another width explains cursor_invalid, an empty page past the
+// first included, which only a wider width leaves. Where the walk's width
+// and another both explain it, page 1 is read once more to tell them apart;
+// the two reads are taken to see one pagination state, which nothing the
+// route answers can prove.
 func (c *giteaClient) widthHeld(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk, served giteaCommitPage) error {
 	if served.total != walk.total {
 		return served.mismatch("the forge answered a commit page stating another count than the walk's earlier pages")
 	}
-	widths := giteaWidths(walk.total, walk.page, len(served.rows))
+	widths := walk.widths(len(served.rows))
 	switch {
+	case len(served.rows) == 0 && walk.page > 1:
+		return giteaResized(walk.width)
 	case len(widths) == 0:
 		return served.mismatch("the forge answered a commit page holding rows no page width explains")
 	case !slices.Contains(widths, walk.width):
@@ -192,7 +210,9 @@ func (c *giteaClient) widthHeld(ctx context.Context, op string, addr *giteaAddre
 	case len(widths) == 1:
 		return nil
 	}
-	again, err := c.commitPage(ctx, op, addr, set, walk, 1, false)
+	pageOne := walk
+	pageOne.page = 1
+	again, err := c.commitPage(ctx, op, addr, set, pageOne)
 	switch {
 	case err != nil:
 		return err
@@ -204,19 +224,19 @@ func (c *giteaClient) widthHeld(ctx context.Context, op string, addr *giteaAddre
 	return nil
 }
 
-// giteaWidths is every page width under which page n of a history of total
-// rows holds rows: a full page of that many, or the short last page of a
-// wider one. Every product is divided before it is formed.
-func giteaWidths(total, n, rows int) []int {
-	if rows < 1 || rows > total {
+// widths is every page width under which server page w.page of the walk's
+// history holds rows rows: a full page of that many, or the short last page
+// of a wider one. Every product is divided before it is formed.
+func (w giteaCommitWalk) widths(rows int) []int {
+	if rows < 1 || rows > w.total {
 		return nil
 	}
 	var widths []int
-	if rows <= total/n {
+	if rows <= w.total/w.page {
 		widths = append(widths, rows)
 	}
-	if n > 1 && (total-rows)%(n-1) == 0 && (total-rows)/(n-1) > rows {
-		widths = append(widths, (total-rows)/(n-1))
+	if w.page > 1 && (w.total-rows)%(w.page-1) == 0 && (w.total-rows)/(w.page-1) > rows {
+		widths = append(widths, (w.total-rows)/(w.page-1))
 	}
 	return widths
 }

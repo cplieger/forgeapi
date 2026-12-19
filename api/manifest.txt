@@ -1163,7 +1163,7 @@ errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
-giteaClient.listCommits: forgeapi.TestGiteaListCommitsReadsAFirstPage404UnderAPathAsAnEmptyHistory (test)
+giteaClient.listCommits: forgeapi.TestGiteaListCommitsIgnoresItsPagingHeaders (test)
 giteaClient.listDir: forgeapi.TestGiteaListDirListsADirectorysEntries (test)
 giteaClient.lockIssue: forgeapi.TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost (test)
 giteaClient.readFile: forgeapi.TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode (test)

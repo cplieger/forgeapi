@@ -75,21 +75,24 @@ func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...O
 	return gitlabNewHarnessOver(t, in, opts...)
 }
 
-func glEntry(id, path, mode string) string {
-	kind := map[string]string{"040000": "tree", "160000": "commit"}[mode]
+// glRow is one entry a GitLab tree listing answers.
+type glRow struct{ id, path, mode string }
+
+func glEntry(row glRow) string {
+	kind := map[string]string{"040000": "tree", "160000": "commit"}[row.mode]
 	if kind == "" {
 		kind = "blob"
 	}
-	return `{"id":"` + id + `","name":"` + path[strings.LastIndex(path, "/")+1:] + `","type":"` + kind + `","path":"` + path + `","mode":"` + mode + `"}`
+	return `{"id":"` + row.id + `","name":"` + row.path[strings.LastIndex(row.path, "/")+1:] + `","type":"` + kind + `","path":"` + row.path + `","mode":"` + row.mode + `"}`
 }
 
 func gitlabFiles() map[string]gitlabReply {
 	return map[string]gitlabReply{
 		glResolve: {body: `{"id":"` + filesCommit + `","parent_ids":[]}`},
-		glRoot: {body: "[" + glEntry(filesBlob, "top.txt", "100644") + "," + glEntry(filesDocs, "docs", "040000") + "," +
-			glEntry(filesLink, "link", "120000") + "," + glEntry(filesPinned, "sub", "160000") + "]"},
-		glDocs: {body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "," +
-			glEntry(filesImages, "docs/img", "040000") + "]"},
+		glRoot: {body: "[" + glEntry(glRow{id: filesBlob, path: "top.txt", mode: "100644"}) + "," + glEntry(glRow{id: filesDocs, path: "docs", mode: "040000"}) + "," +
+			glEntry(glRow{id: filesLink, path: "link", mode: "120000"}) + "," + glEntry(glRow{id: filesPinned, path: "sub", mode: "160000"}) + "]"},
+		glDocs: {body: "[" + glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}) + "," + glEntry(glRow{id: filesScript, path: "docs/run.sh", mode: "100755"}) + "," +
+			glEntry(glRow{id: filesImages, path: "docs/img", mode: "040000"}) + "]"},
 		glBlob:                                 {body: "hello"},
 		glAt + "blobs/" + filesScript + "/raw": {body: ""},
 	}
@@ -204,11 +207,11 @@ func TestGitLabRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 func pagedDocs() map[string]gitlabReply {
 	full := make([]string, 0, 100)
 	for i := range 100 {
-		full = append(full, glEntry(fmt.Sprintf("%040x", i+1), fmt.Sprintf("docs/f%03d", i), "100644"))
+		full = append(full, glEntry(glRow{id: fmt.Sprintf("%040x", i+1), path: fmt.Sprintf("docs/f%03d", i), mode: "100644"}))
 	}
 	replies := gitlabFiles()
 	replies[glDocs] = gitlabReply{link: glNext, body: "[" + strings.Join(full, ",") + "]"}
-	replies[glDocsTwo] = gitlabReply{body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "]"}
+	replies[glDocsTwo] = gitlabReply{body: "[" + glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}) + "]"}
 	return replies
 }
 
@@ -257,15 +260,15 @@ func TestGitLabReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 		name  string
 		reply gitlabReply
 	}{
-		{"short_entry_id", docs(glEntry("b6fc4c6", "docs/a.txt", "100644"))},
-		{"id_of_the_other_width", docs(glEntry(sha256Blob, "docs/a.txt", "100644"))},
-		{"all_zero_id", docs(glEntry(strings.Repeat("0", 40), "docs/a.txt", "100644"))},
-		{"no_mode", docs(glEntry(filesBlob, "docs/a.txt", ""))},
-		{"mode_not_octal", docs(glEntry(filesBlob, "docs/a.txt", "10064x"))},
+		{"short_entry_id", docs(glEntry(glRow{id: "b6fc4c6", path: "docs/a.txt", mode: "100644"}))},
+		{"id_of_the_other_width", docs(glEntry(glRow{id: sha256Blob, path: "docs/a.txt", mode: "100644"}))},
+		{"all_zero_id", docs(glEntry(glRow{id: strings.Repeat("0", 40), path: "docs/a.txt", mode: "100644"}))},
+		{"no_mode", docs(glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: ""}))},
+		{"mode_not_octal", docs(glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "10064x"}))},
 		{"name_with_separator", docs(`{"id":"` + filesBlob + `","name":"a.txt/b","type":"blob","path":"docs/a.txt/b","mode":"100644"}`)},
 		{"dot_dot_name", docs(`{"id":"` + filesBlob + `","name":"..","type":"blob","path":"docs/..","mode":"100644"}`)},
 		{"a_row_of_another_directory", docs(`{"id":"` + filesBlob + `","name":"a.txt","type":"blob","path":"docs/other/a.txt","mode":"100644"}`)},
-		{"duplicate_name", docs(glEntry(filesBlob, "docs/a.txt", "100644"), glEntry(filesScript, "docs/a.txt", "100755"))},
+		{"duplicate_name", docs(glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}), glEntry(glRow{id: filesScript, path: "docs/a.txt", mode: "100755"}))},
 		{"no_entry_list", gitlabReply{body: "null"}},
 		{"next_link_without_a_token", gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?ref=x>; rel="next"`, body: "[]"}},
 		{"next_link_without_a_target", gitlabReply{link: `rel="next"`, body: "[]"}},
@@ -467,9 +470,9 @@ func TestGitLabListDirListsTheRootForTheEmptyPath(t *testing.T) {
 	first := glAt + "tree?pagination=keyset&per_page=2&ref=" + filesCommit
 	second := glAt + "tree?page_token=tok2&pagination=keyset&per_page=2&ref=" + filesCommit
 	replies := gitlabFiles()
-	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "top.txt", "100644") + "," + glEntry(filesDocs, "docs", "040000") + "]"}
-	replies[second] = gitlabReply{body: "[" + glEntry(filesLink, "link", "120000") + "," + glEntry(filesPinned, "sub", "160000") + "]"}
-	replies[glAt+"tree?pagination=keyset&path=docs&per_page=2&ref="+filesCommit] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "]"}
+	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(glRow{id: filesBlob, path: "top.txt", mode: "100644"}) + "," + glEntry(glRow{id: filesDocs, path: "docs", mode: "040000"}) + "]"}
+	replies[second] = gitlabReply{body: "[" + glEntry(glRow{id: filesLink, path: "link", mode: "120000"}) + "," + glEntry(glRow{id: filesPinned, path: "sub", mode: "160000"}) + "]"}
+	replies[glAt+"tree?pagination=keyset&path=docs&per_page=2&ref="+filesCommit] = gitlabReply{link: glNext, body: "[" + glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}) + "," + glEntry(glRow{id: filesScript, path: "docs/run.sh", mode: "100755"}) + "]"}
 	h := gitlabTargetHarness(t, replies)
 	repo, root := gitlabRepoRef("example/example"), TreePath{Ref: "main"}
 	page, err := h.client.ListDir(t.Context(), repo, root, WithPageBound(2))
@@ -505,7 +508,7 @@ func TestGitLabListDirListsTheRootForTheEmptyPath(t *testing.T) {
 			t.Errorf("ListDir(%q) resumed with the other directory's continuation = %v, want %s with nothing sent", path, err, CodeCursorInvalid)
 		}
 	}
-	replies[first] = gitlabReply{body: "[" + glEntry(filesBlob, "docs/top.txt", "100644") + "]"}
+	replies[first] = gitlabReply{body: "[" + glEntry(glRow{id: filesBlob, path: "docs/top.txt", mode: "100644"}) + "]"}
 	if got, err := gitlabTargetHarness(t, replies).client.ListDir(t.Context(), repo, root, WithPageBound(2)); asError(t, err).Code != CodeAnswerMismatch || len(got.Items) != 0 || got.Next != "" {
 		t.Errorf("ListDir(the root) answered a row whose path is not its name = (%+v, %v), want %s and no page", got, err, CodeAnswerMismatch)
 	}
@@ -515,8 +518,8 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 	first := glAt + "tree?pagination=keyset&path=docs&per_page=2&ref=" + filesCommit
 	second := glAt + "tree?page_token=tok2&pagination=keyset&path=docs&per_page=2&ref=" + filesCommit
 	replies := gitlabFiles()
-	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "]"}
-	replies[second] = gitlabReply{body: "[" + glEntry(filesImages, "docs/img", "040000") + "]"}
+	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}) + "," + glEntry(glRow{id: filesScript, path: "docs/run.sh", mode: "100755"}) + "]"}
+	replies[second] = gitlabReply{body: "[" + glEntry(glRow{id: filesImages, path: "docs/img", mode: "040000"}) + "]"}
 	replies[strings.Replace(second, "per_page=2", "per_page=1", 1)] = replies[second]
 	h := gitlabTargetHarness(t, replies)
 	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
@@ -565,18 +568,19 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 			}
 		})
 	}
-	minted := func(sha, token string) Cursor {
-		return Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: gitlabRepoRef("example/example").Encode(), Ref: "main", Path: "docs"}, &transport.ListSettings{PageBound: 2}).MintPosition("t", sha, token))
+	type listingCursor struct{ sha, token string }
+	minted := func(at listingCursor) Cursor {
+		return Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: gitlabRepoRef("example/example").Encode(), Ref: "main", Path: "docs"}, &transport.ListSettings{PageBound: 2}).MintPosition("t", at.sha, at.token))
 	}
 	for _, test := range []struct {
 		name    string
 		cursor  Cursor
 		refused bool
 	}{
-		{"control", minted(filesCommit, "dG9rMg"), false},
-		{"no_commit_id", minted("main", "dG9rMg"), true},
-		{"no_token", minted(filesCommit, ""), true},
-		{"token_not_base64url", minted(filesCommit, "tok+2"), true},
+		{"control", minted(listingCursor{sha: filesCommit, token: "dG9rMg"}), false},
+		{"no_commit_id", minted(listingCursor{sha: "main", token: "dG9rMg"}), true},
+		{"no_token", minted(listingCursor{sha: filesCommit, token: ""}), true},
+		{"token_not_base64url", minted(listingCursor{sha: filesCommit, token: "tok+2"}), true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			from := len(h.instance.arrived())
@@ -636,8 +640,8 @@ func TestGitLabRepositoryReadsWalkASHA256Repository(t *testing.T) {
 	at := glAt + "tree?pagination=keyset"
 	replies := map[string]gitlabReply{
 		glResolve:                                {body: `{"id":"` + sha256Commit + `","parent_ids":[]}`},
-		at + "&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(sha256Docs, "docs", "040000") + "]"},
-		at + "&path=docs&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(sha256Blob, "docs/hello.txt", "100644") + "]"},
+		at + "&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(glRow{id: sha256Docs, path: "docs", mode: "040000"}) + "]"},
+		at + "&path=docs&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(glRow{id: sha256Blob, path: "docs/hello.txt", mode: "100644"}) + "]"},
 		glAt + "blobs/" + sha256Blob + "/raw":              {body: "hello"},
 	}
 	h := gitlabTargetHarness(t, replies)

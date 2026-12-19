@@ -408,13 +408,9 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 
 // resolveHistory resolves [Client.ListCommits]'s options as [resolveList]
 // does, but takes [WithPath], refused [CodeRequestInvalid] outside the form
-// [Client.ReadFile] takes; every other filter is refused ([fixedListing]),
-// and so is a ref [ValidateRef] refuses.
-func resolveHistory(ref string, opts []ListOption) (transport.ListSettings, error) {
+// [Client.ReadFile] takes; every other filter is refused ([fixedListing]).
+func resolveHistory(opts []ListOption) (transport.ListSettings, error) {
 	s, err := resolveListing(opts)
-	if err == nil {
-		err = ValidateRef(ref)
-	}
 	if err != nil {
 		return transport.ListSettings{}, err
 	}
@@ -556,9 +552,9 @@ func WithVisibility(v Visibility) ListOption {
 	})
 }
 
-// WithPath holds [Client.ListCommits] to the commits that touched path, a
-// file or a directory as the listed ref names it, in the form
-// [Client.ReadFile] takes. A path outside that form, the empty one
+// WithPath holds [Client.ListCommits] to the commits that changed path, a
+// file or a directory, whether or not the listed ref's own tree still holds
+// it, in the form [Client.ReadFile] takes. A path outside that form, the empty one
 // included, is refused with [CodeRequestInvalid] before any request, as is
 // the option on another list; a continuation names its path ([WithAfter]).
 //

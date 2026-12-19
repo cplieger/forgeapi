@@ -48,14 +48,14 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 	if run, err := c.ReadFile(t.Context(), ref, forgeapi.TreePath{Ref: "kinds", Path: "bin/run"}); err != nil || string(run.Content) != "#!/bin/sh\n" {
 		t.Errorf("ReadFile of an executable = (%+v, %v), want its bytes", run, err)
 	}
-	status, body := fetch(t, f.APIURL()+"/repos/example/example/git/trees/8b9f2b1d71f3b70ee8ad9e32b29d7e7d5c8e4dfb", "")
+	status, body := fetch(t, f.APIURL()+"/repos/example/example/git/trees/8b9f2b1d71f3b70ee8ad9e32b29d7e7d5c8e4dfb")
 	var tree struct {
 		Tree []map[string]any `json:"tree"`
 	}
 	if status != http.StatusNotFound {
 		t.Errorf("GET a tree no commit holds = %d %s, want 404", status, body)
 	}
-	status, body = fetch(t, f.APIURL()+"/repos/example/example/git/commits/"+kindsSHA, "")
+	status, body = fetch(t, f.APIURL()+"/repos/example/example/git/commits/"+kindsSHA)
 	var commit struct {
 		Tree struct {
 			SHA string `json:"sha"`
@@ -64,7 +64,7 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal(body, &commit) != nil {
 		t.Fatalf("GET the kinds commit = %d %s", status, body)
 	}
-	status, body = fetch(t, f.APIURL()+"/repos/example/example/git/trees/"+commit.Tree.SHA, "")
+	status, body = fetch(t, f.APIURL()+"/repos/example/example/git/trees/"+commit.Tree.SHA)
 	if status != http.StatusOK || json.Unmarshal(body, &tree) != nil || len(tree.Tree) != 4 {
 		t.Fatalf("GET the kinds root tree = %d %s, want its four entries", status, body)
 	}
@@ -79,7 +79,7 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGHES)
 	at := f.APIURL() + "/repos/example/example/git/"
-	status, body := fetch(t, at+"trees/004F8D0572A4E127B9B60C7DEC1DA0AD0EA4F0C2", "")
+	status, body := fetch(t, at+"trees/004F8D0572A4E127B9B60C7DEC1DA0AD0EA4F0C2")
 	var tree struct {
 		SHA  string `json:"sha"`
 		Tree []struct {
@@ -94,7 +94,7 @@ func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 		len(tree.Tree) != 1 || tree.Tree[0].Path != "docs" || tree.Tree[0].Mode != "040000" || tree.Tree[0].Type != "tree" || tree.Tree[0].SHA != "65829399355e5929e44741d637d52c614ac21bc3" {
 		t.Errorf("GET the root tree in upper case = %d %s, want the docs directory under the id, lower case", status, body)
 	}
-	status, body = fetch(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "")
+	status, body = fetch(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0")
 	var blob struct {
 		Content  string `json:"content"`
 		Encoding string `json:"encoding"`
@@ -107,7 +107,7 @@ func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 	var long struct {
 		Content string `json:"content"`
 	}
-	if status, body := fetch(t, at+"blobs/50b3bbe915fe104dbbb6786fdcfa310bcfc25d4e", ""); status != http.StatusOK || json.Unmarshal(body, &long) != nil ||
+	if status, body := fetch(t, at+"blobs/50b3bbe915fe104dbbb6786fdcfa310bcfc25d4e"); status != http.StatusOK || json.Unmarshal(body, &long) != nil ||
 		long.Content != "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh\nYQ==\n" {
 		t.Errorf("GET a 46-byte blob as JSON = %d %s, want its base64 in a line of 60 and one of 4, each ended by a newline", status, body)
 	}
@@ -126,19 +126,19 @@ func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 	var html struct {
 		Encoding string `json:"encoding"`
 	}
-	if status, body := fetch(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "application/vnd.github.html+json"); status != http.StatusOK || json.Unmarshal(body, &html) != nil || html.Encoding != "base64" {
+	if status, _, body := fetchAs(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "application/vnd.github.html+json"); status != http.StatusOK || json.Unmarshal(body, &html) != nil || html.Encoding != "base64" {
 		t.Errorf("GET the blob under another GitHub media type = %d %s, want the JSON form", status, body)
 	}
 	for _, path := range []string{"trees/65829399355e5929e44741d637d52c614ac21bc3a", "trees/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "blobs/65829399355e5929e44741d637d52c614ac21bc3", "trees/main"} {
-		if status, body := fetch(t, at+path, ""); status != http.StatusNotFound {
+		if status, body := fetch(t, at+path); status != http.StatusNotFound {
 			t.Errorf("GET %s = %d %s, want 404", path, status, body)
 		}
 	}
 }
 
-func fetch(t *testing.T, target, accept string) (int, []byte) {
+func fetch(t *testing.T, target string) (int, []byte) {
 	t.Helper()
-	status, _, body := fetchAs(t, target, accept)
+	status, _, body := fetchAs(t, target)
 	return status, body
 }
 

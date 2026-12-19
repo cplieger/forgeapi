@@ -185,7 +185,7 @@ func giteaRunsAnotherLimit(t *testing.T) learnt {
 // resumes it on a client holding a maximum giving 2, which fixes its limit
 // past the zero-budget return.
 func giteaCommitsAnotherLimit(t *testing.T) learnt {
-	h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(1, 1, ""): gtCommitRows(3, 0, 1)})
+	h := giteaCommitsHarness(t, map[string]giteaReply{gtCommitsAt(gtList{page: 1, limit: 1, path: ""}): gtCommitRows(gtSpan{total: 3, from: 0, to: 1})})
 	h.driver.maxItems = 1
 	first, err := h.client.ListCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2))
 	if err != nil || first.Next == "" {

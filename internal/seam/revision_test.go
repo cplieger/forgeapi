@@ -1,6 +1,10 @@
 package seam
 
-import "testing"
+import (
+	"slices"
+	"testing"
+	"time"
+)
 
 type revisionCommit struct {
 	sha      string
@@ -137,5 +141,86 @@ func TestHEADWithNoDefaultBranchNamesNothing(t *testing.T) {
 	v.Head = ""
 	if got, ok := v.Revision("HEAD"); ok {
 		t.Errorf("Revision(HEAD) with no default branch = %q", got.sha)
+	}
+}
+
+// historyCommit is one commit of a History case: its id, its parents, its
+// committer time in minutes, and its entry at the listed path.
+type historyCommit struct {
+	sha, entry string
+	parents    []string
+	minute     int
+}
+
+// history lists from commits[0] under the path where under is set.
+func history(under bool, commits ...historyCommit) []string {
+	v := Revisions[historyCommit]{Commits: commits, ID: func(c *historyCommit) string { return c.sha }}
+	var at func(*historyCommit) string
+	if under {
+		at = func(c *historyCommit) string { return c.entry }
+	}
+	listed := v.History(commits[0].sha, func(c *historyCommit) []string { return c.parents }, func(c *historyCommit) time.Time {
+		return time.Date(2026, 1, 1, 0, c.minute, 0, 0, time.UTC)
+	}, at)
+	shas := make([]string, len(listed))
+	for i := range listed {
+		shas[i] = listed[i].sha
+	}
+	return shas
+}
+
+// git log takes the newest committed commit the walk has reached, so a parent
+// committed after its child still follows it, and two sides of a merge
+// interleave by time.
+func TestHistoryFollowsGitLogsWalkOrder(t *testing.T) {
+	skewed := history(false,
+		historyCommit{sha: "c", parents: []string{"b"}, minute: 5},
+		historyCommit{sha: "b", parents: []string{"a"}, minute: 1},
+		historyCommit{sha: "a", minute: 3},
+	)
+	if want := []string{"c", "b", "a"}; !slices.Equal(skewed, want) {
+		t.Errorf("a parent committed after its child = %v, want %v", skewed, want)
+	}
+	merged := history(false,
+		historyCommit{sha: "m", parents: []string{"y", "z"}, minute: 9},
+		historyCommit{sha: "y", parents: []string{"x"}, minute: 4},
+		historyCommit{sha: "z", parents: []string{"x"}, minute: 6},
+		historyCommit{sha: "x", minute: 1},
+	)
+	if want := []string{"m", "z", "y", "x"}; !slices.Equal(merged, want) {
+		t.Errorf("a merge's sides = %v, want %v", merged, want)
+	}
+}
+
+// Under a path, git log -- path lists a commit whose entry differs from every
+// parent's and walks only the first parent holding its entry where one does.
+func TestHistoryUnderAPathSimplifiesAsGitLogDoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		commits []historyCommit
+		want    []string
+	}{
+		"a_merged_side_changed_the_path": {commits: []historyCommit{
+			{sha: "m", entry: "2", parents: []string{"y", "f"}, minute: 9},
+			{sha: "y", entry: "1", parents: []string{"x"}, minute: 5},
+			{sha: "f", entry: "2", parents: []string{"x"}, minute: 4},
+			{sha: "x", entry: "1", parents: []string{"r"}, minute: 2},
+			{sha: "r", entry: "", minute: 1},
+		}, want: []string{"f", "x"}},
+		"a_merge_both_sides_changed": {commits: []historyCommit{
+			{sha: "m", entry: "3", parents: []string{"y", "f"}, minute: 9},
+			{sha: "y", entry: "1", parents: []string{"r"}, minute: 5},
+			{sha: "f", entry: "2", parents: []string{"r"}, minute: 4},
+			{sha: "r", entry: "", minute: 1},
+		}, want: []string{"m", "y", "f"}},
+		"a_root_holding_the_path": {commits: []historyCommit{
+			{sha: "b", entry: "1", parents: []string{"a"}, minute: 2},
+			{sha: "a", entry: "1", minute: 1},
+		}, want: []string{"a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := history(true, c.commits...); !slices.Equal(got, c.want) {
+				t.Errorf("History under the path = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

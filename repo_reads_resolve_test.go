@@ -380,10 +380,11 @@ func TestResolveRefRefusesAnotherCommitThanAFullIDAskedFor(t *testing.T) {
 // lower case names, as git reads hex digits in either case (object-name.c
 // get_oid_hex), so the forge's lower-case id answers it.
 func TestResolveRefAnswersAFullIDAskedInAnyCase(t *testing.T) {
-	answered := func(t *testing.T, asked, id string, got Commit, err error) {
+	type spelling struct{ asked, id string }
+	answered := func(t *testing.T, want spelling, got Commit, err error) {
 		t.Helper()
-		if err != nil || got.SHA != id {
-			t.Errorf("ResolveRef(%s) = (%+v, %v), want the commit %s", asked, got, err, id)
+		if err != nil || got.SHA != want.id {
+			t.Errorf("ResolveRef(%s) = (%+v, %v), want the commit %s", want.asked, got, err, want.id)
 		}
 	}
 	for _, test := range fullIDSpellings {
@@ -393,19 +394,19 @@ func TestResolveRefAnswersAFullIDAskedInAnyCase(t *testing.T) {
 				"GET /api/v3/repos/example/example/git/commits/" + test.id: `{"sha":"` + test.id + `"}`,
 			})
 			got, err := h.client.ResolveRef(t.Context(), githubTestRef(), test.asked)
-			answered(t, test.asked, test.id, got, err)
+			answered(t, spelling{asked: test.asked, id: test.id}, got, err)
 		})
 		t.Run("gitlab", func(t *testing.T) {
 			h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + test.asked: `{"id":"` + test.id + `"}`})
 			got, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.asked)
-			answered(t, test.asked, test.id, got, err)
+			answered(t, spelling{asked: test.asked, id: test.id}, got, err)
 		})
 		for product, forgejo := range map[string]bool{"gitea": false, "forgejo": true} {
 			t.Run(product, func(t *testing.T) {
 				h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.id + `"}`})
 				h.named(forgejo)
 				got, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
-				answered(t, test.asked, test.id, got, err)
+				answered(t, spelling{asked: test.asked, id: test.id}, got, err)
 			})
 		}
 	}

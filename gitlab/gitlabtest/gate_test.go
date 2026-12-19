@@ -29,10 +29,11 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 	if len(routes) < 30 {
 		t.Fatalf("Setup: the route table holds %d project routes", len(routes))
 	}
-	do := func(method, path, token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequestWithContext(t.Context(), method, f.mount+restRoot+path, strings.NewReader(body))
-		if token != "" {
-			req.Header.Set("PRIVATE-TOKEN", token)
+	type gateCall struct{ method, path, token string }
+	do := func(call gateCall) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), call.method, f.mount+restRoot+call.path, strings.NewReader(body))
+		if call.token != "" {
+			req.Header.Set("PRIVATE-TOKEN", call.token)
 		}
 		got := httptest.NewRecorder()
 		f.serve(got, req)
@@ -51,7 +52,7 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 		} {
 			method, path := seam.Fill(pattern, map[string]string{"id": test.id})
 			before := admissions()
-			got := do(method, path, test.token)
+			got := do(gateCall{method: method, path: path, token: test.token})
 			refused := got.Code == http.StatusNotFound && got.Body.String() == projectNotFound
 			if !refused && (method == http.MethodGet || test.token != "" || got.Code != http.StatusUnauthorized) || admissions() != before {
 				t.Errorf("%s %s as %s = %d %s, admitted %d times, want 404 %s", method, path, test.caller, got.Code, got.Body, admissions()-before, projectNotFound)
@@ -60,7 +61,7 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 		for _, id := range []string{"4", "example%2Fprivate"} {
 			method, path := seam.Fill(pattern, map[string]string{"id": id})
 			before, reached := admissions(), f.mux.Reached(pattern)
-			if got := do(method, path, "glpat-example"); admissions() == before || f.mux.Reached(pattern) != reached+1 || got.Body.String() == projectNotFound {
+			if got := do(gateCall{method: method, path: path, token: "glpat-example"}); admissions() == before || f.mux.Reached(pattern) != reached+1 || got.Body.String() == projectNotFound {
 				t.Errorf("%s %s as a token = %d %s, want %s to admit the project", method, path, got.Code, got.Body, pattern)
 			}
 		}

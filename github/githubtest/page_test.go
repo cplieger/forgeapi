@@ -69,7 +69,7 @@ func TestADependabotListPagesByItsAfterCursor(t *testing.T) {
 		t.Errorf("the page the next link names = alert %d, Link %q, want alert 2 and no further page", second, header.Get("Link"))
 	}
 	after := base64.StdEncoding.EncodeToString([]byte("cursor:" + strconv.Itoa(math.MaxInt)))
-	if status, body := fetch(t, at+"?after="+url.QueryEscape(after), ""); status != http.StatusOK || string(body) != "[]" {
+	if status, body := fetch(t, at+"?after="+url.QueryEscape(after)); status != http.StatusOK || string(body) != "[]" {
 		t.Errorf("GET a Dependabot page far past its end = %d %s, want no rows", status, body)
 	}
 }
@@ -116,7 +116,7 @@ func TestEveryAlertListAnswersNewestCreatedFirst(t *testing.T) {
 func TestAListFarPastItsStartAnswersNoOverflow(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitHubCom)
 	f.Issues.AddLabel("example/example", &githubtest.Label{ID: 32, Name: "second", Color: "ededed"})
-	if status, body := fetch(t, f.APIURL()+"/repos/example/example/issues?page="+strconv.Itoa(math.MaxInt), ""); status != http.StatusOK || string(body) != "[]" {
+	if status, body := fetch(t, f.APIURL()+"/repos/example/example/issues?page="+strconv.Itoa(math.MaxInt)); status != http.StatusOK || string(body) != "[]" {
 		t.Errorf("GET a list page far past its end = %d %s, want no rows", status, body)
 	}
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/graphql",
