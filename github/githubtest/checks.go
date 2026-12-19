@@ -22,10 +22,8 @@ type Commit struct {
 	Message     string
 	// Author is the git author's name.
 	Author string
-	// Files is the commit's files by path from the root; the fake answers
-	// their trees and blobs under git's ids; a
-	// commit with files panics at Add under Go's FIPS 140-only mode, since
-	// git names them by SHA-1.
+	// Files is the commit's files by path from the root, whose trees and blobs
+	// the fake answers under git's ids.
 	Files    map[string]File
 	tree     seam.Tree
 	Branches []string
@@ -76,7 +74,10 @@ type Commits struct {
 	lastID   int64
 }
 
-// Add adds a copy of c to repository repo, "owner/name".
+// Add adds a copy of c to repository repo, "owner/name". It panics on
+// files no repository holds (a path naming both a file and a directory, a
+// mode [File] does not list) and, since git names them by SHA-1, on files
+// under Go's FIPS 140-only mode.
 func (s *Commits) Add(repo string, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

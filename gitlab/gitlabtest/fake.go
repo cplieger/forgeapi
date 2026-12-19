@@ -616,7 +616,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 	if end < len(rows) {
 		h.Set("X-Next-Page", strconv.Itoa(page+1))
 		q.Set("page", strconv.Itoa(page+1))
-		h.Set("Link", `<`+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+		h.Set("Link", seam.NextLink(r, q))
 	}
 	return append([]T{}, rows[start:end]...)
 }

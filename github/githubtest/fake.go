@@ -1064,7 +1064,7 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 	end := min(start+size, len(rows))
 	if end < len(rows) {
 		q.Set("page", strconv.Itoa(page+1))
-		w.Header().Set("Link", `<`+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+		w.Header().Set("Link", seam.NextLink(r, q))
 	}
 	return rows[start:end]
 }

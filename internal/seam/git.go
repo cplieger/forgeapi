@@ -94,7 +94,6 @@ func (d dir) add(names []string, path string, f File) {
 	sub.add(names[1:], path, f)
 }
 
-// store writes d, at path, and every object under it, and answers d's id.
 func (t *Tree) store(path string, d dir) string {
 	entries := make([]Entry, 0, len(d))
 	for name, v := range d {

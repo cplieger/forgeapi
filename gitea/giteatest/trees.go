@@ -17,12 +17,13 @@ func (s *Checks) treeRoutes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/raw/{filepath...}", s.f.inRepo(s.readRaw))
 }
 
-// readTree answers the tree a whole id names, a commit's id read as its
-// root tree, under the id asked: one page of its entries in git's order,
-// page from 1 and per_page at most default_git_trees_per_page, truncated
-// where the tree holds more entries than a page, with total_count every
-// entry; 404 where the repository holds none
-// (gitea-src services/repository/files/tree.go, GetTreeBySHA).
+// readTree answers a page of the tree a whole id names, a commit's id read
+// as its root tree, under the id in lower case, as GetTreeBySHA pages it:
+// total_count in X-Total-Count too, truncated by the product's rule (Gitea:
+// the page ends before the tree; Forgejo: the tree outgrows a page), no
+// entry list past the end, a submodule's url empty, and 400 where the
+// repository holds no tree of that id (gitea-src 1.27.3 and forgejo-src
+// 17.0.3 services/repository/files/tree.go, routers/api/v1/repo/tree.go).
 func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	sha := r.PathValue(keySHA)
 	var entries []seam.Entry
@@ -40,7 +41,7 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	s.mu.Unlock()
 	if !found {
-		notFound(w)
+		apiError(w, http.StatusBadRequest, "sha not found ["+sha+"]")
 		return
 	}
 	q := r.URL.Query()
@@ -52,14 +53,31 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	if err != nil || size < 1 || size > gitTreesPerPage {
 		size = gitTreesPerPage
 	}
-	start := seam.PageStart(page, size, len(entries))
-	end := min(start+size, len(entries))
-	at := s.f.APIURL() + "/repos/" + repo + "/git/"
-	rows := make([]map[string]any, 0, end-start)
-	for _, e := range entries[start:end] {
-		rows = append(rows, map[string]any{"path": e.Name, "mode": e.Mode, "type": e.Type, "size": e.Size, keySHA: e.ID, keyURL: at + e.Type + "s/" + e.ID})
+	id, at := seam.GitID(sha), s.f.APIURL()+"/repos/"+repo+"/git/"
+	answer := map[string]any{keySHA: id, keyURL: at + "trees/" + id, "tree": nil, "truncated": false, "page": page, keyTotalCount: len(entries)}
+	if start := seam.PageStart(page, size, len(entries)); start < len(entries) {
+		end := min(start+size, len(entries))
+		answer["tree"], answer["truncated"] = treeRows(entries[start:end], at), end < len(entries)
+		if s.f.forgejo() {
+			answer["truncated"] = len(entries) > size
+		}
 	}
-	send(w, map[string]any{keySHA: sha, keyURL: at + "trees/" + sha, "tree": rows, "truncated": len(entries) > size, "page": page, keyTotalCount: len(entries)})
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(entries)))
+	send(w, answer)
+}
+
+// treeRows is entries as both products write a tree page's rows, a
+// submodule's url empty.
+func treeRows(entries []seam.Entry, at string) []map[string]any {
+	rows := make([]map[string]any, len(entries))
+	for i, e := range entries {
+		url := at + e.Type + "s/" + e.ID
+		if e.Type == "commit" {
+			url = ""
+		}
+		rows[i] = map[string]any{"path": e.Name, "mode": e.Mode, "type": e.Type, "size": e.Size, keySHA: e.ID, keyURL: url}
+	}
+	return rows
 }
 
 // readRaw answers the bytes of the file at filepath in the commit ref

@@ -89,14 +89,15 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 	return f
 }
 
-// readQueries is the query each recorded read is sent with where its
-// answer depends on one, as the client sends it.
-var readQueries = map[string]string{
-	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
+// routeQueries is the query each recorded route is sent with where its
+// answer depends on one, as the client sends it, by method and path.
+var routeQueries = map[string]string{
+	"GET /api/v1/repos/issues/search":                       "type=issues&state=open&created=true",
+	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
 }
 
 // fileQueries is the query a recorded read of one fixture is sent with
-// where it differs from readQueries'.
+// where it differs from routeQueries'.
 var fileQueries = map[string]string{
 	"Client.ListMyPRs.json GET /api/v1/repos/issues/search": "type=pulls&state=open&created=true",
 }
@@ -136,11 +137,6 @@ var writeRequests = map[string]string{
 	"POST /api/v1/repos/example/example/pulls/1/reviews":                   `{"event":"COMMENT","body":"Example comment."}`,
 	"POST /api/v1/repos/example/example/pulls/1/requested_reviewers":       `{"reviewers":["example-reviewer"]}`,
 	"POST /api/v1/repos/example/example/pulls/1/update":                    ``,
-}
-
-// writeQueries is the query a write is sent with.
-var writeQueries = map[string]string{
-	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
 }
 
 // unserved is the fixture routes this fake does not answer, with why.
@@ -257,7 +253,7 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 	body := ""
 	query, ok := fileQueries[file+" "+key]
 	if !ok {
-		query = readQueries[key] + writeQueries[key]
+		query = routeQueries[key]
 	}
 	if w.Method != http.MethodGet {
 		req, ok := writeRequests[key]

@@ -12,8 +12,7 @@ func (s *Commits) treeRoutes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/blobs/{sha}", s.f.withRepo(s.readBlob))
 }
 
-// inTrees is found's answer from the first of the repository's commits'
-// trees it finds in.
+// inTrees takes s.mu, so a caller holding it deadlocks.
 func inTrees[T any](s *Commits, repo *Repo, found func(*seam.Tree) (T, bool)) (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -51,13 +50,10 @@ func (s *Commits) readTree(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	send(w, map[string]any{keySHA: id, keyURL: at + "trees/" + id, keyTree: rows, "truncated": false})
 }
 
-// rawMedia is the media type under which the blob route answers the
-// blob's bytes alone, as it does under rawMedia+json.
-const rawMedia = "application/vnd.github.raw"
-
-// readBlob answers the blob a whole id names, its bytes alone under a raw
-// media type and its base64 content otherwise, 404 where the repository
-// holds none (https://docs.github.com/en/rest/git/blobs#get-a-blob).
+// readBlob answers the blob a whole id names, its bytes alone where the
+// Accept list names the raw media type and its base64 content otherwise,
+// 404 where the repository holds none
+// (https://docs.github.com/en/rest/git/blobs#get-a-blob).
 func (s *Commits) readBlob(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	id := seam.GitID(r.PathValue(keySHA))
 	b, ok := inTrees(s, repo, func(t *seam.Tree) ([]byte, bool) { return t.Blob(id) })
@@ -65,13 +61,27 @@ func (s *Commits) readBlob(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	case !ok:
 		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
 		return
-	case r.Header.Get("Accept") == rawMedia, r.Header.Get("Accept") == rawMedia+"+json":
-		w.Header().Set("Content-Type", rawMedia)
+	case seam.GitHubMedia(r.Header.Values("Accept"), "raw"):
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		raw(w, http.StatusOK, string(b))
 		return
 	}
 	send(w, map[string]any{
 		keySHA: id, keyNodeID: "B_" + id, "size": len(b), keyURL: s.f.APIURL() + "/repos/" + repoOf(r) + "/git/blobs/" + id,
-		"content": base64.StdEncoding.EncodeToString(b), "encoding": "base64",
+		"content": lineBase64(b), "encoding": "base64",
 	})
+}
+
+// lineBase64 is b as GitHub answers a blob's content: standard base64 in
+// lines of 60 characters, each ended by a newline, as Ruby's
+// Base64.encode64 writes it.
+func lineBase64(b []byte) string {
+	enc := base64.StdEncoding.EncodeToString(b)
+	out := make([]byte, 0, len(enc)+len(enc)/60+1)
+	for enc != "" {
+		n := min(len(enc), 60)
+		out = append(append(out, enc[:n]...), '\n')
+		enc = enc[n:]
+	}
+	return string(out)
 }

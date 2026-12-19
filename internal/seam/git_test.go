@@ -131,9 +131,7 @@ func TestATreeRefusesASeedNoRepositoryHolds(t *testing.T) {
 const fipsChild = "fips140-only-child"
 
 // Go's FIPS 140-only mode refuses SHA-1, so a fake that seeds no files
-// names its one tree without hashing, and one that seeds files panics. A
-// build Go cannot run in that mode panics at init, naming why, and the
-// parent skips it.
+// names its one tree without hashing, and one that seeds files panics.
 func TestATreeOfNoFilesHashesNothing(t *testing.T) {
 	if slices.Contains(flag.Args(), fipsChild) {
 		if !fips140.Enforced() {

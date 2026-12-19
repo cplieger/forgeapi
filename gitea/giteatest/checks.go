@@ -22,10 +22,8 @@ type Commit struct {
 	Message     string
 	// Author is the git author's name.
 	Author string
-	// Files is the commit's files by path from the root; the fake answers
-	// their trees and raw bytes under git's ids; a
-	// commit with files panics at Add under Go's FIPS 140-only mode, since
-	// git names them by SHA-1.
+	// Files is the commit's files by path from the root: the fake answers
+	// their trees under git's ids and their bytes by path.
 	Files    map[string]File
 	tree     seam.Tree
 	Branches []string
@@ -85,7 +83,10 @@ type Checks struct {
 	mu       sync.Mutex
 }
 
-// AddCommit adds a copy of c to repository repo.
+// AddCommit adds a copy of c to repository repo. It panics on files no
+// repository holds (a path naming both a file and a directory, a mode
+// [File] does not list) and, since git names them by SHA-1, on files under
+// Go's FIPS 140-only mode.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
 	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
