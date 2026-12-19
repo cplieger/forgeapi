@@ -238,7 +238,7 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, p project) {
 			return
 		}
 		var ok bool
-		if t, ok = s.makeTag(p, body.TagName, body.Ref, body.TagMessage, now); !ok {
+		if t, ok = s.makeTag(p, tagRequest{name: body.TagName, ref: body.Ref, message: body.TagMessage}, now); !ok {
 			apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 			return
 		}
@@ -361,21 +361,27 @@ func (s *Releases) tagNamed(projectID int64, name string) (Tag, bool) {
 	return s.tags[projectID][i], true
 }
 
-// makeTag adds tag name at the commit a revision names, another tag
-// included, annotated where message is set; false where ref names no
-// commit the fake holds; s.mu is held
+// tagRequest is a tag to create: its name, the revision it points at and its
+// message, empty for a lightweight tag.
+type tagRequest struct {
+	name, ref, message string
+}
+
+// makeTag adds the tag req names at the commit its revision names, another
+// tag included, annotated where its message is set; false where the revision
+// names no commit the fake holds; s.mu is held
 // (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag from a
 // commit SHA, another tag name, or branch name").
-func (s *Releases) makeTag(p project, name, ref, message string, now time.Time) (Tag, bool) {
+func (s *Releases) makeTag(p project, req tagRequest, now time.Time) (Tag, bool) {
 	tags := tagIndex(s.tags[p.id])
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.revisions(p, tags).Revision(ref)
+	c, ok := s.f.Pipelines.revisions(p, tags).Revision(req.ref)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		return Tag{}, false
 	}
-	t := Tag{Name: name, Commit: c.SHA, Target: c.SHA, Message: message, CreatedAt: now}
-	if message != "" {
+	t := Tag{Name: req.name, Commit: c.SHA, Target: c.SHA, Message: req.message, CreatedAt: now}
+	if req.message != "" {
 		t.Target = strings.Repeat("a", 40)
 	}
 	if s.tags == nil {
@@ -441,7 +447,7 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, p project) 
 		apiError(w, http.StatusBadRequest, "Tag "+body.TagName+" already exists")
 		return
 	}
-	t, ok := s.makeTag(p, body.TagName, body.Ref, body.Message, now)
+	t, ok := s.makeTag(p, tagRequest{name: body.TagName, ref: body.Ref, message: body.Message}, now)
 	if !ok {
 		apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 		return

@@ -25,7 +25,7 @@ func (c *giteaClient) listLabels(ctx context.Context, repo RepoRef, opts ...List
 	if err != nil {
 		return Page[Label]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Label]{}, err
 	}

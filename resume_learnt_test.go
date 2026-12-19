@@ -1,32 +1,40 @@
 package forgeapi
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// learnt is one list whose continuation check needs a fact the call learns.
 type learnt struct {
 	after  Cursor
 	resume func(t *testing.T, pages int) (Cursor, *Partial, error)
 	sent   func() []string
 	first  []string
+	code   string
 	says   string
 }
 
-// [WithAfter] owns the order this pins.
+// [WithAfter] owns the order this pins. The rows are the checks a list makes
+// past its zero-budget return that need a fact the call learns, one row for
+// each, a warm one where the client can hold that fact before the call.
 func TestALearntContinuationCheckRefusesOnlyUnderAPageBudget(t *testing.T) {
 	for name, setup := range map[string]func(t *testing.T) learnt{
 		"github_listdir_offset_past_its_tree":                                    githubDirPastItsTree,
 		"github_listowners_fine_grained_token":                                   githubOwnerResume{minter: "unit-placeholder", token: "github_pat_placeholder", prefix: githubCursorPrefix, says: "one page"}.learnt,
 		"github_listowners_app_walk_on_another_kind":                             githubOwnerResume{minter: "ghu_placeholder", token: "unit-placeholder", prefix: githubOrgsCursorPrefix, says: "another kind of token"}.learnt,
+		"github_listowners_app_walk_under_a_classic_token_on_a_warm_client":      githubOwnerResume{minter: "ghu_placeholder", token: "ghp_placeholder", prefix: githubOrgsCursorPrefix, says: "another kind of token", warm: true}.learnt,
 		"github_listowners_app_walk_under_a_fine_grained_token_on_a_warm_client": githubOwnerResume{minter: "ghu_placeholder", token: "github_pat_placeholder", prefix: githubOrgsCursorPrefix, says: "one page", warm: true}.learnt,
-		"gitea_listdir_another_tree_page_size":                                   giteaDirAnotherTreeSize,
+		"gitea_listdir_another_tree_page_size":                                   giteaDirAnotherTreeSize(false),
+		"gitea_listdir_another_tree_page_size_on_a_warm_client":                  giteaDirAnotherTreeSize(true),
 		"gitea_list_another_limit_on_a_warm_client":                              giteaListAnotherLimit,
 		"gitea_listruns_another_limit_on_a_warm_client":                          giteaRunsAnotherLimit,
 		"gitlab_owner_now_of_another_kind":                                       gitlabOwnerOfAnotherKind,
+		"gitlab_listrepos_numeric_owner_now_without_its_namespace":               gitlabNumericOwnerGone,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := setup(t)
@@ -39,8 +47,9 @@ func TestALearntContinuationCheckRefusesOnlyUnderAPageBudget(t *testing.T) {
 				t.Errorf("resumed under WithListPages(0) sent %v, want nothing", sent)
 			}
 			from = len(c.sent())
-			if _, _, err := c.resume(t, 1); asError(t, err).Code != CodeCursorInvalid || !strings.Contains(err.Error(), c.says) {
-				t.Errorf("resumed under WithListPages(1) = %v, want %s saying %q", err, CodeCursorInvalid, c.says)
+			_, _, err = c.resume(t, 1)
+			if fe, ok := errors.AsType[*Error](errOf(err)); !ok || fe.Code != c.code || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("resumed under WithListPages(1) = %v, want %s saying %q", err, c.code, c.says)
 			}
 			if sent := c.sent()[from:]; !slices.Equal(sent, c.first) {
 				t.Errorf("resumed under WithListPages(1) sent %v before the refusal, want %v", sent, c.first)
@@ -55,9 +64,9 @@ func githubDirPastItsTree(t *testing.T) learnt {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	after := Cursor(h.driver.core.PageCall("ListDir", githubTestRef().Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, "99"))
+	after := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, filesDocs, "99"))
 	return learnt{
-		after: after, sent: h.instance.arrived, first: []string{filesPin, filesDocsGET}, says: "no entry of its tree",
+		after: after, sent: h.instance.arrived, first: []string{filesPin, filesDocsGET}, code: CodeCursorInvalid, says: "no entry of its tree",
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := githubNewHarnessOver(t, h.instance, WithListPages(pages)).driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(after))
 			return page.Next, page.Partial, err
@@ -65,10 +74,6 @@ func githubDirPastItsTree(t *testing.T) learnt {
 	}
 }
 
-// githubOwnerResume is ListOwners' first continuation under the minter token,
-// which carries prefix, resumed under token and refused saying says. A warm
-// client has read its pin and drawn its token before the resume, so it holds
-// the token's kind.
 type githubOwnerResume struct {
 	minter, token, prefix, says string
 	warm                        bool
@@ -89,10 +94,13 @@ func (o githubOwnerResume) learnt(t *testing.T) learnt {
 			if _, err := warmed[pages].Whoami(t.Context()); err != nil {
 				t.Fatalf("Setup: Whoami under %s = %v", o.token, err)
 			}
+			if held := tokenKindOf(warmed[pages].d.(*githubClient).credential, githubTokenKind); held != githubTokenKind(o.token) || held == TokenUnknown {
+				t.Fatalf("Setup: the warm client holds the token kind %v, want %v", held, githubTokenKind(o.token))
+			}
 		}
 	}
 	l := learnt{
-		after: first.Next, sent: f.arrived, first: []string{githubVersionsRoute}, says: o.says,
+		after: first.Next, sent: f.arrived, first: []string{githubVersionsRoute}, code: CodeCursorInvalid, says: o.says,
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			client := warmed[pages]
 			if client == nil {
@@ -108,22 +116,35 @@ func (o githubOwnerResume) learnt(t *testing.T) learnt {
 	return l
 }
 
-func giteaDirAnotherTreeSize(t *testing.T) learnt {
-	const settings = "GET /api/v1/settings/api"
-	replies := pagedGiteaDir()
-	replies[settings] = giteaReply{body: `{"max_response_items":50,"default_git_trees_per_page":3}`}
-	warm := giteaTargetHarness(t, replies)
-	warm.driver.treesPerPage = 2
-	first, err := warm.driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(3))
-	if err != nil || first.Next == "" {
-		t.Fatalf("Setup: listDir page 1 = (%+v, %v), want a continuation", first, err)
-	}
-	return learnt{
-		after: first.Next, sent: warm.instance.arrived, first: []string{settings}, says: "records tree pages of",
-		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
-			page, err := giteaNewHarnessOver(t, warm.instance, time.Now, WithListPages(pages)).driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(3), WithAfter(first.Next))
-			return page.Next, page.Partial, err
-		},
+// giteaDirAnotherTreeSize mints a tree walk sent at pages of 2 and resumes it
+// where the instance's settings give 3, read by the resume or, warm, already
+// held.
+func giteaDirAnotherTreeSize(warm bool) func(t *testing.T) learnt {
+	return func(t *testing.T) learnt {
+		const settings = "GET /api/v1/settings/api"
+		replies := pagedGiteaDir()
+		replies[settings] = giteaReply{body: `{"max_response_items":50,"default_git_trees_per_page":3}`}
+		h := giteaTargetHarness(t, replies)
+		h.driver.treesPerPage = 2
+		first, err := h.driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(3))
+		if err != nil || first.Next == "" {
+			t.Fatalf("Setup: listDir page 1 = (%+v, %v), want a continuation", first, err)
+		}
+		l := learnt{
+			after: first.Next, sent: h.instance.arrived, first: []string{settings}, code: CodeCursorInvalid, says: "records tree pages of",
+			resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
+				resumer := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(pages)).driver
+				if warm {
+					resumer.treesPerPage = 3
+				}
+				page, err := resumer.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(3), WithAfter(first.Next))
+				return page.Next, page.Partial, err
+			},
+		}
+		if warm {
+			l.first = nil
+		}
+		return l
 	}
 }
 
@@ -137,7 +158,7 @@ func giteaListAnotherLimit(t *testing.T) learnt {
 		t.Fatalf("Setup: ListRepos = Next %q, %v, want a continuation", first.Next, err)
 	}
 	return learnt{
-		after: first.Next, sent: h.instance.arrived, says: "records pages sent at a limit of",
+		after: first.Next, sent: h.instance.arrived, code: CodeCursorInvalid, says: "records pages sent at a limit of",
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(pages)).client.ListRepos(t.Context(), WithPageBound(2), WithAfter(first.Next))
 			return page.Next, page.Partial, err
@@ -145,8 +166,7 @@ func giteaListAnotherLimit(t *testing.T) learnt {
 	}
 }
 
-// giteaRunsAnotherLimit is giteaListAnotherLimit on the run list, which fixes
-// its limit on its own path.
+// The run list fixes its limit past its own zero-budget return.
 func giteaRunsAnotherLimit(t *testing.T) learnt {
 	h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/actions/runs": `{"total_count":9,"workflow_runs":[{"id":9,"status":"queued"}]}`})
 	h.driver.maxItems = 1
@@ -155,7 +175,7 @@ func giteaRunsAnotherLimit(t *testing.T) learnt {
 		t.Fatalf("Setup: ListRuns = Next %q, %v, want a continuation", first.Next, err)
 	}
 	return learnt{
-		after: first.Next, sent: h.instance.arrived, says: "records pages sent at a limit of",
+		after: first.Next, sent: h.instance.arrived, code: CodeCursorInvalid, says: "records pages sent at a limit of",
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(pages)).client.ListRuns(t.Context(), giteaTestRef(), WithPageBound(2), WithAfter(first.Next))
 			return page.Next, page.Partial, err
@@ -179,9 +199,34 @@ func gitlabOwnerOfAnotherKind(t *testing.T) learnt {
 	h.instance.routes[lookup] = `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"alice","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`
 	h.instance.mu.Unlock()
 	return learnt{
-		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, says: "another kind of owner",
+		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, code: CodeCursorInvalid, says: "another kind of owner",
 		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
 			page, err := gitlabNewHarnessOver(t, h.instance, WithListPages(pages)).client.ListMyIssues(t.Context(), WithOwner("alice"), WithAfter(first.Next))
+			return page.Next, page.Partial, err
+		},
+	}
+}
+
+// An all-digit owner is resolved through the lookup, which the resumed walk
+// sends past its zero-budget return.
+func gitlabNumericOwnerGone(t *testing.T) learnt {
+	lookup := gitlabDocumentRoute + " OwnerLookup"
+	h := gitlabNewHarness(t, map[string]string{
+		lookup:                           gitlabAliceLookup,
+		"GET /api/v4/users/456/projects": `[{"id":5,"path_with_namespace":"alice/a","namespace":{"id":900,"kind":"user","full_path":"alice"},"visibility":"public"}]`,
+	})
+	h.instance.answerHeader("X-Next-Page", "2")
+	first, err := h.client.ListRepos(t.Context(), WithOwner("123"), WithPageBound(1))
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: ListRepos = (%+v, %v), want a continuation on the user route", first, err)
+	}
+	h.instance.mu.Lock()
+	h.instance.routes[lookup] = `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`
+	h.instance.mu.Unlock()
+	return learnt{
+		after: first.Next, sent: h.instance.arrived, first: []string{lookup}, code: CodeOwnerUnresolved, says: "no namespace the route reads",
+		resume: func(t *testing.T, pages int) (Cursor, *Partial, error) {
+			page, err := gitlabNewHarnessOver(t, h.instance, WithListPages(pages)).client.ListRepos(t.Context(), WithOwner("123"), WithPageBound(1), WithAfter(first.Next))
 			return page.Next, page.Partial, err
 		},
 	}

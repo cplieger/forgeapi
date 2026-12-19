@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Expected values are GitHub's git database routes at API version
@@ -576,7 +578,7 @@ func TestGitHubListDirRefusesAContinuationPastItsTreesLastEntry(t *testing.T) {
 	}
 	for _, offset := range []string{"3", "4"} {
 		h := githubNewHarness(t, filesRoutes())
-		past := Cursor(h.driver.core.PageCall("ListDir", githubTestRef().Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, offset))
+		past := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, filesDocs, offset))
 		_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(past))
 		if fe := asError(t, err); fe.Code != CodeCursorInvalid {
 			t.Errorf("listDir resumed at entry %s of docs' 3 = %v, want cursor_invalid", offset, err)
@@ -625,7 +627,7 @@ func TestGitHubListDirTraversesNoPageUnderAZeroPageBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	foreign := Cursor(h.driver.core.PageCall("ListDir", githubRepoRef("example/other").Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, "2"))
+	foreign := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubRepoRef("example/other").Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, filesDocs, "2"))
 	for name, test := range map[string]struct {
 		code string
 		opts []ListOption

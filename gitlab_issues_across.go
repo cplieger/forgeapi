@@ -130,7 +130,7 @@ func (c *gitlabClient) ownerIssues(ctx context.Context, op string, set *transpor
 // by its projects, one page of projects a page. The owner's kind is read on
 // every page, and a continuation of the other walk is refused.
 func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *transport.ListSettings, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
-	pc := c.core.PageCall(op, RepoRef{}.Encode(), set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, set)
 	after := Cursor(set.After)
 	userWalk := strings.HasPrefix(string(after), gitlabAcrossCursorPrefix)
 	var walk gitlabRestWalk

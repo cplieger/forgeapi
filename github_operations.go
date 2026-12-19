@@ -119,7 +119,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 // for a login no user or organization holds, unless an error other than NOT_FOUND
 // nulled it.
 func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport.ListSettings) (Page[Repository], error) {
-	call := c.core.PageCall(op, RepoRef{}.Encode(), set)
+	call := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, set)
 	after, err := githubDecodeAfter(call, Cursor(set.After))
 	if err != nil {
 		return Page[Repository]{}, err

@@ -26,10 +26,9 @@ const (
 // rides a continuation as.
 const githubDigestWords = sha256.Size / 4
 
-// listOwners reads by the token's kind ([githubTokenKind]): GET /user/orgs
-// answers a fine-grained token an empty list, and an App user token reaches the
-// owners its App is installed on. The kind is known once a request has drawn
-// the token from its source ([tokenKindOf]), so the pin read comes first.
+// listOwners reads by the token's kind ([githubTokenKind]), which is known
+// once a request has drawn the token from its source ([tokenKindOf]), so the
+// pin read comes before the kind is read.
 func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	const op = "ListOwners"
 	ctx = call(ctx, c.core, op, op)
@@ -37,7 +36,7 @@ func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 	if err != nil {
 		return Page[Owner]{}, err
 	}
-	call := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	call := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
 	after := Cursor(set.After)
 	appWalk := strings.HasPrefix(string(after), githubOrgsCursorPrefix) || strings.HasPrefix(string(after), githubInstallsCursorPrefix)
 	member, walk := githubRestWalk{call: call, page: 1}, githubOwnerWalk{call: call, page: 1}
@@ -68,7 +67,8 @@ func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 }
 
 // scopedOwners is a fine-grained token's one page: its own namespace, since
-// the token reaches one owner and states none of the account's others.
+// the token reaches one owner and states none of the account's others (GET
+// /user/orgs answers it an empty list).
 func (c *githubClient) scopedOwners(ctx context.Context, op string, set *transport.ListSettings) (Page[Owner], error) {
 	if set.After != "" {
 		return Page[Owner]{}, transport.Local(CodeCursorInvalid, "a fine-grained token's owner list is one page, so no continuation names a position in it")

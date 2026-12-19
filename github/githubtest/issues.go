@@ -554,7 +554,7 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	var nodes []map[string]any
 	for _, repo := range repos {
 		for i := range s.held[repo] {
-			if is := &s.held[repo][i]; searchMatches(v.Query, login, &searchRow{repo: repo, author: is.Author, state: is.State, pr: is.PullRequest}) {
+			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, pr: is.PullRequest}) {
 				nodes = append(nodes, issueNode(f.web, repo, is))
 			}
 		}
@@ -567,7 +567,9 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
+// searchRow is one item a search reads, as viewer, the login @me names, sees it.
 type searchRow struct {
+	viewer       string
 	repo, author string
 	// state is lower case.
 	state     string
@@ -577,9 +579,9 @@ type searchRow struct {
 
 const valueMe = "@me"
 
-func searchMatches(q, login string, row *searchRow) bool {
+func searchMatches(q string, row *searchRow) bool {
 	for _, term := range commaSeparated(spacesToCommas(q)) {
-		if !qualifies(term, login, row) {
+		if !qualifies(term, row) {
 			return false
 		}
 	}
@@ -589,7 +591,7 @@ func searchMatches(q, login string, row *searchRow) bool {
 // qualifies reports whether row holds one qualifier, an empty term
 // holding; a login in a qualifier is read in any case, as GitHub reads
 // account names.
-func qualifies(term, login string, row *searchRow) bool {
+func qualifies(term string, row *searchRow) bool {
 	key, value := term, ""
 	for i := range len(term) {
 		if term[i] == ':' {
@@ -600,7 +602,7 @@ func qualifies(term, login string, row *searchRow) bool {
 	value = seam.FoldASCII(value)
 	account := value
 	if value == valueMe {
-		account = seam.FoldASCII(login)
+		account = seam.FoldASCII(row.viewer)
 	}
 	switch key {
 	case "type":

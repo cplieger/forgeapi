@@ -317,12 +317,11 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 		}
 		named, ids = append(named, tokenRepo(&reach[i])), append(ids, id)
 	}
-	held := permissionsOf(&in)
 	perms := req.Permissions
 	if perms == nil {
-		perms = held
+		perms = permissionsOf(&in)
 	}
-	if !within(perms, held) {
+	if !grantsAll(&in, perms) {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"The permissions requested are not granted to this installation.","documentation_url":"https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app","status":"422"}`)
 		return
 	}
@@ -369,9 +368,10 @@ const (
 
 var levels = map[string]int{levelRead: 1, levelWrite: 2, levelAdmin: 3}
 
-// within reports whether every permission asked holds a level the
-// installation holds that permission at or above.
-func within(asked, held map[string]string) bool {
+// grantsAll reports whether in holds every permission asked at the level
+// asked or above.
+func grantsAll(in *Installation, asked map[string]string) bool {
+	held := permissionsOf(in)
 	for name, level := range asked {
 		if levels[level] == 0 || levels[level] > levels[held[name]] {
 			return false

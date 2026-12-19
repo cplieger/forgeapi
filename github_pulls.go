@@ -123,7 +123,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	pc := c.core.PageCall(op, repo.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 	after, err := githubDecodeAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err

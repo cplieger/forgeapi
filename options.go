@@ -511,11 +511,11 @@ func WithPageBound(n int) ListOption {
 }
 
 // WithAfter resumes a list from the cursor a previous [Page] returned. A cursor
-// failing [ValidateCursor], naming another call or page bound, or holding a field
-// its list refuses is refused [CodeCursorInvalid] before the list's own requests,
-// though a cold client may first read its version or API pin. A check needing a
-// fact the call learns refuses it [CodeCursorInvalid] once the call holds that
-// fact, and only under a positive [WithListPages] (docs/pagination.md).
+// failing [ValidateCursor], naming another call or another recorded page bound,
+// or holding a field its list refuses is refused with [CodeCursorInvalid] before
+// the list's own requests. A check needing a fact the call learns refuses it with
+// [CodeCursorInvalid] once the call holds that fact, and only under a positive
+// [WithListPages]; docs/pagination.md names each list's checks.
 //
 // Default: the first page.
 func WithAfter(c Cursor) ListOption {

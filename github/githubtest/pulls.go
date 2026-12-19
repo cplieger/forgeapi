@@ -268,7 +268,7 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 		}
 		for i := range s.held[repo] {
 			pr := &s.held[repo][i]
-			if searchMatches(v.Query, login, &searchRow{repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, pr: true}) {
+			if searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, pr: true}) {
 				hits = append(hits, hit{repo, *pr})
 			}
 		}

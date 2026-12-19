@@ -48,7 +48,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	pc := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
 	after, served, err := githubDecodeSearchAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[Issue]{}, err
@@ -152,7 +152,7 @@ func githubSearchNext(ctx context.Context, call transport.PageCall, answer *tran
 	if !info.HasNextPage || info.EndCursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, githubSearchPrefix, info.EndCursor, strconv.Itoa(served))
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: info.EndCursor})
 	return Cursor(next), err
 }
 
@@ -209,7 +209,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	pc := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
 	after, served, err := githubDecodeSearchAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err

@@ -704,9 +704,9 @@ func (f *Fake) inRepository(next http.Handler) http.Handler {
 			}
 			u := *r.URL
 			in.URL = &u
-			in.URL.Path = renamed(r.URL.Path, at, repo.Owner.Login, repo.Name)
+			in.URL.Path = renamed(r.URL.Path, at, &repo)
 			if r.URL.RawPath != "" {
-				in.URL.RawPath = renamed(r.URL.RawPath, at, repo.Owner.Login, repo.Name)
+				in.URL.RawPath = renamed(r.URL.RawPath, at, &repo)
 			}
 		}
 		next.ServeHTTP(w, in)
@@ -714,8 +714,8 @@ func (f *Fake) inRepository(next http.Handler) http.Handler {
 }
 
 // renamed is path with its segments at and at+1, counted from the empty one
-// before its leading slash, replaced by owner and name.
-func renamed(path string, at int, owner, name string) string {
+// before its leading slash, replaced by repo's owner and name.
+func renamed(path string, at int, repo *Repo) string {
 	var cuts []int
 	for i := range len(path) {
 		if path[i] == '/' {
@@ -726,7 +726,7 @@ func renamed(path string, at int, owner, name string) string {
 	if at+1 < len(cuts) {
 		end = cuts[at+1]
 	}
-	return path[:cuts[at-1]+1] + owner + "/" + name + path[end:]
+	return path[:cuts[at-1]+1] + repo.Owner.Login + "/" + repo.Name + path[end:]
 }
 
 // withRepo hands next the repository [Fake.inRepository] admitted.

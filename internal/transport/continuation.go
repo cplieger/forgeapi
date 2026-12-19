@@ -31,13 +31,17 @@ type PageCall struct {
 	bound  int
 }
 
-// PageCall names the call one list operation is making on this connection. The
-// caller passes repo as the scope it addresses, encoded (the zero reference's
-// where it addresses none), and at as whatever else the call names, in order
-// and byte for byte, such as a repository read's ref and path.
-func (c *Conn) PageCall(op, repo string, set *ListSettings, at ...string) PageCall {
-	p := newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
-	p.conn, p.op = c, op
+// CallName names one list call. Scope is the scope it addresses, encoded: the
+// encoded zero RepoRef for a list that addresses no repository. Ref and Path
+// are a repository read's, byte for byte, and empty on any other list.
+type CallName struct {
+	Op, Scope, Ref, Path string
+}
+
+// PageCall is the list call name makes on this connection.
+func (c *Conn) PageCall(name CallName, set *ListSettings) PageCall {
+	p := newPageCall(c.family, connectionOf(c.apiBase), name, set)
+	p.conn, p.op = c, name.Op
 	return p
 }
 
@@ -63,10 +67,10 @@ func originPart(base *url.URL) string {
 
 // newPageCall hashes the call's fields, each length-prefixed and the labels
 // counted, so no two calls share an encoding.
-func newPageCall(family Product, connection, op, repo string, set *ListSettings, at ...string) PageCall {
-	scope := "author"
+func newPageCall(family Product, connection string, name CallName, set *ListSettings) PageCall {
+	whose := "author"
 	if set.OwnerSet {
-		scope = "owner:" + FoldASCII(set.Owner)
+		whose = "owner:" + FoldASCII(set.Owner)
 	}
 	filter := ""
 	if set.Visibility != visibilityAny {
@@ -84,7 +88,7 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings,
 	if set.SinceSet {
 		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
 	}
-	fields := []string{family.String(), connection, op, repo, scope, filter}
+	fields := []string{family.String(), connection, name.Op, name.Scope, whose, filter}
 	if set.LabelsSet {
 		fields = append(fields, "labels", strconv.Itoa(len(set.Labels)))
 		fields = append(fields, slices.Sorted(slices.Values(set.Labels))...)
@@ -95,8 +99,8 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings,
 	if set.PathSet {
 		fields = append(fields, "path", set.Path)
 	}
-	if len(at) > 0 {
-		fields = append(append(fields, "at"), at...)
+	if name.Ref != "" || name.Path != "" {
+		fields = append(fields, "at", name.Ref, name.Path)
 	}
 	var named []byte
 	for _, field := range fields {
@@ -182,8 +186,7 @@ func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error
 // tree id: nonempty, and free of the separator.
 type Pin string
 
-// MintPinned is [PageCall.Mint] inside pin: prefix, then pin as the first
-// field, then Mint's fields.
+// MintPinned is [PageCall.Mint] inside pin.
 func (p PageCall) MintPinned(prefix string, pin Pin, position ...int) Cursor {
 	return p.Mint(prefix+pageSeparator+string(pin)+pageSeparator, position...)
 }
@@ -206,8 +209,8 @@ func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin Pin, pos
 }
 
 // positionFields is the count position fields of a page-numbered continuation this
-// call minted under prefix. A page number counts pages of the bound it was minted
-// under, so under another bound it names other rows.
+// call minted under prefix. Changing the bound can change which rows a page
+// number addresses.
 func (p PageCall) positionFields(c Cursor, prefix string, count int) ([]string, error) {
 	fields, err := p.fields(c, prefix, count+1)
 	if err != nil {
@@ -239,13 +242,19 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 	return Cursor(c)
 }
 
-// MintUpstream is [PageCall.MintPosition] for a position ending in a forge's
-// own token, which answer, the answer to exchange ex, named: fields, then the
-// token base64url, since its spelling is the forge's. A token whose
-// continuation would pass [MaxCursorBytes] is refused [codes.AnswerMismatch]
-// with [codes.KindUpstream] on that answer.
-func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, prefix, token string, fields ...string) (Cursor, error) {
-	c := p.MintPosition(prefix, append(slices.Clip(fields), base64.RawURLEncoding.EncodeToString([]byte(token)))...)
+// UpstreamPosition is a position ending in a forge's own token: Prefix, then
+// Fields, then Token base64url, since its spelling is the forge's.
+type UpstreamPosition struct {
+	Prefix string
+	Token  string
+	Fields []string
+}
+
+// MintUpstream is [PageCall.MintPosition] for at, the position the answer to
+// exchange ex named. A token whose continuation would pass [MaxCursorBytes] is
+// refused [codes.AnswerMismatch] with [codes.KindUpstream] on that answer.
+func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, at UpstreamPosition) (Cursor, error) {
+	c := p.MintPosition(at.Prefix, append(slices.Clip(at.Fields), base64.RawURLEncoding.EncodeToString([]byte(at.Token)))...)
 	if len(c) > MaxCursorBytes {
 		return "", p.conn.FailQuoted(ctx, p.op, ex, answer, codes.AnswerMismatch, codes.KindUpstream,
 			own("the forge named a next-page position longer than a continuation can carry"))

@@ -566,7 +566,7 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 		})
 	}
 	minted := func(sha, token string) Cursor {
-		return Cursor(h.driver.core.PageCall("ListDir", gitlabRepoRef("example/example").Encode(), &transport.ListSettings{PageBound: 2}, "main", "docs").MintPosition("t", sha, token))
+		return Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: gitlabRepoRef("example/example").Encode(), Ref: "main", Path: "docs"}, &transport.ListSettings{PageBound: 2}).MintPosition("t", sha, token))
 	}
 	for _, test := range []struct {
 		name    string

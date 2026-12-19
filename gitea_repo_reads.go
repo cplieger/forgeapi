@@ -49,7 +49,7 @@ func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, at TreePath, o
 	if err != nil {
 		return File{}, err
 	}
-	newHash, err := objectHash(ctx, c.core, op, commit.SHA)
+	newHash, err := objectHash(ctx, c.core, op, len(commit.SHA))
 	if err != nil {
 		return File{}, err
 	}
@@ -100,7 +100,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
+	pages := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode(), Ref: at.Ref, Path: at.Path}, &set)
 	pos, err := giteaTreeAt(pages, Cursor(set.After), set.PageBound)
 	if err != nil {
 		return Page[DirEntry]{}, err
@@ -119,7 +119,8 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	listed, err := c.treePage(ctx, op, addr, pos.tree, pos.page, size, pos.total)
+	pos.size = size
+	listed, err := c.treePage(ctx, op, addr, pos)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
@@ -128,7 +129,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	}
 	page := Page[DirEntry]{Items: listed.entries, Total: new(listed.total)}
 	if listed.more {
-		page.Next = Cursor(pages.MintPinned(giteaTreePrefix, transport.Pin(pos.tree), pos.page+1, size, listed.total))
+		page.Next = giteaTreeWalk{tree: pos.tree, page: pos.page + 1, size: size, total: listed.total}.mint(pages)
 	}
 	page.Partial = c.pagePartial(len(page.Items), page.Next, pos.page)
 	return page, nil
@@ -166,6 +167,11 @@ func giteaTreeAt(call transport.PageCall, c Cursor, bound int) (giteaTreeWalk, e
 		return giteaTreeWalk{}, transport.Local(CodeCursorInvalid, "continuation's tree id, page, size and count name no page of a tree walk")
 	}
 	return at, nil
+}
+
+// mint is the continuation resuming at w, in the order [giteaTreeAt] reads.
+func (w giteaTreeWalk) mint(call transport.PageCall) Cursor {
+	return Cursor(call.MintPinned(giteaTreePrefix, transport.Pin(w.tree), w.page, w.size, w.total))
 }
 
 func (c *giteaClient) dirTree(ctx context.Context, op string, addr *giteaAddress, ref string, names []string) (string, error) {
@@ -226,7 +232,7 @@ func (c *giteaClient) entryAt(ctx context.Context, op string, addr *giteaAddress
 		if entry.Kind != EntryDir {
 			return DirEntry{}, pathKindRefused(i, entry.Kind)
 		}
-		found, err := c.lookup(ctx, op, addr, entry.SHA, name, i+1, size)
+		found, err := c.lookup(ctx, op, addr, giteaTreeWalk{tree: entry.SHA, page: 1, size: size, total: -1}, name, i+1)
 		if err != nil {
 			return DirEntry{}, err
 		}
@@ -235,10 +241,9 @@ func (c *giteaClient) entryAt(ctx context.Context, op string, addr *giteaAddress
 	return entry, nil
 }
 
-func (c *giteaClient) lookup(ctx context.Context, op string, addr *giteaAddress, tree, name string, position, size int) (DirEntry, error) {
-	total := -1
-	for page := range c.core.Budget().ListPages {
-		listed, err := c.treePage(ctx, op, addr, tree, page+1, size, total)
+func (c *giteaClient) lookup(ctx context.Context, op string, addr *giteaAddress, walk giteaTreeWalk, name string, position int) (DirEntry, error) {
+	for range c.core.Budget().ListPages {
+		listed, err := c.treePage(ctx, op, addr, walk)
 		if err != nil {
 			return DirEntry{}, err
 		}
@@ -248,7 +253,7 @@ func (c *giteaClient) lookup(ctx context.Context, op string, addr *giteaAddress,
 		if !listed.more {
 			return DirEntry{}, entryAbsent(ctx, c.core, op, addr.answer, position)
 		}
-		total = listed.total
+		walk.page, walk.total = walk.page+1, listed.total
 	}
 	return DirEntry{}, lookupCut(position)
 }
@@ -261,12 +266,12 @@ type giteaTreePage struct {
 
 // treePage decides the last page by the entry count alone: Forgejo sets
 // truncated from the whole tree's size, so it stays true on the last page
-// (services/repository/files/tree.go GetTreeBySHA). total is the count an
-// earlier page of the walk stated, -1 before any.
-func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddress, sha string, n, size, total int) (giteaTreePage, error) {
+// (services/repository/files/tree.go GetTreeBySHA). at's total is the count
+// an earlier page of the walk stated, -1 before any.
+func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddress, at giteaTreeWalk) (giteaTreePage, error) {
 	var record giteawire.Tree
-	query := url.Values{giteaKeyPage: {strconv.Itoa(n)}, giteaKeyPerPage: {strconv.Itoa(size)}}
-	err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/git/trees/{sha}", addr, "/git/trees/"+sha, query, &record)
+	query := url.Values{giteaKeyPage: {strconv.Itoa(at.page)}, giteaKeyPerPage: {strconv.Itoa(at.size)}}
+	err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/git/trees/{sha}", addr, "/git/trees/"+at.tree, query, &record)
 	if refused := c.unmoved(ctx, op, addr, err); refused != nil {
 		return giteaTreePage{}, refused
 	}
@@ -280,20 +285,20 @@ func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddres
 	case *stated < 0:
 		return giteaTreePage{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation, codes.KindUpstream,
 			"the forge answered a tree page stating an entry count below zero")
-	case total >= 0 && *stated != total:
+	case at.total >= 0 && *stated != at.total:
 		return giteaTreePage{}, mismatch("the forge answered a tree page stating another entry count than the walk's earlier pages")
-	case record.SHA != sha:
+	case record.SHA != at.tree:
 		return giteaTreePage{}, treeMismatch(ctx, c.core, op, addr.answer)
-	case record.Page == nil || *record.Page != n:
+	case record.Page == nil || *record.Page != at.page:
 		return giteaTreePage{}, mismatch("the forge answered a tree page without its page number, or another page than the one asked for")
 	}
 	last := 1
 	if *stated > 0 {
-		last = (*stated-1)/size + 1
+		last = (*stated-1)/at.size + 1
 	}
-	want := size
-	if n == last {
-		want = *stated - (n-1)*size
+	want := at.size
+	if at.page == last {
+		want = *stated - (at.page-1)*at.size
 	}
 	var rows []giteawire.TreeEntry
 	if record.Entries != nil {
@@ -302,17 +307,17 @@ func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddres
 	if len(rows) != want {
 		return giteaTreePage{}, mismatch("the forge answered a tree page holding other than the entries its page size and entry count leave it")
 	}
-	entries, ok := giteaTreeEntries(rows, len(sha))
+	entries, ok := giteaTreeEntries(rows, len(at.tree))
 	if !ok {
 		return giteaTreePage{}, treeMismatch(ctx, c.core, op, addr.answer)
 	}
-	return giteaTreePage{entries: entries, total: *stated, more: n < last}, nil
+	return giteaTreePage{entries: entries, total: *stated, more: at.page < last}, nil
 }
 
 func giteaTreeEntries(rows []giteawire.TreeEntry, width int) ([]DirEntry, bool) {
 	entries := make([]DirEntry, 0, len(rows))
 	for _, e := range rows {
-		entry, ok := treeEntry(e.Path, e.SHA, e.Mode, e.Size, width)
+		entry, ok := treeEntry(treeRow{name: e.Path, id: e.SHA, mode: e.Mode, size: e.Size}, width)
 		if !ok {
 			return nil, false
 		}

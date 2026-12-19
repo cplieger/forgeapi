@@ -198,7 +198,7 @@ func (c *githubClient) listTags(ctx context.Context, repo RepoRef, opts ...ListO
 // takes no page and answers every ref under it at once
 // (https://docs.github.com/en/rest/git/refs?apiVersion=2026-03-10#list-matching-references).
 func (c *githubClient) matchingTags(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings) (Page[Tag], error) {
-	pc := c.core.PageCall(op, repo.Encode(), set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set)
 	walk, err := githubRestWalkAt(pc, Cursor(set.After))
 	if err != nil {
 		return Page[Tag]{}, err

@@ -69,7 +69,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	pc := c.core.PageCall(op, repo.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 	after, err := gitlabDecodeAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -119,7 +119,7 @@ func gitlabDocumentNext(ctx context.Context, call transport.PageCall, answer *tr
 	if !info.HasNextPage || info.EndCursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, gitlabDocumentPrefix, info.EndCursor)
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: gitlabDocumentPrefix, Token: info.EndCursor})
 	return Cursor(next), err
 }
 

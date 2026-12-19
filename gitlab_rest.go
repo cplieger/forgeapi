@@ -150,7 +150,7 @@ func gitlabListing(opts []ListOption) (transport.ListSettings, error) {
 // mint the continuation for the next page. repo is the repository the call
 // addresses, the zero reference on a list no repository addresses.
 func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSettings) (url.Values, gitlabRestWalk, error) {
-	walk, err := gitlabRestWalkAt(c.core.PageCall(op, repo.Encode(), set), Cursor(set.After))
+	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), Cursor(set.After))
 	if err != nil {
 		return nil, gitlabRestWalk{}, err
 	}
@@ -168,7 +168,7 @@ func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSet
 // answers [gitlabClient.unpagedList]'s continuation and marker with nothing
 // sent.
 func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
-	walk, err := gitlabRestWalkAt(c.core.PageCall(req.Op, scope, set), Cursor(set.After))
+	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
 		return "", nil, err
 	}

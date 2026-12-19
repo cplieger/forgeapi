@@ -38,12 +38,12 @@ const pageConnection = "https://forge.example/api/v1"
 func TestPageCall_resumes_a_continuation_of_the_same_call_spelled_in_another_case(t *testing.T) {
 	for name, pair := range map[string][2]PageCall{
 		"repository": {
-			newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("Example/Repo"), pageSettings(t)),
-			newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), pageSettings(t)),
+			newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("Example/Repo")}, pageSettings(t)),
+			newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("example/repo")}, pageSettings(t)),
 		},
 		"owner": {
-			newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner("Example-Org"))),
-			newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner("example-org"))),
+			newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListMyPRs", Scope: pageRepo("")}, pageSettings(t, withOwner("Example-Org"))),
+			newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListMyPRs", Scope: pageRepo("")}, pageSettings(t, withOwner("example-org"))),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -63,8 +63,8 @@ func TestPageCall_resumes_no_continuation_of_an_owner_spelled_outside_ASCII(t *t
 		"Kelvin sign":      {"\u212Aube-org", "kube-org"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			minted := newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner(owners[0]))).Mint("p", 4)
-			if got, err := newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner(owners[1]))).Resume(minted, "p", 1); err == nil {
+			minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListMyPRs", Scope: pageRepo("")}, pageSettings(t, withOwner(owners[0]))).Mint("p", 4)
+			if got, err := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListMyPRs", Scope: pageRepo("")}, pageSettings(t, withOwner(owners[1]))).Resume(minted, "p", 1); err == nil {
 				t.Errorf("Resume(%q) for owner %q = %v, want a refusal: it was minted for %q", minted, owners[1], got, owners[0])
 			}
 		})
@@ -72,8 +72,8 @@ func TestPageCall_resumes_no_continuation_of_an_owner_spelled_outside_ASCII(t *t
 }
 
 func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *testing.T) {
-	minted := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).Mint("p", 2)
-	_, err := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(8))).Resume(minted, "p", 1)
+	minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t, withPageBound(7))).Mint("p", 2)
+	_, err := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t, withPageBound(8))).Resume(minted, "p", 1)
 	var fe *Failure
 	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !strings.Contains(fe.Message.String(), "page bound of 7 and this call's is 8") {
 		t.Errorf("Resume(%q) under a bound of 8 = %v, want code %q naming the bound of 7 and the call's 8", minted, err, codes.CursorInvalid)
@@ -82,7 +82,7 @@ func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *test
 
 func TestPageCall_resumes_a_pinned_position_at_its_bound_alone(t *testing.T) {
 	call := func(repo string, bound int) PageCall {
-		return newPageCall(ProductGitea, pageConnection, "ListCommits", pageRepo(repo), pageSettings(t, withPageBound(bound)))
+		return newPageCall(ProductGitea, pageConnection, CallName{Op: "ListCommits", Scope: pageRepo(repo)}, pageSettings(t, withPageBound(bound)))
 	}
 	minted := call("example/repo", 7).MintPinned("k", "0123abcd", 3, 40)
 	pin, position, err := call("example/repo", 7).ResumePinned(minted, "k", 2)
@@ -143,14 +143,14 @@ func TestPageCall_names_one_connection_under_every_spelling_of_its_API_base(t *t
 // Another scheme, host, port or root is another connection, so a call on it names
 // another call and refuses the continuation the first minted.
 func TestPageCall_refuses_a_continuation_minted_on_another_connection(t *testing.T) {
-	minted := newPageCall(ProductGitea, connectionNamed(t, "https://forge.example/api/v1"), "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
+	minted := newPageCall(ProductGitea, connectionNamed(t, "https://forge.example/api/v1"), CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t)).Mint("p", 2)
 	for _, other := range []string{
 		"http://forge.example/api/v1",
 		"https://other.example/api/v1",
 		"https://forge.example:8443/api/v1",
 		"https://forge.example/second/api/v1",
 	} {
-		call := newPageCall(ProductGitea, connectionNamed(t, other), "ListLabels", pageRepo("example/repo"), pageSettings(t))
+		call := newPageCall(ProductGitea, connectionNamed(t, other), CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t))
 		_, err := call.Resume(minted, "p", 1)
 		var fe *Failure
 		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
@@ -163,8 +163,8 @@ func TestPageCall_refuses_a_continuation_minted_on_another_connection(t *testing
 // for the same API base refuses the continuation, although both spell the repository
 // and the page the same way.
 func TestPageCall_refuses_a_continuation_another_family_minted_on_its_connection(t *testing.T) {
-	minted := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
-	_, err := newPageCall(ProductGitLab, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Resume(minted, "p", 1)
+	minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t)).Mint("p", 2)
+	_, err := newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListLabels", Scope: pageRepo("example/repo")}, pageSettings(t)).Resume(minted, "p", 1)
 	var fe *Failure
 	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
 		t.Errorf("Resume(%q) on a %s call = %v, want code %q", minted, ProductGitLab, err, codes.CursorInvalid)
@@ -174,7 +174,7 @@ func TestPageCall_refuses_a_continuation_another_family_minted_on_its_connection
 // positionMinted is a position continuation the list below mints at a bound of 7.
 func positionMinted(t *testing.T) Cursor {
 	t.Helper()
-	return newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).MintPosition("g", "Y3Vyc29y")
+	return newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListPRs", Scope: pageRepo("example/repo")}, pageSettings(t, withPageBound(7))).MintPosition("g", "Y3Vyc29y")
 }
 
 // A forge's token rides its continuation base64url, after the fields before
@@ -182,19 +182,19 @@ func positionMinted(t *testing.T) Cursor {
 // is the forge's answer refused, carrying that answer's status, never a
 // continuation its resume refuses.
 func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
-	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall("ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(7)))
+	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListPRs", Scope: pageRepo("example/repo")}, pageSettings(t, withPageBound(7)))
 	answer, ex := &Response{Status: http.StatusOK}, REST(http.MethodGet)
-	got, err := call.MintUpstream(t.Context(), ex, answer, "g", "cursor", "7")
+	got, err := call.MintUpstream(t.Context(), ex, answer, UpstreamPosition{Prefix: "g", Fields: []string{"7"}, Token: "cursor"})
 	if err != nil || got != call.MintPosition("g", "7", "Y3Vyc29y") {
 		t.Errorf("MintUpstream(cursor) = (%q, %v), want %q", got, err, call.MintPosition("g", "7", "Y3Vyc29y"))
 	}
 	room := MaxCursorBytes - len(call.MintPosition("g", "7", ""))
 	fits := strings.Repeat("a", room/4*3)
-	if got, err := call.MintUpstream(t.Context(), ex, answer, "g", fits, "7"); err != nil || len(got) > MaxCursorBytes {
+	if got, err := call.MintUpstream(t.Context(), ex, answer, UpstreamPosition{Prefix: "g", Fields: []string{"7"}, Token: fits}); err != nil || len(got) > MaxCursorBytes {
 		t.Errorf("MintUpstream of a %d-byte token = (%d bytes, %v), want a continuation within the cap", len(fits), len(got), err)
 	}
 	over := fits + "aaa"
-	got, err = call.MintUpstream(t.Context(), ex, answer, "g", over, "7")
+	got, err = call.MintUpstream(t.Context(), ex, answer, UpstreamPosition{Prefix: "g", Fields: []string{"7"}, Token: over})
 	var fe *Failure
 	if !errors.As(err, &fe) || fe.Code != codes.AnswerMismatch || fe.Kind != codes.KindUpstream || fe.Retryable || fe.Status != http.StatusOK || got != "" {
 		t.Errorf("MintUpstream of a %d-byte token = (%q, %v), want %s, upstream, the answer's status 200, no continuation", len(over), got, err, codes.AnswerMismatch)
@@ -206,12 +206,12 @@ func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
 // SHA-256 ids (gitaly-src 19.6.3 get_tree_entries.go, encodePageToken), makes
 // a continuation of 3,886 bytes, within the cap.
 func TestMintUpstreamCarriesTheTokenOfALongPathAndA255ByteName(t *testing.T) {
-	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall("ListDir", pageRepo("example/repo"), pageSettings(t))
+	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListDir", Scope: pageRepo("example/repo")}, pageSettings(t))
 	token, err := json.Marshal(map[string]string{"file_name": strings.Repeat("d", 170) + "/" + strings.Repeat("e", 170) + "/" + strings.Repeat("f", 170) + "/" + strings.Repeat("<", 255), "tree_oid": strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	got, err := call.MintUpstream(t.Context(), REST(http.MethodGet), &Response{Status: http.StatusOK}, "t", base64.StdEncoding.EncodeToString(token), strings.Repeat("b", 64))
+	got, err := call.MintUpstream(t.Context(), REST(http.MethodGet), &Response{Status: http.StatusOK}, UpstreamPosition{Prefix: "t", Fields: []string{strings.Repeat("b", 64)}, Token: base64.StdEncoding.EncodeToString(token)})
 	if err != nil || len(got) != 3886 || !ValidCursor(got) {
 		t.Errorf("MintUpstream of a GitLab tree token for a 512-byte directory and an escaped 255-byte name = (%d bytes, %v), want a valid continuation of 3,886 bytes", len(got), err)
 	}
@@ -221,7 +221,7 @@ func TestMintUpstreamCarriesTheTokenOfALongPathAndA255ByteName(t *testing.T) {
 // page size, so the call that minted it resumes it under another bound.
 func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {
 	minted := positionMinted(t)
-	resumer := newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(1)))
+	resumer := newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListPRs", Scope: pageRepo("example/repo")}, pageSettings(t, withPageBound(1)))
 	if got, err := resumer.ResumePosition(minted, "g", 1); err != nil || !slices.Equal(got, []string{"Y3Vyc29y"}) {
 		t.Errorf("ResumePosition(%q) under a bound of 1 = %v, %v, want [Y3Vyc29y]", minted, got, err)
 	}
@@ -231,7 +231,7 @@ func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {
 // refuses it.
 func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {
 	minted := positionMinted(t)
-	other := newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/other"), pageSettings(t, withPageBound(7)))
+	other := newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListPRs", Scope: pageRepo("example/other")}, pageSettings(t, withPageBound(7)))
 	_, err := other.ResumePosition(minted, "g", 1)
 	var fe *Failure
 	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
@@ -243,17 +243,18 @@ func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {
 // whatever they hold and names no position in a call naming others.
 func TestPageCall_names_its_arguments_at_a_fixed_length(t *testing.T) {
 	long := strings.Repeat("a", MaxPathValueBytes)
-	call := func(at ...string) PageCall {
-		return newPageCall(ProductGitHub, pageConnection, "ListDir", pageRepo("example/repo"), pageSettings(t), at...)
+	call := func(at CallName) PageCall {
+		at.Op, at.Scope = "ListDir", pageRepo("example/repo")
+		return newPageCall(ProductGitHub, pageConnection, at, pageSettings(t))
 	}
-	short, wide := call("main", "docs").MintPosition("d", "7"), call(long, long).MintPosition("d", "7")
+	short, wide := call(CallName{Ref: "main", Path: "docs"}).MintPosition("d", "7"), call(CallName{Ref: long, Path: long}).MintPosition("d", "7")
 	if len(short) != len(wide) {
 		t.Errorf("a position minted at a ref and path of %d bytes each is %d bytes, want %d as at main and docs", MaxPathValueBytes, len(wide), len(short))
 	}
-	if got, err := call(long, long).ResumePosition(wide, "d", 1); err != nil || !slices.Equal(got, []string{"7"}) {
+	if got, err := call(CallName{Ref: long, Path: long}).ResumePosition(wide, "d", 1); err != nil || !slices.Equal(got, []string{"7"}) {
 		t.Errorf("ResumePosition(%q) at the same arguments = %v, %v, want [7]", wide, got, err)
 	}
-	for name, other := range map[string]PageCall{"another ref": call("next", "docs"), "another path": call("main", "doc"), "none": call(), "joined": call("main/docs")} {
+	for name, other := range map[string]PageCall{"another ref": call(CallName{Ref: "next", Path: "docs"}), "another path": call(CallName{Ref: "main", Path: "doc"}), "none": call(CallName{}), "joined": call(CallName{Ref: "main/docs"})} {
 		_, err := other.ResumePosition(short, "d", 1)
 		var fe *Failure
 		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
@@ -268,8 +269,8 @@ func TestPageCall_frames_its_labels_apart_from_its_arguments(t *testing.T) {
 	labels := func(names ...string) *ListSettings {
 		return pageSettings(t, func(s *ListSettings) { s.Labels, s.LabelsSet = names, true })
 	}
-	minted := newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), labels("a", "at", "main", "work")).Mint("p", 1)
-	other := newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), labels("a"), "main", "work")
+	minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("example/repo")}, labels("a", "at", "main", "work")).Mint("p", 1)
+	other := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("example/repo"), Ref: "main", Path: "work"}, labels("a"))
 	var fe *Failure
 	if _, err := other.Resume(minted, "p", 1); !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
 		t.Errorf("Resume(%q) by the label a and the arguments main and work = %v, want code %q: it was minted for the labels a, at, main and work", minted, err, codes.CursorInvalid)
@@ -279,7 +280,7 @@ func TestPageCall_frames_its_labels_apart_from_its_arguments(t *testing.T) {
 // A position may name a value no 32-bit int holds, such as a run id, and resumes as
 // the same 64-bit numbers it was minted with, negatives included.
 func TestPageCall_resumes_a_wide_position_as_it_was_minted(t *testing.T) {
-	call := newPageCall(ProductGitHub, pageConnection, "ListRuns", pageRepo("example/repo"), pageSettings(t))
+	call := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListRuns", Scope: pageRepo("example/repo")}, pageSettings(t))
 	want := []int64{38_104_061_176, -1, 0, 1 << 62}
 	got, err := call.ResumeWide(call.MintWide("w", want...), "w", len(want))
 	if err != nil || !slices.Equal(got, want) {
@@ -296,15 +297,15 @@ func TestPageCall_refuses_a_continuation_minted_under_another_run_state(t *testi
 	under := func(state RunState) *ListSettings {
 		return pageSettings(t, func(s *ListSettings) { s.RunState, s.RunStateSet = state, true })
 	}
-	minted := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), under(RunQueued)).Mint("p", 2)
+	minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListWorkflowRuns", Scope: pageRepo("example/repo")}, under(RunQueued)).Mint("p", 2)
 	for name, set := range map[string]*ListSettings{"another state": under(RunCompleted), "no state": pageSettings(t)} {
-		_, err := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), set).Resume(minted, "p", 1)
+		_, err := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListWorkflowRuns", Scope: pageRepo("example/repo")}, set).Resume(minted, "p", 1)
 		var fe *Failure
 		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
 			t.Errorf("Resume under %s = %v, want code %q", name, err, codes.CursorInvalid)
 		}
 	}
-	if _, err := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), under(RunQueued)).Resume(minted, "p", 1); err != nil {
+	if _, err := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListWorkflowRuns", Scope: pageRepo("example/repo")}, under(RunQueued)).Resume(minted, "p", 1); err != nil {
 		t.Errorf("Resume under the minting state = %v, want the position", err)
 	}
 }

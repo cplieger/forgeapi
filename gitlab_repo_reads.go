@@ -57,7 +57,7 @@ func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, at TreePath, 
 	if err != nil {
 		return File{}, err
 	}
-	newHash, err := objectHash(ctx, c.core, op, commit.SHA)
+	newHash, err := objectHash(ctx, c.core, op, len(commit.SHA))
 	if err != nil {
 		return File{}, err
 	}
@@ -104,7 +104,7 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
+	pages := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode(), Ref: at.Ref, Path: at.Path}, &set)
 	sha, token, err := gitlabTreeAt(pages, Cursor(set.After))
 	if err != nil {
 		return Page[DirEntry]{}, err
@@ -117,13 +117,13 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 			return Page[DirEntry]{}, err
 		}
 	}
-	entries, next, resp, err := c.treePage(ctx, op, repo, sha, at.Path, min(set.PageBound, gitlabTreePageMax), token)
+	entries, next, resp, err := c.treePage(ctx, op, repo, TreePath{Ref: sha, Path: at.Path}, min(set.PageBound, gitlabTreePageMax), token)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
 	page := Page[DirEntry]{Items: entries}
 	if next != "" {
-		minted, err := pages.MintUpstream(ctx, transport.REST(http.MethodGet), resp, gitlabTreePrefix, next, sha)
+		minted, err := pages.MintUpstream(ctx, transport.REST(http.MethodGet), resp, transport.UpstreamPosition{Prefix: gitlabTreePrefix, Fields: []string{sha}, Token: next})
 		if err != nil {
 			return Page[DirEntry]{}, err
 		}
@@ -214,7 +214,7 @@ func (c *gitlabClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 		if entry.Kind != EntryDir {
 			return DirEntry{}, pathKindRefused(i, entry.Kind)
 		}
-		found, err := c.lookup(ctx, op, repo, sha, strings.Join(names[:i], "/"), name, i+1)
+		found, err := c.lookup(ctx, op, repo, TreePath{Ref: sha, Path: strings.Join(names[:i], "/")}, name, i+1)
 		if err != nil {
 			return DirEntry{}, err
 		}
@@ -223,10 +223,10 @@ func (c *gitlabClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 	return entry, nil
 }
 
-func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, sha, path, name string, position int) (DirEntry, error) {
+func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, tree TreePath, name string, position int) (DirEntry, error) {
 	var token string
 	for range c.core.Budget().ListPages {
-		entries, next, resp, err := c.treePage(ctx, op, repo, sha, path, gitlabTreePageMax, token)
+		entries, next, resp, err := c.treePage(ctx, op, repo, tree, gitlabTreePageMax, token)
 		if err != nil {
 			return DirEntry{}, err
 		}
@@ -242,11 +242,11 @@ func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, sha,
 }
 
 // treePage holds each row to the tree asked for by its path: the route
-// answers a tree by its path, not by a tree id.
-func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sha, path string, perPage int, token string) ([]DirEntry, string, *transport.Response, error) {
-	query := url.Values{gitlabKeyRef: {sha}, "pagination": {"keyset"}, gitlabKeyPerPage: {strconv.Itoa(perPage)}}
-	if path != "" {
-		query.Set("path", path)
+// answers a tree by its path, not by a tree id. tree's Ref is a commit id.
+func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, tree TreePath, perPage int, token string) ([]DirEntry, string, *transport.Response, error) {
+	query := url.Values{gitlabKeyRef: {tree.Ref}, "pagination": {"keyset"}, gitlabKeyPerPage: {strconv.Itoa(perPage)}}
+	if tree.Path != "" {
+		query.Set("path", tree.Path)
 	}
 	if token != "" {
 		query.Set(gitlabKeyPageToken, token)
@@ -262,8 +262,8 @@ func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sh
 	}
 	entries := make([]DirEntry, 0, len(rows))
 	for _, row := range rows {
-		entry, ok := treeEntry(row.Name, row.ID, row.Mode, nil, len(sha))
-		entry.placeIn(path)
+		entry, ok := treeEntry(treeRow{name: row.Name, id: row.ID, mode: row.Mode}, len(tree.Ref))
+		entry.placeIn(tree.Path)
 		if !ok || row.Path != entry.Path {
 			return nil, "", resp, treeMismatch(ctx, c.core, op, resp)
 		}

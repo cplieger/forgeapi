@@ -156,10 +156,13 @@ func (s *Commits) holds(r *http.Request, sha string) (string, bool) {
 	return c.SHA, ok
 }
 
+// docPage is the documentation page of a route, as GitHub's refusals name it.
+type docPage string
+
 // noCommit answers GitHub's refusal of a ref naming no commit, at the
 // documentation page of the route that read it.
-func noCommit(w http.ResponseWriter, ref, page string) {
-	sendAt(w, http.StatusUnprocessableEntity, map[string]any{keyMessage: "No commit found for SHA: " + ref, "documentation_url": page, "status": "422"})
+func noCommit(w http.ResponseWriter, ref string, page docPage) {
+	sendAt(w, http.StatusUnprocessableEntity, map[string]any{keyMessage: "No commit found for SHA: " + ref, "documentation_url": string(page), "status": "422"})
 }
 
 // read answers the commit a revision names, its id alone under [shaMedia],

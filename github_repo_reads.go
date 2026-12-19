@@ -65,7 +65,7 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, at TreePath, 
 	if err != nil {
 		return File{}, err
 	}
-	newHash, err := objectHash(ctx, c.core, op, sha)
+	newHash, err := objectHash(ctx, c.core, op, len(sha))
 	if err != nil {
 		return File{}, err
 	}
@@ -112,8 +112,8 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
-	tree, offset, err := githubDirAt(pages, Cursor(set.After))
+	pages := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode(), Ref: at.Ref, Path: at.Path}, &set)
+	walk, err := githubDirAt(pages, Cursor(set.After))
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
@@ -121,20 +121,20 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 		return bounded, nil
 	}
 	var moved githubRename
-	if tree == "" {
-		if tree, err = c.dirTree(ctx, op, repo, at.Ref, names, &moved); err != nil {
+	if walk.tree == "" {
+		if walk.tree, err = c.dirTree(ctx, op, repo, at.Ref, names, &moved); err != nil {
 			return Page[DirEntry]{}, err
 		}
 	}
-	listed, _, err := c.gitTree(ctx, op, repo, tree, &moved)
+	listed, _, err := c.gitTree(ctx, op, repo, walk.tree, &moved)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	return c.dirPage(pages, tree, at.Path, listed, offset, set.PageBound)
+	return c.dirPage(pages, walk, at.Path, listed, set.PageBound)
 }
 
-func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, listed treeAnswer, offset, bound int) (Page[DirEntry], error) {
-	entries := listed.entries
+func (c *githubClient) dirPage(pages transport.PageCall, walk githubDirWalk, path string, listed treeAnswer, bound int) (Page[DirEntry], error) {
+	entries, offset := listed.entries, walk.offset
 	if offset > 0 && offset >= len(entries) {
 		return Page[DirEntry]{}, localError(CodeCursorInvalid, "continuation names no entry of its tree")
 	}
@@ -146,26 +146,36 @@ func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, list
 	}
 	switch {
 	case end < len(entries):
-		page.Next = Cursor(pages.MintPosition(githubDirPrefix, tree, strconv.Itoa(end)))
+		page.Next = githubDirWalk{tree: walk.tree, offset: end}.mint(pages)
 	case listed.truncated:
 		page.Partial = c.partial(PartialResultWindow, len(entries))
 	}
 	return page, nil
 }
 
-func githubDirAt(call transport.PageCall, c Cursor) (tree string, offset int, err error) {
+type githubDirWalk struct {
+	tree   string
+	offset int
+}
+
+func githubDirAt(call transport.PageCall, c Cursor) (githubDirWalk, error) {
 	if c == "" {
-		return "", 0, nil
+		return githubDirWalk{}, nil
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), githubDirPrefix, 2)
 	if err != nil {
-		return "", 0, err
+		return githubDirWalk{}, err
 	}
-	offset, err = strconv.Atoi(position[1])
+	offset, err := strconv.Atoi(position[1])
 	if err != nil || offset < 1 || !fullCommitID(position[0]) {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation carries an invalid tree id or entry offset")
+		return githubDirWalk{}, transport.Local(CodeCursorInvalid, "continuation carries an invalid tree id or entry offset")
 	}
-	return position[0], offset, nil
+	return githubDirWalk{tree: position[0], offset: offset}, nil
+}
+
+// mint is the continuation resuming at w, in the order [githubDirAt] reads.
+func (w githubDirWalk) mint(call transport.PageCall) Cursor {
+	return Cursor(call.MintPosition(githubDirPrefix, w.tree, strconv.Itoa(w.offset)))
 }
 
 func (c *githubClient) dirTree(ctx context.Context, op string, repo RepoRef, ref string, names []string, moved *githubRename) (string, error) {
@@ -228,7 +238,7 @@ func (c *githubClient) commitSHA(ctx context.Context, op string, repo RepoRef, r
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
 		return "", refused
 	}
-	if sha := string(resp.Body); answersRef(sha, ref) {
+	if sha := string(resp.Body); fullCommit(&Commit{SHA: sha}, ref) {
 		return sha, nil
 	}
 	return "", commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
@@ -286,7 +296,7 @@ func (c *githubClient) gitTree(ctx context.Context, op string, repo RepoRef, sha
 	}
 	entries := make([]DirEntry, 0, len(*record.Entries))
 	for _, e := range *record.Entries {
-		entry, ok := treeEntry(e.Path, e.SHA, e.Mode, e.Size, len(sha))
+		entry, ok := treeEntry(treeRow{name: e.Path, id: e.SHA, mode: e.Mode, size: e.Size}, len(sha))
 		if !ok {
 			return treeAnswer{}, resp, treeMismatch(ctx, c.core, op, resp)
 		}

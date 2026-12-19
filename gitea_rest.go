@@ -102,7 +102,7 @@ func (c *giteaClient) listing(op string, repo RepoRef, opts []ListOption) (trans
 	if err != nil {
 		return set, nil, giteaPageWalk{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return set, nil, giteaPageWalk{}, err
 	}

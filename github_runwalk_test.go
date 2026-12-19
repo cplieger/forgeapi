@@ -1045,7 +1045,7 @@ func listCall(t *testing.T, client *Client, op string, repo RepoRef, opts ...Lis
 	if err != nil {
 		t.Fatalf("Setup: resolving the options: %v", err)
 	}
-	return client.d.(*githubClient).core.PageCall(op, repo.Encode(), &set)
+	return client.d.(*githubClient).core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 }
 
 // restCursor is a page-numbered continuation of op on client naming page.

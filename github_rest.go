@@ -216,7 +216,7 @@ func githubListOptions(opts []ListOption) (transport.ListSettings, error) {
 
 // listQuery is listing over options already resolved.
 func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
-	walk, err := githubRestWalkAt(c.core.PageCall(op, scope, set), Cursor(set.After))
+	walk, err := githubRestWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
 		return nil, githubRestWalk{}, err
 	}
@@ -296,7 +296,7 @@ func githubKeyset(row *spec.Row) bool {
 // each continuation carries the after cursor the page's next link names,
 // which the next page sends.
 func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
-	call := c.core.PageCall(req.Op, scope, set)
+	call := c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set)
 	page, after, err := githubKeysetAt(call, Cursor(set.After))
 	if err != nil {
 		return "", nil, err
@@ -345,7 +345,7 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 // githubKeysetMint is the continuation reading page at cursor after, which
 // answer named, nil where a continuation the call already resumed carried it.
 func githubKeysetMint(ctx context.Context, call transport.PageCall, answer *transport.Response, page int, after string) (Cursor, error) {
-	next, err := call.MintUpstream(ctx, transport.REST(http.MethodGet), answer, githubKeysetPrefix, after, strconv.Itoa(page))
+	next, err := call.MintUpstream(ctx, transport.REST(http.MethodGet), answer, transport.UpstreamPosition{Prefix: githubKeysetPrefix, Fields: []string{strconv.Itoa(page)}, Token: after})
 	return Cursor(next), err
 }
 

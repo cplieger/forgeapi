@@ -99,7 +99,11 @@ func (t *Tree) store(path string, d dir) string {
 	for name, v := range d {
 		switch v := v.(type) {
 		case dir:
-			entries = append(entries, Entry{Name: name, Mode: "040000", Type: "tree", ID: t.store(join(path, name), v)})
+			child := name
+			if path != "" {
+				child = path + "/" + name
+			}
+			entries = append(entries, Entry{Name: name, Mode: "040000", Type: "tree", ID: t.store(child, v)})
 		case File:
 			entries = append(entries, t.blob(name, v))
 		}
@@ -143,13 +147,6 @@ func sortKey(e Entry) string {
 func objectID(kind string, body []byte) string {
 	sum := sha1.Sum(append([]byte(kind+" "+strconv.Itoa(len(body))+"\x00"), body...)) //nolint:gosec // G401: git's object name, as the import says
 	return hex.EncodeToString(sum[:])
-}
-
-func join(parent, name string) string {
-	if parent == "" {
-		return name
-	}
-	return parent + "/" + name
 }
 
 // GitID is id as git spells an object name, in lower-case hex, as every

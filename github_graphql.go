@@ -232,7 +232,7 @@ func githubEncodeAfter(ctx context.Context, call transport.PageCall, answer *tra
 	if cursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, githubDocumentPrefix, cursor)
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubDocumentPrefix, Token: cursor})
 	return Cursor(next), err
 }
 

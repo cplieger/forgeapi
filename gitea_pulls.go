@@ -40,7 +40,7 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
@@ -463,7 +463,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		return Page[PullRequest]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}

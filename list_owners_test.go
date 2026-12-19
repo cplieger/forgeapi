@@ -592,7 +592,7 @@ func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: ownerListing: %v", err)
 	}
-	call := c.core.PageCall("ListOwners", RepoRef{}.Encode(), &set)
+	call := c.core.PageCall(transport.CallName{Op: "ListOwners", Scope: RepoRef{}.Encode()}, &set)
 	for name, tc := range map[string]struct {
 		page int64
 		ok   bool

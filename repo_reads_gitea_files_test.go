@@ -536,7 +536,7 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		t.Errorf("pages 2 to 4 sent %v, want the pinned tree's pages alone", sent)
 	}
 	mintedAt := func(tree string, fields ...string) Cursor {
-		call := h.driver.core.PageCall("ListDir", giteaTestRef().Encode(), &transport.ListSettings{PageBound: 3}, "main", "docs")
+		call := h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: giteaTestRef().Encode(), Ref: "main", Path: "docs"}, &transport.ListSettings{PageBound: 3})
 		return Cursor(call.MintPosition("t.", append([]string{tree}, fields...)...))
 	}
 	minted := func(tree string, page, size, total int) Cursor {

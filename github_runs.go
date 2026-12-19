@@ -422,7 +422,7 @@ func (u *githubRunUnion) partial(c *githubClient) *Partial {
 // runsSince is [githubClient.listRuns] under a since bound and at most one
 // status; [githubSinceWalk.step] owns where each page takes the walk.
 func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, statuses []string) (Page[Run], error) {
-	walk, err := githubSinceWalkAt(c.core.PageCall(op, repo.Encode(), set), set)
+	walk, err := githubSinceWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), set)
 	if err != nil {
 		return Page[Run]{}, err
 	}
@@ -467,18 +467,20 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
-	c.sinceEnd(&page, &walk, next, len(answer))
+	walk.end(c, &page, next, len(answer))
 	return page, nil
 }
 
-func (c *githubClient) sinceEnd(page *Page[Run], walk, next *githubSinceWalk, answered int) {
+// end sets page's continuation and partial mark once w has served it, next
+// being the walk the following page resumes, nil where none follows.
+func (w *githubSinceWalk) end(c *githubClient, page *Page[Run], next *githubSinceWalk, answered int) {
 	switch {
-	case next == nil && walk.omitted > 0:
-		page.Partial = c.partial(PartialResultWindow, walk.fetched+answered)
-		page.Partial.OmittedAtLeast = walk.omitted
+	case next == nil && w.omitted > 0:
+		page.Partial = c.partial(PartialResultWindow, w.fetched+answered)
+		page.Partial.OmittedAtLeast = w.omitted
 	case next != nil:
 		page.Next = next.mint()
-		page.Partial = c.pagePartial(len(page.Items), page.Next, walk.page)
+		page.Partial = c.pagePartial(len(page.Items), page.Next, w.page)
 	}
 }
 

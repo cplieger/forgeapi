@@ -19,7 +19,7 @@ func (c *giteaClient) listOwners(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Owner]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Owner]{}, err
 	}

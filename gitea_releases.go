@@ -38,7 +38,7 @@ func (c *giteaClient) listReleases(ctx context.Context, repo RepoRef, opts ...Li
 	if err != nil {
 		return Page[Release]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Release]{}, err
 	}
@@ -181,7 +181,7 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[Tag]{}, err
 	}
 	ctx = call(ctx, c.core, op, tagVariant(&set))
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Tag]{}, err
 	}
