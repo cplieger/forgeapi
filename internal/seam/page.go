@@ -34,13 +34,20 @@ func (p Page) In(n int) (start, end int) {
 	return Span{Skip: skip, Take: size}.In(n)
 }
 
+// First is rows up to a GraphQL selection's fixed first: n, which a forge
+// answers whatever a seeded row holds past it.
+func First[T any](rows []T, n int) []T {
+	_, end := Span{Take: n}.In(len(rows))
+	return rows[:end]
+}
+
 type arrivalKey struct{}
 
 // Routed is r as a fake's mux routes it, at the escaped path decoded; false
 // where escaped does not decode. It keeps the absolute URL r arrived at for
-// [NextLink]: an absolute-form target's own scheme, else https where
-// X-Forwarded-Proto names it (as a fake's plaintext reroute of an HTTPS
-// request does), else that of r's connection.
+// [NextLink]: the request target as sent, which an outer handler's rewrite
+// of r.URL leaves, else r.URL for a request handed over in process; an
+// absolute-form target's own scheme and host, else r's connection's.
 func Routed(r *http.Request, escaped string) (*http.Request, bool) {
 	decoded, err := url.PathUnescape(escaped)
 	if err != nil {
@@ -55,11 +62,15 @@ func arrival(r *http.Request) url.URL {
 	if at, ok := r.Context().Value(arrivalKey{}).(url.URL); ok {
 		return at
 	}
-	at := url.URL{Scheme: "http", Host: r.Host, Path: r.URL.Path, RawPath: r.URL.RawPath}
+	target := r.URL
+	if sent, err := url.ParseRequestURI(r.RequestURI); err == nil {
+		target = sent
+	}
+	at := url.URL{Scheme: "http", Host: r.Host, Path: target.Path, RawPath: target.RawPath}
 	switch {
-	case r.URL.IsAbs():
-		at.Scheme, at.Host = r.URL.Scheme, r.URL.Host
-	case r.TLS != nil, r.Header.Get("X-Forwarded-Proto") == "https":
+	case target.IsAbs():
+		at.Scheme, at.Host = target.Scheme, target.Host
+	case r.TLS != nil:
 		at.Scheme = "https"
 	}
 	return at

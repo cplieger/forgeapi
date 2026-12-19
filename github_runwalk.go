@@ -54,12 +54,15 @@ type githubSinceWalk struct {
 
 // githubSinceWalkAt reads where a run walk stands from its continuation, the empty one being
 // the first page of the open range. It refuses, before any request, a continuation of
-// another encoding or call and one whose numbers break a relation every continuation
-// the walk mints keeps between them.
+// another encoding or call, one longer than any the walk mints, and one whose numbers
+// break a relation every continuation the walk mints keeps between them.
 func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (githubSinceWalk, error) {
 	since := set.Since.Unix()
 	if set.After == "" {
 		return githubSinceWalk{call: call, since: since, page: 1, window: 1}, nil
+	}
+	if len(set.After) > githubSinceSplitBytes {
+		return githubSinceWalk{}, githubWalkUnreached()
 	}
 	count := strings.Count(string(set.After), ".") - 1
 	if count < githubSinceFixed {
@@ -72,9 +75,15 @@ func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (gi
 	w, ok := githubSinceWalkFrom(call, p, since)
 	perPage := min(set.PageBound, githubRestPerPageMax)
 	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) {
-		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation names no position a run walk under this bound reaches")
+		return githubSinceWalk{}, githubWalkUnreached()
 	}
 	return w, nil
+}
+
+// githubWalkUnreached refuses a continuation naming a position no run walk under its
+// bound reaches, which a resumed one leading past the walk's split budget names too.
+func githubWalkUnreached() error {
+	return transport.Local(CodeCursorInvalid, "continuation names no position a run walk under this bound reaches")
 }
 
 func githubSinceWalkFrom(call transport.PageCall, p []int64, since int64) (githubSinceWalk, bool) {
@@ -159,9 +168,9 @@ func (w *githubSinceWalk) mint() Cursor {
 	return Cursor(w.call.MintWide(githubSincePrefix, position...))
 }
 
-// githubSinceSplitBytes is how long a run walk's continuation may grow before the
-// walk reads a busy second on its own range. It stays 512 bytes, apart from the
-// cursor cap, so a walk's listings do not move with that cap.
+// githubSinceSplitBytes is the longest continuation a run walk mints: past it, the
+// walk reads a busy second on its own range. It is apart from the cursor cap, so
+// the walk's listings do not move with that cap.
 const githubSinceSplitBytes = 512
 
 // fits reports whether w's continuation stays inside the walk's split budget, and
@@ -251,26 +260,28 @@ func (w *githubSinceWalk) below(rows []githubwire.WorkflowRun, served, total int
 	return rows, w.boundTo(w.seen-1, len(rows)), false
 }
 
-// advance answers rows and goes on to the next page of w's range, unless the ids of
-// their oldest second would not fit a continuation: that second is then held back for
-// a range of its own.
+// advance answers rows and goes on to the next page of w's range, unless the
+// continuation carrying the ids of the oldest second served so far would not fit:
+// that second is then held back for a range of its own.
 func (w *githubSinceWalk) advance(rows []githubwire.WorkflowRun, perPage int) ([]githubwire.WorkflowRun, *githubSinceWalk, bool) {
 	after := *w
 	after.page++
 	after.window++
 	after.fetched += len(rows)
-	if w.kind == githubSecondRange || len(rows) == 0 {
+	if w.kind == githubSecondRange {
 		return rows, &after, false
 	}
-	oldest := githubOldestSecond(rows)
-	after.seen, after.ids = oldest, githubIDsAt(rows, oldest)
-	if oldest == w.seen {
-		after.ids = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(w.ids), after.ids...))))
+	if len(rows) > 0 {
+		oldest := githubOldestSecond(rows)
+		after.seen, after.ids = oldest, githubIDsAt(rows, oldest)
+		if oldest == w.seen {
+			after.ids = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(w.ids), after.ids...))))
+		}
 	}
 	if after.fits(perPage) {
 		return rows, &after, false
 	}
-	return w.alone(rows, oldest)
+	return w.alone(rows, after.seen)
 }
 
 // narrow is the walk after a page that ends w's range short of its total. The page

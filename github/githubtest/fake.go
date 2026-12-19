@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/pem"
@@ -375,9 +376,10 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	}
 }
 
-// rerouted sends every request to the fake's server, keeping its host and,
-// as X-Forwarded-Proto, its scheme for the fake to read, and answering as the
-// address the client asked, so a client reads no redirect into the reroute.
+// rerouted sends every request to the fake's server over scheme, its target
+// the absolute URL the client asked, which the fake reads as the address the
+// request arrived at, and answers as that address, so a client reads no
+// redirect into the reroute.
 type rerouted struct {
 	rt     http.RoundTripper
 	scheme string
@@ -386,8 +388,8 @@ type rerouted struct {
 
 func (r rerouted) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
+	out.URL.Opaque = req.URL.Scheme + "://" + req.URL.Host + cmp.Or(req.URL.EscapedPath(), "/")
 	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, req.URL.Host
-	out.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
 	resp, err := r.rt.RoundTrip(out)
 	if resp != nil {
 		resp.Request = req
@@ -1377,7 +1379,7 @@ func (f *Fake) node(x *Repo) map[string]any {
 		branch = map[string]any{keyName: x.DefaultBranch}
 	}
 	topics := make([]map[string]any, 0, len(x.Topics))
-	for _, t := range x.Topics {
+	for _, t := range seam.First(x.Topics, topicsWindow) {
 		topics = append(topics, map[string]any{"topic": map[string]any{keyName: t}})
 	}
 	return map[string]any{

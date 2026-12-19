@@ -9,7 +9,7 @@ import (
 // every forge reads a ref through git, so a fake route resolves the ref forms
 // its forge's route takes with one of [Revisions.Revision],
 // [Revisions.Branch] and [Revisions.Commit]. ID and Branches read a commit's
-// id, lowercase hex, and the branches at it; Tags maps each tag's name to
+// id, lowercase hex, and the branches it lists; Tags maps each tag's name to
 // the commit it names, an annotated tag's peeled, and is nil where the route
 // takes no tag; Head is the default branch, which HEAD names.
 type Revisions[C any] struct {
@@ -58,9 +58,16 @@ func (v Revisions[C]) Revision(ref string) (C, bool) {
 }
 
 // Branch is the commit at the branch named name, for a route that takes a
-// branch alone.
+// branch alone: the last of Commits listing it, since git keeps a branch at
+// one commit, so a commit added on a branch moves it there, as a push does.
 func (v Revisions[C]) Branch(name string) (C, bool) {
-	return v.find(func(c *C) bool { return slices.Contains(v.Branches(c), name) })
+	for i := len(v.Commits) - 1; i >= 0; i-- {
+		if slices.Contains(v.Branches(&v.Commits[i]), name) {
+			return v.Commits[i], true
+		}
+	}
+	var none C
+	return none, false
 }
 
 // Commit is the commit id names, full or abbreviated, in either case, for a

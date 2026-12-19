@@ -90,9 +90,11 @@ type Cursor string
 
 // MaxCursorBytes bounds a continuation. A forge's position can carry a path
 // (GitLab's tree page token holds the page's last row), so it is above the
-// 3,886 bytes of that token's continuation for a 512-byte directory and a
-// name of 255 bytes, the usual filesystem limit, each byte JSON-escaped to
-// six, under SHA-256 ids, and within what a URL carries.
+// 3,886 bytes of that token's continuation under SHA-256 ids for a 512-byte
+// directory JSON writes as it is and a 255-byte name, the usual filesystem
+// limit, each byte of which JSON escapes to six; a position whose
+// continuation would pass it is refused on its page ([PageCall.MintUpstream]).
+// It is within what a URL carries.
 const MaxCursorBytes = 4096
 
 // ValidCursor reports whether c is empty or within [MaxCursorBytes] and

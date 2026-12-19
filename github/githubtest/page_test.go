@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
@@ -43,7 +44,7 @@ func TestTheFakesNextLinkNamesThePageAtTheURLAsked(t *testing.T) {
 
 func TestADependabotListPagesByItsAfterCursor(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitHubCom)
-	for n, created := range map[int]string{1: "2026-01-01T00:00:00Z", 2: "2026-01-02T00:00:00Z"} {
+	for n, created := range map[int]string{1: "2026-01-02T00:00:00Z", 2: "2026-01-01T00:00:00Z"} {
 		f.Security.Add("example/example", githubtest.AlertDependabot, map[string]any{"number": n, "state": "open", "created_at": created})
 	}
 	at := f.APIURL() + "/repos/example/example/dependabot/alerts"
@@ -61,15 +62,34 @@ func TestADependabotListPagesByItsAfterCursor(t *testing.T) {
 	first, header := alert(at + "?per_page=1")
 	target := next(t, header.Get("Link"))
 	u, err := url.Parse(target)
-	if first != 2 || err != nil || !strings.HasPrefix(target, at+"?") || u.Query().Get("after") == "" || u.Query().Get("per_page") != "1" {
-		t.Fatalf("the first page = alert %d, next %q, want alert 2, the newest, then the list at a cursor and per_page=1", first, target)
+	if first != 1 || err != nil || !strings.HasPrefix(target, at+"?") || u.Query().Get("after") == "" || u.Query().Get("per_page") != "1" {
+		t.Fatalf("the first page = alert %d, next %q, want alert 1, the newest created, then the list at a cursor and per_page=1", first, target)
 	}
-	if second, header := alert(target); second != 1 || header.Get("Link") != "" {
-		t.Errorf("the page the next link names = alert %d, Link %q, want alert 1 and no further page", second, header.Get("Link"))
+	if second, header := alert(target); second != 2 || header.Get("Link") != "" {
+		t.Errorf("the page the next link names = alert %d, Link %q, want alert 2 and no further page", second, header.Get("Link"))
 	}
 	after := base64.StdEncoding.EncodeToString([]byte("cursor:" + strconv.Itoa(math.MaxInt)))
 	if status, body := fetch(t, at+"?after="+url.QueryEscape(after), ""); status != http.StatusOK || string(body) != "[]" {
 		t.Errorf("GET a Dependabot page far past its end = %d %s, want no rows", status, body)
+	}
+}
+
+// Every alert list answers newest created first, each list's default sort and
+// direction, whether a fixture states the time as a time.Time or as its text.
+func TestEveryAlertListAnswersNewestCreatedFirst(t *testing.T) {
+	for _, class := range []githubtest.AlertClass{githubtest.AlertCode, githubtest.AlertDependabot, githubtest.AlertSecret} {
+		t.Run(string(class), func(t *testing.T) {
+			f := seeded(t, forgeapi.ProductGitHubCom)
+			f.Security.Add("example/example", class, map[string]any{"number": 1, "state": "open", "created_at": time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)})
+			f.Security.Add("example/example", class, map[string]any{"number": 2, "state": "open", "created_at": "2026-01-02T00:00:00Z"})
+			status, _, body := fetchAs(t, f.APIURL()+"/repos/example/example/"+string(class)+"/alerts")
+			var alerts []struct {
+				Number int `json:"number"`
+			}
+			if err := json.Unmarshal(body, &alerts); status != http.StatusOK || err != nil || len(alerts) != 2 || alerts[0].Number != 1 || alerts[1].Number != 2 {
+				t.Errorf("GET the %s alerts = %d %s, want alert 1, created last, then alert 2", class, status, body)
+			}
+		})
 	}
 }
 

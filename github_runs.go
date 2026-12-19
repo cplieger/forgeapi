@@ -456,15 +456,26 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
-	switch {
-	case next == nil && walk.omitted > 0:
-		page.Partial = c.partial(PartialResultWindow, walk.fetched+len(answer))
-		page.Partial.OmittedAtLeast = walk.omitted
-	case next != nil:
-		page.Next = next.mint()
-		page.Partial = c.pagePartial(len(items), page.Next, walk.page)
+	if err := c.sinceEnd(&page, &walk, next, len(answer)); err != nil {
+		return Page[Run]{}, err
 	}
 	return page, nil
+}
+
+// sinceEnd sets page's continuation and marker, page being the one walk stood at,
+// answering answered runs, and next the walk after it, nil where it ended.
+func (c *githubClient) sinceEnd(page *Page[Run], walk, next *githubSinceWalk, answered int) error {
+	switch {
+	case next == nil && walk.omitted > 0:
+		page.Partial = c.partial(PartialResultWindow, walk.fetched+answered)
+		page.Partial.OmittedAtLeast = walk.omitted
+	case next != nil:
+		if page.Next = next.mint(); len(page.Next) > githubSinceSplitBytes {
+			return githubWalkUnreached()
+		}
+		page.Partial = c.pagePartial(len(page.Items), page.Next, walk.page)
+	}
+	return nil
 }
 
 // sinceRows is one page's rows created at or after set's bound, refusing a

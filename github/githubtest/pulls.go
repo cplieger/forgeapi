@@ -130,19 +130,29 @@ func copyPull(pr *PullRequest) PullRequest {
 	return held
 }
 
+// The nested windows the documents select (internal/githubwire): labels on
+// a pull request (pullRequestFields) and an issue (IssueMine), a pull
+// request's reviews and review requests, a repository's topics (RepoOwned).
+const (
+	labelsWindow   = 100
+	reviewsWindow  = 20
+	requestsWindow = 10
+	topicsWindow   = 20
+)
+
 // node is pr as the PRList and PRRead documents select it, its head's
 // rollup a page of contexts under v.
 func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]any {
-	labels := make([]map[string]any, 0, len(pr.Labels))
-	for i := range pr.Labels {
-		labels = append(labels, map[string]any{keyName: pr.Labels[i].Name, keyColor: pr.Labels[i].Color, keyDescription: pr.Labels[i].Description})
+	labels := make([]map[string]any, 0, min(len(pr.Labels), labelsWindow))
+	reviews := make([]map[string]any, 0, min(len(pr.Reviews), reviewsWindow))
+	requests := make([]map[string]any, 0, min(len(pr.Requested), requestsWindow))
+	for _, l := range seam.First(pr.Labels, labelsWindow) {
+		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
-	reviews := make([]map[string]any, 0, len(pr.Reviews))
-	for _, r := range pr.Reviews {
+	for _, r := range seam.First(pr.Reviews, reviewsWindow) {
 		reviews = append(reviews, map[string]any{keyState: r})
 	}
-	requests := make([]map[string]any, 0, min(len(pr.Requested), 10))
-	for _, login := range pr.Requested[:min(len(pr.Requested), 10)] {
+	for _, login := range seam.First(pr.Requested, requestsWindow) {
 		requests = append(requests, map[string]any{"requestedReviewer": map[string]any{typename: typeUser, "isViewer": login == s.f.login()}})
 	}
 	var head, auto any
@@ -162,7 +172,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, keyBaseRefName: pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
-		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
+		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(pr.Labels), keyNodes: labels},
 		keyQueueEnabled:      pr.MergeQueue,
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
@@ -176,7 +186,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		node["stackEntry"] = stackOf(pr)
 	}
 	if v.Reviews {
-		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(reviews), keyNodes: reviews}
+		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(pr.Reviews), keyNodes: reviews}
 	}
 	return node
 }

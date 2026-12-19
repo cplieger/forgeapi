@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
-## A continuation carries up to 4,096 bytes
+## A continuation can be up to 4,096 bytes
 
-A `Cursor` and a `RotationCursor` are now bounded at 4,096 bytes, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` pages a directory of long paths to its end. `ValidateCursor` and every list's `WithAfter` admit up to 4,096 bytes, and `Page.Next` can be longer than 512 bytes. The workflow-run walk under `WithSince` keeps its own split point, so its listings do not change.
+A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` can page a directory of long paths. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it goes back to still checks, and `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its own split point, so its listings do not change.
 
 ### Edits, in order
 

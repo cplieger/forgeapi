@@ -45,7 +45,7 @@ Equal counts and unique keys do not prove a list whole: a row that left and anot
 
 ## Continuations
 
-A continuation is at most 4,096 bytes of ASCII letters, digits and `-_.=:`, which a URL carries without escaping, and `ValidateCursor` checks both without reading it. A forge position too long for that, such as GitLab's page token for a page that ends on an entry with a name of thousands of bytes, is refused with `CodeAnswerMismatch` on that page.
+A continuation is at most 4,096 bytes of ASCII letters, digits and `-_.=:`. A URL path segment carries it without escaping; in a query string, encode it with the rest of the query, since `url.Values.Encode` escapes `=` and `:`. `ValidateCursor` checks the length and the bytes without reading it, and the call a continuation is handed to checks the position it names. A forge position too long for that, such as GitLab's page token for a page that ends on an entry whose path runs to thousands of bytes, is refused with `CodeAnswerMismatch` on that page.
 
 Pass a `Next` back only to the call that produced it, on a client for the same API base. Every continuation names the call and the connection that produced it, which means the family, the API base URL, the operation, the repository, the owner scope, every filter (visibility, state, labels, review request, run state, since bound and tag prefix) and, on `ListDir`, the ref and the path. Handed to a call that differs in any of them, it is refused with `CodeCursorInvalid` before any request.
 

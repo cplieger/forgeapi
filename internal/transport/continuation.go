@@ -222,8 +222,7 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 // own token, which answer, the answer to exchange ex, named: fields, then the
 // token base64url, since its spelling is the forge's. A token whose
 // continuation would pass [MaxCursorBytes] is refused [codes.AnswerMismatch]
-// with [codes.KindUpstream] on that answer, so no page hands out a
-// continuation its own resume would refuse.
+// with [codes.KindUpstream] on that answer.
 func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, prefix, token string, fields ...string) (Cursor, error) {
 	c := p.MintPosition(prefix, append(slices.Clip(fields), base64.RawURLEncoding.EncodeToString([]byte(token)))...)
 	if len(c) > MaxCursorBytes {

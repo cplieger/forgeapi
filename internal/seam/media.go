@@ -8,9 +8,9 @@ import (
 
 // GitHubRaw reports whether an entry of the Accept field's lines names
 // GitHub's raw media type as api.github.com reads it: application/vnd.github.,
-// then a name and a dot, or none, then raw, then the end or a "+" suffix;
-// parameters, a q=0 or a malformed one included, do not change it.
-// githubtest, a data package (internal/limits), reads it here.
+// then a name and a dot, or none, then raw, then the end or a "+" suffix.
+// Parameters do not change it, a q=0 included, nor does a malformed one Go's
+// parser reads past with the media type kept (raw; =x).
 func GitHubRaw(accept []string) bool {
 	for _, field := range accept {
 		for _, entry := range listEntries(field) {

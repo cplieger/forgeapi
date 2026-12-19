@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
@@ -140,6 +141,21 @@ func (s *Security) routes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/secret-scanning/alerts/{number}/locations", authed(s.listLocations))
 }
 
+// created is when alert r was created, a [time.Time] or its RFC 3339 text,
+// the zero time where r states neither: every alert list answers newest
+// created first, each list's default sort and direction (docs: List code
+// scanning, Dependabot and secret scanning alerts for a repository).
+func created(r map[string]any) time.Time {
+	switch at := r["created_at"].(type) {
+	case time.Time:
+		return at
+	case string:
+		parsed, _ := time.Parse(time.RFC3339, at)
+		return parsed
+	}
+	return time.Time{}
+}
+
 // shown is r as a request answers it: without the secret where hide_secret
 // is true.
 func shown(r map[string]any, q url.Values) map[string]any {
@@ -163,7 +179,9 @@ func (s *Security) list(w http.ResponseWriter, r *http.Request, class AlertClass
 	}
 	fails := s.fails
 	s.mu.Unlock()
-	slices.SortFunc(rows, func(a, b map[string]any) int { return cmp.Compare(number(b), number(a)) })
+	slices.SortFunc(rows, func(a, b map[string]any) int {
+		return cmp.Or(created(b).Compare(created(a)), cmp.Compare(number(b), number(a)))
+	})
 	page := 1
 	if class == AlertDependabot {
 		page = s.afterPage(q.Get("after"))

@@ -37,7 +37,7 @@ func TestAMergeRequestWindowFarPastItsStartAnswersNoOverflow(t *testing.T) {
 						IID string `json:"iid"`
 					} `json:"nodes"`
 					PageInfo struct {
-						HasNextPage bool `json:"hasNextPage"`
+						HasNextPage *bool `json:"hasNextPage"`
 					} `json:"pageInfo"`
 				} `json:"mergeRequests"`
 			} `json:"project"`
@@ -46,7 +46,7 @@ func TestAMergeRequestWindowFarPastItsStartAnswersNoOverflow(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("PRList after 1, first MaxInt = %d: %v", resp.StatusCode, err)
 	}
-	if list := doc.Data.Project.MergeRequests; len(list.Nodes) != 1 || list.Nodes[0].IID != "1" || list.PageInfo.HasNextPage {
+	if list := doc.Data.Project.MergeRequests; len(list.Nodes) != 1 || list.Nodes[0].IID != "1" || list.PageInfo.HasNextPage == nil || *list.PageInfo.HasNextPage {
 		t.Errorf("PRList after 1, first MaxInt = %+v, want the rest of the list, newest updated first: !1 alone and no next page", list)
 	}
 }

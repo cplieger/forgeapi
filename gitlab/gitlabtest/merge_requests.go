@@ -101,12 +101,16 @@ func (s *MergeRequests) Add(projectID int64, mr *MergeRequest) {
 	s.held[projectID] = append(s.held[projectID], held)
 }
 
+// nestedWindow is the first: the PRList and PRRead documents give a merge
+// request's labels and reviewers (internal/gitlabwire mergeRequestFields).
+const nestedWindow = 100
+
 // node is mr of project p as the PRList and PRRead documents select it.
 // The merge state rides the document's own @include, so a document sent
 // mergeState false answers neither field.
 func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews bool, labels map[string]Label) map[string]any {
 	nodes := make([]map[string]any, 0, len(mr.Labels))
-	for _, name := range mr.Labels {
+	for _, name := range seam.First(mr.Labels, nestedWindow) {
 		l := labels[name]
 		nodes = append(nodes, map[string]any{keyTitle: name, "color": l.Color, keyDescription: l.Description})
 	}
@@ -125,17 +129,17 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 		"state": mr.State, keyDraft: mr.Draft, keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
 		"sourceBranch": mr.SourceBranch, "sourceProject": source, "targetBranch": mr.TargetBranch, "diffHeadSha": mr.HeadSHA,
 		"autoMergeEnabled": mr.AutoMerge,
-		keyLabels:          map[string]any{keyCount: len(nodes), keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: nodes},
+		keyLabels:          map[string]any{keyCount: len(mr.Labels), keyPageInfo: map[string]any{keyHasNextPage: len(nodes) < len(mr.Labels)}, keyNodes: nodes},
 		"userNotesCount":   mr.Notes, "headPipeline": pipeline,
 	}
 	if mergeState {
 		node["mergeable"], node["detailedMergeStatus"] = mr.Mergeable, mr.DetailedMergeStatus
 	}
 	reviewers := make([]map[string]any, 0, len(mr.Reviewers))
-	for _, r := range mr.Reviewers {
+	for _, r := range seam.First(mr.Reviewers, nestedWindow) {
 		reviewers = append(reviewers, map[string]any{keyID: userGID(r.UserID), "mergeRequestInteraction": map[string]any{"reviewState": r.State}})
 	}
-	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: reviewers}
+	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: len(reviewers) < len(mr.Reviewers)}, keyNodes: reviewers}
 	if reviews {
 		node["approvedBy"] = map[string]any{keyCount: mr.Approvals}
 	}

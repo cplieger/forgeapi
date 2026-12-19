@@ -59,7 +59,7 @@ func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) 
 		send(w, paged(w, r, rows))
 		return
 	}
-	start, ok := resumeAt(rows, token, resume, named)
+	at, ok := resumeAt(rows, token, resume, named)
 	if !ok {
 		apiError(w, http.StatusInternalServerError, "500 Internal Server Error")
 		return
@@ -68,7 +68,7 @@ func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) 
 	if err != nil || size < 1 {
 		size = defaultPerPage
 	}
-	_, end := seam.Span{Skip: start, Take: min(size, maxPerPage)}.In(len(rows))
+	start, end := seam.Span{Skip: at, Take: min(size, maxPerPage)}.In(len(rows))
 	if end < len(rows) {
 		q.Set("page_token", mintPageToken(pageToken{FileName: path.Join(dir, entries[end-1].Name), TreeOID: id}))
 		w.Header().Set("Link", seam.NextLink(r, q))

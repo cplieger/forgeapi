@@ -641,7 +641,7 @@ func spacesToCommas(s string) string {
 // in GraphQL's spelling.
 func issueNode(web, repo string, is *Issue) map[string]any {
 	labels := make([]map[string]any, 0, len(is.Labels))
-	for _, l := range is.Labels {
+	for _, l := range seam.First(is.Labels, labelsWindow) {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	var issueType any

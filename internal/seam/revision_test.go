@@ -112,6 +112,26 @@ func TestACommitHeldTwiceIsOneAbbreviation(t *testing.T) {
 	}
 }
 
+// git keeps a branch at one commit, so a commit added later on a branch is
+// where the branch and HEAD now stand.
+func TestABranchNamesTheLastCommitListingIt(t *testing.T) {
+	v := revisions()
+	moved := revisionCommit{sha: "6666666666666666666666666666666666666666", branches: []string{"main"}}
+	v.Commits = append(v.Commits, moved)
+	for _, lookup := range []struct {
+		name string
+		find func(string) (revisionCommit, bool)
+		ref  string
+	}{{"Branch", v.Branch, "main"}, {"Revision", v.Revision, "main"}, {"Revision", v.Revision, "heads/main"}, {"Revision", v.Revision, "HEAD"}} {
+		if got, ok := lookup.find(lookup.ref); !ok || got.sha != moved.sha {
+			t.Errorf("%s(%q) after a commit added on main = (%q, %t), want %q", lookup.name, lookup.ref, got.sha, ok, moved.sha)
+		}
+	}
+	if got, ok := v.Branch("tags/odd"); !ok || got.sha != v.Commits[0].sha {
+		t.Errorf("Branch(tags/odd), a branch the added commit does not list = (%q, %t), want %q", got.sha, ok, v.Commits[0].sha)
+	}
+}
+
 func TestHEADWithNoDefaultBranchNamesNothing(t *testing.T) {
 	v := revisions()
 	v.Head = ""
