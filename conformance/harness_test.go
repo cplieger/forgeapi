@@ -106,12 +106,8 @@ type subject struct {
 	issueInvalid error
 	product      spec.Product
 	ref          string
-	// treeRef is the ref a file or directory read names: offline a branch
-	// the canonical commit carries, so the read resolves a name to an id,
-	// and live the live ref.
-	treeRef string
-	file    string
-	dir     string
+	file         string
+	dir          string
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -140,6 +136,8 @@ type subject struct {
 	forgeID int64
 	// ticket is the merge ticket a prelude's merge answered.
 	ticket forgeapi.MergeTicket
+	// live is whether the live lane's environment names the subject.
+	live bool
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -147,7 +145,6 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product:  p,
 		ref:      headSHA,
-		treeRef:  targetBranch,
 		file:     filePath,
 		dir:      dirPath,
 		owner:    owner,
@@ -176,7 +173,7 @@ func liveSubject(p spec.Product) subject {
 		s.owner = s.repo.Selector[:i]
 	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
-	s.treeRef = s.ref
+	s.live = true
 	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s

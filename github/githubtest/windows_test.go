@@ -14,8 +14,9 @@ import (
 
 // A document's nested list answers its first rows, at most its fixed first:, its
 // totalCount, where it selects one, counting every row the fake holds
-// (internal/githubwire pullRequestFields, IssueMine, RepoOwned). The row past each
-// limit differs from the rest, so the test sees which rows came back.
+// (internal/githubwire pullRequestFields, IssueMine, RepoOwned). Each list holds one
+// row past its limit, but the topics: a repository holds at most 20, the document's
+// first:. The rows alternate or name their index, so the test sees which came back.
 func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitHubCom)
 	labels := make([]githubtest.Label, 101)
@@ -26,18 +27,17 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 	held.ID, held.Number, held.Labels = 12, 2, labels
 	f.Issues.Add("example/example", &held)
 	f.Pulls.Add("example/example", &githubtest.PullRequest{
-		Number: 2, Title: "Many", State: "OPEN", Author: "example-user", AuthorType: "User", HeadRef: "example-feature", BaseRef: "main",
+		Number: 2, Title: "Many", State: "OPEN", Author: "example-author", AuthorType: "User", HeadRef: "example-feature", BaseRef: "main",
 		HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Labels: labels,
-		Reviews: append(rowsOf(20, func(i int) string { return reviewStates[i%2] }), "COMMENTED"),
-		Requested: append(rowsOf(10, func(i int) string {
-			if i == viewerRequest {
-				return "example-user"
-			}
-			return "example-reviewer"
-		}), "example-user"),
+		Reviews:   rowsOf(21, func(i int) string { return reviewStates[i%2] }),
+		Requested: requests(viewerRequest),
+	})
+	f.Pulls.Add("example/example", &githubtest.PullRequest{
+		Number: 3, Title: "Asked", State: "OPEN", Author: "example-author", AuthorType: "User", HeadRef: "example-asked", BaseRef: "main",
+		HeadSHA: "2a1f8c4d0b6e95731fa2d4c8b7e6a59f3a1c2d4e", Requested: requests(10),
 	})
 	topical := repo
-	topical.ID, topical.Name, topical.Topics = 4, "topical", make([]string, 21)
+	topical.ID, topical.Name, topical.Topics = 4, "topical", make([]string, 20)
 	for i := range topical.Topics {
 		topical.Topics[i] = "topic-" + strconv.Itoa(i)
 	}
@@ -45,23 +45,31 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 	labelRows := rowsOf(100, func(i int) string {
 		return `{"color":"ededed","description":"","name":"label-` + strconv.Itoa(i) + `"}`
 	})
+	requested := func(viewer int) []string {
+		return rowsOf(10, func(i int) string {
+			return `{"requestedReviewer":{"__typename":"User","isViewer":` + strconv.FormatBool(i == viewer) + `}}`
+		})
+	}
 	t.Run("PRRead", func(t *testing.T) {
-		pr := answerOf(t, f, `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":2,"reviews":true}}`, "repository", "pullRequest")
-		for key, want := range map[string]struct {
-			rows  []string
-			total int
+		for _, read := range []struct {
+			want   map[string][]string
+			number int
 		}{
-			"labels":                   {labelRows, 101},
-			"latestOpinionatedReviews": {rowsOf(20, func(i int) string { return `{"state":"` + reviewStates[i%2] + `"}` }), 21},
-			"reviewRequests": {rowsOf(10, func(i int) string {
-				return `{"requestedReviewer":{"__typename":"User","isViewer":` + strconv.FormatBool(i == viewerRequest) + `}}`
-			}), 11},
+			{number: 2, want: map[string][]string{
+				"labels":                   labelRows,
+				"latestOpinionatedReviews": rowsOf(20, func(i int) string { return `{"state":"` + reviewStates[i%2] + `"}` }),
+				"reviewRequests":           requested(viewerRequest),
+			}},
+			{number: 3, want: map[string][]string{"reviewRequests": requested(-1)}},
 		} {
-			list, _ := pr[key].(map[string]any)
-			nodes, _ := list["nodes"].([]any)
-			total, _ := list["totalCount"].(float64)
-			if got := jsonsOf(t, nodes); !slices.Equal(got, want.rows) || int(total) != want.total {
-				t.Errorf("PRRead's %s = %v, totalCount %v, want %v and %d", key, got, list["totalCount"], want.rows, want.total)
+			pr := answerOf(t, f, `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":`+strconv.Itoa(read.number)+`,"reviews":true}}`, "repository", "pullRequest")
+			for key, rows := range read.want {
+				list, _ := pr[key].(map[string]any)
+				nodes, _ := list["nodes"].([]any)
+				total, _ := list["totalCount"].(float64)
+				if got := jsonsOf(t, nodes); !slices.Equal(got, rows) || int(total) != len(rows)+1 {
+					t.Errorf("PRRead's %s on pull request %d = %v, totalCount %v, want %v and %d", key, read.number, got, list["totalCount"], rows, len(rows)+1)
+				}
 			}
 		}
 	})
@@ -85,6 +93,16 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 var reviewStates = [2]string{"APPROVED", "CHANGES_REQUESTED"}
 
 const viewerRequest = 3
+
+// requests is eleven distinct reviewers, the fake's own user at index viewer.
+func requests(viewer int) []string {
+	return rowsOf(11, func(i int) string {
+		if i == viewer {
+			return "example-user"
+		}
+		return "example-reviewer-" + strconv.Itoa(i)
+	})
+}
 
 func rowsOf(n int, row func(i int) string) []string {
 	rows := make([]string, n)

@@ -110,7 +110,7 @@ func callOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder) ren
 		runPrelude(t, e, prelude, client, s)
 	}
 	before := rec.count()
-	got, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+	got, err := guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	return renamedCall{got: got, err: err, sent: rec.since(before), misses: rec.misses()}
 }
 

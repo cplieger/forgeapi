@@ -168,9 +168,9 @@ type giteaPageWalk struct {
 }
 
 // giteaPageWalkAt reads where a page-numbered list call stands from its continuation, the
-// empty one being the first page with no limit fixed. It refuses one this library
-// did not mint and one another call minted, rather than resuming from garbage or at
-// a row of another walk.
+// empty one being the first page with no limit fixed. It refuses one of another
+// encoding and one another call minted, rather than resuming from garbage or at a row
+// of another walk.
 //
 // It refuses the run listing's with a message of its own, which is a real case rather
 // than a defensive one: this family mints both encodings, so a caller holding a run

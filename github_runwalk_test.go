@@ -661,8 +661,11 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			if !slices.Equal(got, want) {
 				t.Errorf("ListRuns(page 9, then %d runs of one second) answered runs %v, want %v", len(ids), got, want)
 			}
-			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...); err != nil {
-				t.Fatalf("ListRuns(WithAfter(Next)) = %v, want the page", err)
+			h.instance.serve(githubRunsRoute, `{"total_count":0,"workflow_runs":[]}`)
+			h.instance.answerHeaders(githubRunsRoute, nil)
+			last, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...)
+			if err != nil || (last.Next != "") != c.heldBack {
+				t.Fatalf("ListRuns(WithAfter(Next)) = Next %q, %v, want the page, with a continuation below the second only where it was held back", last.Next, err)
 			}
 			if got := h.instance.query(githubRunsRoute, "created"); got != created {
 				t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, created)
@@ -697,12 +700,8 @@ func TestABoundedRunPageServingNoRowPastTheSplitBudgetHoldsItsSecondBack(t *test
 	}
 }
 
-// A 512-byte state carrying ids is one no walk mints where a continuation it goes on
-// to would pass the budget: an open range's, whose second held back alone would, and
-// a second's own range's, whose window's last page would. Each is refused before any
-// request rather than after a page it cannot hand a continuation for. At a page bound
-// of 50 the second range's last page keeps the page and window widths, so its runs
-// alone, past 1,000, carry it over.
+// At a page bound of 50 a second's own range keeps its page and window widths to the
+// window's last page, so only the answered runs, past 1,000, gain a digit there.
 func TestABoundedRunStateLeadingPastTheSplitBudgetIsRefused(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
@@ -764,28 +763,65 @@ func TestABoundedRunContinuationPastTheSplitBudgetIsRefused(t *testing.T) {
 	}
 }
 
-// A page breaking the listing's own paging is refused, since the walk's budget counts
-// each page's runs: more runs than the page size it asked at, the bound's runs or
-// not, or one run twice.
-func TestABoundedRunPageBreakingItsPagingIsRefused(t *testing.T) {
+// A page breaking a fact the walk mints its state from is refused, on the walk's first
+// page or after it narrowed: the narrowed cases answer one run of total 2 at bound 1, so
+// the walk goes on under the range from the bound to that run's second.
+func TestABoundedRunAnswerBreakingTheWalksStateIsRefused(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	run := func(id int64, created time.Time) string {
+		return fmt.Sprintf(`{"id":%d,"created_at":%q}`, id, created.Format(time.RFC3339))
+	}
+	listed := func(total int, runs ...string) string {
+		return fmt.Sprintf(`{"total_count":%d,"workflow_runs":[%s]}`, total, strings.Join(runs, ","))
+	}
+	type answer struct {
+		body string
+		next bool
+	}
+	narrowed := answer{body: listed(2, run(1, second))}
 	for name, c := range map[string]struct {
+		code      string
+		pages     []answer
 		pageBound int
-		body      string
 	}{
-		"a_run_past_the_bound":       {2, boundedRunsPage(3, 5000)},
-		"a_run_past_githubs_maximum": {200, boundedRunsPage(101, 5000)},
-		"a_run_before_the_bound_past_it": {2, `{"total_count":5000,"workflow_runs":[{"id":3,"created_at":"2026-01-02T00:00:01Z"},` +
-			`{"id":2,"created_at":"2026-01-02T00:00:00Z"},{"id":1,"created_at":"2025-12-31T00:00:00Z"}]}`},
-		"one_run_twice": {2, `{"total_count":5000,"workflow_runs":[{"id":2,"created_at":"2026-01-02T00:00:00Z"},{"id":2,"created_at":"2026-01-02T00:00:00Z"}]}`},
+		"more_runs_than_the_page_size":   {CodeAnswerMismatch, []answer{{boundedRunsPage(3, 5000), true}}, 2},
+		"more_runs_than_githubs_maximum": {CodeAnswerMismatch, []answer{{boundedRunsPage(101, 5000), true}}, 200},
+		"one_run_twice":                  {CodeAnswerMismatch, []answer{{listed(5000, run(2, second), run(2, second)), true}}, 2},
+		"a_run_before_the_bound":         {CodeAnswerMismatch, []answer{{listed(5000, run(2, second), run(1, bound.Add(-time.Second))), true}}, 2},
+		"a_run_past_the_bound_range":     {CodeAnswerMismatch, []answer{narrowed, {listed(2, run(2, second.Add(time.Second))), true}}, 1},
+		"a_run_outside_its_seconds_range": {CodeAnswerMismatch, []answer{
+			narrowed, {body: listed(2, run(3, second))}, {body: listed(1, run(4, second.Add(-time.Second)))},
+		}, 1},
+		"a_total_below_zero": {CodeValidation, []answer{{body: listed(-1)}}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := githubNewHarness(t, map[string]string{githubRunsRoute: c.body}, WithListPages(40))
-			h.instance.answerHeaders(githubRunsRoute, nextLink)
-			page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithPageBound(c.pageBound), WithSince(bound))
-			var fe *Error
-			if !githubAsError(err, &fe) || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
-				t.Errorf("ListRuns(bound %d, %s) = %d run(s), %v, want code %q of kind %v", c.pageBound, name, len(page.Items), err, CodeAnswerMismatch, KindUpstream)
+			h := githubNewHarness(t, nil, WithListPages(40))
+			opts := []ListOption{WithPageBound(c.pageBound), WithSince(bound)}
+			var after Cursor
+			for i, a := range c.pages {
+				h.instance.serve(githubRunsRoute, a.body)
+				var link http.Header
+				if a.next {
+					link = nextLink
+				}
+				h.instance.answerHeaders(githubRunsRoute, link)
+				call := opts
+				if after != "" {
+					call = append(slices.Clone(opts), WithAfter(after))
+				}
+				page, err := h.client.ListRuns(t.Context(), githubTestRef(), call...)
+				if i < len(c.pages)-1 {
+					if err != nil || page.Next == "" {
+						t.Fatalf("ListRuns(page %d) = Next %q, %v, want a continuation", i+1, page.Next, err)
+					}
+					after = page.Next
+					continue
+				}
+				var fe *Error
+				if !githubAsError(err, &fe) || fe.Code != c.code || fe.Kind != KindUpstream || page.Items != nil {
+					t.Errorf("ListRuns(page %d, %s) = %d run(s), %v, want code %q of kind %v", i+1, name, len(page.Items), err, c.code, KindUpstream)
+				}
 			}
 		})
 	}
@@ -992,6 +1028,34 @@ func (in *githubInstance) query(route, key string) string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return in.queries[route].Get(key)
+}
+
+// A total_count below zero is no count: the run list refuses it on the paths
+// without a since bound too.
+func TestARunPageStatingATotalBelowZeroIsRefused(t *testing.T) {
+	for name, opts := range map[string][]ListOption{
+		"unbounded":      {WithPageBound(30)},
+		"three_statuses": {WithPageBound(30), WithRunState(RunQueued)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(30, -1)})
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), opts...)
+			if fe := asError(t, err); fe.Code != CodeValidation || fe.Kind != KindUpstream || page.Items != nil {
+				t.Errorf("ListRuns(%s) stating total_count -1 = (%d rows, %v), want %s of kind %v and no page", name, len(page.Items), err, CodeValidation, KindUpstream)
+			}
+		})
+	}
+}
+
+// A run state GitHub spells several ways walks each status and counts the runs each
+// total states past what it served, so totals at the largest count mark the page at
+// that count rather than wrapping past it.
+func TestAStagedRunListCountsHugeStatedTotalsAtTheLargestCount(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":` + strconv.Itoa(math.MaxInt) + `,"workflow_runs":[]}`})
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithRunState(RunQueued))
+	if err != nil || page.Partial == nil || page.Partial.Reason != PartialResultWindow || page.Partial.OmittedAtLeast != math.MaxInt {
+		t.Errorf("ListRuns(queued, each status stating %d runs) = Partial %+v, %v, want the result window omitting at least %d", math.MaxInt, page.Partial, err, math.MaxInt)
+	}
 }
 
 func TestARunPageWhoseLinkFieldIsUnreadIsRefused(t *testing.T) {

@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -236,7 +237,7 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 		if failed != nil {
 			return link.PageRows{}, failed
 		}
-		items, failed = c.listedRuns(ctx, op, resp, runs.WorkflowRuns, home, &set)
+		items, failed = c.listedRuns(ctx, op, resp, &runs, home, &set)
 		var window *int
 		if set.RunStateSet {
 			window = &runs.TotalCount
@@ -268,33 +269,36 @@ func (c *githubClient) runsHome(ctx context.Context, op string, repo RepoRef, re
 	return repo, nil
 }
 
-// listedRuns is one page's runs in set's state, refusing a row with no id or
-// a negative number, and under a since bound one with no creation time;
-// rows created before the bound are dropped.
-func (c *githubClient) listedRuns(ctx context.Context, op string, resp *transport.Response, rows []githubwire.WorkflowRun, repo RepoRef, set *transport.ListSettings) ([]Run, error) {
-	out := make([]Run, 0, len(rows))
-	for i := range rows {
-		if refused := c.checkRun(ctx, op, resp, &rows[i], set); refused != nil {
-			return nil, refused
-		}
-		if run := c.normalizeRun(&rows[i], repo); runAnswers(set, &run) {
+// listedRuns is one page's runs in set's state, once [githubClient.checkRuns]
+// passes the page; rows created before the bound are dropped.
+func (c *githubClient) listedRuns(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, repo RepoRef, set *transport.ListSettings) ([]Run, error) {
+	if refused := c.checkRuns(ctx, op, resp, runs, set); refused != nil {
+		return nil, refused
+	}
+	out := make([]Run, 0, len(runs.WorkflowRuns))
+	for i := range runs.WorkflowRuns {
+		if run := c.normalizeRun(&runs.WorkflowRuns[i], repo); runAnswers(set, &run) {
 			out = append(out, run)
 		}
 	}
 	return out, nil
 }
 
-// checkRun refuses a run row this family will not answer.
-func (c *githubClient) checkRun(ctx context.Context, op string, resp *transport.Response, r *githubwire.WorkflowRun, set *transport.ListSettings) error {
+func (c *githubClient) checkRuns(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, set *transport.ListSettings) error {
 	ex := transport.REST(http.MethodGet)
-	switch {
-	case r.ID <= 0:
-		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a run with no id")
-	case r.RunNumber < 0:
-		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a negative run number")
-	case set.SinceSet && r.CreatedAt.IsZero():
-		return c.core.Fail(ctx, op, ex, resp, CodeRunUndated, codes.KindUpstream,
-			"the run list answered a run with no creation time, so it cannot be held to the since bound")
+	if runs.TotalCount < 0 {
+		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a total_count that is not a count")
+	}
+	for i := range runs.WorkflowRuns {
+		switch r := &runs.WorkflowRuns[i]; {
+		case r.ID <= 0:
+			return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a run with no id")
+		case r.RunNumber < 0:
+			return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a negative run number")
+		case set.SinceSet && r.CreatedAt.IsZero():
+			return c.core.Fail(ctx, op, ex, resp, CodeRunUndated, codes.KindUpstream,
+				"the run list answered a run with no creation time, so it cannot be held to the since bound")
+		}
 	}
 	return nil
 }
@@ -349,7 +353,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 		next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
 			home, err := c.runsHome(ctx, op, repo, resp, &u.moved)
 			if err == nil {
-				got, err = c.listedRuns(ctx, op, resp, runs.WorkflowRuns, home, &transport.ListSettings{SinceSet: u.set.SinceSet, Since: u.set.Since})
+				got, err = c.listedRuns(ctx, op, resp, &runs, home, &transport.ListSettings{SinceSet: u.set.SinceSet, Since: u.set.Since})
 			}
 			return link.PageRows{Answered: len(runs.WorkflowRuns)}, err
 		})
@@ -367,7 +371,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 			u.held = partial
 		}
 		if next == "" {
-			u.omitted += max(runs.TotalCount-read, 0)
+			u.omitted += min(max(runs.TotalCount-read, 0), math.MaxInt-u.omitted)
 			return nil
 		}
 		sub.After = transport.Cursor(next)
@@ -431,9 +435,8 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.to != nil {
 		home = moved.to.Ref
 	}
-	kept, err := c.sinceRows(ctx, op, resp, runs.WorkflowRuns, set)
-	if err != nil {
-		return Page[Run]{}, err
+	if refused := c.sinceAnswer(ctx, op, resp, &runs, &walk, set); refused != nil {
+		return Page[Run]{}, refused
 	}
 	n := min(set.PageBound, githubRestPerPageMax)
 	served := (walk.window-1)*n + len(runs.WorkflowRuns)
@@ -441,7 +444,7 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	answer, next, short := walk.step(kept, served, runs.TotalCount, linked != nil, n)
+	answer, next, short := walk.step(runs.WorkflowRuns, served, runs.TotalCount, linked != nil, n)
 	if short {
 		return Page[Run]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the run list stated more runs than it served where no second holds more than its result window, so the rest cannot be reached")
@@ -471,31 +474,31 @@ func (c *githubClient) sinceEnd(page *Page[Run], walk, next *githubSinceWalk, an
 	}
 }
 
-// sinceRows is one page's rows created at or after set's bound, refusing a
-// page that breaks the listing's paging, which the walk's split budget counts
-// on: more runs than the page size it was asked at, or one run twice. It also
-// refuses a row [githubClient.checkRun] refuses.
-func (c *githubClient) sinceRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.WorkflowRun, set *transport.ListSettings) ([]githubwire.WorkflowRun, error) {
-	if size := min(set.PageBound, githubRestPerPageMax); len(rows) > size {
-		return nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the run list served "+strconv.Itoa(len(rows))+" runs on a page of at most "+strconv.Itoa(size))
+// sinceAnswer refuses, beside what [githubClient.checkRuns] refuses, a page
+// breaking a fact the walk mints its state from.
+func (c *githubClient) sinceAnswer(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, walk *githubSinceWalk, set *transport.ListSettings) error {
+	if refused := c.checkRuns(ctx, op, resp, runs, set); refused != nil {
+		return refused
 	}
-	kept := make([]githubwire.WorkflowRun, 0, len(rows))
+	mismatch := func(message string) error {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, message)
+	}
+	rows := runs.WorkflowRuns
+	if size := min(set.PageBound, githubRestPerPageMax); len(rows) > size {
+		return mismatch("the run list served " + strconv.Itoa(len(rows)) + " runs on a page of at most " + strconv.Itoa(size))
+	}
+	lo, hi := walk.span()
 	ids := make(map[int64]bool, len(rows))
 	for i := range rows {
 		if ids[rows[i].ID] {
-			return nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-				"the run list served one run twice on a page")
+			return mismatch("the run list served one run twice on a page")
 		}
 		ids[rows[i].ID] = true
-		if refused := c.checkRun(ctx, op, resp, &rows[i], set); refused != nil {
-			return nil, refused
-		}
-		if !rows[i].CreatedAt.Before(set.Since) {
-			kept = append(kept, rows[i])
+		if at := rows[i].CreatedAt.Unix(); at < lo || at > hi {
+			return mismatch("the run list served a run created outside the range the page asked for")
 		}
 	}
-	return kept, nil
+	return nil
 }
 
 func (c *githubClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error) {

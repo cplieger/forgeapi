@@ -237,7 +237,7 @@ func githubEncodeAfter(ctx context.Context, call transport.PageCall, answer *tra
 }
 
 // githubDecodeAfter recovers the upstream cursor from a continuation call minted, refusing
-// one this library did not mint and one another call minted.
+// one of another encoding and one another call minted.
 //
 // It also refuses the PAGE-NUMBERED form, which is a real case rather than a
 // defensive one: this family mints both encodings, so a caller holding one from a

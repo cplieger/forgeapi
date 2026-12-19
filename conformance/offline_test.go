@@ -300,7 +300,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 			s.preludeSent = rec.count() - sent
 		}
 		before, first = rec.count(), attempts.len()
-		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+		got, callErr = guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	}
 	spent := rec.count() - before
 	checkAttempts(t, e, ownAttempts(e.Product, attempts.since(first)))
@@ -579,7 +579,7 @@ func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Clie
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) })
+	got, err := guard(func() (any, error) { return pre.call(t.Context(), client, s) })
 	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
@@ -995,7 +995,7 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Setup: %s client: %v", p, err)
 				}
-				answer, err := guard(func() (any, error) { return op.invoke(t.Context(), client, canonicalSubject(p)) })
+				answer, err := guard(func() (any, error) { return op.call(t.Context(), client, canonicalSubject(p)) })
 				if err != nil {
 					t.Fatalf("%s on %s = error %v, want the repository record's affordances", op.method, p, err)
 				}

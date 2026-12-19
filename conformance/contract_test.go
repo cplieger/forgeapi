@@ -66,9 +66,13 @@ type operation struct {
 	// rowArms are row fields the recorded fixture was trimmed of, asserted by a
 	// dedicated test over the fixture's own row carrying the key the product's
 	// published shape names.
-	rowArms  []string
-	method   string
-	prelude  string
+	rowArms []string
+	method  string
+	prelude string
+	// ref is the ref the case names offline, where it is not the canonical
+	// commit's id: a branch that commit carries, which the case resolves to
+	// the id. Live, every case names the live ref.
+	ref      string
 	mutation bool
 	// dotcom runs the case's GitHub cell on a github.com connection, its
 	// requests answered by the fixture server, for an operation only
@@ -81,6 +85,14 @@ type operation struct {
 	// the counted call, and skips the case where it holds none; the canonical
 	// subject names one offline.
 	resolve func(t *testing.T, c *forgeapi.Client, s *subject)
+}
+
+// call drives op on s, naming op's offline ref on the canonical subject.
+func (op *operation) call(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+	if op.ref != "" && !s.live {
+		s.ref = op.ref
+	}
+	return op.invoke(ctx, c, s)
 }
 
 // rerunScopeField is the table's field for the scope a re-run takes.

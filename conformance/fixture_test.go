@@ -189,6 +189,18 @@ func tableDocument(e *spec.Entry) (string, bool) {
 	return "", false
 }
 
+// A table row's {ref} is the ref its case names: the branch for a tree read, the
+// canonical commit's id for every other case, never both.
+func TestARoutesRefIsTheOneItsCaseNames(t *testing.T) {
+	for method, ref := range map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA} {
+		e := spec.Entry{Method: method, Product: spec.Gitea}
+		got, want := resolvePlaceholders("/repos/{owner}/{repo}/commits/{ref}", &e), "/repos/"+owner+"/"+repository+"/commits/"+ref
+		if got != want {
+			t.Errorf("resolvePlaceholders(%s) = %q, want %q", method, got, want)
+		}
+	}
+}
+
 // tablePaths is every request path one table row names, with the row's own
 // placeholders resolved onto the canonical subject. A row that names a document
 // rather than a route yields nothing, and so does a row that names no route at all.
@@ -208,13 +220,13 @@ func tablePaths(e *spec.Entry) []string {
 }
 
 // resolvePlaceholders rewrites the table's own path placeholders onto the canonical
-// subject, so a table row and a fixture route can be compared as strings: the ref
-// is the one e's case reads. The run id becomes the any-segment wildcard, because
-// nothing this library publishes pins which run a re-run addresses.
+// subject, so a table row and a fixture route can be compared as strings: {ref} is
+// the ref e's case names ([operation.call]). The run id becomes the any-segment
+// wildcard, because nothing this library publishes pins which run a re-run addresses.
 func resolvePlaceholders(path string, e *spec.Entry) string {
 	id, ref := selector, headSHA
-	if slices.Contains(treeReads, e.Method) {
-		ref = targetBranch
+	if op, ok := operationFor(e.Method); ok && op.ref != "" {
+		ref = op.ref
 	}
 	if e.Product == spec.GitLab {
 		id = strings.ReplaceAll(selector, "/", "%2F")

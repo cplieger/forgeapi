@@ -382,8 +382,8 @@ type githubRestWalk struct {
 }
 
 // githubRestWalkAt reads where a REST list call stands from its continuation, the empty one
-// being the first page, refusing one this library did not mint and one another call
-// minted rather than resuming from garbage or at a row of another walk.
+// being the first page, refusing one of another encoding and one another call minted
+// rather than resuming from garbage or at a row of another walk.
 func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error) {
 	if c == "" {
 		return githubRestWalk{call: call, page: 1}, nil

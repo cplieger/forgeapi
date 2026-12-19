@@ -271,7 +271,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
-		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+		got, callErr = guard(func() (any, error) { return op.call(t.Context(), client, s) })
 		spent = int(wire.n.Load() - before)
 		if callErr == nil && live.made != nil {
 			live.made(t, sandbox, s, got)
@@ -457,7 +457,7 @@ func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, *s) })
+	got, err := guard(func() (any, error) { return pre.call(t.Context(), client, *s) })
 	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v%s", e.Method, e.Product, method, err, deferral(err, client))
 	}

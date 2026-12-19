@@ -23,17 +23,15 @@ const (
 	dirTreeSHA    = "65829399355e5929e44741d637d52c614ac21bc3"
 )
 
-// treeReads are the cases that read at the subject's treeRef.
-var treeReads = []string{"Client.ReadFile", "Client.ListDir"}
-
 var repoReadOperations = []operation{
 	{
 		method:  "Client.ReadFile",
 		zero:    forgeapi.File{},
 		names:   2,
 		resolve: resolvePaths,
+		ref:     targetBranch,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReadFile(ctx, s.repo, forgeapi.TreePath{Ref: s.treeRef, Path: s.file})
+			return c.ReadFile(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.file})
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.File)
@@ -51,8 +49,9 @@ var repoReadOperations = []operation{
 		zero:    forgeapi.Page[forgeapi.DirEntry]{},
 		names:   1,
 		resolve: resolvePaths,
+		ref:     targetBranch,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ListDir(ctx, s.repo, forgeapi.TreePath{Ref: s.treeRef, Path: s.dir})
+			return c.ListDir(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.dir})
 		},
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.DirEntry]).Items) },
 		expect: func(_ spec.Product, got any) []check {
@@ -124,12 +123,9 @@ func TestListDirOfTheEmptyPathListsTheRoot(t *testing.T) {
 			if len(sent) == 0 {
 				t.Fatalf("ListDir(%s, the root) on %s sent nothing, want the root listing", targetBranch, p)
 			}
-			wantSize := "100"
-			if p == spec.GitHub {
-				wantSize = ""
-			}
-			if last := sent[len(sent)-1]; last.query.Get("per_page") != wantSize {
-				t.Errorf("ListDir(%s, the root) on %s listed it with %s?%s, want per_page %q", targetBranch, p, last, last.query.Encode(), wantSize)
+			last := sent[len(sent)-1]
+			if size, sized := last.query.Get("per_page"), last.query.Has("per_page"); p == spec.GitHub && sized || p != spec.GitHub && size != "100" {
+				t.Errorf("ListDir(%s, the root) on %s listed it with %s?%s, want per_page=100, or none on GitHub", targetBranch, p, last, last.query.Encode())
 			}
 		})
 	}

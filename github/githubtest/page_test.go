@@ -75,27 +75,37 @@ func TestADependabotListPagesByItsAfterCursor(t *testing.T) {
 }
 
 // Every alert list answers newest created first, each list's default sort and
-// direction, whether a fixture states the time as a time.Time or as its text.
-// Alert 1 is the newer and is added last, so neither the numbers' order nor the
-// order added is the answer's.
+// direction, whether a fixture states the time as a time.Time or as its text. The
+// newer is alert 1 added last in two cases and alert 2 added first in the others, so
+// no order of the numbers and no order of adding answers every case.
 func TestEveryAlertListAnswersNewestCreatedFirst(t *testing.T) {
 	newer, older := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	for name, times := range map[string]struct{ newer, older any }{
-		"the_newer_a_time":   {newer, older.Format(time.RFC3339)},
-		"the_newer_its_text": {newer.Format(time.RFC3339), older},
+	type alert struct {
+		created any
+		number  int
+	}
+	for name, c := range map[string]struct {
+		added [2]alert
+		want  [2]int
+	}{
+		"alert_1_newer_added_last_as_a_time":  {[2]alert{{older.Format(time.RFC3339), 2}, {newer, 1}}, [2]int{1, 2}},
+		"alert_1_newer_added_last_as_text":    {[2]alert{{older, 2}, {newer.Format(time.RFC3339), 1}}, [2]int{1, 2}},
+		"alert_2_newer_added_first_as_a_time": {[2]alert{{newer, 2}, {older.Format(time.RFC3339), 1}}, [2]int{2, 1}},
+		"alert_2_newer_added_first_as_text":   {[2]alert{{newer.Format(time.RFC3339), 2}, {older, 1}}, [2]int{2, 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, class := range []githubtest.AlertClass{githubtest.AlertCode, githubtest.AlertDependabot, githubtest.AlertSecret} {
 				t.Run(string(class), func(t *testing.T) {
 					f := seeded(t, forgeapi.ProductGitHubCom)
-					f.Security.Add("example/example", class, map[string]any{"number": 2, "state": "open", "created_at": times.older})
-					f.Security.Add("example/example", class, map[string]any{"number": 1, "state": "open", "created_at": times.newer})
+					for _, a := range c.added {
+						f.Security.Add("example/example", class, map[string]any{"number": a.number, "state": "open", "created_at": a.created})
+					}
 					status, _, body := fetchAs(t, f.APIURL()+"/repos/example/example/"+string(class)+"/alerts")
 					var alerts []struct {
 						Number int `json:"number"`
 					}
-					if err := json.Unmarshal(body, &alerts); status != http.StatusOK || err != nil || len(alerts) != 2 || alerts[0].Number != 1 || alerts[1].Number != 2 {
-						t.Errorf("GET the %s alerts = %d %s, want alert 1, created last, then alert 2", class, status, body)
+					if err := json.Unmarshal(body, &alerts); status != http.StatusOK || err != nil || len(alerts) != 2 || [2]int{alerts[0].Number, alerts[1].Number} != c.want {
+						t.Errorf("GET the %s alerts = %d %s, want alerts %v, newest created first", class, status, body, c.want)
 					}
 				})
 			}

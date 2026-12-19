@@ -1,10 +1,14 @@
 package forgeapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -34,11 +38,12 @@ const (
 )
 
 // gitlabReply is one answer of a target harness: its status (200 where
-// zero), its Link header, the redirect it answers and its body.
+// zero), its Link and other headers, the redirect it answers and its body.
 type gitlabReply struct {
-	status         int
+	header         http.Header
 	link, location string
 	body           string
+	status         int
 }
 
 func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...Option) *gitlabHarness {
@@ -61,6 +66,7 @@ func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...O
 		case reply.link != "":
 			w.Header().Set("Link", reply.link)
 		}
+		maps.Copy(w.Header(), reply.header)
 		if reply.status != 0 {
 			w.WriteHeader(reply.status)
 		}
@@ -593,13 +599,37 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 	}
 }
 
+// The refusal is the listing's answer refused: it carries that answer's status and
+// budget figures, and the failure is logged as every failure is.
 func TestGitLabListDirRefusesATokenNoContinuationCanCarry(t *testing.T) {
 	replies := gitlabFiles()
-	replies[glDocs] = gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 3100) + `>; rel="next"`, body: replies[glDocs].body}
-	h := gitlabTargetHarness(t, replies)
+	replies[glDocs] = gitlabReply{
+		link:   `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 3100) + `>; rel="next"`,
+		header: http.Header{"Ratelimit-Name": {"throttle_authenticated_api"}, "Ratelimit-Remaining": {"1234"}, "Ratelimit-Reset": {"1790000000"}},
+		body:   replies[glDocs].body,
+	}
+	var logged bytes.Buffer
+	h := gitlabTargetHarness(t, replies, WithLogger(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs"})
-	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || fe.Status != http.StatusOK || page.Items != nil {
+	fe := asError(t, err)
+	if fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || fe.Status != http.StatusOK || page.Items != nil {
 		t.Errorf("listDir with a 3,100-byte next page token = (%+v, %v), want %s on the listing's answer, status 200, and no entries", page, err, CodeAnswerMismatch)
+	}
+	if fe.Remaining != 1234 || fe.Pool != "throttle_authenticated_api" || !fe.Reset.Equal(time.Unix(1790000000, 0)) {
+		t.Errorf("listDir's refusal = remaining %d pool %q reset %v, want the listing's own figures", fe.Remaining, fe.Pool, fe.Reset)
+	}
+	var warned []map[string]any
+	for line := range bytes.Lines(logged.Bytes()) {
+		var record map[string]any
+		if err := json.Unmarshal(line, &record); err != nil {
+			t.Fatalf("Setup: decoding a logged line %q: %v", line, err)
+		}
+		if record["level"] == "WARN" && record["op"] == "ListDir" {
+			warned = append(warned, record)
+		}
+	}
+	if len(warned) != 1 || warned[0]["code"] != CodeAnswerMismatch || warned[0]["status"] != float64(http.StatusOK) || fe.DiagID == "" || warned[0]["diag_id"] != fe.DiagID {
+		t.Errorf("the logged WARN lines for ListDir = %v, want one, %s at status 200 with the error's diag_id %q", warned, CodeAnswerMismatch, fe.DiagID)
 	}
 }
 

@@ -55,13 +55,13 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 	if prelude := op.prelude; prelude != "" {
 		runPrelude(t, e, prelude, client, s)
 	}
-	first, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+	first, err := guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	if err != nil {
 		t.Fatalf("the first read = %v, want nil", err)
 	}
 	rec.reset()
 	before, freeBefore := rec.count(), notModified.Load()
-	second, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+	second, err := guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	if err != nil {
 		t.Fatalf("the revalidated read = %v, want nil", err)
 	}

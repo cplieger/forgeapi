@@ -53,10 +53,8 @@ type githubSinceWalk struct {
 }
 
 // githubSinceWalkAt reads where a run walk stands from its continuation, the empty one being
-// the first page of the open range. It refuses, before any request, a continuation of
-// another encoding or call, one longer than any the walk mints, and one whose numbers
-// break a relation every continuation the walk mints keeps between them, the split
-// budget of each continuation the walk goes on to among them.
+// the first page of the open range, refusing before any request a position no walk under
+// set's bound reaches.
 func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (githubSinceWalk, error) {
 	since := set.Since.Unix()
 	if set.After == "" {
@@ -198,16 +196,26 @@ func (w *githubSinceWalk) held(perPage int) bool {
 	return len(last.mint()) <= githubSinceSplitBytes
 }
 
+// span is the created range, in whole seconds, the page w stands at asks for, its
+// upper end math.MaxInt64 on the open range.
+func (w *githubSinceWalk) span() (lo, hi int64) {
+	switch w.kind {
+	case githubBoundRange:
+		return w.since, w.upper
+	case githubSecondRange:
+		return w.seen, w.seen
+	}
+	return w.since, math.MaxInt64
+}
+
 // query is the request for the page w stands at. created takes the search syntax
 // at whole seconds, ">=" for the open range and an inclusive range after it:
 // https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates
 func (w *githubSinceWalk) query(set *transport.ListSettings) url.Values {
-	created := ">=" + set.Since.Format("2006-01-02T15:04:05") + "+00:00"
-	switch w.kind {
-	case githubBoundRange:
-		created = githubStampOf(w.since) + ".." + githubStampOf(w.upper)
-	case githubSecondRange:
-		created = githubStampOf(w.seen) + ".." + githubStampOf(w.seen)
+	lo, hi := w.span()
+	created := ">=" + time.Unix(lo, 0).UTC().Format("2006-01-02T15:04:05") + "+00:00"
+	if w.kind != githubOpenRange {
+		created = githubStampOf(lo) + ".." + githubStampOf(hi)
 	}
 	return url.Values{
 		githubKeyPage:    {strconv.Itoa(w.window)},
