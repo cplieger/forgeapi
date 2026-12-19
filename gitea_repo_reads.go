@@ -12,10 +12,9 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaTreePrefix opens a ListDir continuation: the listed tree's id, the
-// page it resumes at, the page bound and page size its walk was sent at, and the
-// entry count the walk's first page stated, which every later page must
-// state again. The ref and path the call asked for ride the call's digest.
+// giteaTreePrefix opens a ListDir continuation, whose position records the
+// entry count the walk's first page stated: every later page must state it
+// again.
 const giteaTreePrefix = "t"
 
 // The query keys the tree and raw routes take where the family's lists
@@ -132,8 +131,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	}
 	page := Page[DirEntry]{Items: listed.entries, Total: new(listed.total)}
 	if listed.more {
-		page.Next = Cursor(pages.MintPosition(giteaTreePrefix, pos.tree,
-			strconv.Itoa(pos.page+1), strconv.Itoa(set.PageBound), strconv.Itoa(size), strconv.Itoa(listed.total)))
+		page.Next = Cursor(pages.MintPinned(giteaTreePrefix, pos.tree, pos.page+1, size, listed.total))
 	}
 	page.Partial = c.pagePartial(len(page.Items), page.Next, pos.page)
 	return page, nil
@@ -154,31 +152,21 @@ func (c *giteaClient) dirPageSize(ctx context.Context, op string, bound int, at 
 }
 
 type giteaTreeWalk struct {
-	tree                     string
-	page, size, total, bound int
+	tree              string
+	page, size, total int
 }
 
 func giteaTreeAt(call transport.PageCall, c Cursor, bound int) (giteaTreeWalk, error) {
 	if c == "" {
 		return giteaTreeWalk{}, nil
 	}
-	position, err := call.ResumePosition(transport.Cursor(c), giteaTreePrefix, 5)
+	tree, n, err := call.ResumePinned(transport.Cursor(c), giteaTreePrefix, 3)
 	if err != nil {
 		return giteaTreeWalk{}, err
 	}
-	numbers := make([]int, 4)
-	for i, field := range position[1:] {
-		if numbers[i], err = strconv.Atoi(field); err != nil {
-			return giteaTreeWalk{}, transport.Local(CodeCursorInvalid, "continuation is not in this list's encoding")
-		}
-	}
-	at := giteaTreeWalk{tree: position[0], page: numbers[0], bound: numbers[1], size: numbers[2], total: numbers[3]}
-	if !fullCommitID(at.tree) || at.size < 1 || at.size > at.bound || at.total < 1 || at.page < 2 || at.page > (at.total-1)/at.size+1 {
+	at := giteaTreeWalk{tree: tree, page: n[0], size: n[1], total: n[2]}
+	if !fullCommitID(at.tree) || at.size < 1 || at.size > bound || at.total < 1 || at.page < 2 || at.page > (at.total-1)/at.size+1 {
 		return giteaTreeWalk{}, transport.Local(CodeCursorInvalid, "continuation's tree id, page, size and count name no page of a tree walk")
-	}
-	if at.bound != bound {
-		return giteaTreeWalk{}, giteaErrorf(CodeCursorInvalid,
-			"continuation records a page bound of %d, and a page number counts pages of one size, so it resumes at that bound alone; a walk at another bound starts again from the first page", at.bound)
 	}
 	return at, nil
 }

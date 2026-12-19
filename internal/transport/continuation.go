@@ -23,9 +23,10 @@ const pageSeparator = "."
 // the connection's length.
 const callDigestBytes = 12
 
-// PageCall is one list call as its continuations name it, a fixed-length digest of
-// what [Conn.PageCall] folds, and the page bound. It also holds the connection and
-// the operation, on which [PageCall.MintUpstream] makes its refusal.
+// PageCall is one list call held for its continuations: the digest of what
+// [Conn.PageCall] folds, the call's page bound, which only the page-numbered
+// encodings record, and the connection and operation [PageCall.MintUpstream]
+// refuses on.
 type PageCall struct {
 	conn   *Conn
 	op     string
@@ -33,13 +34,13 @@ type PageCall struct {
 	bound  int
 }
 
-// PageCall names the call one list operation is making on this connection. op is the
-// operation as its client method spells it; repo is the repository the call addresses,
-// the zero reference on a list no repository addresses; set's owner scope, visibility
-// and filters fold beside them; at is what else the call names, in order, such as a
-// repository read's ref and path, each byte for byte. The repository and an owner fold
-// as the derived repository identifier folds them, and the API base folds as
-// [connectionOf] states, so two spellings of one call name one call.
+// PageCall names the call one list operation is making on this connection. op is
+// the operation as its client method spells it; repo is the derived identifier the
+// caller encoded for the repository the call addresses, the zero reference's on a
+// list no repository addresses; set's owner scope, visibility and filters fold
+// beside them; at is what else the call names, in order, such as a repository
+// read's ref and path, each byte for byte. An owner folds as repo's encoding folds
+// it, and the API base as [connectionOf] states, so two spellings name one call.
 func (c *Conn) PageCall(op, repo string, set *ListSettings, at ...string) PageCall {
 	p := newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
 	p.conn, p.op = c, op
@@ -141,10 +142,9 @@ func (p PageCall) MintWide(prefix string, position ...int64) Cursor {
 	return Cursor(c)
 }
 
-// Resume reads the count numbers of a continuation's position under prefix. It
-// refuses, with [codes.CursorInvalid], another encoding, another call's
-// continuation, and one recording another page bound, whose message names that
-// bound, since it alone resumes the walk. Each number's range is the family's to check.
+// Resume reads the count numbers of a continuation's position under prefix,
+// refusing what [BoundRefused] and [PageCall.ResumePosition] refuse; each
+// number's range is the family's to check.
 func (p PageCall) Resume(c Cursor, prefix string, count int) ([]int, error) {
 	fields, err := p.positionFields(c, prefix, count)
 	if err != nil {
@@ -179,6 +179,27 @@ func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error
 	return position, nil
 }
 
+// MintPinned is [PageCall.Mint] inside the snapshot pin names, such as a pinned
+// commit or tree id, which carries no separator: prefix and pin, then Mint's fields.
+func (p PageCall) MintPinned(prefix, pin string, position ...int) Cursor {
+	return p.Mint(prefix+pin+pageSeparator, position...)
+}
+
+// ResumePinned reads the pin and the count numbers [PageCall.MintPinned] minted
+// under prefix, refused as [PageCall.Resume] refuses; the pin's form and each
+// number's range are the family's to check.
+func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin string, position []int, err error) {
+	rest, ok := strings.CutPrefix(string(c), prefix)
+	pin, rest, cut := strings.Cut(rest, pageSeparator)
+	if !ok || !cut || pin == "" {
+		return "", nil, Local(codes.CursorInvalid, "continuation is not in this list's encoding")
+	}
+	if position, err = p.Resume(Cursor(rest), "", count); err != nil {
+		return "", nil, err
+	}
+	return pin, position, nil
+}
+
 // positionFields is the count position fields of a page-numbered continuation this
 // call minted under prefix, once its page bound is the call's own.
 func (p PageCall) positionFields(c Cursor, prefix string, count int) ([]string, error) {
@@ -191,11 +212,17 @@ func (p PageCall) positionFields(c Cursor, prefix string, count int) ([]string, 
 		return nil, Local(codes.CursorInvalid, "continuation names no page bound")
 	}
 	if bound != p.bound {
-		return nil, Local(codes.CursorInvalid,
-			"continuation records a page bound of "+strconv.Itoa(bound)+
-				", and a page number counts pages of one size, so it resumes at that bound alone; a walk at another bound starts again from the first page")
+		return nil, BoundRefused(bound, p.bound)
 	}
 	return fields[:count], nil
+}
+
+// BoundRefused is the [codes.CursorInvalid] refusal of a continuation recording
+// page bound recorded where the call's is bound: a walk that records its bound
+// resumes at it alone.
+func BoundRefused(recorded, bound int) *Failure {
+	return Local(codes.CursorInvalid, "continuation records a page bound of "+strconv.Itoa(recorded)+
+		" and this call's is "+strconv.Itoa(bound)+"; the walk resumes at its recorded bound alone, so a walk at another bound starts again from the first page")
 }
 
 // MintPosition is the continuation resuming this call at an upstream connection's own
@@ -228,8 +255,9 @@ func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Respons
 }
 
 // ResumePosition reads the count fields of a [PageCall.MintPosition] continuation's
-// position under prefix, refusing another encoding and another call's continuation
-// with [codes.CursorInvalid]. Each field's form is the family's to check.
+// position under prefix, refusing another encoding and another call's digest with
+// [codes.CursorInvalid]; each field's form, and any bound a field records, is the
+// family's to check.
 func (p PageCall) ResumePosition(c Cursor, prefix string, count int) ([]string, error) {
 	return p.fields(c, prefix, count)
 }

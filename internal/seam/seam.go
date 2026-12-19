@@ -469,7 +469,8 @@ type Rows[T any] struct {
 // [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
 // [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
 // [forgeapi.CodeListSinceInvalid]; a page stating a count below zero is refused
-// [forgeapi.CodeValidation]. The row's query declares page and per_page.
+// [forgeapi.CodeValidation]. The row's query declares per_page, and page or
+// after as the list pages by number or by the forge's cursor.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
 	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)

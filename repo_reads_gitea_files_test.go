@@ -315,6 +315,9 @@ func TestGiteaReadFileRefusesATreePageStatingACountBelowZero(t *testing.T) {
 	if fe := asError(t, err); fe.Code != CodeValidation || fe.Kind != KindUpstream {
 		t.Errorf("readFile on a tree page stating -1 entries = %v, want %s, %v", err, CodeValidation, KindUpstream)
 	}
+	if sent, want := h.instance.arrived(), []string{gtResolve, gtRoot, gtDocs}; !slices.Equal(sent, want) {
+		t.Errorf("readFile sent %v, want %v, ending at the altered answer", sent, want)
+	}
 }
 
 func TestGiteaReadFileHoldsTheBlobToItsIdAndCap(t *testing.T) {
@@ -537,10 +540,10 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		return Cursor(call.MintPosition("t", append([]string{tree}, fields...)...))
 	}
 	minted := func(tree string, page, size, total int) Cursor {
-		return mintedAt(tree, strconv.Itoa(page), "3", strconv.Itoa(size), strconv.Itoa(total))
+		return mintedAt(tree, strconv.Itoa(page), strconv.Itoa(size), strconv.Itoa(total), "3")
 	}
 	if third.Next != minted(filesDocs, 4, 2, 7) {
-		t.Errorf("listDir page 3 continuation = %q, want the tree, page 4, bound 3, size 2 and total 7", third.Next)
+		t.Errorf("listDir page 3 continuation = %q, want the tree, page 4, size 2, total 7 and bound 3", third.Next)
 	}
 	// Cold, so a row the continuation's own checks let through sends the settings read.
 	h.driver.treesPerPage = 0
@@ -552,11 +555,11 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		{"another_page_bound", "main", "docs", []ListOption{WithPageBound(1), WithAfter(page.Next)}, CodeCursorInvalid},
 		{"another_path", "main", "docs/img", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
 		{"another_ref", "dev", "docs", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
-		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesDocs + ".2.3.2.7.x")}, CodeCursorInvalid},
+		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesDocs + ".2.2.7.3.x")}, CodeCursorInvalid},
 		{"no_tree_id", "main", "docs", []ListOption{bound, WithAfter(minted("docs", 2, 2, 7))}, CodeCursorInvalid},
 		{"first_page", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 1, 2, 7))}, CodeCursorInvalid},
 		{"past_the_tree", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 5, 2, 7))}, CodeCursorInvalid},
-		{"a_total_no_int_holds", "main", "docs", []ListOption{bound, WithAfter(mintedAt(filesDocs, "2", "3", "2", "9223372036854775808"))}, CodeCursorInvalid},
+		{"a_total_no_int_holds", "main", "docs", []ListOption{bound, WithAfter(mintedAt(filesDocs, "2", "2", "9223372036854775808", "3"))}, CodeCursorInvalid},
 		{"no_total", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 2, 2, 0))}, CodeCursorInvalid},
 		{"a_size_over_its_bound", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 2, 4, 7))}, CodeCursorInvalid},
 		{"since", "main", "docs", []ListOption{WithSince(time.Unix(1, 0))}, CodeListSinceInvalid},

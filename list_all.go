@@ -12,9 +12,9 @@ import (
 // or no rows and an error, for a caller that applies a list whole or not at
 // all. key is the row's own identity, such as a repository's forge id; list is
 // a list method value or a closure over one, handed opts on every page with
-// the walk's own [WithAfter] last. A nonempty [WithAfter] in opts that
-// [ValidateCursor] passes is refused [CodeRequestInvalid] before any request;
-// docs/pagination.md lists every way the walk ends short of the whole list.
+// the walk's own [WithAfter] last. opts resolving to a nonempty [WithAfter]
+// that [ValidateCursor] passes are refused [CodeRequestInvalid] before any
+// request; docs/pagination.md lists every way the walk ends short of the whole list.
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
 	set, err := resolveList(opts...)
 	if err != nil {
@@ -96,7 +96,7 @@ func (w *walk[T, K]) take(page *Page[T]) (Cursor, error) {
 // page the walk reads on from.
 func pageVerdict[T any](page *Page[T]) error {
 	if page.Moved != nil {
-		fe := transport.Local(CodeRepoRefStale, "the listed repository moved, so the walk read part of it at each address; re-address the list and walk it again")
+		fe := transport.Local(CodeRepoRefStale, "the listed repository moved during the walk; re-address the list and walk it again")
 		fe.Kind = codes.KindMoved
 		var to *Repository
 		if page.Moved.To != nil {

@@ -317,7 +317,7 @@ func (c *githubClient) stagedRuns(ctx context.Context, op string, repo RepoRef, 
 	}
 	u := githubRunUnion{set: set}
 	if set.SinceSet {
-		u.span = &githubSpan{set.Since.Unix(), math.MaxInt64}
+		u.span = &githubSpan{lo: set.Since.Unix(), open: true}
 	}
 	for _, status := range statuses {
 		if err := u.walk(ctx, c, op, repo, status); err != nil {

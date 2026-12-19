@@ -662,7 +662,11 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			if !slices.Equal(got, want) {
 				t.Errorf("ListRuns(page 9, then %d runs of one second) answered runs %v, want %v", len(ids), got, want)
 			}
-			h.instance.serve(githubRunsRoute, `{"total_count":0,"workflow_runs":[]}`)
+			empty := `{"total_count":0,"workflow_runs":[]}`
+			h.instance.serve(githubRunsRoute, empty)
+			if c.heldBack {
+				h.instance.serve(githubRunsRoute, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":%d,"created_at":%q}]}`, ids[0], second.Format(time.RFC3339)))
+			}
 			h.instance.answerHeaders(githubRunsRoute, nil)
 			last, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...)
 			if err != nil || (last.Next != "") != c.heldBack {
@@ -674,6 +678,10 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			if !c.heldBack {
 				return
 			}
+			if at := h.instance.query(githubRunsRoute, githubKeyPage); at != "1" || len(last.Items) != 1 || last.Items[0].Ref.ID != ids[0] {
+				t.Errorf("ListRuns(WithAfter(Next)) at page %q answered %+v, want the held second's run %d from page 1", at, last.Items, ids[0])
+			}
+			h.instance.serve(githubRunsRoute, empty)
 			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(last.Next))...); err != nil {
 				t.Fatalf("ListRuns(WithAfter(the held second's Next)) = %v, want the page", err)
 			}
@@ -875,6 +883,21 @@ func TestTheListPageCapCountsABoundedRunWalkAcrossItsRanges(t *testing.T) {
 	first, err := unpaged.client.ListRuns(t.Context(), githubTestRef(), opts...)
 	if want := runCursor(t, unpaged.client, githubSinceWalk{page: 1, window: 1}, opts...); err != nil || first.Next != want || unpaged.instance.count() != 0 {
 		t.Errorf("ListRuns(cap 0 under a bound) = Next %q, error %v after %d request(s), want %q and none", first.Next, err, unpaged.instance.count(), want)
+	}
+}
+
+// A bound range's filter comes from the walk's kind, never from its upper second's
+// value, so the largest upper an int64 holds still sends a closed range.
+func TestABoundRangeSendsItsClosedRangeWhateverItsUpper(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":0,"workflow_runs":[]}`})
+	opts := []ListOption{WithPageBound(100), WithSince(bound)}
+	after := runCursor(t, h.client, githubSinceWalk{page: 4, window: 1, kind: githubBoundRange, upper: math.MaxInt64, fetched: 300}, opts...)
+	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...); err != nil {
+		t.Fatalf("ListRuns(a bound range up to math.MaxInt64) = %v, want the page", err)
+	}
+	if got := h.instance.query(githubRunsRoute, "created"); !strings.HasPrefix(got, "2026-01-01T00:00:00Z..") {
+		t.Errorf("ListRuns(a bound range up to math.MaxInt64) sent created %q, want a closed range from 2026-01-01T00:00:00Z", got)
 	}
 }
 
