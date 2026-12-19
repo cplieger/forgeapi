@@ -29,8 +29,8 @@ const githubDigestWords = sha256.Size / 4
 // listOwners reads by the token's kind, which the token's prefix names
 // ([githubTokenKind]): GET /user/orgs answers a fine-grained token an empty
 // list, and an App user token reaches the owners its App is installed on.
-// A continuation neither walk decodes is refused before any request, and one
-// the walk the token's kind selects does not decode once the pin is read.
+// A continuation is read by the walk its prefix names before any request,
+// and refused once the pin is read where the token's kind reads the other.
 func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	const op = "ListOwners"
 	ctx = call(ctx, c.core, op, op)
@@ -39,29 +39,31 @@ func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 		return Page[Owner]{}, err
 	}
 	call := c.core.PageCall(op, RepoRef{}.Encode(), &set)
-	member, memberErr := githubRestWalkAt(call, Cursor(set.After))
-	walk, walkErr := githubOwnerWalkAt(call, Cursor(set.After))
-	if memberErr != nil && walkErr != nil {
-		return Page[Owner]{}, memberErr
+	after := Cursor(set.After)
+	appWalk := strings.HasPrefix(string(after), githubOrgsCursorPrefix) || strings.HasPrefix(string(after), githubInstallsCursorPrefix)
+	member, walk := githubRestWalk{call: call, page: 1}, githubOwnerWalk{call: call, page: 1}
+	if appWalk {
+		walk, err = githubOwnerWalkAt(call, after)
+	} else {
+		member, err = githubRestWalkAt(call, after)
 	}
-	if bounded, ok := c.unpagedList[Owner](Cursor(set.After)); ok {
+	if err != nil {
+		return Page[Owner]{}, err
+	}
+	if bounded, ok := c.unpagedList[Owner](after); ok {
 		return bounded, nil
 	}
 	if err := c.ensurePin(ctx, op); err != nil {
 		return Page[Owner]{}, err
 	}
-	switch tokenKindOf(c.credential, githubTokenKind) {
-	case TokenFineGrained:
+	kind := tokenKindOf(c.credential, githubTokenKind)
+	switch {
+	case kind == TokenFineGrained:
 		return c.scopedOwners(ctx, op, &set)
-	case TokenAppUser:
-		if walkErr != nil {
-			return Page[Owner]{}, walkErr
-		}
+	case after != "" && appWalk != (kind == TokenAppUser):
+		return Page[Owner]{}, transport.Local(CodeCursorInvalid, "continuation records the owner walk of another kind of token than this connection's")
+	case kind == TokenAppUser:
 		return c.appUserOwners(ctx, op, &walk, &set)
-	case TokenUnknown, TokenClassic, TokenOAuth, TokenAppInstallation:
-	}
-	if memberErr != nil {
-		return Page[Owner]{}, memberErr
 	}
 	return c.memberOwners(ctx, op, member, &set)
 }

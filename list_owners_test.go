@@ -618,6 +618,26 @@ func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
 	}
 }
 
+// An App user token's walk records its page bound, so a resume at another bound
+// is refused naming both before any request, as every page-numbered list is.
+func TestAnAppUserOwnerWalkResumedAtAnotherBoundIsRefusedNamingBoth(t *testing.T) {
+	f := githubOwnerForge()
+	f.set(githubOrgsRoute, githubOrgs(7), githubOrgs(8))
+	srv := f.serve(t)
+	first, err := ownerClientOn(t, "github", srv, tokens("ghu_placeholder")).ListOwners(t.Context(), WithPageBound(2))
+	if err != nil || !strings.HasPrefix(string(first.Next), githubOrgsCursorPrefix) {
+		t.Fatalf("Setup: ListOwners = %+v, %v, want the App user walk's continuation", first, err)
+	}
+	before := len(f.arrived())
+	_, err = ownerClientOn(t, "github", srv, tokens("ghu_placeholder")).ListOwners(t.Context(), WithPageBound(3), WithAfter(first.Next))
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeCursorInvalid || !strings.Contains(err.Error(), "page bound of 2 and this call's is 3") {
+		t.Errorf("ListOwners at bound 3 from a bound 2 walk = %v, want %q naming both bounds", err, CodeCursorInvalid)
+	}
+	if sent := f.arrived()[before:]; len(sent) != 0 {
+		t.Errorf("the refused call sent %v, want nothing", sent)
+	}
+}
+
 func TestAGitHubOwnerWalkRefusesAnUnreadLinkField(t *testing.T) {
 	unread := http.Header{"Link": {`</next?page=2>; rel="next"; title="open`}}
 	refused := func(t *testing.T, err error) {

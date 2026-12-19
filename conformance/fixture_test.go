@@ -190,8 +190,8 @@ func tableDocument(e *spec.Entry) (string, bool) {
 	return "", false
 }
 
-// The positive paths are the fixtures', so the expected ref does not come from
-// the offline ref the verdict resolves.
+// The expected ref comes from the fixture, never from the offline ref the
+// verdict resolves.
 func TestARoutesRefIsTheOneItsCaseNames(t *testing.T) {
 	refs := map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA}
 	other := map[string]string{targetBranch: headSHA, headSHA: targetBranch}
@@ -244,9 +244,8 @@ func tablePaths(e *spec.Entry) []string {
 	return out
 }
 
-// resolvePlaceholders is path on the canonical subject. The run id is the
-// any-segment wildcard, because nothing this library publishes pins which run a
-// re-run addresses.
+// The run id is the any-segment wildcard, because nothing this library
+// publishes pins which run a re-run addresses.
 func resolvePlaceholders(path string, e *spec.Entry) string {
 	id, ref := selector, headSHA
 	if op, ok := operationFor(e.Method); ok {

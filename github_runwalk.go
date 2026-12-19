@@ -25,6 +25,10 @@ const githubSincePrefix = "w"
 
 const githubSinceFixed = 8
 
+// githubLastSecond is 9999-12-31T23:59:59Z, the last second a created filter's
+// four-digit year spells.
+const githubLastSecond int64 = 253402300799
+
 // The created filters a run walk pages through. Each value is written into a
 // continuation, so the order is part of its encoding.
 const (
@@ -77,14 +81,14 @@ func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (gi
 }
 
 func githubSinceWalkFrom(call transport.PageCall, p []int64, since int64) (githubSinceWalk, bool) {
-	page, window, fetched, omitted, n := p[0], p[1], p[4], p[6], p[7]
+	page, window, upper, fetched, seen, omitted, n := p[0], p[1], p[3], p[4], p[5], p[6], p[7]
 	ids, ok := githubIDsFrom(p[githubSinceFixed:])
-	if !ok || n != int64(len(ids)) || min(page, window, fetched, omitted) < 0 ||
+	if !ok || n != int64(len(ids)) || min(page, window, fetched, omitted) < 0 || max(upper, seen) > githubLastSecond ||
 		page > math.MaxInt || window > math.MaxInt || fetched > math.MaxInt || omitted > math.MaxInt {
 		return githubSinceWalk{}, false
 	}
 	return githubSinceWalk{
-		call: call, ids: ids, kind: p[2], upper: p[3], seen: p[5], since: since,
+		call: call, ids: ids, kind: p[2], upper: upper, seen: seen, since: since,
 		page: int(page), window: int(window), fetched: int(fetched), omitted: int(omitted),
 	}, true
 }
@@ -95,7 +99,7 @@ func (w *githubSinceWalk) ranged() bool {
 	}
 	switch w.kind {
 	case githubOpenRange:
-		return w.window == w.page && w.upper == 0 && w.servedSeen(math.MaxInt64)
+		return w.window == w.page && w.upper == 0 && w.servedSeen(githubLastSecond)
 	case githubBoundRange:
 		return w.window < w.page && w.upper >= w.since && w.servedSeen(w.upper)
 	case githubSecondRange:

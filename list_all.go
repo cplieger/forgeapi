@@ -96,7 +96,7 @@ func (w *walk[T, K]) take(page *Page[T]) (Cursor, error) {
 // page the walk reads on from.
 func pageVerdict[T any](page *Page[T]) error {
 	if page.Moved != nil {
-		fe := transport.Local(CodeRepoRefStale, "the listed repository moved during the walk; re-address the list and walk it again")
+		fe := transport.Local(CodeRepoRefStale, "the listed repository has moved; re-address the list and walk it again")
 		fe.Kind = codes.KindMoved
 		var to *Repository
 		if page.Moved.To != nil {

@@ -537,7 +537,7 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 	}
 	mintedAt := func(tree string, fields ...string) Cursor {
 		call := h.driver.core.PageCall("ListDir", giteaTestRef().Encode(), &transport.ListSettings{PageBound: 3}, "main", "docs")
-		return Cursor(call.MintPosition("t", append([]string{tree}, fields...)...))
+		return Cursor(call.MintPosition("t.", append([]string{tree}, fields...)...))
 	}
 	minted := func(tree string, page, size, total int) Cursor {
 		return mintedAt(tree, strconv.Itoa(page), strconv.Itoa(size), strconv.Itoa(total), "3")
@@ -555,7 +555,7 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		{"another_page_bound", "main", "docs", []ListOption{WithPageBound(1), WithAfter(page.Next)}, CodeCursorInvalid},
 		{"another_path", "main", "docs/img", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
 		{"another_ref", "dev", "docs", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
-		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesDocs + ".2.2.7.3.x")}, CodeCursorInvalid},
+		{"not_minted", "main", "docs", []ListOption{WithAfter("t." + filesDocs + ".2.2.7.3.x")}, CodeCursorInvalid},
 		{"no_tree_id", "main", "docs", []ListOption{bound, WithAfter(minted("docs", 2, 2, 7))}, CodeCursorInvalid},
 		{"first_page", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 1, 2, 7))}, CodeCursorInvalid},
 		{"past_the_tree", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 5, 2, 7))}, CodeCursorInvalid},

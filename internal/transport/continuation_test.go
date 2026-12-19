@@ -71,8 +71,6 @@ func TestPageCall_resumes_no_continuation_of_an_owner_spelled_outside_ASCII(t *t
 	}
 }
 
-// The refusal names the bound the walk records, the one bound that resumes it,
-// beside the call's.
 func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *testing.T) {
 	minted := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).Mint("p", 2)
 	_, err := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(8))).Resume(minted, "p", 1)
@@ -82,14 +80,12 @@ func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *test
 	}
 }
 
-// A pinned continuation answers its pin and numbers, and holds them to the bound
-// and the call as every page-numbered one does.
 func TestPageCall_resumes_a_pinned_position_at_its_bound_alone(t *testing.T) {
-	call := func(bound int) PageCall {
-		return newPageCall(ProductGitea, pageConnection, "ListCommits", pageRepo("example/repo"), pageSettings(t, withPageBound(bound)))
+	call := func(repo string, bound int) PageCall {
+		return newPageCall(ProductGitea, pageConnection, "ListCommits", pageRepo(repo), pageSettings(t, withPageBound(bound)))
 	}
-	minted := call(7).MintPinned("k", "0123abcd", 3, 40)
-	pin, position, err := call(7).ResumePinned(minted, "k", 2)
+	minted := call("example/repo", 7).MintPinned("k", "0123abcd", 3, 40)
+	pin, position, err := call("example/repo", 7).ResumePinned(minted, "k", 2)
 	if err != nil || pin != "0123abcd" || !slices.Equal(position, []int{3, 40}) {
 		t.Errorf("ResumePinned(%q) = %q, %v, %v, want the pin 0123abcd and [3 40]", minted, pin, position, err)
 	}
@@ -98,13 +94,14 @@ func TestPageCall_resumes_a_pinned_position_at_its_bound_alone(t *testing.T) {
 		cursor Cursor
 		says   string
 	}{
-		"another_bound": {8, minted, "page bound of 7 and this call's is 8"},
-		"no_pin":        {7, "k." + minted[len("k0123abcd."):], "not in this list's encoding"},
-		"no_separator":  {7, "k0123abcd", "not in this list's encoding"},
-		"another_count": {7, call(7).MintPinned("k", "0123abcd", 3), "not in this list's encoding"},
+		"another_bound":      {8, minted, "page bound of 7 and this call's is 8"},
+		"no_pin":             {7, "k.." + minted[len("k.0123abcd."):], "not in this list's encoding"},
+		"overlapping_prefix": {7, call("example/repo", 7).MintPinned("kx", "0123abcd", 3, 40), "not in this list's encoding"},
+		"another_call":       {7, call("example/other", 7).MintPinned("k", "0123abcd", 3, 40), "call digest does not match"},
+		"another_count":      {7, call("example/repo", 7).MintPinned("k", "0123abcd", 3), "not in this list's encoding"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := call(c.bound).ResumePinned(c.cursor, "k", 2)
+			_, _, err := call("example/repo", c.bound).ResumePinned(c.cursor, "k", 2)
 			var fe *Failure
 			if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !strings.Contains(fe.Message.String(), c.says) {
 				t.Errorf("ResumePinned(%q) under a bound of %d = %v, want code %q saying %q", c.cursor, c.bound, err, codes.CursorInvalid, c.says)

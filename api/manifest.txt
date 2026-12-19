@@ -1074,7 +1074,7 @@ TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses 
 TokenAddresses.Format: the standard library's Format
 TokenAddresses.LogValue: the standard library's LogValue
 TokenAddresses.MarshalJSON: the standard library's MarshalJSON
-TokenAppInstallation: forgeapi.githubClient.listOwners
+TokenAppInstallation: forgeapi.githubClient.sendREST
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
 TokenFacts: forgeapi.Account
@@ -1085,8 +1085,8 @@ TokenFacts.LastUsedIPs: forgeapi.gitlabTokenFacts
 TokenFineGrained: forgeapi.githubClient.listOwners
 TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
-TokenOAuth: forgeapi.githubClient.listOwners
-TokenUnknown: forgeapi.githubClient.listOwners
+TokenOAuth: forgeapi.githubClient.probeGrant
+TokenUnknown: forgeapi.githubClient.probeGrant
 TreePath: forgeapi.Client.ListDir
 TreePath.Path: forgeapi.giteaClient.listDir
 TreePath.Ref: forgeapi.giteaClient.listDir

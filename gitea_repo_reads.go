@@ -12,9 +12,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaTreePrefix opens a ListDir continuation, whose position records the
-// entry count the walk's first page stated: every later page must state it
-// again.
+// giteaTreePrefix opens a ListDir continuation.
 const giteaTreePrefix = "t"
 
 // The query keys the tree and raw routes take where the family's lists

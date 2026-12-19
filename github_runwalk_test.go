@@ -887,17 +887,17 @@ func TestTheListPageCapCountsABoundedRunWalkAcrossItsRanges(t *testing.T) {
 }
 
 // A bound range's filter comes from the walk's kind, never from its upper second's
-// value, so the largest upper an int64 holds still sends a closed range.
+// value, so the last second a created filter spells still sends a closed range.
 func TestABoundRangeSendsItsClosedRangeWhateverItsUpper(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":0,"workflow_runs":[]}`})
 	opts := []ListOption{WithPageBound(100), WithSince(bound)}
-	after := runCursor(t, h.client, githubSinceWalk{page: 4, window: 1, kind: githubBoundRange, upper: math.MaxInt64, fetched: 300}, opts...)
+	after := runCursor(t, h.client, githubSinceWalk{page: 4, window: 1, kind: githubBoundRange, upper: githubLastSecond, fetched: 300}, opts...)
 	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...); err != nil {
-		t.Fatalf("ListRuns(a bound range up to math.MaxInt64) = %v, want the page", err)
+		t.Fatalf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) = %v, want the page", err)
 	}
-	if got := h.instance.query(githubRunsRoute, "created"); !strings.HasPrefix(got, "2026-01-01T00:00:00Z..") {
-		t.Errorf("ListRuns(a bound range up to math.MaxInt64) sent created %q, want a closed range from 2026-01-01T00:00:00Z", got)
+	if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-01T00:00:00Z..9999-12-31T23:59:59Z"; got != want {
+		t.Errorf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) sent created %q, want %q", got, want)
 	}
 }
 
@@ -939,10 +939,12 @@ func TestABoundedRunContinuationNamingNoWalkIsRefused(t *testing.T) {
 		"bound_range_on_the_walks_first_page": {1, 1, 1, upper, 0, 0, 0, 0},
 		"bound_range_window_at_its_page":      {2, 2, 1, upper, 0, 0, 0, 0},
 		"range_before_the_bound":              {2, 1, 1, since - 1, 0, 0, 0, 0},
+		"range_past_the_last_second":          {2, 1, 1, githubLastSecond + 1, 0, 0, 0, 0},
 		"upper_on_the_open_range":             {2, 2, 0, upper, 0, 0, 0, 0},
 		"second_range_on_the_walks_page":      {2, 2, 2, 0, 0, upper, 0, 0},
 		"second_range_naming_an_upper":        {3, 1, 2, upper, 0, upper, 0, 0},
 		"second_range_before_the_bound":       {3, 1, 2, 0, 0, since - 1, 0, 0},
+		"second_range_past_the_last_second":   {3, 1, 2, 0, 0, githubLastSecond + 1, 0, 0},
 		"answers_on_the_first_page":           {1, 1, 0, 0, 1, 0, 0, 0},
 		"answers_past_the_pages_before":       {3, 3, 0, 0, 201, 0, 0, 0},
 		"negative_fetched":                    {2, 2, 0, 0, -1, 0, 0, 0},
@@ -951,6 +953,7 @@ func TestABoundedRunContinuationNamingNoWalkIsRefused(t *testing.T) {
 		"ids_without_a_second":                {2, 2, 0, 0, 1, 0, 0, 1, 5},
 		"ids_on_a_ranges_first_page":          {3, 1, 1, upper, 10, upper, 0, 1, 5},
 		"second_before_the_bound":             {2, 2, 0, 0, 1, since - 1, 0, 1, 5},
+		"second_past_the_last_second":         {2, 2, 0, 0, 1, githubLastSecond + 1, 0, 1, 5},
 		"second_above_the_range":              {3, 2, 1, upper, 1, upper + 1, 0, 1, 5},
 		"id_count_short":                      {2, 2, 0, 0, 2, upper, 0, 2, 5},
 		"id_count_negative":                   {2, 2, 0, 0, 1, upper, 0, -1, 5},
