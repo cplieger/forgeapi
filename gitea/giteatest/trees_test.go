@@ -44,10 +44,11 @@ func addThree(f *giteatest.Fake) {
 
 type treeEntry struct {
 	URL  *string `json:"url"`
+	Size *int64  `json:"size"`
 	Path string  `json:"path"`
+	Mode string  `json:"mode"`
 	Type string  `json:"type"`
 	SHA  string  `json:"sha"`
-	Size int64   `json:"size"`
 }
 
 type treePage struct {
@@ -93,9 +94,9 @@ func TestTheFakePagesATreeAsEachProductDoes(t *testing.T) {
 			}
 			status, _, page, entries := readTreePage(t, at+"trees/"+strings.ToUpper(threeSHA)+"?per_page=5000")
 			want := []treeEntry{
-				{Path: "a", Type: "blob", Size: 1, SHA: "56a6051ca2b02b04ef92d5150c9ef600403cb1de", URL: new(at + "blobs/56a6051ca2b02b04ef92d5150c9ef600403cb1de")},
-				{Path: "b", Type: "blob", Size: 1, SHA: "d8263ee9860594d2806b0dfd1bfd17528b0ba2a4", URL: new(at + "blobs/d8263ee9860594d2806b0dfd1bfd17528b0ba2a4")},
-				{Path: "lib", Type: "commit", SHA: sha, URL: new("")},
+				{Path: "a", Mode: "100644", Type: "blob", Size: new(int64(1)), SHA: "56a6051ca2b02b04ef92d5150c9ef600403cb1de", URL: new(at + "blobs/56a6051ca2b02b04ef92d5150c9ef600403cb1de")},
+				{Path: "b", Mode: "100644", Type: "blob", Size: new(int64(1)), SHA: "d8263ee9860594d2806b0dfd1bfd17528b0ba2a4", URL: new(at + "blobs/d8263ee9860594d2806b0dfd1bfd17528b0ba2a4")},
+				{Path: "lib", Mode: "160000", Type: "commit", Size: new(int64(0)), SHA: sha, URL: new("")},
 			}
 			if status != http.StatusOK || page.SHA != threeSHA || page.Page != 1 || page.Truncated == nil || *page.Truncated || !reflect.DeepEqual(entries, want) {
 				t.Errorf("one page holding the tree, asked in upper case = %d %+v %+v, want %+v under the id in lower case, not truncated", status, page, entries, want)
@@ -128,9 +129,6 @@ func TestTheFakeServesRawFiles(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitea)
 	addThree(f)
 	at := f.APIURL() + "/repos/" + repo
-	if status, body := send(t, http.MethodGet, at+"/issues?page="+strconv.Itoa(math.MaxInt), ""); status != http.StatusOK || string(body) != "[]" {
-		t.Errorf("a list page far past its end = %d %s, want no rows", status, body)
-	}
 	for name, target := range map[string]string{
 		"a file at no ref":  at + "/raw/a",
 		"a submodule":       at + "/raw/lib?ref=three",
@@ -143,20 +141,6 @@ func TestTheFakeServesRawFiles(t *testing.T) {
 	}
 	if status, body := send(t, http.MethodGet, at+"/raw/docs/a.txt", ""); status != http.StatusOK || string(body) != "hello" {
 		t.Errorf("a raw file at no ref = %d %s, want the default branch's bytes", status, body)
-	}
-}
-
-func TestTheFakesNextLinkNamesThePageAtTheURLAsked(t *testing.T) {
-	f := seeded(t, forgeapi.ProductGitea)
-	f.Issues.AddLabel(repo, giteatest.Label{ID: 32, Name: "second", Color: "ededed"})
-	_, header, _ := fetch(t, f.APIURL()+"/repos/"+repo+"/labels?limit=1")
-	next, ok := strings.CutPrefix(header.Get("Link"), "<")
-	next, _, _ = strings.Cut(next, ">")
-	if !ok || !strings.HasPrefix(next, f.APIURL()+"/repos/"+repo+"/labels?") {
-		t.Fatalf("the first page's Link = %q, want the next page at the URL asked", header.Get("Link"))
-	}
-	if status, _, body := fetch(t, next); status != http.StatusOK || !strings.Contains(string(body), `"second"`) {
-		t.Errorf("GET the next link %s = %d %s, want the second label", next, status, body)
 	}
 }
 

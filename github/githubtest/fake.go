@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -376,9 +375,9 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	}
 }
 
-// rerouted sends every request to the fake's server, keeping its host for
-// the fake to read and answering as the address the client asked, so a
-// client reads no redirect into the reroute.
+// rerouted sends every request to the fake's server, keeping its host and,
+// as X-Forwarded-Proto, its scheme for the fake to read, and answering as the
+// address the client asked, so a client reads no redirect into the reroute.
 type rerouted struct {
 	rt     http.RoundTripper
 	scheme string
@@ -388,6 +387,7 @@ type rerouted struct {
 func (r rerouted) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
 	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, req.URL.Host
+	out.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
 	resp, err := r.rt.RoundTrip(out)
 	if resp != nil {
 		resp.Request = req
@@ -608,17 +608,15 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
 	}
-	in := r.Clone(r.Context())
 	escaped := route[len(r.Method)+1:]
-	decoded, err := url.PathUnescape(escaped)
-	if err != nil {
+	if upload {
+		escaped = uploadPrefix + escaped
+	}
+	in, ok := seam.Routed(r, escaped)
+	if !ok {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
 	}
-	if upload {
-		decoded, escaped = uploadPrefix+decoded, uploadPrefix+escaped
-	}
-	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.handler.ServeHTTP(w, in)
 }
 
@@ -1060,8 +1058,7 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 		size = defaultPerPage
 	}
 	size = min(size, most)
-	start := seam.PageStart(page, size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	if end < len(rows) {
 		q.Set("page", strconv.Itoa(page+1))
 		w.Header().Set("Link", seam.NextLink(r, q))
@@ -1249,11 +1246,11 @@ func (f *Fake) sendDocumentErrors(w http.ResponseWriter, first int, data map[str
 
 // window is the offsets v's first and after select from n rows.
 func window(v *docVariables, n int) (start, end int) {
+	after := 0
 	if v.After != nil {
-		start, _ = strconv.Atoi(*v.After)
-		start = min(max(start, 0), n)
+		after, _ = strconv.Atoi(*v.After)
 	}
-	return start, min(start+max(v.First, 0), n)
+	return seam.Span{Skip: after, Take: v.First}.In(n)
 }
 
 // heldRepo is the repository named owner/name in any case the fake holds.

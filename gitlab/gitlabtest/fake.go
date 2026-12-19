@@ -478,17 +478,15 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		notFound(w, "")
 		return
 	}
-	in := r.Clone(r.Context())
 	escaped := route[len(r.Method)+1:]
 	if route == documentKey {
 		escaped = "/graphql"
 	}
-	decoded, err := url.PathUnescape(escaped)
-	if err != nil {
+	in, ok := seam.Routed(r, escaped)
+	if !ok {
 		notFound(w, "")
 		return
 	}
-	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.mux.ServeHTTP(w, in)
 }
 
@@ -601,13 +599,12 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultPerPage
 	}
 	size = min(size, maxPerPage)
-	start := seam.PageStart(page, size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	h := w.Header()
 	h.Set("X-Page", strconv.Itoa(page))
 	h.Set("X-Per-Page", strconv.Itoa(size))
 	h.Set("X-Total", strconv.Itoa(len(rows)))
-	h.Set("X-Total-Pages", strconv.Itoa(max(1, (len(rows)+size-1)/size)))
+	h.Set("X-Total-Pages", strconv.Itoa(1+(max(len(rows), 1)-1)/size))
 	h.Set("X-Next-Page", "")
 	h.Set("X-Prev-Page", "")
 	if page > 1 {

@@ -183,8 +183,7 @@ func (s *Security) list(w http.ResponseWriter, r *http.Request, class AlertClass
 		size = defaultPerPage
 	}
 	size = min(size, maxPerPage)
-	start := seam.PageStart(page, size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	if end < len(rows) {
 		q.Set("after", base64.StdEncoding.EncodeToString([]byte("cursor:"+strconv.Itoa(page+1))))
 		w.Header().Set("Link", seam.NextLink(r, q))

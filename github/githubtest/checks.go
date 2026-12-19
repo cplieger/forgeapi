@@ -31,8 +31,10 @@ type Commit struct {
 	Parents []string
 }
 
-// File is one file of a [Commit]: its git mode, "100644" where empty, and
-// its bytes.
+// File is one file of a [Commit]: Mode "100644" or empty is a regular
+// file, "100755" an executable, "120000" a symlink whose Content is its
+// target, and "160000" a submodule whose Content is the 40 hexadecimal
+// digits of the commit it pins.
 type File = seam.File
 
 // Status is one commit status
@@ -75,9 +77,10 @@ type Commits struct {
 }
 
 // Add adds a copy of c to repository repo, "owner/name". It panics on
-// files no repository holds (a path naming both a file and a directory, a
-// mode [File] does not list) and, since git names them by SHA-1, on files
-// under Go's FIPS 140-only mode.
+// files no repository holds (a path that is not slash-separated names, a
+// path naming both a file and a directory, a [File] its doc does not
+// admit) and, since git names them by SHA-1, on files under Go's FIPS
+// 140-only mode.
 func (s *Commits) Add(repo string, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

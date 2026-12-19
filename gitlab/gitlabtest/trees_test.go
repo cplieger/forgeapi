@@ -102,8 +102,8 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 	if status, _, rows := listed(t, next); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "d/c" {
 		t.Errorf("the next offset page = %d %v, want d/c alone", status, rows)
 	}
-	if status, _, rows := listed(t, tree+"?ref=wide&path=d&page="+strconv.Itoa(math.MaxInt)); status != http.StatusOK || len(rows) != 0 {
-		t.Errorf("an offset page far past the end = %d %v, want no rows", status, rows)
+	if status, _, rows := listed(t, tree+"?ref=wide&path=d&page="+strconv.Itoa(math.MaxInt)); status != http.StatusOK || rows == nil || len(rows) != 0 {
+		t.Errorf("an offset page far past the end = %d %v, want [], no rows", status, rows)
 	}
 	for _, root := range []string{"", "?path=/", "?path=.", "?path=%20"} {
 		if status, _, rows := listed(t, tree+root); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "docs" || rows[0].Mode != "040000" || rows[0].Type != "tree" {
@@ -205,8 +205,6 @@ func refusal(t *testing.T, target string) (int, string) {
 // nextLink is a Link field naming one next page, as the fake writes it.
 var nextLink = regexp.MustCompile(`^<([^>]+)>; rel="next"$`)
 
-// listed is a GET with the fake user's token: its status, its Link
-// field's next target and its rows.
 func listed(t *testing.T, target string) (int, string, []treeRow) {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)

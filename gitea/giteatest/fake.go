@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -433,14 +432,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	in := r.Clone(r.Context())
-	escaped := route[len(r.Method)+1:]
-	decoded, err := url.PathUnescape(escaped)
-	if err != nil {
+	in, ok := seam.Routed(r, route[len(r.Method)+1:])
+	if !ok {
 		notFound(w)
 		return
 	}
-	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.handler.ServeHTTP(w, in)
 }
 
@@ -560,8 +556,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultLimit
 	}
 	size = min(size, maxResponseItems)
-	start := seam.PageStart(page, size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(rows)))
 	if end < len(rows) {
 		q.Set("page", strconv.Itoa(page+1))

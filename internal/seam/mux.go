@@ -96,13 +96,3 @@ func Fill(pattern string, values map[string]string) (method, path string) {
 	}
 	return method, strings.Join(segs, "/")
 }
-
-// PageStart is the offset of page, from 1, of n rows at size a page, both
-// at least 1: n where the page lies past the end, with no overflow
-// whatever page a request names.
-func PageStart(page, size, n int) int {
-	if page-1 > n/size {
-		return n
-	}
-	return min((page-1)*size, n)
-}

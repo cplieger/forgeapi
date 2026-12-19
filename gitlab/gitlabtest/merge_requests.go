@@ -164,12 +164,11 @@ func (s *MergeRequests) pulls(p *Project, v *docVariables) map[string]any {
 	}
 	rows = slices.DeleteFunc(rows, func(mr MergeRequest) bool { return v.State != nil && *v.State != mr.State })
 	slices.SortStableFunc(rows, func(a, b MergeRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	start := 0
+	after := 0
 	if v.After != nil {
-		start, _ = strconv.Atoi(*v.After)
-		start = min(max(start, 0), len(rows))
+		after, _ = strconv.Atoi(*v.After)
 	}
-	end := min(start+max(v.First, 0), len(rows))
+	start, end := seam.Span{Skip: after, Take: v.First}.In(len(rows))
 	nodes := make([]map[string]any, 0, end-start)
 	for i := start; i < end; i++ {
 		nodes = append(nodes, s.node(p, &rows[i], v.MergeState, v.Reviews, labels))

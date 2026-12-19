@@ -84,9 +84,10 @@ type Checks struct {
 }
 
 // AddCommit adds a copy of c to repository repo. It panics on files no
-// repository holds (a path naming both a file and a directory, a mode
-// [File] does not list) and, since git names them by SHA-1, on files under
-// Go's FIPS 140-only mode.
+// repository holds (a path that is not slash-separated names, a path
+// naming both a file and a directory, a [File] its doc does not admit)
+// and, since git names them by SHA-1, on files under Go's FIPS 140-only
+// mode.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
 	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil

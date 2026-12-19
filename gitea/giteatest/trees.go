@@ -8,8 +8,10 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
-// File is one file of a [Commit]: its git mode, "100644" where empty, and
-// its bytes.
+// File is one file of a [Commit]: Mode "100644" or empty is a regular
+// file, "100755" an executable, "120000" a symlink whose Content is its
+// target, and "160000" a submodule whose Content is the 40 hexadecimal
+// digits of the commit it pins.
 type File = seam.File
 
 func (s *Checks) treeRoutes(m *seam.Mux) {
@@ -55,8 +57,7 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	id, at := seam.GitID(sha), s.f.APIURL()+"/repos/"+repo+"/git/"
 	answer := map[string]any{keySHA: id, keyURL: at + "trees/" + id, "tree": nil, "truncated": false, "page": page, keyTotalCount: len(entries)}
-	if start := seam.PageStart(page, size, len(entries)); start < len(entries) {
-		end := min(start+size, len(entries))
+	if start, end := (seam.Page{Number: page, Size: size}).In(len(entries)); start < end {
 		answer["tree"], answer["truncated"] = treeRows(entries[start:end], at), end < len(entries)
 		if s.f.forgejo() {
 			answer["truncated"] = len(entries) > size
@@ -66,8 +67,6 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	send(w, answer)
 }
 
-// treeRows is entries as both products write a tree page's rows, a
-// submodule's url empty.
 func treeRows(entries []seam.Entry, at string) []map[string]any {
 	rows := make([]map[string]any, len(entries))
 	for i, e := range entries {

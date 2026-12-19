@@ -234,8 +234,7 @@ func (s *Pulls) stackMembers(repo string, pr *PullRequest) []*PullRequest {
 // first, s.mu held.
 func (s *Pulls) stackPage(repo string, pr *PullRequest, start, first int) map[string]any {
 	members := s.stackMembers(repo, pr)
-	start = min(max(start, 0), len(members))
-	end := min(start+first, len(members))
+	start, end := seam.Span{Skip: start, Take: first}.In(len(members))
 	nodes := make([]any, 0, end-start)
 	for _, member := range members[start:end] {
 		var node any

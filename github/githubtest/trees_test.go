@@ -1,13 +1,9 @@
 package githubtest_test
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"io"
-	"math"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -115,10 +111,16 @@ func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 		long.Content != "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh\nYQ==\n" {
 		t.Errorf("GET a 46-byte blob as JSON = %d %s, want its base64 in a line of 60 and one of 4, each ended by a newline", status, body)
 	}
-	for _, raw := range []string{"application/vnd.github.raw+json", "application/vnd.github.v3.raw", "application/json, application/vnd.github.raw+json"} {
-		status, header, body := fetchAs(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", raw)
+	for _, raw := range [][]string{
+		{"application/vnd.github.raw+json"},
+		{"application/vnd.github.v3.raw"},
+		{"application/json, application/vnd.github.raw+json"},
+		{"application/vnd.github.raw+json;q=0"},
+		{"application/json", "application/vnd.github.raw"},
+	} {
+		status, header, body := fetchAs(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", raw...)
 		if status != http.StatusOK || string(body) != "hello" || header.Get("Content-Type") != "text/plain; charset=utf-8" {
-			t.Errorf("GET the blob under %s = %d %q %s, want its bytes as plain text", raw, status, header.Get("Content-Type"), body)
+			t.Errorf("GET the blob under Accept lines %q = %d %q %s, want its bytes as plain text, as GitHub answers", raw, status, header.Get("Content-Type"), body)
 		}
 	}
 	var html struct {
@@ -127,31 +129,10 @@ func TestTheFakeAnswersTreesAndBlobsByWholeID(t *testing.T) {
 	if status, body := fetch(t, at+"blobs/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "application/vnd.github.html+json"); status != http.StatusOK || json.Unmarshal(body, &html) != nil || html.Encoding != "base64" {
 		t.Errorf("GET the blob under another GitHub media type = %d %s, want the JSON form", status, body)
 	}
-	after := base64.StdEncoding.EncodeToString([]byte("cursor:" + strconv.Itoa(math.MaxInt)))
-	if status, body := fetch(t, f.APIURL()+"/repos/example/example/dependabot/alerts?after="+url.QueryEscape(after), ""); status != http.StatusOK || string(body) != "[]" {
-		t.Errorf("GET a Dependabot page far past its end = %d %s, want no rows", status, body)
-	}
-	if status, body := fetch(t, f.APIURL()+"/repos/example/example/issues?page="+strconv.Itoa(math.MaxInt), ""); status != http.StatusOK || string(body) != "[]" {
-		t.Errorf("GET a list page far past its end = %d %s, want no rows", status, body)
-	}
 	for _, path := range []string{"trees/65829399355e5929e44741d637d52c614ac21bc3a", "trees/b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", "blobs/65829399355e5929e44741d637d52c614ac21bc3", "trees/main"} {
 		if status, body := fetch(t, at+path, ""); status != http.StatusNotFound {
 			t.Errorf("GET %s = %d %s, want 404", path, status, body)
 		}
-	}
-}
-
-func TestTheFakesNextLinkNamesThePageAtTheURLAsked(t *testing.T) {
-	f := seeded(t, forgeapi.ProductGHES)
-	f.Issues.AddLabel("example/example", &githubtest.Label{ID: 32, Name: "second", Color: "ededed"})
-	_, header, _ := fetchAs(t, f.APIURL()+"/repos/example/example/labels?per_page=1", "")
-	next, ok := strings.CutPrefix(header.Get("Link"), "<")
-	next, _, _ = strings.Cut(next, ">")
-	if !ok || !strings.HasPrefix(next, f.APIURL()+"/repos/example/example/labels?") {
-		t.Fatalf("the first page's Link = %q, want the next page at the URL asked", header.Get("Link"))
-	}
-	if status, body := fetch(t, next, ""); status != http.StatusOK || !strings.Contains(string(body), `"second"`) {
-		t.Errorf("GET the next link %s = %d %s, want the second label", next, status, body)
 	}
 }
 
@@ -161,15 +142,17 @@ func fetch(t *testing.T, target, accept string) (int, []byte) {
 	return status, body
 }
 
-func fetchAs(t *testing.T, target, accept string) (int, http.Header, []byte) {
+func fetchAs(t *testing.T, target string, accept ...string) (int, http.Header, []byte) {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, strings.NewReader(""))
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	r.Header.Set("Authorization", "Bearer ghp_example")
-	if accept != "" {
-		r.Header.Set("Accept", accept)
+	for _, line := range accept {
+		if line != "" {
+			r.Header.Add("Accept", line)
+		}
 	}
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil {

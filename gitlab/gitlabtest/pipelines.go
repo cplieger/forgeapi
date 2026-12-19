@@ -103,9 +103,10 @@ func (s *Pipelines) Add(projectID int64, p *Pipeline) {
 }
 
 // AddCommit adds a copy of c to project projectID. It panics on files no
-// repository holds (a path naming both a file and a directory, a mode
-// [File] does not list) and, since git names them by SHA-1, on files under
-// Go's FIPS 140-only mode.
+// repository holds (a path that is not slash-separated names, a path
+// naming both a file and a directory, a [File] its doc does not admit)
+// and, since git names them by SHA-1, on files under Go's FIPS 140-only
+// mode.
 func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

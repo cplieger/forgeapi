@@ -61,7 +61,7 @@ func (s *Commits) readBlob(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	case !ok:
 		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
 		return
-	case seam.GitHubMedia(r.Header.Values("Accept"), "raw"):
+	case seam.GitHubRaw(r.Header.Values("Accept")):
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		raw(w, http.StatusOK, string(b))
 		return

@@ -13,8 +13,10 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
-// File is one file of a [Commit]: its git mode, "100644" where empty, and
-// its bytes.
+// File is one file of a [Commit]: Mode "100644" or empty is a regular
+// file, "100755" an executable, "120000" a symlink whose Content is its
+// target, and "160000" a submodule whose Content is the 40 hexadecimal
+// digits of the commit it pins.
 type File = seam.File
 
 func (s *Pipelines) treeRoutes(m *seam.Mux) {
@@ -22,14 +24,9 @@ func (s *Pipelines) treeRoutes(m *seam.Mux) {
 	m.HandleFunc("GET /projects/{id}/repository/blobs/{sha}/raw", s.f.inProject(s.readBlob))
 }
 
-// listTree answers the directory path names, the root where it is blank,
-// "/" or ".", in the commit ref names, the default branch's where it is
-// absent: its rows trees first, then blobs, then submodules, each by name,
-// in Gitaly's keyset pages under pagination=keyset and offset pages
-// otherwise; 404 naming the ref, a path that names no directory, or a
-// token's tree the project lacks, as GitLab words each, and 500 where a
-// token names no row (gitlab-src 19.6.3 lib/api/repositories.rb,
-// commit_service.rb; gitaly-src 19.6.3 service/commit/get_tree_entries.go).
+// listTree is GitLab's repository tree listing (gitlab-src 19.6.3
+// lib/api/repositories.rb, commit_service.rb; gitaly-src 19.6.3
+// service/commit/get_tree_entries.go).
 func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
 	tags := s.f.Releases.tagCommits(p.id)
@@ -48,7 +45,7 @@ func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) 
 	if keyset && token != "" {
 		resume, named = readPageToken(token)
 	}
-	id, entries, refusal := s.listed(p, c.tree, dir, resume.TreeOID)
+	id, entries, refusal := s.listed(p, c.tree, dir, resume)
 	if refusal != "" {
 		notFound(w, refusal)
 		return
@@ -71,27 +68,26 @@ func (s *Pipelines) listTree(w http.ResponseWriter, r *http.Request, p project) 
 	if err != nil || size < 1 {
 		size = defaultPerPage
 	}
-	end := min(start+min(size, maxPerPage), len(rows))
+	_, end := seam.Span{Skip: start, Take: min(size, maxPerPage)}.In(len(rows))
 	if end < len(rows) {
-		q.Set("page_token", mintPageToken(path.Join(dir, entries[end-1].Name), id))
+		q.Set("page_token", mintPageToken(pageToken{FileName: path.Join(dir, entries[end-1].Name), TreeOID: id}))
 		w.Header().Set("Link", seam.NextLink(r, q))
 	}
 	send(w, rows[start:end])
 }
 
-// listed is the id and entries of the tree a listing reads: the tree a
-// page token names, whatever the ref, else the directory at dir; else the
-// words of Gitaly's refusal.
-func (s *Pipelines) listed(p project, t seam.Tree, dir, tree string) (id string, entries []seam.Entry, refusal string) {
-	id, ok := tree, tree != ""
-	if !ok {
-		if id, ok = t.Dir(dir); !ok {
-			return "", nil, s.treeRefusal(p, t, dir)
+func (s *Pipelines) listed(p project, t seam.Tree, dir string, resume pageToken) (id string, entries []seam.Entry, refusal string) {
+	var ok bool
+	if resume.TreeOID != "" {
+		if entries, ok = inTrees(s, p, func(held *seam.Tree) ([]seam.Entry, bool) { return held.Entries(resume.TreeOID) }); !ok {
+			return "", nil, "invalid revision or path"
 		}
+		return resume.TreeOID, entries, ""
 	}
-	if entries, ok = inTrees(s, p, func(t *seam.Tree) ([]seam.Entry, bool) { return t.Entries(id) }); !ok {
-		return "", nil, "invalid revision or path"
+	if id, ok = t.Dir(dir); !ok {
+		return "", nil, s.treeRefusal(p, t, dir)
 	}
+	entries, _ = t.Entries(id)
 	return id, entries, ""
 }
 
@@ -112,8 +108,8 @@ func resumeAt(rows []map[string]any, token string, resume pageToken, named bool)
 	return i + 1, i >= 0
 }
 
-// gitalyOrder is Gitaly's TREES_FIRST_FILESYSTEM sort: by kind, then by
-// name's bytes.
+// gitalyOrder is Gitaly's TREES_FIRST_FILESYSTEM sort (gitaly-src 19.6.3
+// get_tree_entries.go sortTrees; internal/git/localrepo/objects.go).
 func gitalyOrder(a, b seam.Entry) int {
 	return cmp.Or(cmp.Compare(gitalyRank[a.Type], gitalyRank[b.Type]), strings.Compare(a.Name, b.Name))
 }
@@ -141,8 +137,6 @@ func (s *Pipelines) treeRefusal(p project, t seam.Tree, dir string) string {
 	return "revision doesn't exist"
 }
 
-// gitalyRank is the order of kinds in [gitalyOrder]
-// (gitaly-src 19.6.3 internal/git/localrepo/objects.go).
 var gitalyRank = map[string]int{"tree": 0, "blob": 1, "commit": 2}
 
 // pageToken is Gitaly's keyset position: the path of the row a page ends
@@ -153,10 +147,10 @@ type pageToken struct {
 	TreeOID  string `json:"tree_oid"`
 }
 
-// mintPageToken is the token Gitaly mints, standard base64 of pageToken's
-// JSON (get_tree_entries.go, encodePageToken).
-func mintPageToken(file, tree string) string {
-	b, err := json.Marshal(pageToken{FileName: file, TreeOID: tree})
+// mintPageToken is the token Gitaly mints, standard base64 of t's JSON
+// (get_tree_entries.go, encodePageToken).
+func mintPageToken(t pageToken) string {
+	b, err := json.Marshal(t)
 	if err != nil {
 		panic("gitlabtest: " + err.Error())
 	}
