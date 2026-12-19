@@ -110,7 +110,8 @@ func (s *Checks) SetCommitsRangeSize(n int) {
 // repository holds (a path that is not slash-separated names, a path
 // naming both a file and a directory, a [File] its doc does not admit)
 // and, since git names them by SHA-1, on files under Go's FIPS 140-only
-// mode.
+// mode. A commit list that walks to a parent repo holds no commit of
+// answers 500 naming it.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
 	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
@@ -273,10 +274,12 @@ func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 
 // listCommits answers the commit list as each product pages it: the history
 // of the commit sha names, the default branch where none, under path where
-// one is named ([seam.Revisions.History]), in pages of the capped limit, or
-// on Gitea under a path of the range size; Link, X-PerPage, X-PageCount and
-// X-HasMore count pages of the limit. An empty repository answers 409, a sha
-// naming no commit 404, and a path no commit touched [Checks.noHistory].
+// one is named ([seam.Revisions.History]), in pages of the limit
+// [commitPaging] caps, or on Gitea under a path of the range size
+// [Checks.SetCommitsRangeSize] sets; X-Total-Count is the history's count,
+// and Link, X-PerPage, X-PageCount and X-HasMore count pages of the limit. An
+// empty repository answers 409, a sha naming no commit 404, a path no commit
+// touched [Checks.noHistory], and a history missing a parent 500.
 func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
 	q := r.URL.Query()
 	owner, name, _ := strings.Cut(repo, "/")
@@ -290,18 +293,22 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 	revs := s.revisions(repo, refs)
 	from, ok := revs.Revision(cmp.Or(q.Get(keySHA), refs.head))
 	var history []Commit
+	var err error
 	if ok {
 		var at func(*Commit) string
 		if path != "" {
 			at = func(c *Commit) string { return c.tree.At(path) }
 		}
-		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
 	}
 	rangeSize := cmp.Or(s.rangeSize, defaultRangeSize)
 	s.mu.Unlock()
 	switch {
 	case !ok:
 		notFound(w)
+		return
+	case err != nil:
+		apiError(w, http.StatusInternalServerError, "giteatest: "+err.Error())
 		return
 	case path != "" && len(history) == 0:
 		s.noHistory(w)

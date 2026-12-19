@@ -209,10 +209,10 @@ func (w giteaPageWalk) next(rows int) Cursor {
 
 // nextOfTotal is the continuation while the pages this walk has stood at cover fewer
 // rows than the stated total, for a route that pages in SQL and then drops rows, so a
-// short page is no end. The count is divided into pages, never the page multiplied:
+// short page is no end. The count is divided by the page, never the page multiplied:
 // a continuation is the caller's to hand back, at any page.
 func (w giteaPageWalk) nextOfTotal(total int) Cursor {
-	if total < 1 || w.page > (total-1)/w.limit {
+	if total < 1 || w.limit > (total-1)/w.page {
 		return ""
 	}
 	return giteaPageWalk{call: w.call, page: w.page + 1, limit: w.limit}.here()

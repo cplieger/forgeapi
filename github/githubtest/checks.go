@@ -82,7 +82,8 @@ type Commits struct {
 // files no repository holds (a path that is not slash-separated names, a
 // path naming both a file and a directory, a [File] its doc does not
 // admit) and, since git names them by SHA-1, on files under Go's FIPS
-// 140-only mode.
+// 140-only mode. A commit list that walks to a parent repo holds no commit
+// of answers 500 naming it.
 func (s *Commits) Add(repo string, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -188,11 +189,11 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
 
 // list answers the commit list: the history of the commit sha names, a
 // revision or the default branch where none, under path where one is named,
-// in pages with a next link; 404 for a revision naming no commit and 409 for
-// a repository holding none
-// (https://docs.github.com/en/rest/commits/commits#list-commits). The history
-// is git log's default walk ([seam.Revisions.History]); GitHub's walk of a
-// merge is unverified.
+// in pages with a next link when another page follows; 404 for a revision
+// naming no commit, 409 for a repository holding none and 500 for a history
+// missing a parent (https://docs.github.com/en/rest/commits/commits#list-commits).
+// The history is git log's default walk ([seam.Revisions.History]); GitHub's
+// walk of a merge is unverified.
 func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	q := r.URL.Query()
 	ref := q.Get(keySHA)
@@ -204,12 +205,13 @@ func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	empty := len(revs.Commits) == 0
 	from, ok := revs.Revision(ref)
 	var history []Commit
+	var err error
 	if ok {
 		var at func(*Commit) string
 		if path := q.Get("path"); path != "" {
 			at = func(c *Commit) string { return c.tree.At(path) }
 		}
-		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
 	}
 	s.mu.Unlock()
 	switch {
@@ -218,6 +220,9 @@ func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 		return
 	case !ok:
 		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	case err != nil:
+		sendAt(w, http.StatusInternalServerError, map[string]any{keyMessage: "githubtest: " + err.Error()})
 		return
 	}
 	served := paged(w, r, history)

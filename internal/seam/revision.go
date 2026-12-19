@@ -1,6 +1,7 @@
 package seam
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -148,54 +149,51 @@ func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
 	return none, false
 }
 
-// History is the commits git log lists from the commit whose id is from, in
-// its walk order: each step takes the newest committed, to the second, of
-// the commits the walk has reached, the first reached breaking a tie, and
-// reaches its parents. With at set, it lists only the commits whose entry at
-// at's path differs from every parent's, a root commit's from none, and
-// walks only the first parent whose entry equals a commit's where one does,
-// as git log -- path simplifies a history by default; no rename is followed.
-func (v Revisions[C]) History(from string, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) []C {
-	var history, reached []C
-	seen := map[string]bool{}
-	reach := func(c *C) {
-		if id := v.ID(c); !seen[id] {
-			seen[id] = true
-			reached = append(reached, *c)
-		}
-	}
-	if c, ok := v.full(from); ok {
-		reach(&c)
-	}
+// History is the commits git log lists from commit from, in its walk order:
+// each step takes the reached commit newest committed to the second, the
+// first reached breaking a tie, and reaches its parents. With at set, it
+// lists the commits whose entry at at's path differs from every parent's (a
+// root's from none) and walks only the first parent holding a commit's
+// entry where one does, as git log -- path simplifies by default, following
+// no rename. A parent the fake holds no commit of is an error naming it, as
+// git refuses a history that misses an object.
+func (v Revisions[C]) History(from C, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) ([]C, error) {
+	var history []C
+	reached := []C{from}
+	seen := map[string]bool{v.ID(&from): true}
 	for len(reached) > 0 {
 		next := newest(reached, committed)
 		c := reached[next]
 		reached = slices.Delete(reached, next, next+1)
-		follow, listed := step(&c, v.parentsOf(&c, parents), at)
+		held, err := v.parentsOf(&c, parents)
+		if err != nil {
+			return nil, err
+		}
+		follow, listed := step(&c, held, at)
 		if listed {
 			history = append(history, c)
 		}
 		for i := range follow {
-			reach(&follow[i])
+			if id := v.ID(&follow[i]); !seen[id] {
+				seen[id] = true
+				reached = append(reached, follow[i])
+			}
 		}
 	}
-	return history
+	return history, nil
 }
 
-// parentsOf is c's parents as the fake holds them. A parent it holds no
-// commit of panics: git refuses a history that misses an object, so no seed
-// can stand for one.
-func (v Revisions[C]) parentsOf(c *C, parents func(*C) []string) []C {
+func (v Revisions[C]) parentsOf(c *C, parents func(*C) []string) ([]C, error) {
 	ids := parents(c)
 	held := make([]C, len(ids))
 	for i, id := range ids {
 		p, ok := v.full(id)
 		if !ok {
-			panic("seam: commit " + v.ID(c) + " names parent " + id + ", which the fake holds no commit of")
+			return nil, errors.New("commit " + v.ID(c) + " names parent " + id + ", which the fake holds no commit of")
 		}
 		held[i] = p
 	}
-	return held
+	return held, nil
 }
 
 // newest is the index of the newest committed of commits, to the second, as
@@ -210,14 +208,13 @@ func newest[C any](commits []C, committed func(*C) time.Time) int {
 	return next
 }
 
-// step is the parents a [Revisions.History] walk reaches from c, and
-// whether it lists c.
 func step[C any](c *C, parents []C, at func(*C) string) (follow []C, listed bool) {
 	if at == nil {
 		return parents, true
 	}
-	if same := slices.IndexFunc(parents, func(p C) bool { return at(&p) == at(c) }); same >= 0 {
+	entry := at(c)
+	if same := slices.IndexFunc(parents, func(p C) bool { return at(&p) == entry }); same >= 0 {
 		return parents[same : same+1], false
 	}
-	return parents, len(parents) > 0 || at(c) != ""
+	return parents, len(parents) > 0 || entry != ""
 }

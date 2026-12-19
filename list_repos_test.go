@@ -430,7 +430,7 @@ func TestAContinuationNamesTheVisibilityItWasMintedUnder(t *testing.T) {
 }
 
 // An owner-repository continuation is the caller's to hand back, so one
-// naming a page whose first row an int cannot hold ends the walk.
+// naming a page whose end an int cannot hold ends the walk.
 func TestAGiteaOwnerPageFarPastTheStatedCountEndsTheWalk(t *testing.T) {
 	f := newRepoListForge(map[string]repoListAnswer{repoListGiteaOwner: {header: http.Header{"X-Total-Count": {"4"}}, body: repoRows(giteaListRow(3, false))}})
 	c := repoListClient(t, "gitea", f, "28.0.0")
@@ -443,6 +443,9 @@ func TestAGiteaOwnerPageFarPastTheStatedCountEndsTheWalk(t *testing.T) {
 	page, err := c.ListRepos(t.Context(), WithPageBound(2), WithOwner("example"), WithAfter(after))
 	if err != nil || page.Next != "" {
 		t.Errorf("ListRepos at page %d of 4 rows = (Next %q, %v), want the walk ended", far, page.Next, err)
+	}
+	if q := f.last(t, repoListGiteaOwner).query; q.Get("page") != strconv.Itoa(far) || q.Get("limit") != "2" {
+		t.Errorf("the resumed page sent page %q and limit %q, want %d and 2", q.Get("page"), q.Get("limit"), far)
 	}
 }
 

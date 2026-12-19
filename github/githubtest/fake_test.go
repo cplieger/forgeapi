@@ -60,7 +60,8 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
-	// The canonical commit's parent, a root holding no file.
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Commits.Add("example/example", &githubtest.Commit{
 		SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature"},

@@ -99,6 +99,9 @@ func TestGiteaListCommitsRefusesAResumedPageNoWalkOfItsWidthExplains(t *testing.
 		"page_one_at_another_width": {
 			total: 5, second: gtCommitRows(gtSpan{total: 5, from: 3, to: 5}), verify: gtCommitRows(gtSpan{total: 5, from: 0, to: 2}), code: CodeCursorInvalid,
 		},
+		"page_one_stating_another_count": {
+			total: 5, second: gtCommitRows(gtSpan{total: 5, from: 3, to: 5}), verify: gtCommitRows(gtSpan{total: 6, from: 0, to: 3}), code: CodeAnswerMismatch,
+		},
 		"an_empty_page_stating_another_count": {total: 6, second: gtCommitRows(gtSpan{total: 7, from: 0, to: 0}), code: CodeAnswerMismatch},
 		"not_found":                           {total: 6, second: giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}, code: CodeRepoOrPRNotVisible},
 	} {
@@ -214,6 +217,9 @@ func TestGiteaListCommitsRefusesAnEmptyResumeIntoServerPage1(t *testing.T) {
 	page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs"), WithAfter(first.Next))
 	if codeOf(err) != CodeAnswerMismatch || len(page.Items) != 0 {
 		t.Errorf("the resume answered no row = (%v, %v), want %s", page.Items, err, CodeAnswerMismatch)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, list, list}) {
+		t.Errorf("the two calls sent %v, want the resolve and page 1, then page 1 alone", sent)
 	}
 }
 

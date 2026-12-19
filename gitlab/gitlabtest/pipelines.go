@@ -109,7 +109,8 @@ func (s *Pipelines) Add(projectID int64, p *Pipeline) {
 // repository holds (a path that is not slash-separated names, a path
 // naming both a file and a directory, a [File] its doc does not admit)
 // and, since git names them by SHA-1, on files under Go's FIPS 140-only
-// mode.
+// mode. A commit list that walks to a parent the project holds no commit
+// of answers 500 naming it.
 func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -295,8 +296,9 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 // names, the default branch where none, under path where one is named, in
 // offset pages without x-total and x-total-pages, which the route withholds;
 // 404 "Commit Not Found" for a revision naming no commit (gitlab-src
-// lib/api/commits.rb:31-110). The history is git log's default walk
-// ([seam.Revisions.History]); Gitaly's walk of a merge is unverified.
+// lib/api/commits.rb:31-110) and 500 for a history missing a parent. The
+// history is git log's default walk ([seam.Revisions.History]); Gitaly's
+// walk of a merge is unverified.
 func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
 	tags := s.f.Releases.tagCommits(p.id)
@@ -304,16 +306,21 @@ func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p projec
 	revs := s.revisions(p, tags)
 	from, ok := revs.Revision(cmp.Or(q.Get("ref_name"), p.head))
 	var history []Commit
+	var err error
 	if ok {
 		var at func(*Commit) string
 		if path := q.Get("path"); path != "" {
 			at = func(c *Commit) string { return c.tree.At(path) }
 		}
-		history = revs.History(from.SHA, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
 	}
 	s.mu.Unlock()
-	if !ok {
+	switch {
+	case !ok:
 		notFound(w, "Commit")
+		return
+	case err != nil:
+		apiError(w, http.StatusInternalServerError, "gitlabtest: "+err.Error())
 		return
 	}
 	served := paged(w, r, history)

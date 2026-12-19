@@ -2,6 +2,7 @@ package gitlabtest_test
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"testing"
@@ -10,6 +11,22 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 )
+
+// A list whose walk reaches a parent the project holds no commit of answers
+// 500 naming it, and the fake answers the next list.
+func TestTheFakeAnswers500ForAHistoryMissingAParent(t *testing.T) {
+	f := seeded(t)
+	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)})
+	status, message := refusal(t, f.APIURL()+"/projects/example%2Fexample/repository/commits?ref_name="+orphan)
+	if want := "gitlabtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || message != want {
+		t.Errorf("the list of a history missing a parent = %d %q, want 500 %q", status, message, want)
+	}
+	page, err := f.Client(t, "glpat-example").ListCommits(t.Context(), exampleRef, "main")
+	if want := []string{sha, "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}; err != nil || len(page.Items) != 2 || page.Items[0].SHA != want[0] || page.Items[1].SHA != want[1] {
+		t.Errorf("ListCommits after the refused list = (%+v, %v), want %v", page.Items, err, want)
+	}
+}
 
 // The branch hist holds five commits, each a minute after the last and
 // each changing hist.txt but the third.

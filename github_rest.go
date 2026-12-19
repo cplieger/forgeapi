@@ -271,7 +271,13 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 
 func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk, rows link.PageRows, next Cursor) *Partial {
 	partial := c.listPartial(resp, rows.Answered, next, walk.page)
-	if served := (walk.page-1)*walk.size + rows.Answered; partial == nil && next == "" && rows.Window != nil && served < *rows.Window {
+	if partial != nil || next != "" || rows.Window == nil {
+		return partial
+	}
+	// The window is divided by the page size, never the page multiplied: a
+	// continuation is the caller's to hand back, at any page.
+	if left := *rows.Window - rows.Answered; left > 0 && walk.page-1 <= (left-1)/walk.size {
+		served := (walk.page-1)*walk.size + rows.Answered
 		partial = c.partial(PartialResultWindow, served)
 		partial.OmittedAtLeast = *rows.Window - served
 	}

@@ -2,14 +2,33 @@ package githubtest_test
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 )
+
+// A list whose walk reaches a parent the repository holds no commit of answers
+// 500 naming it, and the fake answers the next list.
+func TestTheFakeAnswers500ForAHistoryMissingAParent(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGHES)
+	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)})
+	status, body := fetch(t, f.APIURL()+"/repos/example/example/commits?sha="+orphan)
+	if want := "githubtest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || !strings.Contains(string(body), want) {
+		t.Errorf("the list of a history missing a parent = %d %s, want 500 %q", status, body, want)
+	}
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	page, err := f.Client(t, "ghp_example").ListCommits(t.Context(), ref, "main")
+	if want := []string{sha, "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}; err != nil || len(page.Items) != 2 || page.Items[0].SHA != want[0] || page.Items[1].SHA != want[1] {
+		t.Errorf("ListCommits after the refused list = (%+v, %v), want %v", page.Items, err, want)
+	}
+}
 
 // The branch hist holds five commits after the canonical one, each a
 // minute later and each changing hist.txt but the third.

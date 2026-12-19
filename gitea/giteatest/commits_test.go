@@ -1,8 +1,10 @@
 package giteatest_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -221,28 +223,48 @@ func TestListCommitsReadsPageOneOnceMoreWhereTwoWidthsFit(t *testing.T) {
 }
 
 // Each release answers a path no commit touched 404 with its own body
-// (services/context/api.go at each tag), and the client reads each as an
-// empty history.
+// (services/context/api.go at each tag), each member as its JSON text, and the
+// client reads each as an empty history.
 func TestListCommitsOfAPathNoCommitTouchedIsAnEmptyHistory(t *testing.T) {
 	for name, c := range map[string]struct {
-		product       forgeapi.Product
-		version, body string
+		product forgeapi.Product
+		version string
+		members map[string]string
 	}{
-		"gitea_1_26_0":   {forgeapi.ProductGitea, "1.26.0", `{"errors":null,"message":"FileCommitsCount","url":"/api/swagger"}`},
-		"gitea_1_27_3":   {forgeapi.ProductGitea, "1.27.3", `{"message":"not found","url":"/api/swagger"}`},
-		"forgejo_17_0_3": {forgeapi.ProductForgejo, "17.0.3+gitea-1.22.0", `{"errors":[],"message":"FileCommitsCount","url":"/api/swagger"}`},
+		"gitea_1_26_0":   {forgeapi.ProductGitea, "1.26.0", map[string]string{"errors": "null", "message": `"FileCommitsCount"`, "url": `"/api/swagger"`}},
+		"gitea_1_27_3":   {forgeapi.ProductGitea, "1.27.3", map[string]string{"message": `"not found"`, "url": `"/api/swagger"`}},
+		"forgejo_17_0_3": {forgeapi.ProductForgejo, "17.0.3+gitea-1.22.0", map[string]string{"errors": "[]", "message": `"FileCommitsCount"`, "url": `"/api/swagger"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _ := chain(t, c.product, 2)
 			f.SetVersion(c.version)
-			if status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?path=docs/none.txt"); status != http.StatusNotFound || string(body) != c.body {
-				t.Errorf("the list under a path no commit touched = %d %s, want 404 %s", status, body, c.body)
+			status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?path=docs/none.txt")
+			var members map[string]json.RawMessage
+			if err := json.Unmarshal(body, &members); status != http.StatusNotFound || err != nil ||
+				!maps.EqualFunc(members, c.members, func(got json.RawMessage, want string) bool { return string(got) == want }) {
+				t.Errorf("the list under a path no commit touched = %d %s, want 404 with members %v", status, body, c.members)
 			}
 			page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("docs/none.txt"))
 			if err != nil || len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.Next != "" {
 				t.Errorf("ListCommits under a path no commit touched = (%+v, %v), want no row, Total 0 and no continuation", page, err)
 			}
 		})
+	}
+}
+
+// A list whose walk reaches a parent the repository holds no commit of answers
+// 500 naming it, and the fake answers the next list.
+func TestListCommitsOfAHistoryMissingAParentAnswers500(t *testing.T) {
+	f, ids := chain(t, forgeapi.ProductGitea, 2)
+	orphan, missing := fmt.Sprintf("%040x", 0xee), fmt.Sprintf("%040x", 0xef)
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: orphan, Parents: []string{missing}, CommittedAt: day.Add(time.Hour)})
+	status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?sha="+orphan)
+	if want := "giteatest: commit " + orphan + " names parent " + missing + ", which the fake holds no commit of"; status != http.StatusInternalServerError || !strings.Contains(string(body), want) {
+		t.Errorf("the list of a history missing a parent = %d %s, want 500 %q", status, body, want)
+	}
+	page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main")
+	if err != nil || !slices.Equal(shas(page.Items), ids) {
+		t.Errorf("ListCommits after the refused list = (%v, %v), want %v", shas(page.Items), err, ids)
 	}
 }
 

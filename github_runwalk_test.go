@@ -1085,6 +1085,22 @@ func TestARunPageStatingATotalBelowZeroIsRefused(t *testing.T) {
 	}
 }
 
+// A run-list continuation is the caller's to hand back, so one naming a page
+// whose start an int cannot hold is past the result window, not short of it.
+func TestARunPageFarPastTheResultWindowMarksNoWindow(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(0, 5)})
+	opts := []ListOption{WithPageBound(2), WithRunState(RunCompleted)}
+	far := math.MaxInt/2 + 2
+	after := githubRestWalk{call: listCall(t, h.client, "ListRuns", githubTestRef(), opts...), page: far}.here()
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
+	if err != nil || page.Partial != nil || page.Next != "" {
+		t.Errorf("ListRuns at page %d of a window of 5 = (Partial %+v, Next %q, %v), want no marker and the walk ended", far, page.Partial, page.Next, err)
+	}
+	if got := h.instance.query(githubRunsRoute, "page"); got != strconv.Itoa(far) {
+		t.Errorf("ListRuns sent page %q, want %d", got, far)
+	}
+}
+
 // A run state GitHub spells several ways walks each status and counts the runs each
 // total states past what it served, so totals at the largest count mark the page at
 // that count rather than wrapping past it.
