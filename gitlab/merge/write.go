@@ -88,6 +88,11 @@ type Request struct {
 	AutoMerge bool
 }
 
+// answered stamps o's refusals as x answers an error.
+func (o *Outcome) answered(x *seam.Conn) {
+	o.Refusal, o.Followup = x.Refusal(o.Refusal), x.Refusal(o.Followup)
+}
+
 // Merge adds merge request mr to its project's train as req confirms,
 // after the project and merge request reads by req.RepoForgeID; a project
 // running no train is refused [forgeapi.CodeCapabilityUnsupported]
@@ -105,8 +110,9 @@ type Request struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Merge  GitLab throttle_authenticated_api, estimate 1
-func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, req Request) (Outcome, error) {
+func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, req Request) (outcome Outcome, err error) {
 	x := seam.Of(c)
+	defer func() { outcome.answered(x); err = x.Answer(err) }()
 	if s, _ := x.Support(opMerge); s == forgeapi.SupportNo {
 		return Outcome{}, x.Require(ctx, opMerge)
 	}

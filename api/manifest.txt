@@ -223,6 +223,7 @@ Client.UnarchiveRepo: conformance.repoWriteOperations (test)
 Client.UnlockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.UpdateBranch: conformance.pullEditOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
+Client.outcome: forgeapi.Client.MergePR
 CloseCompleted: forgeapi.checkClose
 CloseDuplicate: forgeapi.checkClose
 CloseNotPlanned: forgeapi.checkClose
@@ -449,6 +450,7 @@ EntryKindUnknown: forgeapi.TestAnEntryKindSpellsItsMember (test)
 EntrySubmodule: forgeapi.entryKinds
 EntrySymlink: forgeapi.entryKinds
 Error: creds.StoredSource.openIssuer
+Error.Anonymous: forgeapi.errorOf
 Error.Capability: forgeapi.errorOf
 Error.Code: creds.StoredSource.openIssuer
 Error.DiagID: forgeapi.errorOf
@@ -457,7 +459,7 @@ Error.Evidence: forgeapi.errorOf
 Error.Family: forgeapi.errorOf
 Error.Kind: forgeapi.endsDetection
 Error.Message: forgeapi.Error.Error
-Error.Moved: forgeapi.errorOf
+Error.Moved: forgeapi.Error.of
 Error.Needs: forgeapi.errorOf
 Error.Op: forgeapi.Error.Error
 Error.Pool: forgeapi.errorOf
@@ -470,6 +472,7 @@ Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
 Error.Status: forgeapi.Error.Error
 Error.Unwrap: an interface's Unwrap
+Error.of: forgeapi.Client.errOf
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
 Evidence: actions.Offered
@@ -676,9 +679,9 @@ MergeIntent.String: forgeapi.githubClient.mergeMethod
 MergeMerged: forgeapi.giteaClient.mergeVerdict
 MergeOutcome: forgeapi.Client.MergePR
 MergeOutcome.Attributed: forgeapi.giteaClient.postMerge
-MergeOutcome.Followup: forgeapi.githubClient.asyncExchange
+MergeOutcome.Followup: forgeapi.Client.outcome
 MergeOutcome.Observed: forgeapi.githubClient.resultExchange
-MergeOutcome.Refusal: forgeapi.giteaCleanupFailure
+MergeOutcome.Refusal: forgeapi.Client.outcome
 MergeOutcome.State: forgeapi.giteaClient.mergeStyle
 MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
 MergeOutcomeState: forgeapi.MergeOutcome
@@ -711,7 +714,7 @@ MergeStatus.WebURL: forgeapi.giteaClient.mergeStatus
 MergeTicket: forgeapi.Client.MergeResult
 Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
-Move.To: forgeapi.errorOf
+Move.To: forgeapi.Error.of
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewAsset: forgeapi.Client.AddReleaseAsset
 NewAsset.Content: forgeapi.assetShape
@@ -941,7 +944,7 @@ Remote.Path: forgeapi.ParseRemote
 Remote.WebOrigin: forgeapi.ParseRemote
 RepoAffordances: forgeapi.Client.RepoAffordances
 RepoAffordances.DefaultBranch: forgeapi.giteaClient.normalizeAffordances
-RepoAffordances.MergeStrategies: forgeapi.giteaClient.normalizeAffordances
+RepoAffordances.MergeStrategies: forgeapi.Repository.clone
 RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories (test)
 RepoAt: forgeapi.DecodeRepoRef
 RepoCap: forgeapi.CapHasIssues
@@ -960,7 +963,7 @@ RepoRef.ID: forgeapi.DecodeRepoRef
 RepoRef.Selector: actions.Scope.call
 RepoSelector: forgeapi.ByForgeID
 Repository: actions.ListRunnerGroupRepos
-Repository.Affordances: forgeapi.giteaClient.normalizeRepo
+Repository.Affordances: forgeapi.Repository.clone
 Repository.Archived: forgeapi.giteaClient.normalizeRepo
 Repository.ArchivedAt: forgeapi.giteaClient.normalizeRepo
 Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
@@ -975,7 +978,7 @@ Repository.Owner: forgeapi.giteaClient.listedRepos
 Repository.Parent: forgeapi.giteaClient.normalizeRepo
 Repository.PushedAt: forgeapi.githubClient.normalizeOwnedRepo
 Repository.Ref: apps.ReadInstallationRepo
-Repository.Topics: forgeapi.giteaClient.normalizeRepo
+Repository.Topics: forgeapi.Repository.clone
 Repository.UpdatedAt: forgeapi.giteaClient.normalizeRepo
 Repository.Visibility: apps.ReadInstallationRepo
 Repository.WebURL: forgeapi.giteaClient.normalizeRepo
@@ -1159,8 +1162,8 @@ WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (te
 WithWireTransport: giteatest.Fake.Connection
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.forgejoRoute
-errOf: forgeapi.Client.AddComment
-errorOf: forgeapi.errOf
+errOf: forgeapi.Client.errOf
+errorOf: forgeapi.Error.of
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
 giteaClient.heldProduct: forgeapi.giteaClient.assetTakes
@@ -1219,6 +1222,7 @@ labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 linkToken: forgeapi.githubClient.keysetList
 localError: forgeapi.Client.GrantCaps
+movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 parseNextLink: forgeapi.readNextLink
@@ -1611,7 +1615,7 @@ ListRunnerGroups: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (te
 ListRunners: actions.TestListRunnersAnswersTheDocumentedPage (test)
 ListSelfHostedRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
 ListVariableRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
-ListVariables: actions.TestListVariablesAnswersTheDocumentedPage (test)
+ListVariables: actions.TestAScopesRefusalIsEachCallsOwn (test)
 ListWorkflowRuns: actions.ExampleListWorkflowRuns (test)
 ListWorkflows: actions.TestEveryDocumentedWorkflowStateMaps (test)
 NewRunnerGroup: actions.CreateRunnerGroup
@@ -1641,14 +1645,14 @@ QueuedRun.RepoID: actions.queuedRun
 QueuedRun.Run: actions.queuedRun
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
-ReadVariable: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
+ReadVariable: actions.TestAScopesRefusalIsEachCallsOwn (test)
 ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
 RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
 RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 RemoveSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
 RepoScope: actions.TestLiveActions (test)
-RepoVariables: actions.liveVariable (test)
+RepoVariables: actions.TestAScopesRefusalIsEachCallsOwn (test)
 Rerun: actions.RerunRun
 Rerun.DebugLogging: actions.RerunRun
 RerunRun: actions.TestRerunRunPostsTheRunsRerunRoute (test)
@@ -1867,11 +1871,12 @@ Offered: merge.checkConfirmed
 Outcome: merge.Merge
 Outcome.Attributed: merge.Status
 Outcome.Entry: merge.Merge
-Outcome.Followup: merge.outcomeOf
+Outcome.Followup: merge.Outcome.answered
 Outcome.Observed: merge.outcomeOf
-Outcome.Refusal: merge.mutationOutcome
+Outcome.Refusal: merge.Outcome.answered
 Outcome.State: merge.Merge
 Outcome.Ticket: merge.outcomeOf
+Outcome.answered: merge.Merge
 OutcomeAccepted: merge.outcomeOf
 OutcomeArmed: merge.action.arm
 OutcomeEnqueued: merge.Status
@@ -2241,10 +2246,11 @@ Offered: merge.TestEveryFunctionRefusesAnInstanceBelowTheTrainFloor (test)
 Outcome: merge.Merge
 Outcome.Attributed: merge.train.add
 Outcome.Entry: merge.Status
-Outcome.Followup: merge.train.add
+Outcome.Followup: merge.Outcome.answered
 Outcome.Observed: merge.Status
-Outcome.Refusal: merge.refused
+Outcome.Refusal: merge.Outcome.answered
 Outcome.State: merge.Status
+Outcome.answered: merge.Merge
 OutcomeArmed: merge.Status
 OutcomeEnqueued: merge.train.add
 OutcomeMerged: merge.Status

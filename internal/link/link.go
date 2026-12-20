@@ -65,6 +65,9 @@ type Conn interface {
 	// MovedError is fe, a move refusal, carrying to, a *forgeapi.Repository
 	// or nil, as its new home.
 	MovedError(fe *transport.Failure, to any) error
+	// ErrOf is err as the client answers its own methods' errors: a
+	// *forgeapi.Error as its own copy, carrying the client's posture.
+	ErrOf(err error) error
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a

@@ -406,7 +406,7 @@ func (w *runWalk) after(rows int) Cursor {
 //	Items[].QueuedDuration  cannot supply        zero: the run record carries no queue time (modules/structs/action.go)
 func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error) {
 	v, err := c.d.listRuns(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReadRun reads one run of repo by the [RunRef.ID] a list answered, with
@@ -459,7 +459,7 @@ func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	QueuedDuration  cannot supply        zero: the run record carries no queue time (modules/structs/action.go)
 func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error) {
 	v, err := c.d.readRun(ctx, repo, run)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // RerunFailedRun starts again what failed on one finished run, by the
@@ -493,7 +493,7 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 //	jobs re-run                    differs in shape  the whole finished run starts again, its passed jobs included: this product has no failed-jobs route, and its per-job route cannot be aimed at the failed roots alone, because a job's needs name workflow job keys the job list does not carry beside the integer id
 //	error, verb absent, before 17  cannot supply     no re-run verb before Forgejo 17, which its version settles
 func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error {
-	return errOf(c.d.rerunFailedRun(ctx, repo, run))
+	return c.errOf(c.d.rerunFailedRun(ctx, repo, run))
 }
 
 // RunCancel is how [Client.CancelRun] cancels.
@@ -522,5 +522,5 @@ type RunCancel struct {
 //	CancelRun:cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force false)
 //	CancelRun:force-cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force)
 func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {
-	return errOf(c.d.cancelRun(ctx, repo, run, req))
+	return c.errOf(c.d.cancelRun(ctx, repo, run, req))
 }

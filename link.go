@@ -101,6 +101,8 @@ type seamConn struct{ c *Client }
 
 func (s seamConn) Wire() *transport.Conn { return s.c.d.wire() }
 
+func (s seamConn) ErrOf(err error) error { return s.c.errOf(err) }
+
 // Product is the spec column of the client's product, Forgejo's apart from
 // Gitea's although one family client sends both by Gitea's rows: an
 // extension serves the two as two forges.

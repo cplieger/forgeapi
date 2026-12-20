@@ -73,7 +73,9 @@ var errAnswered = errors.New("security: the page answered a refusal")
 //	security.ListFindings:code  GitHub core, estimate 1, 1 point (ClassCode)
 //	security.ListFindings:dependency  GitHub core, estimate 1, 1 point (ClassDependency)
 //	security.ListFindings:secret  GitHub core, estimate 1, 1 point (ClassSecret)
-func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error) {
+func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Finding], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if class.variant() == "" {
 		return forgeapi.Page[Finding]{}, seam.Invalid(seam.Say("no alert class named"))
 	}
@@ -88,7 +90,6 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef
 	if err != nil {
 		return forgeapi.Page[Finding]{}, err
 	}
-	x := seam.Of(c)
 	if refused := requireMembers(ctx, x, floored); refused != nil {
 		return forgeapi.Page[Finding]{}, refused
 	}

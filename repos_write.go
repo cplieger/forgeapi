@@ -95,7 +95,7 @@ func (req *RepoEdit) topicsSent() []string {
 //	Owner.Kind  cannot supply  OwnerUnknown: the repository record states no owner type, where ReadRepo reads the owner
 func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error) {
 	v, err := c.d.editRepo(ctx, repo, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ArchiveRepo archives a repository, which every forge then holds read-only
@@ -136,7 +136,7 @@ func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repo
 //	Owner.Kind  cannot supply  OwnerUnknown: the repository record states no owner type, where ReadRepo reads the owner
 func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, error) {
 	v, err := c.d.archiveRepo(ctx, repo, true)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // UnarchiveRepo lifts a repository's archive and answers it as the forge
@@ -178,7 +178,7 @@ func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, err
 //	Owner.Kind  cannot supply  OwnerUnknown: the repository record states no owner type, where ReadRepo reads the owner
 func (c *Client) UnarchiveRepo(ctx context.Context, repo RepoRef) (Repository, error) {
 	v, err := c.d.archiveRepo(ctx, repo, false)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // archiveOp is the operation that archives a repository where archived is

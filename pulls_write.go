@@ -169,7 +169,7 @@ func writtenPull(item *PullRequest) PullRequest {
 func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateIssue takes its NewIssue
 	v, err := c.d.createPR(ctx, repo, &req)
 	if err != nil {
-		return v, errOf(err)
+		return v, c.errOf(err)
 	}
 	v.Partial = labelsNotApplied(req.Labels, v.Labels)
 	return v, nil
@@ -253,7 +253,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	Action.AutoMergeArmed                                    cannot supply  SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)
 func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error) {
 	v, err := c.d.closePR(ctx, repo, pr)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReopenPR opens one closed pull request again and answers it open.
@@ -334,7 +334,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	Action.AutoMergeArmed                                    cannot supply  SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)
 func (c *Client) ReopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error) {
 	v, err := c.d.reopenPR(ctx, repo, pr)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // RerunFailedChecks starts again the first run on a pull request's head,
@@ -369,14 +369,14 @@ func (c *Client) ReopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequ
 //	error, verb absent, before 17  cannot supply     no re-run verb before Forgejo 17, which its version settles
 func (c *Client) RerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
 	if headSHA != "" {
 		if err := ValidateRef(headSHA); err != nil {
-			return err
+			return c.errOf(err)
 		}
 	}
-	return errOf(c.d.rerunFailedChecks(ctx, repo, pr, headSHA))
+	return c.errOf(c.d.rerunFailedChecks(ctx, repo, pr, headSHA))
 }
 
 // PREdit is what [Client.EditPR] changes on a pull request; a nil field is
@@ -491,10 +491,10 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	Action.AutoMergeArmed                                    cannot supply  SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)
 func (c *Client) EditPR(ctx context.Context, repo RepoRef, pr PRRef, req PREdit) (PullRequest, error) {
 	if err := checkPRRef(pr); err != nil {
-		return PullRequest{}, err
+		return PullRequest{}, c.errOf(err)
 	}
 	v, err := c.d.editPR(ctx, repo, pr, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // SetDraft marks one open pull request a draft, or ready for review where
@@ -513,9 +513,9 @@ func (c *Client) EditPR(ctx context.Context, repo RepoRef, pr PRRef, req PREdit)
 //	SetDraft  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) SetDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
-	return errOf(c.d.setDraft(ctx, repo, pr, draft))
+	return c.errOf(c.d.setDraft(ctx, repo, pr, draft))
 }
 
 // ReviewEvent is the opinion a review gives.
@@ -587,12 +587,12 @@ func checkReview(req *NewReview) error {
 //	SubmitReview:comment  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with ReviewComment)
 func (c *Client) SubmitReview(ctx context.Context, repo RepoRef, pr PRRef, req NewReview) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
 	if err := checkReview(&req); err != nil {
-		return err
+		return c.errOf(err)
 	}
-	return errOf(c.d.submitReview(ctx, repo, pr, &req))
+	return c.errOf(c.d.submitReview(ctx, repo, pr, &req))
 }
 
 // RequestReview asks the accounts logins name to review one pull request,
@@ -611,17 +611,17 @@ func (c *Client) SubmitReview(ctx context.Context, repo RepoRef, pr PRRef, req N
 //	RequestReview  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) RequestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
 	if len(logins) == 0 {
-		return localError(CodeRequestInvalid, "the review request names no account")
+		return c.errOf(localError(CodeRequestInvalid, "the review request names no account"))
 	}
 	for _, login := range logins {
 		if login == "" || strings.ContainsAny(login, ", /") {
-			return localError(CodeRequestInvalid, "a reviewer login is empty or holds a comma, a space or a slash, which no account's login carries")
+			return c.errOf(localError(CodeRequestInvalid, "a reviewer login is empty or holds a comma, a space or a slash, which no account's login carries"))
 		}
 	}
-	return errOf(c.d.requestReview(ctx, repo, pr, logins))
+	return c.errOf(c.d.requestReview(ctx, repo, pr, logins))
 }
 
 // BranchUpdate is how [Client.UpdateBranch] brings a pull request's branch
@@ -654,14 +654,14 @@ type BranchUpdate struct {
 //	UpdateBranch:rebase  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Rebase)
 func (c *Client) UpdateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
 	if req.HeadSHA != "" {
 		if err := ValidateRef(req.HeadSHA); err != nil {
-			return err
+			return c.errOf(err)
 		}
 	}
-	return errOf(c.d.updateBranch(ctx, repo, pr, req))
+	return c.errOf(c.d.updateBranch(ctx, repo, pr, req))
 }
 
 // branchVariant is the variant an update sends.

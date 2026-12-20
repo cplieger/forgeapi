@@ -99,12 +99,7 @@ func pageVerdict[T any](page *Page[T]) error {
 	if page.Moved != nil {
 		fe := transport.Local(CodeRepoRefStale, "the listed repository has moved; re-address the list and walk it again")
 		fe.Kind = codes.KindMoved
-		var to *Repository
-		if page.Moved.To != nil {
-			moved := *page.Moved.To
-			to = &moved
-		}
-		return movedError(fe, page.Moved.ForgeID, to)
+		return movedError(fe, page.Moved.ForgeID, page.Moved.To.clone())
 	}
 	if page.Partial == nil || page.Partial.Reason == PartialPaginationCap {
 		return nil

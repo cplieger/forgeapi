@@ -151,13 +151,14 @@ func labels(x *seam.Conn, w []wireLabel) []Label {
 //
 //	actions.ReadRunner:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ReadRunner:org  GitHub core, estimate 1, 1 point (an OrgScope)
-func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (Runner, error) {
+func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ Runner, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runnerCall(s, id)
 	if err != nil {
 		return Runner{}, err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	x := seam.Of(c)
 	var w wireRunner
 	a, err := x.Read(ctx, opReadRunner, call, &w)
 	switch {
@@ -212,12 +213,13 @@ func runnerCall(s Scope, n int64) (*seam.Call, error) {
 //
 //	actions.ListRunners:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ListRunners:org  GitHub core, estimate 1, 1 point (an OrgScope)
-func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error) {
+func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := s.call()
 	if err != nil {
 		return forgeapi.Page[Runner]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListRunners, call, opts, runnerRows(x))
 }
 
@@ -246,13 +248,15 @@ func runnerRows(x *seam.Conn) func(seam.Answer, *wireRunners) (seam.Rows[Runner]
 //
 //	actions.DeleteRunner:repo  GitHub core, estimate 1, 5 points (a RepoScope)
 //	actions.DeleteRunner:org  GitHub core, estimate 1, 5 points (an OrgScope)
-func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) error {
+func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runnerCall(s, id)
 	if err != nil {
 		return err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	_, err = seam.Of(c).Write(ctx, opDeleteRunner, call, nil)
+	_, err = x.Write(ctx, opDeleteRunner, call, nil)
 	return err
 }
 
@@ -271,7 +275,9 @@ func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) er
 //
 //	actions.AddRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
 //	actions.AddRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
-func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error) {
+func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if len(names) == 0 {
 		return nil, seam.Invalid(seam.Say("name at least one label to add"))
 	}
@@ -296,7 +302,9 @@ func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64,
 //
 //	actions.SetRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
 //	actions.SetRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
-func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error) {
+func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if names == nil {
 		names = []string{}
 	}
@@ -320,7 +328,9 @@ func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64,
 //
 //	actions.RemoveCustomRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
 //	actions.RemoveCustomRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
-func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) ([]Label, error) {
+func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	return labelWrite(c, s, id, nil, func(x *seam.Conn, call *seam.Call, w *wireLabels) error {
 		_, err := x.Write(ctx, opRemoveCustomRunnerLabels, call, w)
 		return err
@@ -341,13 +351,14 @@ func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, 
 //
 //	actions.RemoveRunnerLabel:repo  GitHub core, estimate 1, 5 points (a RepoScope)
 //	actions.RemoveRunnerLabel:org  GitHub core, estimate 1, 5 points (an OrgScope)
-func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) ([]Label, error) {
+func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runnerCall(s, id)
 	if err != nil {
 		return nil, err
 	}
 	call.Segments = append(call.Segments, name)
-	x := seam.Of(c)
 	var w wireLabels
 	if _, err := x.Write(ctx, opRemoveRunnerLabel, call, &w); err != nil {
 		return nil, err

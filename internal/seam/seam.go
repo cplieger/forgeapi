@@ -34,6 +34,20 @@ type Conn struct {
 // Of is c's connection.
 func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)} }
 
+// Answer is err as the client answers its own methods' errors, carrying its
+// posture.
+func (x *Conn) Answer(err error) error { return x.base.ErrOf(err) }
+
+// Refusal is e, a refusal an operation answers inside its result, as
+// [Conn.Answer] answers an error; nil stays nil.
+func (x *Conn) Refusal(e *forgeapi.Error) *forgeapi.Error {
+	if e == nil {
+		return nil
+	}
+	out, _ := x.base.ErrOf(e).(*forgeapi.Error)
+	return out
+}
+
 // Op is one extension operation of the spec table. [Lookup] is its only
 // constructor.
 type Op struct{ pkg, method, name string }

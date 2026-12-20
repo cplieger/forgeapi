@@ -522,7 +522,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //	Total, under WithState(ListStateMerged)                      cannot supply     nil: X-Total-Count counts the closed pull requests the route answered, merged or not
 func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
 	v, err := c.d.listPRs(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReadPR reads one pull request by its number, its checks folded up to
@@ -586,7 +586,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //	FirstDeployedToProductionAt                  cannot supply     zero: the pull request record carries no deployment time
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error) {
 	v, err := c.d.readPR(ctx, repo, pr, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListMyPRs lists one page of the open pull requests the account opened in
@@ -670,5 +670,5 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
 func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
 	v, err := c.d.listMyPRs(ctx, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }

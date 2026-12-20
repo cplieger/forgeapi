@@ -108,19 +108,22 @@ func (f *Filter) states() ([]string, error) {
 //	security.ListFindings:dependency  GitLab throttle_authenticated_api, estimate 1 (ClassDependency)
 //	security.ListFindings:secret  GitLab throttle_authenticated_api, estimate 1 (ClassSecret)
 //	security.ListFindings:other  GitLab throttle_authenticated_api, estimate 1 (ClassOther)
-func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class, filter *Filter) (Findings, error) {
+func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class, filter *Filter) (_ Findings, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	name := class.variant()
 	if name == "" {
 		return Findings{}, seam.Invalid(seam.Say("no finding class named"))
 	}
-	if err := s.check(); err != nil {
+	err = s.check()
+	if err != nil {
 		return Findings{}, err
 	}
 	states, err := filter.states()
 	if err != nil {
 		return Findings{}, err
 	}
-	w := walk{x: seam.Of(c), scope: s, states: states, counted: forgeapi.CountUnknown, complete: true}
+	w := walk{x: x, scope: s, states: states, counted: forgeapi.CountUnknown, complete: true}
 	// The rows of one scope and class differ by the release that added a
 	// field; the seam sends the newest the instance's version admits.
 	family := "Findings" + s.rowScope() + strings.ToUpper(name[:1]) + name[1:] + "V"

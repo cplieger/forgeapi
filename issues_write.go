@@ -146,7 +146,7 @@ func labelsNotApplied(asked []string, got []Label) *Partial {
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error) {
 	v, err := c.d.createIssue(ctx, repo, &req)
 	if err != nil {
-		return Issue{}, errOf(err)
+		return Issue{}, c.errOf(err)
 	}
 	v.Partial = labelsNotApplied(req.Labels, v.Labels)
 	return v, nil
@@ -216,7 +216,7 @@ func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (I
 //	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error) {
 	v, err := c.d.closeIssue(ctx, repo, issue, req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReopenIssue opens one closed issue again and answers it open. Reopening
@@ -280,7 +280,7 @@ func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, r
 //	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
 	v, err := c.d.reopenIssue(ctx, repo, issue)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // IssueEdit is what [Client.EditIssue] changes on an issue; a nil field is
@@ -427,7 +427,7 @@ func checkComment(req NewComment) error {
 //	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error) {
 	v, err := c.d.editIssue(ctx, repo, issue, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // LockIssue locks one issue's conversation to collaborators, with req's
@@ -449,7 +449,7 @@ func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 //	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its version settles
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error {
-	return errOf(c.d.lockIssue(ctx, repo, issue, req))
+	return c.errOf(c.d.lockIssue(ctx, repo, issue, req))
 }
 
 // UnlockIssue unlocks one issue's conversation. Unlocking an unlocked issue
@@ -470,7 +470,7 @@ func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 //	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its version settles
 func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error {
-	return errOf(c.d.unlockIssue(ctx, repo, issue))
+	return c.errOf(c.d.unlockIssue(ctx, repo, issue))
 }
 
 // AddComment writes a comment on one issue and answers it as the forge
@@ -502,5 +502,5 @@ func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) 
 //	AuthorKind  cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
 func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error) {
 	v, err := c.d.addComment(ctx, repo, issue, req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }

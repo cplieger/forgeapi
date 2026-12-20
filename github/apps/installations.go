@@ -20,8 +20,9 @@ import (
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ReadApp  GitHub core, estimate 1, 1 point
-func ReadApp(ctx context.Context, c *forgeapi.Client) (App, error) {
+func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	var w wireApp
 	if _, err := x.Read(ctx, opReadApp, &seam.Call{}, &w); err != nil {
 		return App{}, err
@@ -43,8 +44,9 @@ func ReadApp(ctx context.Context, c *forgeapi.Client) (App, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ListInstallations  GitHub core, estimate 1, 1 point
-func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[Installation], error) {
+func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	return seam.List(ctx, x, opListInstallations, &seam.Call{}, opts,
 		func(_ seam.Answer, w *[]wireInstallation) (seam.Rows[Installation], error) {
 			return seam.Rows[Installation]{Items: installations(x, *w), Answered: len(*w)}, nil
@@ -75,13 +77,14 @@ func installations(x *seam.Conn, w []wireInstallation) []Installation {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ReadInstallation  GitHub core, estimate 1, 1 point
-func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (Installation, error) {
+func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (_ Installation, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return Installation{}, err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	x := seam.Of(c)
 	var w wireInstallation
 	a, err := x.Read(ctx, opReadInstallation, call, &w)
 	switch {
@@ -116,13 +119,15 @@ func installationCall(n int64) (*seam.Call, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.DeleteInstallation  GitHub core, estimate 1, 5 points
-func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) error {
+func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	_, err = seam.Of(c).Write(ctx, opDeleteInstallation, call, nil)
+	_, err = x.Write(ctx, opDeleteInstallation, call, nil)
 	return err
 }
 
@@ -139,12 +144,14 @@ func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) error
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.SuspendInstallation  GitHub core, estimate 1, 5 points
-func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) error {
+func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opSuspendInstallation, call, nil)
+	_, err = x.Write(ctx, opSuspendInstallation, call, nil)
 	return err
 }
 
@@ -160,11 +167,13 @@ func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) erro
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.UnsuspendInstallation  GitHub core, estimate 1, 5 points
-func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) error {
+func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opUnsuspendInstallation, call, nil)
+	_, err = x.Write(ctx, opUnsuspendInstallation, call, nil)
 	return err
 }

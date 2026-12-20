@@ -360,7 +360,7 @@ func historyRows[T any](ctx context.Context, core *transport.Conn, op string, an
 //	ResolveRef  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
 func (c *Client) ResolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error) {
 	v, err := c.d.resolveRef(ctx, repo, ref)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReadFile reads the regular file at at.Path in the commit at.Ref resolves
@@ -382,7 +382,7 @@ func (c *Client) ResolveRef(ctx context.Context, repo RepoRef, ref string) (Comm
 //	ReadFile  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
 func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error) {
 	v, err := c.d.readFile(ctx, repo, at, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListDir lists one page of the directory at at.Path, the repository's root
@@ -413,7 +413,7 @@ func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts .
 //	Total         cannot supply  nil: the keyset tree listing states no count
 func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error) {
 	v, err := c.d.listDir(ctx, repo, at, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListCommits lists one page of the history of the commit ref resolves to,
@@ -446,5 +446,5 @@ func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ..
 //	Total  cannot supply  nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)
 func (c *Client) ListCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error) {
 	v, err := c.d.listCommits(ctx, repo, ref, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }

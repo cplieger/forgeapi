@@ -73,12 +73,14 @@ func runCall(repo forgeapi.RepoRef, runID int64) (*seam.Call, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.RerunRun  Gitea service, estimate 1; Forgejo service, estimate 1
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) error {
+func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runCall(repo, runID)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opRerunRun, call, nil)
+	_, err = x.Write(ctx, opRerunRun, call, nil)
 	return err
 }
 
@@ -97,11 +99,13 @@ func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, ru
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ApproveRun  Gitea service, estimate 1
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) error {
+func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runCall(repo, runID)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opApproveRun, call, nil)
+	_, err = x.Write(ctx, opApproveRun, call, nil)
 	return err
 }

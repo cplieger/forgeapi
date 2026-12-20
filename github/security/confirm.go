@@ -36,12 +36,13 @@ var closed = map[Class][]State{
 //	security.ConfirmFinding:code  GitHub core, estimate 1, 1 point (ClassCode)
 //	security.ConfirmFinding:dependency  GitHub core, estimate 1, 1 point (ClassDependency)
 //	security.ConfirmFinding:secret  GitHub core, estimate 1, 1 point (ClassSecret)
-func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string) (Presence, error) {
+func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string) (_ Presence, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, class, id)
 	if err != nil {
 		return PresenceUnknown, err
 	}
-	x := seam.Of(c)
 	var problem wireProblem
 	var w struct {
 		State  string `json:"state"`

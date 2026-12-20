@@ -64,7 +64,7 @@ func walkFamilies(ctx context.Context, conn *Connection, opts []Option) (*Client
 		}
 		refused = err
 	}
-	return nil, undetected(refused)
+	return nil, undetected(refused, conn.Anonymous)
 }
 
 // tryFamily asks the connection read of the family open builds, answering last true where the
@@ -78,7 +78,7 @@ func tryFamily(ctx context.Context, conn *Connection, opts []Option, open func(*
 	client = &Client{d: d}
 	rctx, watch := transport.WatchUnsent(ctx, nil)
 	caps, err := d.connectionCaps(rctx)
-	err = errOf(err)
+	err = client.errOf(err)
 	// The caller's context, not the error: a read that outlived its own operation
 	// deadline answers the same sentinel, and is that family's absence once
 	// its request was written.
@@ -128,7 +128,7 @@ func openPinned(ctx context.Context, conn *Connection, instance Instance, opts [
 			}
 			if err := g.witness(ctx, want); err != nil {
 				client.Close()
-				return nil, errOf(err)
+				return nil, client.errOf(err)
 			}
 		}
 		return client, nil
@@ -162,14 +162,18 @@ func constructor[D driver](build func(*Connection, ...Option) (D, error)) func(*
 // undetected turns a failed detection into the one code a consumer's connect
 // dialog branches on. It carries the real status, because this refusal DID make a
 // request and identified no family, which is what separates it from the local
-// group where nothing was sent.
-func undetected(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+// group where nothing was sent. Detection's reads are a client's, so it
+// carries that client's posture, anonymous.
+func undetected(err error, anonymous bool) error {
+	if err == context.DeadlineExceeded || err == context.Canceled {
 		// The caller's context is alive here, so the last family's read outlived its own
-		// operation deadline: no family answered, and no answer carried a status.
+		// operation deadline: no family answered, and no answer carried a status. A
+		// hook's own deadline rides in Refusal beside the answer it refused to retry,
+		// so only the bare sentinel is matched.
 		return errorOf(&transport.Failure{
 			Op:        "Open",
 			Code:      CodeFamilyUndetected,
+			Anonymous: anonymous,
 			Kind:      codes.KindTransient,
 			Retryable: transport.Retryable(codes.KindTransient, 0),
 			Message:   transport.Own("no family established: the last family's connection read outlived its operation deadline"),
@@ -184,6 +188,7 @@ func undetected(err error) error {
 		Op:         o.Op,
 		Code:       CodeFamilyUndetected,
 		Status:     o.Status,
+		Anonymous:  anonymous,
 		Kind:       o.Kind,
 		Retryable:  transport.Retryable(o.Kind, o.Status),
 		Message:    o.Message,
@@ -193,6 +198,7 @@ func undetected(err error) error {
 		Reset:      o.Reset,
 		Secondary:  o.Secondary,
 		DiagID:     o.DiagID,
+		Refusal:    o.Refusal,
 	}, nil)
 }
 

@@ -293,12 +293,13 @@ func orgCall(org string, rest ...string) (*seam.Call, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListRunnerGroups  GitHub core, estimate 1, 1 point
-func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[RunnerGroup], error) {
+func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[RunnerGroup], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgCall(org)
 	if err != nil {
 		return forgeapi.Page[RunnerGroup]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListRunnerGroups, call, opts, func(_ seam.Answer, w *wireGroups) (seam.Rows[RunnerGroup], error) {
 		rows := make([]RunnerGroup, 0, len(w.Groups))
 		for i := range w.Groups {
@@ -320,7 +321,9 @@ func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts 
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ReadRunnerGroup  GitHub core, estimate 1, 1 point
-func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (RunnerGroup, error) {
+func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (_ RunnerGroup, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupCall(org, id)
 	if err != nil {
 		return RunnerGroup{}, err
@@ -345,7 +348,9 @@ func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.CreateRunnerGroup  GitHub core, estimate 1, 5 points
-func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (RunnerGroup, error) {
+func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (_ RunnerGroup, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgCall(org)
 	if err != nil {
 		return RunnerGroup{}, err
@@ -390,7 +395,9 @@ func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *N
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.UpdateRunnerGroup  GitHub core, estimate 1, 5 points
-func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (RunnerGroup, error) {
+func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (_ RunnerGroup, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupCall(org, id)
 	if err != nil {
 		return RunnerGroup{}, err
@@ -429,13 +436,15 @@ func groupExchange(c *forgeapi.Client, call *seam.Call, send func(*seam.Conn, *s
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.DeleteRunnerGroup  GitHub core, estimate 1, 5 points
-func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) error {
+func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupCall(org, id)
 	if err != nil {
 		return err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	_, err = seam.Of(c).Write(ctx, opDeleteRunnerGroup, call, nil)
+	_, err = x.Write(ctx, opDeleteRunnerGroup, call, nil)
 	return err
 }
 
@@ -454,12 +463,13 @@ func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id i
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListRunnerGroupRepos  GitHub core, estimate 1, 1 point
-func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupCall(org, id)
 	if err != nil {
 		return forgeapi.Page[forgeapi.Repository]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListRunnerGroupRepos, call, opts, repoRows(x))
 }
 
@@ -490,12 +500,14 @@ func repoRows(x *seam.Conn) func(seam.Answer, *wireRepos) (seam.Rows[forgeapi.Re
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SetRunnerGroupRepos  GitHub core, estimate 1, 5 points
-func SetRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, repoIDs []int64) error {
+func SetRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, repoIDs []int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := idSetCall(org, id, "selected_repository_ids", repoIDs)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opSetRunnerGroupRepos, call, nil)
+	_, err = x.Write(ctx, opSetRunnerGroupRepos, call, nil)
 	return err
 }
 
@@ -527,12 +539,13 @@ func idSetCall(org string, n int64, key string, set []int64) (*seam.Call, error)
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListRunnerGroupRunners  GitHub core, estimate 1, 1 point
-func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error) {
+func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupCall(org, id)
 	if err != nil {
 		return forgeapi.Page[Runner]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListRunnerGroupRunners, call, opts, runnerRows(x))
 }
 
@@ -550,12 +563,14 @@ func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string,
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SetRunnerGroupRunners  GitHub core, estimate 1, 5 points
-func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, runnerIDs []int64) error {
+func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, runnerIDs []int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := idSetCall(org, id, "runners", runnerIDs)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opSetRunnerGroupRunners, call, nil)
+	_, err = x.Write(ctx, opSetRunnerGroupRunners, call, nil)
 	return err
 }
 
@@ -580,12 +595,14 @@ type GroupRunner struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.AddRunnerGroupRunner  GitHub core, estimate 1, 5 points
-func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error {
+func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupRunnerCall(org, r)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opAddRunnerGroupRunner, call, nil)
+	_, err = x.Write(ctx, opAddRunnerGroupRunner, call, nil)
 	return err
 }
 
@@ -602,12 +619,14 @@ func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.RemoveRunnerGroupRunner  GitHub core, estimate 1, 5 points
-func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error {
+func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := groupRunnerCall(org, r)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opRemoveRunnerGroupRunner, call, nil)
+	_, err = x.Write(ctx, opRemoveRunnerGroupRunner, call, nil)
 	return err
 }
 

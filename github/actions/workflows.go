@@ -137,12 +137,13 @@ func workflowCall(repo forgeapi.RepoRef, idOrFile string) (*seam.Call, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListWorkflows  GitHub core, estimate 1, 1 point
-func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[Workflow], error) {
+func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (_ forgeapi.Page[Workflow], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := seam.RepoSegments(repo)
 	if err != nil {
 		return forgeapi.Page[Workflow]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListWorkflows, &seam.Call{Segments: segments}, opts, func(_ seam.Answer, w *wireWorkflows) (seam.Rows[Workflow], error) {
 		rows := make([]Workflow, 0, len(w.Workflows))
 		for i := range w.Workflows {
@@ -165,12 +166,13 @@ func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ReadWorkflow  GitHub core, estimate 1, 1 point
-func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Workflow, error) {
+func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Workflow, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := workflowCall(repo, idOrFile)
 	if err != nil {
 		return Workflow{}, err
 	}
-	x := seam.Of(c)
 	var w wireWorkflow
 	if _, err := x.Read(ctx, opReadWorkflow, call, &w); err != nil {
 		return Workflow{}, err
@@ -190,12 +192,14 @@ func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.EnableWorkflow  GitHub core, estimate 1, 5 points
-func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) error {
+func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := workflowCall(repo, idOrFile)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opEnableWorkflow, call, nil)
+	_, err = x.Write(ctx, opEnableWorkflow, call, nil)
 	return err
 }
 
@@ -212,12 +216,14 @@ func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.DisableWorkflow  GitHub core, estimate 1, 5 points
-func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) error {
+func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := workflowCall(repo, idOrFile)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opDisableWorkflow, call, nil)
+	_, err = x.Write(ctx, opDisableWorkflow, call, nil)
 	return err
 }
 
@@ -261,7 +267,9 @@ type Dispatched struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.DispatchWorkflow  GitHub core, estimate 1, 5 points
-func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (Dispatched, error) {
+func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (_ Dispatched, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	switch {
 	case d == nil:
 		return Dispatched{}, seam.Invalid(seam.Say("the call names no dispatch"))
@@ -278,7 +286,6 @@ func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.Rep
 	if d.Inputs != nil {
 		body["inputs"] = d.Inputs
 	}
-	x := seam.Of(c)
 	if !x.Hosted() {
 		call.Body = body
 		_, err := x.Write(ctx, opDispatchWorkflow, call, nil)
@@ -322,7 +329,9 @@ type Usage struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.WorkflowUsage  GitHub core, estimate 1, 1 point
-func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Usage, error) {
+func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Usage, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := workflowCall(repo, idOrFile)
 	if err != nil {
 		return Usage{}, err
@@ -332,7 +341,7 @@ func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 			TotalMS int64 `json:"total_ms"`
 		} `json:"billable"`
 	}
-	if _, err := seam.Of(c).Read(ctx, opWorkflowUsage, call, &w); err != nil {
+	if _, err := x.Read(ctx, opWorkflowUsage, call, &w); err != nil {
 		return Usage{}, err
 	}
 	u := Usage{Billable: make(map[string]time.Duration, len(w.Billable))}
@@ -370,7 +379,9 @@ var runStatuses = map[forgeapi.RunState][]string{
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListWorkflowRuns  GitHub core, estimate 1, 1 point
-func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error) {
+func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Run], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := workflowCall(repo, idOrFile)
 	if err != nil {
 		return forgeapi.Page[forgeapi.Run]{}, err
@@ -379,7 +390,6 @@ func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.Rep
 	if err != nil {
 		return forgeapi.Page[forgeapi.Run]{}, err
 	}
-	x := seam.Of(c)
 	statuses := runStatuses[listing.State]
 	if listing.StateSet && len(statuses) > 1 {
 		return stagedRuns(ctx, x, call, &listing, statuses)

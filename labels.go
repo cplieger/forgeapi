@@ -283,7 +283,7 @@ func (t labelTakes) refuse(exclusive, archived bool) error {
 //	Items[].CreatedAt, Items[].UpdatedAt                                cannot supply  zero: only GitHub's GraphQL Label carries a label's times, which the labels document reads
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error) {
 	v, err := c.d.listLabels(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // AddLabels puts labels the repository already defines on target, matched
@@ -305,7 +305,7 @@ func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOptio
 //
 //	AddLabels  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error {
-	return errOf(c.d.addLabels(ctx, repo, target, names))
+	return c.errOf(c.d.addLabels(ctx, repo, target, names))
 }
 
 // RemoveLabels takes names off target. A name the item does not carry is no
@@ -324,7 +324,7 @@ func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget
 //
 //	RemoveLabels  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error {
-	return errOf(c.d.removeLabels(ctx, repo, target, names))
+	return c.errOf(c.d.removeLabels(ctx, repo, target, names))
 }
 
 // CreateLabel creates a label in repo and answers it as the forge created
@@ -365,7 +365,7 @@ func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTar
 //	CreatedAt, UpdatedAt                        cannot supply  zero: only GitHub's GraphQL Label carries a label's times, which the labels document reads
 func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error) {
 	v, err := c.d.createLabel(ctx, repo, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // EditLabel changes repo's label named name, the fields req sets, and
@@ -407,7 +407,7 @@ func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (L
 //	CreatedAt, UpdatedAt                        cannot supply  zero: only GitHub's GraphQL Label carries a label's times, which the labels document reads
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error) {
 	v, err := c.d.editLabel(ctx, repo, name, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // DeleteLabel deletes repo's label named name, taking it off every item
@@ -425,5 +425,5 @@ func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req L
 //
 //	DeleteLabel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error {
-	return errOf(c.d.deleteLabel(ctx, repo, name))
+	return c.errOf(c.d.deleteLabel(ctx, repo, name))
 }

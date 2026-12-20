@@ -107,8 +107,9 @@ type wirePull struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ListTargets  GitHub graphql, estimate 1, 1 point
-func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, prs []int) (forgeapi.Page[Target], error) {
+func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, prs []int) (_ forgeapi.Page[Target], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opListTargets); s == forgeapi.SupportNo {
 		return forgeapi.Page[Target]{}, x.Require(ctx, opListTargets)
 	}
@@ -194,8 +195,9 @@ func checkNumbers(repoForgeID int64, prs []int) error {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ReadTarget  GitHub graphql, estimate 1, 1 point
-func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int) (Target, error) {
+func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int) (_ Target, err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opReadTarget); s == forgeapi.SupportNo {
 		return Target{}, x.Require(ctx, opReadTarget)
 	}
