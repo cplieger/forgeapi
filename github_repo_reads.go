@@ -285,8 +285,9 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	return page, nil
 }
 
-// historyPartial is a history page's marker: the page's own first, then the
-// end of a walk at the last page number where it would otherwise go on.
+// historyPartial is a history page's marker, the page's own first. At the
+// last page number no Next is minted, so more, which [githubMore] read from
+// the Link field or a full revalidated page, alone says rows may remain.
 func (c *githubClient) historyPartial(resp *transport.Response, rows int, next Cursor, page int, more bool) *Partial {
 	if p := c.listPartial(resp, rows, next, page); p != nil || !more || !lastPage(page) {
 		return p

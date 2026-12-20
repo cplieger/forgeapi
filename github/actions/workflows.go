@@ -354,11 +354,11 @@ var runStatuses = map[forgeapi.RunState][]string{
 
 // ListWorkflowRuns is one page of the runs of workflow idOrFile of repo; it
 // refuses [forgeapi.WithSince] with [forgeapi.CodeListSinceInvalid]. Under
-// [forgeapi.WithRunState] it answers that state's runs with no Total, a
-// completed list without the runs held for a fork's approval, and marks a walk
-// GitHub's 1,000-run window stopped [forgeapi.PartialResultWindow]. A state
-// GitHub spells several ways answers the union as [ListQueuedRuns] does and
-// refuses a nonempty valid cursor with [forgeapi.CodeRequestInvalid].
+// [forgeapi.WithRunState] it answers that state's runs with no Total, a completed
+// list without the runs held for a fork's approval, and marks a walk GitHub's
+// 1,000-run window stopped [forgeapi.PartialResultWindow]. A state GitHub spells
+// several ways answers the union as [ListQueuedRuns] does and refuses a nonempty
+// cursor [forgeapi.ValidateCursor] passes with [forgeapi.CodeRequestInvalid].
 //
 // Per forge:
 //

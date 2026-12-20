@@ -67,14 +67,13 @@ func answeredOn(t *testing.T, p spec.Product, method string, status int, header 
 	return client, err
 }
 
-// forgeErrorOf is the *forgeapi.Error an operation answered. Any other answer
-// is reported and answers a zero Error, so the case's later checks still run.
+// forgeErrorOf is the *forgeapi.Error an operation answered, failing the case for
+// any other answer.
 func forgeErrorOf(t *testing.T, method string, err error) *forgeapi.Error {
 	t.Helper()
 	var fe *forgeapi.Error
 	if !asForgeError(err, &fe) {
-		t.Errorf("%s = error %v, want a *forgeapi.Error", method, err)
-		return &forgeapi.Error{}
+		t.Fatalf("%s = error %v, want a *forgeapi.Error", method, err)
 	}
 	return fe
 }

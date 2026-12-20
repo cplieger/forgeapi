@@ -222,11 +222,12 @@ func WithMutations(allowed bool) Option {
 // [CodeBudgetInvalid], and a zero on [WithReadConcurrency] and
 // [WithMutationConcurrency], since a client admitting no request runs nothing.
 
-// WithListPages sets the list page budget, where a list stops with
-// [PartialPaginationCap]; each list's documentation says how its pages count
-// against it. Zero traverses none. The call then answers the [Page.Next] that
-// resumes the walk under a positive budget. That Next is empty where the walk
-// has not begun, and then means the first page.
+// WithListPages sets the list page budget; each list's documentation says how
+// its pages count against it and where it stops. A list that answers a
+// continuation stops at the budget with [PartialPaginationCap] and the
+// [Page.Next] that resumes the walk under a positive budget; that Next is
+// empty where the walk has not begun, and then means the first page. Zero
+// traverses none.
 //
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
@@ -518,6 +519,8 @@ func WithPageBound(n int) ListOption {
 // call answered: the same method, repository, owner, ref, path and filters, on
 // a client for the same API base. A continuation of another call is refused
 // with [CodeCursorInvalid]; [WithPageBound] says where the bound must match.
+// A list answered as one page refuses any continuation, as its documentation
+// says.
 //
 // Default: the first page, which the empty Cursor also names.
 func WithAfter(c Cursor) ListOption {

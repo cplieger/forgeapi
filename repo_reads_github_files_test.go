@@ -82,14 +82,13 @@ func filesRoutes() map[string]string {
 	}
 }
 
-// asError is err as this library's *Error. Any other error, nil included,
-// is reported and answers a zero Error, so the case's later checks still run.
+// asError ends the case on any error but this library's *Error, nil
+// included, since every caller's later checks read the Error.
 func asError(t *testing.T, err error) *Error {
 	t.Helper()
 	fe, ok := errors.AsType[*Error](errOf(err))
 	if !ok {
-		t.Errorf("error %v (%T), want this library's *Error", err, err)
-		return &Error{}
+		t.Fatalf("error %v (%T), want this library's *Error", err, err)
 	}
 	return fe
 }

@@ -70,7 +70,8 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 	}
 	shapes := map[string][2]any{"bin": {"tree", nil}, "lib": {"commit", nil}, "link": {"blob", float64(7)}, "readme": {"blob", float64(5)}}
 	for _, e := range tree.Tree {
-		if w := shapes[e["path"].(string)]; e["type"] != w[0] || e["size"] != w[1] {
+		path, named := e["path"].(string)
+		if w, known := shapes[path]; !named || !known || e["type"] != w[0] || e["size"] != w[1] {
 			t.Errorf("kinds root entry %v, want type %v and size %v", e, w[0], w[1])
 		}
 	}

@@ -41,14 +41,11 @@ func fake(t *testing.T, p forgeapi.Product, v string, run giteatest.Run) (*gitea
 	return f, f.Client(t, token, forgeapi.WithMutationInterval(0))
 }
 
-// asError is err as a *forgeapi.Error. Any other error, nil included, is
-// reported and answers a zero Error, so the case's later checks still run.
 func asError(t *testing.T, err error) *forgeapi.Error {
 	t.Helper()
 	e, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
-		t.Errorf("error %v (%T), want a *forgeapi.Error", err, err)
-		return &forgeapi.Error{}
+		t.Fatalf("error = %v, want a *forgeapi.Error", err)
 	}
 	return e
 }

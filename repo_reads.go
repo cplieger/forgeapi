@@ -106,7 +106,7 @@ func (k EntryKind) String() string { return nameOf(entryKindNames, k) }
 type Commit struct {
 	// SHA is the commit's full id.
 	SHA string
-	// Message is the commit's whole message.
+	// Message is the commit's whole message, trailers included.
 	Message string
 	// Author is the git author's name as the commit records it, never a
 	// forge account's login; no email is answered.

@@ -36,6 +36,13 @@ func (s *rawServer) serve(t *testing.T, status int, body []byte) *httptest.Serve
 	return srv
 }
 
+// seen is the Accept and If-None-Match lines recorded so far.
+func (s *rawServer) seen() (accepts, matches []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.accepts...), append([]string(nil), s.matches...)
+}
+
 func rawRead(maxBytes int64) *Request {
 	return &Request{Op: "ReadFile", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/a/b/git/blobs/1", Accept: "application/vnd.github.raw+json", RawAnswer: true, MaxBytes: maxBytes}
 }
@@ -62,8 +69,8 @@ func TestARawAnswerIsTheBytesTheInstanceSentUpToItsCap(t *testing.T) {
 			if !bytes.Equal(resp.Body, test.body) {
 				t.Errorf("Body is %d bytes, want the %d bytes sent", len(resp.Body), len(test.body))
 			}
-			if got := s.accepts[0]; got != "application/vnd.github.raw+json" {
-				t.Errorf("Accept = %q, want the media type the request names", got)
+			if accepts, _ := s.seen(); len(accepts) == 0 || accepts[0] != "application/vnd.github.raw+json" {
+				t.Errorf("Accept = %q, want the media type the request names", accepts)
 			}
 		})
 	}
@@ -148,8 +155,8 @@ func TestARawAnswerIsNeverHeldByTheReadCache(t *testing.T) {
 					t.Errorf("raw read %d = %v, %v, want its bytes as sent", i, resp, err)
 				}
 			}
-			if len(s.matches) != 2 || s.matches[1] != "" {
-				t.Errorf("the instance saw If-None-Match %q, want two reads and none on the second: a raw answer is never held", s.matches)
+			if _, matches := s.seen(); len(matches) != 2 || matches[1] != "" {
+				t.Errorf("the instance saw If-None-Match %q, want two reads and none on the second: a raw answer is never held", matches)
 			}
 		})
 	}
@@ -165,8 +172,8 @@ func TestARawRequestNamingADecodeTargetIsRefusedUnsent(t *testing.T) {
 	if !asError(err, &fe) || fe.Code != codes.RequestInvalid {
 		t.Errorf("a raw request with Into = %v, want %q", err, codes.RequestInvalid)
 	}
-	if len(s.accepts) != 0 {
-		t.Errorf("the instance saw %d requests, want none", len(s.accepts))
+	if accepts, _ := s.seen(); len(accepts) != 0 {
+		t.Errorf("the instance saw %d requests, want none", len(accepts))
 	}
 }
 
@@ -176,7 +183,7 @@ func TestARequestNamingNoMediaTypeAsksForJSON(t *testing.T) {
 	if _, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/a/b", Into: new(struct{})}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.accepts[0]; got != "application/json" {
-		t.Errorf("Accept = %q, want application/json", got)
+	if accepts, _ := s.seen(); len(accepts) == 0 || accepts[0] != "application/json" {
+		t.Errorf("Accept = %q, want application/json", accepts)
 	}
 }

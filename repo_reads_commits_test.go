@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -392,6 +393,23 @@ func TestGitHubListCommitsAnswersANullSignatureAsZero(t *testing.T) {
 	}
 }
 
+// A GitHub list row names the author's account beside the git signature:
+// Author is the signature's name, never the account's login or an address.
+func TestGitHubListCommitsAnswersTheGitAuthorsName(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{
+		"GET /api/v3/repos/example/example/commits/main": resolveSHA,
+		"GET /api/v3/repos/example/example/commits": `[{"sha":"` + resolveSHA + `","html_url":"` + resolveWant.WebURL + `",` +
+			`"author":{"login":"ada-account","email":"ada@example.com"},"committer":{"login":"bob-account","email":"bob@example.com"},` +
+			`"commit":{"author":{"name":"Ada","email":"ada@example.com","date":"2026-01-01T00:00:00Z"},` +
+			`"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"},"message":"Fix the reader\n\nThe body."},` +
+			`"parents":[{"sha":"` + resolveParent1 + `"},{"sha":"` + resolveParent2 + `"}]}]`,
+	})
+	page, err := h.client.ListCommits(t.Context(), githubTestRef(), "main")
+	if err != nil || len(page.Items) != 1 || !sameCommit(&page.Items[0], &resolveWant) {
+		t.Errorf("ListCommits = (%+v, %v), want %+v alone", page, err, resolveWant)
+	}
+}
+
 // A later page answered 404 is the page's own not-found refusal on GitHub and
 // GitLab, whose lists answer a path no commit touched with no row.
 func TestListCommitsRefusesAResumedPageAnswered404(t *testing.T) {
@@ -460,6 +478,9 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		if sent := h.instance.query(githubList, "page"); err != nil || page.Next == "" || sent != strconv.Itoa(math.MaxInt-1) {
 			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v) sent page %s, want a continuation", page, err, sent)
 		}
+		if len(page.Items) != 1 || page.Items[0].SHA != resolveSHA {
+			t.Errorf("ListCommits at page MaxInt-1 answered %+v, want its row %s", page.Items, resolveSHA)
+		}
 		h.instance.mu.Lock()
 		h.instance.routes[githubList] = githubRow(lastSHA)
 		h.instance.mu.Unlock()
@@ -485,8 +506,22 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 	// GitHub's 304 omits the Link field, so a full page revalidated at the
 	// last page number ends the walk partial: rows may remain.
 	t.Run("github_revalidated_full_page_without_a_link", func(t *testing.T) {
-		h := githubNewHarness(t, map[string]string{githubList: githubRow(lastSHA)})
-		h.instance.answerHeaders(githubList, http.Header{"Etag": {`W/"last"`}})
+		var (
+			mu   sync.Mutex
+			sent []string
+		)
+		h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			q, tag := r.URL.Query(), r.Header.Get("If-None-Match")
+			mu.Lock()
+			sent = append(sent, r.Method+" "+r.URL.EscapedPath()+" page="+q.Get("page")+" per_page="+q.Get("per_page")+" If-None-Match="+tag)
+			mu.Unlock()
+			w.Header().Set("Etag", `W/"last"`)
+			if tag == `W/"last"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			githubWrite(t, w, githubRow(lastSHA))
+		})
 		one, err := resolveHistory([]ListOption{WithPageBound(1)})
 		if err != nil {
 			t.Fatalf("Setup: %v", err)
@@ -494,15 +529,18 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: githubTestRef().Encode(), Ref: "main"}, &one)
 		at := Cursor(pages.MintPinned(githubCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt))
 		fresh, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithPageBound(1), WithAfter(at))
-		if err != nil || len(fresh.Items) != 1 || fresh.Next != "" || fresh.Partial != nil {
-			t.Errorf("ListCommits of a full page at MaxInt with no Link = (%+v, %v), want its row and a complete end", fresh, err)
+		if err != nil || len(fresh.Items) != 1 || fresh.Items[0].SHA != lastSHA || fresh.Next != "" || fresh.Partial != nil {
+			t.Errorf("ListCommits of a full page at MaxInt with no Link = (%+v, %v), want its row %s and a complete end", fresh, err, lastSHA)
 		}
-		h.instance.mu.Lock()
-		h.instance.routes[githubList], h.instance.statuses[githubList] = "", http.StatusNotModified
-		h.instance.mu.Unlock()
 		held, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithPageBound(1), WithAfter(at))
 		if err != nil || len(held.Items) != 1 || held.Items[0].SHA != lastSHA || held.Next != "" || held.Partial == nil || *held.Partial != last {
 			t.Errorf("ListCommits of that page revalidated = (%+v, %v), want the held row %s, no continuation and %+v", held, err, lastSHA, last)
+		}
+		read := githubList + " page=" + strconv.Itoa(math.MaxInt) + " per_page=1 If-None-Match="
+		mu.Lock()
+		defer mu.Unlock()
+		if want := []string{read, read + `W/"last"`}; !slices.Equal(sent, want) {
+			t.Errorf("ListCommits sent %q, want %q: the page at MaxInt read, then revalidated by its entity tag", sent, want)
 		}
 	})
 	t.Run("gitlab", func(t *testing.T) {
@@ -519,6 +557,9 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		page, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(before))
 		if sent := sentPage(); err != nil || page.Next == "" || sent != strconv.Itoa(math.MaxInt-1) {
 			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v) sent page %s, want a continuation", page, err, sent)
+		}
+		if len(page.Items) != 1 || page.Items[0].SHA != resolveSHA {
+			t.Errorf("ListCommits at page MaxInt-1 answered %+v, want its row %s", page.Items, resolveSHA)
 		}
 		h.instance.mu.Lock()
 		h.instance.routes[list] = `[{"id":"` + lastSHA + `","parent_ids":[]}]`
