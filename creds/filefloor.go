@@ -40,7 +40,7 @@ func OpenFileFloor(dir string) (*FileFloor, error) {
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
-	credfile.WarnReach(nil, reach)
+	reach.Warn(nil)
 	f := &FileFloor{dir: d}
 	if err := f.prove(); err != nil {
 		_ = d.Close()

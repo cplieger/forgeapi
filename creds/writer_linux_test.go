@@ -158,7 +158,7 @@ func TestADirectoryOthersCanReachOpensWithOneWarning(t *testing.T) {
 		mode  os.FileMode
 		reach string
 	}{
-		{"group_bits", 0o750, `reach="directory reachable by `},
+		{"group_bits", 0o750, `reach="reachable by `},
 		{"owner_only", 0o700, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

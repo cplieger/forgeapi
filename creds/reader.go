@@ -57,22 +57,22 @@ func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	credfile.WarnReach(nil, reach)
+	reach.Warn(nil)
 	return r, nil
 }
 
 // pin holds the directory at the reader's path once one is there, and
 // answers the reach of the directory it held, for its caller to raise.
-func (r *ReadOnlyFileStore) pin() (reach string, err error) {
+func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
 	if r.dir != nil {
-		return "", nil
+		return credfile.Reach{}, nil
 	}
 	d, reach, err := credfile.OpenExisting(r.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return "", nil
+		return credfile.Reach{}, nil
 	case err != nil:
-		return "", custodyFailure(err)
+		return credfile.Reach{}, custodyFailure(err)
 	}
 	r.dir = d
 	return reach, nil
@@ -83,9 +83,9 @@ func (r *ReadOnlyFileStore) pin() (reach string, err error) {
 // directory another user owns is [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid], a read
 // the operating system refuses [ErrStorageFailed].
 func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
-	var reach string
+	var reach credfile.Reach
 	// Runs after the unlock below, so a log handler may call the reader.
-	defer func() { credfile.WarnReach(nil, reach) }()
+	defer func() { reach.Warn(nil) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {

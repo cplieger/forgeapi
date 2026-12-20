@@ -19,7 +19,7 @@ import (
 )
 
 // discard receives the dependency's log lines, which name paths, and its
-// reach warnings: Open's caller raises the reach once, with [WarnReach].
+// reach warnings: Open's caller raises the reach once, with [Reach.Warn].
 var discard = slog.New(slog.DiscardHandler)
 
 // causes are the sentinels a store's error may carry, so errors.Is tells
@@ -79,14 +79,14 @@ type Dir struct {
 // absent, refused where another user owns it, then held as a root whose own
 // directory is checked again, since opening the root resolves the path again.
 // Who besides the owner can reach the held directory, by its mode or an
-// access-control entry, is the operator's call and never refused: reach names
-// those classes, path-free, or is empty for the owner alone. The held root's
-// check decides it, or, for a directory this call created, the create's own
-// where only it saw its mode not stored.
-func Open(path string) (d *Dir, reach string, err error) {
+// access-control entry, is the operator's call and never refused: the reach
+// is for the caller to raise. The held root's check decides it, or, for a
+// directory this call created, the create's own where only it saw its mode not
+// stored.
+func Open(path string) (*Dir, Reach, error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {
-		return nil, "", err
+		return nil, Reach{}, err
 	}
 	var created *filesafe.Reach
 	if res.Created {
@@ -97,43 +97,84 @@ func Open(path string) (d *Dir, reach string, err error) {
 
 // OpenExisting establishes custody of the absolute path as Open does, and
 // creates nothing: a missing directory matches fs.ErrNotExist.
-func OpenExisting(path string) (d *Dir, reach string, err error) {
+func OpenExisting(path string) (*Dir, Reach, error) {
 	if _, err := filesafe.CheckDataDir(path); err != nil {
-		return nil, "", err
+		return nil, Reach{}, err
 	}
 	return hold(path, nil)
 }
 
-func hold(path string, created *filesafe.Reach) (*Dir, string, error) {
+func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
-		return nil, "", err
+		return nil, Reach{}, err
 	}
 	reach, err := filesafe.CheckDataDirInRoot(root, ".")
 	if err != nil {
 		_ = root.Close()
-		return nil, "", err
+		return nil, Reach{}, err
 	}
 	if reach == nil {
 		reach = created
 	}
-	d := &Dir{root: root, path: path}
-	if reach == nil {
-		return d, "", nil
-	}
-	return d, reach.String(), nil
+	return &Dir{root: root, path: path}, Reach{r: reach}, nil
 }
 
-// WarnReach logs, through logger or slog.Default() where it is nil, the one
-// warning for an Open reach that is not empty. It names no path.
-func WarnReach(logger *slog.Logger, reach string) {
-	if reach == "" {
+// Reach is who besides the owner can reach a directory Open held; the zero
+// Reach is the owner alone.
+type Reach struct{ r *filesafe.Reach }
+
+// Warn logs, through logger or slog.Default() where it is nil, one warning
+// naming the classes that can reach the directory, and no path; the zero
+// Reach logs nothing.
+func (x Reach) Warn(logger *slog.Logger) {
+	if x.r == nil {
 		return
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Warn("forgeapi credential directory reachable by others", "reach", reach)
+	logger.Warn("forgeapi credential directory reachable by others", "reach", reachText(x.r))
+}
+
+// reachText words r in this package's own words, since a log line carries
+// only text this library wrote.
+func reachText(r *filesafe.Reach) string {
+	text, sep := "reachable by", " "
+	if r.Kind == filesafe.ReachUnproven {
+		text, sep = "unproven", "; observed "
+	}
+	for _, c := range reachClasses {
+		if r.Principals&c != 0 {
+			text += sep + classWord(c)
+			sep = ", "
+		}
+	}
+	return text
+}
+
+// reachClasses are the classes a Reach can name, in the order reachText
+// lists them.
+var reachClasses = []filesafe.PrincipalClass{
+	filesafe.PrincipalNamedUser, filesafe.PrincipalNamedGroup, filesafe.PrincipalOwningGroup,
+	filesafe.PrincipalEveryone, filesafe.PrincipalGroupBits, filesafe.PrincipalOtherBits,
+}
+
+func classWord(c filesafe.PrincipalClass) string {
+	switch c {
+	case filesafe.PrincipalNamedUser:
+		return "a named user"
+	case filesafe.PrincipalNamedGroup:
+		return "a named group"
+	case filesafe.PrincipalOwningGroup:
+		return "the owning group"
+	case filesafe.PrincipalEveryone:
+		return "everyone"
+	case filesafe.PrincipalGroupBits:
+		return "group bits"
+	default:
+		return "other bits"
+	}
 }
 
 // Private checks the directory again through the root, refusing what
