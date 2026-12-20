@@ -139,18 +139,18 @@ func (s *Releases) Tags(repo string) []Tag {
 func (s *Releases) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/releases/{release_id}"
 	m.HandleFunc("GET /repos/{owner}/{repo}/releases", withRepo(s.list))
-	m.HandleFunc("POST /repos/{owner}/{repo}/releases", s.f.writing(s.create))
+	m.HandleFunc("POST /repos/{owner}/{repo}/releases", writing(s.create))
 	m.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", withRepo(s.latest))
 	m.HandleFunc("GET /repos/{owner}/{repo}/releases/tags/{tag}", withRepo(s.byTag))
-	m.HandleFunc("PATCH "+one, s.f.writing(s.withRelease(s.update)))
-	m.HandleFunc("DELETE "+one, s.f.writing(s.withRelease(s.remove)))
-	m.HandleFunc("POST "+uploadPrefix+one+"/assets", s.f.writing(s.withRelease(s.upload)))
-	m.HandleFunc("DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}", s.f.writing(s.deleteAsset))
+	m.HandleFunc("PATCH "+one, writing(s.withRelease(s.update)))
+	m.HandleFunc("DELETE "+one, writing(s.withRelease(s.remove)))
+	m.HandleFunc("POST "+uploadPrefix+one+"/assets", writing(s.withRelease(s.upload)))
+	m.HandleFunc("DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}", writing(s.deleteAsset))
 	m.HandleFunc("GET /repos/{owner}/{repo}/tags", withRepo(s.listTags))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/matching-refs/{ref...}", withRepo(s.matchingRefs))
-	m.HandleFunc("POST /repos/{owner}/{repo}/git/tags", s.f.writing(s.createObject))
-	m.HandleFunc("POST /repos/{owner}/{repo}/git/refs", s.f.writing(s.createRef))
-	m.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/tags/{tag...}", s.f.writing(s.deleteRef))
+	m.HandleFunc("POST /repos/{owner}/{repo}/git/tags", writing(s.createObject))
+	m.HandleFunc("POST /repos/{owner}/{repo}/git/refs", writing(s.createRef))
+	m.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/tags/{tag...}", writing(s.deleteRef))
 }
 
 // list answers the repository's releases newest first, its drafts only to

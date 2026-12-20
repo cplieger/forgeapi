@@ -128,7 +128,7 @@ func (s *Commits) routes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits", withRepo(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", withRepo(s.read))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", withRepo(s.object))
-	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
+	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", writing(s.setStatus))
 	s.treeRoutes(m)
 }
 
