@@ -18,13 +18,14 @@ import (
 	"github.com/cplieger/go/filesafe"
 )
 
-// discard receives the dependency's log lines, which name paths.
+// discard receives the dependency's log lines, which name paths, and its
+// reach warning, which hold raises once from the held root's check.
 var discard = slog.New(slog.DiscardHandler)
 
 // causes are the sentinels a store's error may carry, so errors.Is tells
 // them apart without the text of the error beneath them.
 var causes = []error{
-	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned, filesafe.ErrModeTooOpen,
+	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned,
 	filesafe.ErrSymlinkTarget, filesafe.ErrNotRegular, filesafe.ErrRaced,
 	filesafe.ErrModeUnsupported, fs.ErrNotExist, fs.ErrPermission,
 }
@@ -40,10 +41,8 @@ func Cause(err error) error {
 }
 
 // NotPrivate reports whether err refuses a directory or file another user
-// owns, or one granting group or other access.
-func NotPrivate(err error) bool {
-	return errors.Is(err, filesafe.ErrModeTooOpen) || errors.Is(err, filesafe.ErrNotOwned)
-}
+// owns. Who else can reach one is never refused: [Open] warns of it.
+func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
 // RenameUnknown reports whether err is a write's replace whose outcome is
 // unknown: the rename can fail after it took effect, so the file may hold
@@ -77,40 +76,52 @@ type Dir struct {
 }
 
 // Open establishes custody of the absolute path: created at 0700 where
-// absent, refused where it has another owner or group or other access, then
-// held as a root whose own directory is checked again, since opening the
-// root resolves the path again.
-func Open(path string) (*Dir, error) {
+// absent, refused where another user owns it, then held as a root whose own
+// directory is checked again, since opening the root resolves the path again.
+// Who besides the owner can reach the held directory, by its mode or an
+// access-control entry, is the operator's call: never refused, it is one
+// warning through logger, or slog.Default() where logger is nil, naming no path.
+func Open(path string, logger *slog.Logger) (*Dir, error) {
 	if _, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard)); err != nil {
 		return nil, err
 	}
-	return hold(path)
+	return hold(path, logger)
 }
 
 // OpenExisting establishes custody of the absolute path as Open does, and
 // creates nothing: a missing directory matches fs.ErrNotExist.
-func OpenExisting(path string) (*Dir, error) {
-	if err := filesafe.CheckPrivateDir(path); err != nil {
+func OpenExisting(path string, logger *slog.Logger) (*Dir, error) {
+	if _, err := filesafe.CheckDataDir(path); err != nil {
 		return nil, err
 	}
-	return hold(path)
+	return hold(path, logger)
 }
 
-func hold(path string) (*Dir, error) {
+func hold(path string, logger *slog.Logger) (*Dir, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
 	}
-	d := &Dir{root: root, path: path}
-	if err := d.Private(); err != nil {
+	reach, err := filesafe.CheckDataDirInRoot(root, ".")
+	if err != nil {
 		_ = root.Close()
 		return nil, err
 	}
-	return d, nil
+	if reach != nil {
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.Warn("forgeapi credential directory reachable by others", "reach", reach.String())
+	}
+	return &Dir{root: root, path: path}, nil
 }
 
-// Private checks the directory again through the root.
-func (d *Dir) Private() error { return filesafe.CheckPrivateDirInRoot(d.root, ".") }
+// Private checks the directory again through the root, refusing what
+// [filesafe.CheckDataDirInRoot] refuses; its reach is the open's to raise.
+func (d *Dir) Private() error {
+	_, err := filesafe.CheckDataDirInRoot(d.root, ".")
+	return err
+}
 
 // Same reports whether the path still names the directory the root holds.
 // The root follows a directory moved aside, so a copy restored at the path

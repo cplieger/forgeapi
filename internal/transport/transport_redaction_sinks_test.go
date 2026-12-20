@@ -116,7 +116,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 " + sinkToken + "\r\n\r\n"
 			},
-			kept: []string{"malformed HTTP response"}, failure: true,
+			kept: []string{"transport failure"}, failure: true,
 		},
 		{
 			name: "trailer_net_http_cannot_parse",

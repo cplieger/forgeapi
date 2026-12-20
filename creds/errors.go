@@ -31,8 +31,9 @@ var ErrWriterLost = errors.New("creds: writer lost")
 // that store is closed.
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 
-// ErrDirNotPrivate is a credential directory another user owns, or one that
-// grants group or other access. Every open, read and write checks it.
+// ErrDirNotPrivate is a credential directory another user owns. Every open,
+// read and write checks it. Who else can reach a directory this user owns is
+// never refused: the opens warn of it.
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 
 // ErrStorageFailed is an operating-system step of a store that failed and

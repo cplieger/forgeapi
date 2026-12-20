@@ -64,7 +64,7 @@ func (r *ReadOnlyFileStore) pin() error {
 	if r.dir != nil {
 		return nil
 	}
-	d, err := credfile.OpenExisting(r.path)
+	d, err := credfile.OpenExisting(r.path, nil)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
@@ -77,8 +77,7 @@ func (r *ReadOnlyFileStore) pin() error {
 
 // Snapshot reads the file once and answers the state the writer last
 // published: one whole commit, every answer of the Snapshot from it. A
-// directory with group or other access or another owner is
-// [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid], a read
+// directory another user owns is [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid], a read
 // the operating system refuses [ErrStorageFailed].
 func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	r.mu.Lock()

@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/cplieger/go/filesafe"
 )
 
 // copyDir puts a private copy of from's store file at to.
@@ -74,27 +72,18 @@ func TestAReplacedDirectoryIsWriterLost(t *testing.T) {
 	}
 }
 
-func TestAWidenedDirectoryIsNotPrivate(t *testing.T) {
+func TestAWidenedDirectoryStaysServed(t *testing.T) {
 	dir := storeDir(t)
 	s := openStore(t, dir)
 	made := mustCreate(t, s, "k", 0, storeRecord(t, "token"))
-	before := fileOf(t, dir)
 	if err := os.Chmod(dir, 0o750); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-
-	if _, err := s.Load("k"); !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrModeTooOpen) {
-		t.Errorf("Load = %v, want ErrDirNotPrivate carrying ErrModeTooOpen", err)
-	}
-	if _, ok, err := s.Replace("k", made, made); !errors.Is(err, ErrDirNotPrivate) || ok {
-		t.Errorf("Replace = %v, %v, want ErrDirNotPrivate", ok, err)
-	}
-	assertUnchanged(t, dir, before)
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
 	if e, err := s.Load("k"); err != nil || !e.Present {
-		t.Errorf("Load after the mode was narrowed = %v, %v, want the record", e.Present, err)
+		t.Errorf("Load = %v, %v, want the record", e.Present, err)
+	}
+	if _, ok, err := s.Replace("k", made, withSettings(t, made, `{"slot":2}`)); err != nil || !ok {
+		t.Errorf("Replace = %v, %v, want it saved", ok, err)
 	}
 }
 
@@ -109,13 +98,6 @@ func TestNoStoreErrorNamesItsDirectory(t *testing.T) {
 			_, err := OpenFileStore(filepath.Join(dir, "missing-parent", "credentials"), WithSealer(codecSealer()))
 			return err
 		}, ErrStorageFailed, "a_missing_parent"},
-		{func(t *testing.T, dir string) error {
-			if err := os.Mkdir(dir, 0o755); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			_, err := OpenFileStore(dir, WithSealer(codecSealer()))
-			return err
-		}, ErrDirNotPrivate, "a_directory_open_to_others"},
 		{func(t *testing.T, dir string) error {
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatalf("Setup: %v", err)

@@ -28,14 +28,15 @@ var _ Floor = (*FileFloor)(nil)
 // 0700 and an empty floor where absent. It writes the floor's state again
 // and answers [ErrNotDurable] unless the medium proves that write durable,
 // so no store reserves on a floor a power loss could take back. A directory
-// with group or other access or another owner is [ErrDirNotPrivate], a file
-// that does not decode [ErrFloorFailed], never rewritten.
+// another user owns is [ErrDirNotPrivate], a file that does not decode
+// [ErrFloorFailed], never rewritten. A directory others can reach is opened
+// with one warning through slog.Default(), naming no path.
 func OpenFileFloor(dir string) (*FileFloor, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, ErrStorageFailed
 	}
-	d, err := credfile.Open(path)
+	d, err := credfile.Open(path, nil)
 	if err != nil {
 		return nil, custodyFailure(err)
 	}

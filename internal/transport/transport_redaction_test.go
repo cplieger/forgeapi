@@ -391,7 +391,7 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 		{
 			name: "status_code_not_three_digits",
 			head: func(*http.Request) string { return "HTTP/1.1 " + token + "\r\n\r\n" },
-			kept: "malformed HTTP response", absent: []string{token},
+			kept: "transport failure", absent: []string{token},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

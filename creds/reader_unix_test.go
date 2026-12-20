@@ -6,10 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/cplieger/go/filesafe"
 )
 
 func TestAReaderStaysOnTheDirectoryItOpened(t *testing.T) {
@@ -53,19 +50,18 @@ func TestAReaderStaysOnTheDirectoryItOpened(t *testing.T) {
 	}
 }
 
-func TestAReaderChecksTheDirectoryIsPrivate(t *testing.T) {
-	const marker = "place-only-the-caller-knows"
+func TestAReaderNeverRefusesADirectoryOthersCanReach(t *testing.T) {
 	t.Run("at_open", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), marker)
+		dir := filepath.Join(t.TempDir(), "credentials")
 		if err := os.Mkdir(dir, 0o750); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
 		r, err := openReadOnly(dir, codecSealer())
-		if !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrModeTooOpen) || r != nil {
-			t.Errorf("openReadOnly = %v, %v, want ErrDirNotPrivate carrying ErrModeTooOpen", r, err)
+		if err != nil || r == nil {
+			t.Fatalf("openReadOnly = %v, %v, want a reader", r, err)
 		}
-		if err != nil && (err.Error() != ErrDirNotPrivate.Error() || strings.Contains(err.Error(), marker)) {
-			t.Errorf("the error reads %q, want the sentinel's text alone", err)
+		if e := snapshotOf(t, r).Load("k"); e.Present {
+			t.Error("the empty directory answers a record")
 		}
 	})
 	t.Run("at_each_snapshot", func(t *testing.T) {
@@ -75,14 +71,8 @@ func TestAReaderChecksTheDirectoryIsPrivate(t *testing.T) {
 		if err := os.Chmod(dir, 0o705); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrDirNotPrivate) {
-			t.Errorf("Snapshot = %v, want ErrDirNotPrivate", err)
-		}
-		if err := os.Chmod(dir, 0o700); err != nil {
-			t.Fatalf("Setup: %v", err)
-		}
 		if e := snapshotOf(t, r).Load("k"); !e.Present {
-			t.Error("the Snapshot after the mode was narrowed does not answer the record")
+			t.Error("the Snapshot of a directory others can reach does not answer the record")
 		}
 	})
 	t.Run("created_after_the_open", func(t *testing.T) {
@@ -91,8 +81,8 @@ func TestAReaderChecksTheDirectoryIsPrivate(t *testing.T) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrDirNotPrivate) {
-			t.Errorf("Snapshot = %v, want ErrDirNotPrivate", err)
+		if _, err := r.Snapshot(t.Context()); err != nil {
+			t.Errorf("Snapshot = %v, want no error", err)
 		}
 	})
 }

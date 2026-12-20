@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
@@ -130,7 +132,7 @@ func TestARecreatedLockFileIsWriterLost(t *testing.T) {
 	}
 }
 
-func TestALockFileOpenToOthersIsRefused(t *testing.T) {
+func TestALockFileOpenToOthersIsLeased(t *testing.T) {
 	dir := privateDir(t)
 	if err := os.WriteFile(filepath.Join(dir, lockName), nil, 0o600); err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -139,11 +141,41 @@ func TestALockFileOpenToOthersIsRefused(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 	s, err := OpenFileStore(dir, WithSealer(codecSealer()))
-	if !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrModeTooOpen) || s != nil {
-		t.Errorf("OpenFileStore = %v, %v, want ErrDirNotPrivate carrying ErrModeTooOpen", s, err)
+	if err != nil || s == nil {
+		t.Fatalf("OpenFileStore = %v, %v, want the store", s, err)
 	}
-	if err != nil && err.Error() != ErrDirNotPrivate.Error() {
-		t.Errorf("the error reads %q, want the sentinel's text alone", err)
+	closeStore(t, s)
+}
+
+func TestADirectoryOthersCanReachOpensWithOneWarning(t *testing.T) {
+	const marker = "place-only-the-caller-knows"
+	const warning = "forgeapi credential directory reachable by others"
+	for _, test := range []struct {
+		name  string
+		mode  os.FileMode
+		reach string
+	}{
+		{"group_bits", 0o750, `reach="directory reachable by group bits"`},
+		{"owner_only", 0o700, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), marker)
+			if err := os.Mkdir(dir, test.mode); err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			if err := os.Chmod(dir, test.mode); err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			var logged bytes.Buffer
+			closeStore(t, openStore(t, dir, WithLogger(slog.New(slog.NewTextHandler(&logged, nil)))))
+			out := logged.String()
+			if strings.Contains(out, marker) {
+				t.Errorf("the open logged %q, which names the directory", out)
+			}
+			if want := min(len(test.reach), 1); strings.Count(out, warning) != want || !strings.Contains(out, test.reach) {
+				t.Errorf("the open logged %q, want %d warning %s", out, want, test.reach)
+			}
+		})
 	}
 }
 

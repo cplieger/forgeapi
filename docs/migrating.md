@@ -2,6 +2,23 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A credential directory others can reach is opened with a warning
+
+forgeapi now takes `github.com/cplieger/go/filesafe` `v1.3.0-dev.16`, whose checks never refuse a directory for who else can reach it. `creds.OpenFileStore`, `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` open a credential directory that its group, other users or an access-control entry can reach, where they answered `creds.ErrDirNotPrivate`, and the reads and writes of an open store go on when the directory is widened later. `creds.ErrDirNotPrivate` now means a directory another user owns. Each open of such a directory logs one warning, `forgeapi credential directory reachable by others`, with a `reach` attribute such as `directory reachable by group bits` and no path: a writer through `creds.WithLogger`'s logger, and a reader, a floor and `creds.ResetFileStore` through `slog.Default()`. Off Linux the reach is unproven, so every open there warns. On Linux a lock file others can read no longer refuses the writer's open.
+
+### Edits, in order
+
+1. Where you relied on `creds.ErrDirNotPrivate` to stop a store over a directory others can reach, alert on the warning instead, or check the directory's mode yourself before the open: keeping it closed to others is the operator's call.
+2. In a test or an alert that expected `creds.ErrDirNotPrivate` for a directory at a mode such as 0750 or 0755, or for a lock file at 0644, expect the open to succeed and the warning.
+
+## A status line net/http cannot parse reads transport failure
+
+forgeapi now takes `github.com/cplieger/go/httpclient/v2` `v2.0.0-dev.21`, whose reduced errors no longer name a malformed status line.
+
+### Edits, in order
+
+1. Expect `CodeUnreachable` to read `cannot reach the forge: transport failure`, and a body read that failed to read `lost the answer from the forge: transport failure`, for an answer whose status line net/http cannot parse, where they read `malformed HTTP response`. Match `Code` and `Kind`, never the text. Every other reason reads as before.
+
 ## A pinned Gitea family names its product by Forgejo's version route
 
 On a connection that names the Gitea family, `Open` no longer reads the API document, `/swagger.v1.json`. Where neither a `+gitea-` mark in the version nor an `X-Forgejo-Version` or `X-Gitea-Version` header names the product, as on every Gitea and on a Forgejo built with a version of its own, it reads Forgejo's version route beside the API base instead, `/api/forgejo/v1/version` where the base ends in `/api/v1`: a release there is Forgejo, and a 404 read whole is Gitea, whoever answers it, a proxy in front of the forge included. A 404 cut short is a failed read. A base that does not end in `/api/v1` does not show where that route is, so such a connection is refused with `CodeConnectionInvalid`, where before it opened on the document's title.
