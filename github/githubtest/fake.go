@@ -131,11 +131,8 @@ type Fake struct {
 	Security *Security
 
 	srv *httptest.Server
-	// mux is the route table, and handler serves it behind the repository
-	// gate, [Fake.inRepository].
-	//
-	//deadset:ignore DS1301 -- gate_test.go walks every repository route through it
-	mux        *seam.Mux
+	// handler serves mux, the route table, behind the repository gate,
+	// [Fake.inRepository].
 	handler    http.Handler
 	overrides  map[string]reply
 	accounts   []forgeapi.Owner
@@ -148,6 +145,7 @@ type Fake struct {
 	requests   []Request
 	repos      []Repo
 	served     []string
+	mux        seam.Mux
 	mu         sync.Mutex
 	product    forgeapi.Product
 	versions   int
@@ -640,7 +638,7 @@ func (r *replayed) Read(p []byte) (int, error) {
 }
 
 func (f *Fake) routes() {
-	m := new(seam.Mux)
+	m := &f.mux
 	m.HandleFunc("GET /meta", f.meta)
 	m.HandleFunc("GET /versions", f.versionSet)
 	m.HandleFunc("GET /user", authed(f.whoami))
@@ -660,7 +658,7 @@ func (f *Fake) routes() {
 	f.Pulls.restRoutes(m)
 	f.Security.routes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
-	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
+	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", writing(f.replaceTopics))
 	m.Miss(func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	gate := f.inRepository(m)
 	served := http.NewServeMux()
@@ -669,7 +667,7 @@ func (f *Fake) routes() {
 		served.Handle(root+"/", gate)
 	}
 	served.Handle("/", m)
-	f.mux, f.handler = m, served
+	f.handler = served
 }
 
 // repoRoot is the path every repository route starts with.
@@ -747,7 +745,7 @@ func admitted(r *http.Request) Repo {
 
 // writing is [authed] for a write to the route's repository, which an
 // archived repository refuses 403 with GitHub's archived body.
-func (f *Fake) writing(next http.HandlerFunc) http.HandlerFunc {
+func writing(next http.HandlerFunc) http.HandlerFunc {
 	return authed(withRepo(func(w http.ResponseWriter, r *http.Request, repo *Repo) {
 		if repo.Archived {
 			raw(w, http.StatusForbidden, archivedBody)

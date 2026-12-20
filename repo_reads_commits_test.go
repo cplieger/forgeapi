@@ -401,7 +401,7 @@ func TestGitHubListCommitsAnswersTheGitAuthorsName(t *testing.T) {
 		"GET /api/v3/repos/example/example/commits": `[{"sha":"` + resolveSHA + `","html_url":"` + resolveWant.WebURL + `",` +
 			`"author":{"login":"ada-account","email":"ada@example.com"},"committer":{"login":"bob-account","email":"bob@example.com"},` +
 			`"commit":{"author":{"name":"Ada","email":"ada@example.com","date":"2026-01-01T00:00:00Z"},` +
-			`"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"},"message":"Fix the reader\n\nThe body."},` +
+			`"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"},"message":"Fix the reader\n\nThe body.\n\nCo-authored-by: Bob <bob@example.com>"},` +
 			`"parents":[{"sha":"` + resolveParent1 + `"},{"sha":"` + resolveParent2 + `"}]}]`,
 	})
 	page, err := h.client.ListCommits(t.Context(), githubTestRef(), "main")
@@ -509,11 +509,13 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		var (
 			mu   sync.Mutex
 			sent []string
+			tags [][]string
 		)
 		h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
 			q, tag := r.URL.Query(), r.Header.Get("If-None-Match")
 			mu.Lock()
-			sent = append(sent, r.Method+" "+r.URL.EscapedPath()+" page="+q.Get("page")+" per_page="+q.Get("per_page")+" If-None-Match="+tag)
+			sent = append(sent, r.Method+" "+r.URL.EscapedPath()+"?"+q.Encode())
+			tags = append(tags, slices.Clone(r.Header.Values("If-None-Match")))
 			mu.Unlock()
 			w.Header().Set("Etag", `W/"last"`)
 			if tag == `W/"last"` {
@@ -536,11 +538,14 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		if err != nil || len(held.Items) != 1 || held.Items[0].SHA != lastSHA || held.Next != "" || held.Partial == nil || *held.Partial != last {
 			t.Errorf("ListCommits of that page revalidated = (%+v, %v), want the held row %s, no continuation and %+v", held, err, lastSHA, last)
 		}
-		read := githubList + " page=" + strconv.Itoa(math.MaxInt) + " per_page=1 If-None-Match="
+		read := githubList + "?" + url.Values{"page": {strconv.Itoa(math.MaxInt)}, "per_page": {"1"}, "sha": {resolveSHA}}.Encode()
 		mu.Lock()
 		defer mu.Unlock()
-		if want := []string{read, read + `W/"last"`}; !slices.Equal(sent, want) {
-			t.Errorf("ListCommits sent %q, want %q: the page at MaxInt read, then revalidated by its entity tag", sent, want)
+		if want := []string{read, read}; !slices.Equal(sent, want) {
+			t.Errorf("ListCommits sent %q, want %q: the pinned commit's page at MaxInt, read and then revalidated", sent, want)
+		}
+		if want := [][]string{nil, {`W/"last"`}}; !slices.EqualFunc(tags, want, func(a, b []string) bool { return slices.Equal(a, b) }) {
+			t.Errorf("ListCommits sent If-None-Match %q, want %q: none on the read, the entity tag alone on the revalidation", tags, want)
 		}
 	})
 	t.Run("gitlab", func(t *testing.T) {

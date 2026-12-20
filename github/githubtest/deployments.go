@@ -58,10 +58,10 @@ func (a *Actions) Reviews() []DeploymentReview {
 
 func (a *Actions) runWriteRoutes(m *seam.Mux) {
 	run := "/repos/{owner}/{repo}/actions/runs/{run_id}"
-	m.HandleFunc("POST "+run+"/rerun", a.f.writing(a.withRun(a.rerun)))
-	m.HandleFunc("POST "+run+"/approve", a.f.writing(a.withRun(a.approve)))
+	m.HandleFunc("POST "+run+"/rerun", writing(a.withRun(a.rerun)))
+	m.HandleFunc("POST "+run+"/approve", writing(a.withRun(a.approve)))
 	m.HandleFunc("GET "+run+"/pending_deployments", authed(a.withRunAt(a.listPending)))
-	m.HandleFunc("POST "+run+"/pending_deployments", a.f.writing(a.withRunAt(a.review)))
+	m.HandleFunc("POST "+run+"/pending_deployments", writing(a.withRunAt(a.review)))
 }
 
 // withRunAt is [Actions.withRun] passing the request and the run's key in

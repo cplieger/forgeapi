@@ -95,7 +95,7 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 - Every list refuses a filter it cannot take with `CodeRequestInvalid` before any request, `WithSince` with `CodeListSinceInvalid`.
 - `WithAfter` continues a list from a `Next` cursor, and `WithPageBound` sets how many rows a page asks for. [Pages and continuations](pagination.md) covers both.
 - `WithProbe` asks `GrantCaps` whether the credential reaches an owner and holds each named permission.
-- `WithWireTransport` replaces the wire under a client's own HTTP stack, which is what a test uses to answer requests without a network. It bypasses the address policy, the trust anchor, the redirect policy and the proxy, because those live in the transport it replaces.
+- `WithWireTransport` replaces the wire under a client's own HTTP stack, which is what a test uses to answer requests without a network. The replacement then owns every setting of the wire it replaces: the address and port checks at dial time, the trust anchor, the TLS floor and client certificate, and the proxy. It also owns the dial, handshake and response-header timeouts and the HTTP/2 and idle-connection rules for a request that carries a secret. The option's documentation says what still applies.
 
 ## Capabilities
 

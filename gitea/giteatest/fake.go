@@ -192,11 +192,8 @@ type Fake struct {
 	Pulls *Pulls
 
 	srv *httptest.Server
-	// mux is the route table, and handler serves it behind the repository
-	// gate, [Fake.inRepository].
-	//
-	//deadset:ignore DS1301 -- gate_test.go walks every repository route through it
-	mux       *seam.Mux
+	// handler serves mux, the route table, behind the repository gate,
+	// [Fake.inRepository].
 	handler   http.Handler
 	overrides map[string]reply
 	user      *User
@@ -205,6 +202,7 @@ type Fake struct {
 	requests  []Request
 	orgs      []Org
 	repos     []Repo
+	mux       seam.Mux
 	mu        sync.Mutex
 	lastID    int64
 	product   forgeapi.Product
@@ -449,7 +447,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Fake) routes() {
-	m := new(seam.Mux)
+	m := &f.mux
 	m.HandleFunc(swaggerKey, f.swagger)
 	m.HandleFunc("GET /version", f.versionRead)
 	m.HandleFunc(forgejoVersionKey, f.forgejoVersion)
@@ -478,7 +476,7 @@ func (f *Fake) routes() {
 	served.Handle(repoRoot+"/", gate)
 	served.Handle("GET /repos/issues/search", m)
 	served.Handle("/", m)
-	f.mux, f.handler = m, served
+	f.handler = served
 }
 
 // repoRoot is the path every repository route starts with.

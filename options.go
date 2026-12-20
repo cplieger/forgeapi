@@ -223,11 +223,9 @@ func WithMutations(allowed bool) Option {
 // [WithMutationConcurrency], since a client admitting no request runs nothing.
 
 // WithListPages sets the list page budget; each list's documentation says how
-// its pages count against it and where it stops. A list that answers a
-// continuation stops at the budget with [PartialPaginationCap] and the
-// [Page.Next] that resumes the walk under a positive budget; that Next is
-// empty where the walk has not begun, and then means the first page. Zero
-// traverses none.
+// its pages count against it and where it stops. Where the budget cuts a walk
+// the list can resume, the page carries [PartialPaginationCap] and the
+// [Page.Next] that resumes it under a positive budget. Zero traverses none.
 //
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
@@ -339,13 +337,13 @@ func WithReadCache(maxBytes int64) Option {
 }
 
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a
-// test does to answer without a network. It bypasses containment, which lives in
-// the transport it replaces: address policy, port allowlist, trust anchor,
-// redirect policy and proxy. Close leaves its pool to its author, and its reads are
-// cached only where each answer reports the request it answered as its Request.
+// test does to answer without a network. The replacement owns every setting of
+// that wire, which docs/connecting.md lists, the dial-time address and port
+// checks among them. The redirect policy and the call's deadline still apply,
+// Close leaves its pool open, and a read is cached only where its answer's
+// Request is the request it answered.
 //
-// Default: none, and the library builds its own transport. It never falls back
-// to http.DefaultClient, which has no timeout and no redirect policy of ours.
+// Default: none: the library builds its own transport, never http.DefaultClient.
 func WithWireTransport(rt http.RoundTripper) Option {
 	return optionFunc(func(s *transport.Settings) { s.WireTransport = rt })
 }
@@ -517,10 +515,10 @@ func WithPageBound(n int) ListOption {
 
 // WithAfter resumes a list from the [Page.Next] an earlier page of the same
 // call answered: the same method, repository, owner, ref, path and filters, on
-// a client for the same API base. A continuation of another call is refused
-// with [CodeCursorInvalid]; [WithPageBound] says where the bound must match.
-// A list answered as one page refuses any continuation, as its documentation
-// says.
+// a client for the same API base. Each list refuses one [ValidateCursor]
+// refuses, and a paged list one of another call, with [CodeCursorInvalid]
+// ([WithPageBound] says where the bound must match); a list answered as one
+// page refuses any other nonempty one with the code its documentation names.
 //
 // Default: the first page, which the empty Cursor also names.
 func WithAfter(c Cursor) ListOption {

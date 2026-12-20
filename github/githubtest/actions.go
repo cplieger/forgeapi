@@ -214,9 +214,9 @@ func (a *Actions) routes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}", authed(a.readRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
-	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel", a.f.writing(a.withRun(a.cancel)))
-	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel", a.f.writing(a.withRun(a.cancel)))
-	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs", a.f.writing(a.withRun(a.rerunFailed)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel", writing(a.withRun(a.cancel)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel", writing(a.withRun(a.cancel)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs", writing(a.withRun(a.rerunFailed)))
 	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
 		runners := prefix + "/actions/runners"
 		m.HandleFunc("GET "+runners, authed(a.listRunners))

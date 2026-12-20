@@ -17,11 +17,11 @@ const (
 	resolveParent2 = "2222222222222222222222222222222222222222"
 )
 
-// resolveWant is the commit every family's fake below answers. The fakes'
-// answers also carry the signatures' addresses and the accounts' logins,
-// which Author never answers.
+// resolveWant is the commit every family's fake below answers, its message
+// with a trailer. Each answer also carries the signatures' addresses, and
+// Gitea's the accounts' logins, which Author never answers.
 var resolveWant = Commit{
-	SHA: resolveSHA, Message: "Fix the reader\n\nThe body.", Author: "Ada",
+	SHA: resolveSHA, Message: "Fix the reader\n\nThe body.\n\nCo-authored-by: Bob <bob@example.com>", Author: "Ada",
 	AuthoredAt:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 	WebURL:      "https://forge.example/example/example/commit/" + resolveSHA,
@@ -50,7 +50,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 		h := githubNewHarness(t, map[string]string{
 			ghResolve: resolveSHA,
 			ghCommit: `{"sha":"` + resolveSHA + `","html_url":"` + resolveWant.WebURL + `","author":{"name":"Ada","email":"ada@example.com","date":"2026-01-01T00:00:00Z"},` +
-				`"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"},"message":"Fix the reader\n\nThe body.","tree":{"sha":"` + resolveParent1 + `"},` +
+				`"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"},"message":"Fix the reader\n\nThe body.\n\nCo-authored-by: Bob <bob@example.com>","tree":{"sha":"` + resolveParent1 + `"},` +
 				`"parents":[{"sha":"` + resolveParent1 + `"},{"sha":"` + resolveParent2 + `"}]}`,
 		})
 		got, err := h.client.ResolveRef(t.Context(), githubTestRef(), "release/v1")
@@ -63,7 +63,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 	})
 	t.Run("gitlab", func(t *testing.T) {
 		h := gitlabNewHarness(t, map[string]string{
-			glResolve: `{"id":"` + resolveSHA + `","message":"Fix the reader\n\nThe body.","author_name":"Ada","author_email":"ada@example.com",` +
+			glResolve: `{"id":"` + resolveSHA + `","message":"Fix the reader\n\nThe body.\n\nCo-authored-by: Bob <bob@example.com>","author_name":"Ada","author_email":"ada@example.com",` +
 				`"committer_name":"Bob","committer_email":"bob@example.com","authored_date":"2026-01-01T00:00:00Z",` +
 				`"committed_date":"2026-01-02T00:00:00Z","parent_ids":["` + resolveParent1 + `","` + resolveParent2 + `"],"web_url":"` + resolveWant.WebURL + `"}`,
 		})
@@ -80,7 +80,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 	})
 	t.Run("gitea", func(t *testing.T) {
 		h := giteaNewHarness(t, map[string]string{
-			gtResolve: `{"sha":"` + resolveSHA + `","html_url":"` + resolveWant.WebURL + `","commit":{"message":"Fix the reader\n\nThe body.",` +
+			gtResolve: `{"sha":"` + resolveSHA + `","html_url":"` + resolveWant.WebURL + `","commit":{"message":"Fix the reader\n\nThe body.\n\nCo-authored-by: Bob <bob@example.com>",` +
 				`"author":{"name":"Ada","email":"ada@example.com","date":"2026-01-01T00:00:00Z"},"committer":{"name":"Bob","email":"bob@example.com","date":"2026-01-02T00:00:00Z"}},` +
 				`"author":{"login":"ada-account","email":"ada@example.com"},"committer":{"login":"bob-account","email":"bob@example.com"},` +
 				`"parents":[{"sha":"` + resolveParent1 + `"},{"sha":"` + resolveParent2 + `"}]}`,

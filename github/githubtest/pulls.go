@@ -294,13 +294,13 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 func (s *Pulls) restRoutes(m *seam.Mux) {
 	const pull = "/repos/{owner}/{repo}/pulls/{pull_number}"
 	m.HandleFunc("GET "+pull, authed(s.withPull(s.readRecord)))
-	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(s.create))
-	m.HandleFunc("PATCH "+pull, s.f.writing(s.withPull(s.update)))
-	m.HandleFunc("POST "+pull+"/reviews", s.f.writing(s.withPull(s.review)))
-	m.HandleFunc("POST "+pull+"/requested_reviewers", s.f.writing(s.withPull(s.requestReviewers)))
-	m.HandleFunc("PUT "+pull+"/update-branch", s.f.writing(s.withPull(s.updateBranch)))
-	m.HandleFunc("PUT "+pull+"/merge-async", s.f.writing(s.withPull(s.mergeAsync)))
-	m.HandleFunc("PUT "+pull+"/merge", s.f.writing(s.withPull(s.mergeSync)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", writing(s.create))
+	m.HandleFunc("PATCH "+pull, writing(s.withPull(s.update)))
+	m.HandleFunc("POST "+pull+"/reviews", writing(s.withPull(s.review)))
+	m.HandleFunc("POST "+pull+"/requested_reviewers", writing(s.withPull(s.requestReviewers)))
+	m.HandleFunc("PUT "+pull+"/update-branch", writing(s.withPull(s.updateBranch)))
+	m.HandleFunc("PUT "+pull+"/merge-async", writing(s.withPull(s.mergeAsync)))
+	m.HandleFunc("PUT "+pull+"/merge", writing(s.withPull(s.mergeSync)))
 	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(mergeResult)))
 }
 

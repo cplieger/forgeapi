@@ -116,18 +116,18 @@ func (s *Issues) Labels(repo string) []Label {
 func (s *Issues) routes(m *seam.Mux) {
 	const issue = "/repos/{owner}/{repo}/issues/{issue_number}"
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues", authed(s.list))
-	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(s.create))
+	m.HandleFunc("POST /repos/{owner}/{repo}/issues", writing(s.create))
 	m.HandleFunc("GET "+issue, authed(s.read))
-	m.HandleFunc("PATCH "+issue, s.f.writing(s.withIssue(s.update)))
-	m.HandleFunc("PUT "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(true))))
-	m.HandleFunc("DELETE "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(false))))
-	m.HandleFunc("POST "+issue+"/comments", s.f.writing(s.withIssue(s.comment)))
-	m.HandleFunc("POST "+issue+"/labels", s.f.writing(s.labelItem))
-	m.HandleFunc("DELETE "+issue+"/labels/{name}", s.f.writing(s.withIssue(removeLabel)))
+	m.HandleFunc("PATCH "+issue, writing(s.withIssue(s.update)))
+	m.HandleFunc("PUT "+issue+"/lock", writing(s.withIssue(lockIssue(true))))
+	m.HandleFunc("DELETE "+issue+"/lock", writing(s.withIssue(lockIssue(false))))
+	m.HandleFunc("POST "+issue+"/comments", writing(s.withIssue(s.comment)))
+	m.HandleFunc("POST "+issue+"/labels", writing(s.labelItem))
+	m.HandleFunc("DELETE "+issue+"/labels/{name}", writing(s.withIssue(removeLabel)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/labels", authed(s.listLabels))
-	m.HandleFunc("POST /repos/{owner}/{repo}/labels", s.f.writing(s.createLabel))
-	m.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{name}", s.f.writing(s.withLabel(s.updateLabel)))
-	m.HandleFunc("DELETE /repos/{owner}/{repo}/labels/{name}", s.f.writing(s.withLabel(s.deleteLabel)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/labels", writing(s.createLabel))
+	m.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{name}", writing(s.withLabel(s.updateLabel)))
+	m.HandleFunc("DELETE /repos/{owner}/{repo}/labels/{name}", writing(s.withLabel(s.deleteLabel)))
 }
 
 func labelRecord(l *Label) map[string]any {
