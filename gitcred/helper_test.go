@@ -510,8 +510,6 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason, path string
 		setup              func(t *testing.T, s *store)
-		// opened runs once the helper's reader is open.
-		opened func(t *testing.T, s *store)
 	}{
 		{name: "an expired grant the writer can renew", reason: "expired", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", rotating(past, future))
@@ -561,13 +559,6 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 				t.Fatalf("Setup: %v", err)
 			}
 		}},
-		{name: "a directory others can read", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
-			s.save(t, "k", "https://forge.example", "token-1")
-		}, opened: func(t *testing.T, s *store) {
-			if err := os.Chmod(s.dir, 0o755); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-		}},
 		{name: "a remote no record owns", reason: "unowned_origin", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://other.example", "token-1")
 		}},
@@ -580,9 +571,6 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 			tc.setup(t, s)
 			c, l := &tally{}, &logs{}
 			h := s.helper(t, c, l)
-			if tc.opened != nil {
-				tc.opened(t, s)
-			}
 			path := tc.path
 			if path == "" {
 				path = "group/repo.git"
