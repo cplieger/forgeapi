@@ -456,7 +456,6 @@ func budgetOf(b *transport.Budget) BudgetState {
 	}
 }
 
-// configOf is conn as the transport reaches it.
 // witnessOf is the header a connection pinned to family must see on its
 // first answer, empty on a connection detection establishes.
 func witnessOf(conn *Connection, family Family, header string) string {
@@ -466,6 +465,7 @@ func witnessOf(conn *Connection, family Family, header string) string {
 	return header
 }
 
+// configOf is conn as the transport reaches it.
 func configOf(conn *Connection) *transport.Config {
 	headers := make([]transport.Header, 0, len(conn.Headers))
 	for _, h := range conn.Headers {

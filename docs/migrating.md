@@ -2,9 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Continuations of label-filtered lists start again
+
+A continuation now names the labels of a `WithLabels` list as the call resolves them, so one an earlier version stored is refused with `CodeCursorInvalid`.
+
+### Edits, in order
+
+1. Discard every stored continuation of a list called with `WithLabels`, and walk that list again from its first page.
+
 ## A continuation can be up to 4,096 bytes
 
-A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, apart from the 512-byte bound on a selector, a ref or a path, so GitLab's `ListDir` can page a directory of long paths. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it goes back to checks as `docs/pagination.md` states, and `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its 512-byte split budget, so its continuations stay within 512 bytes.
+A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, so GitLab's `ListDir` can page a directory of long paths. A selector, a ref and a path keep their 512-byte bound. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it resumes checks. `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its continuations within 512 bytes.
 
 ### Edits, in order
 

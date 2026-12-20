@@ -1618,8 +1618,8 @@ func refusedHop(resp *http.Response, q *quoter) *Response {
 	return &Response{Header: resp.Header, quote: q, Status: resp.StatusCode, Refused: location.String()}
 }
 
-// ended is where the exchange's last request went, target where the client
-// reports none.
+// ended is where the exchange's last request went, with the encoded "/"
+// offsets its path kept from the request ([declared.keptSlashes]).
 func ended(resp *http.Response, target string) (address string, slashes []int) {
 	if resp.Request == nil || resp.Request.URL == nil {
 		return target, nil

@@ -31,9 +31,9 @@ type PageCall struct {
 	bound  int
 }
 
-// CallName names the call a continuation belongs to. Scope is the caller's
-// encoding of what the call addresses, and Ref and Path a repository read's;
-// each is compared byte for byte, and Ref and Path are empty on other calls.
+// CallName names the call a continuation belongs to: Scope is the caller's
+// encoding of what the call addresses, the same on every page of the call, and
+// Ref and Path a repository read's arguments, empty on other calls.
 type CallName struct {
 	Op, Scope, Ref, Path string
 }

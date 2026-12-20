@@ -71,9 +71,7 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 
 ## Repository reads
 
-`ReadFile` and `ListDir` read a repository at the commit a ref resolves to, as `ResolveRef` names it, and walk a path one directory at a time from that commit's root tree. A tree that holds an entry git would not write, such as a zero or short id, a mode that is not octal digits, a name that is not one path component, or two entries of one name, refuses every read through it with `CodeAnswerMismatch`, so no read hands out an unsafe path or an ambiguous entry. An old or imported repository can hold such a tree, and every read through that directory then fails, with no wrong data. A mode in octal digits that git would not write, such as `040755`, lists as an unknown kind.
-
-GitHub answers each tree in one answer, which the check reads whole. GitLab, Gitea and Forgejo answer a tree in pages, and the check reads one page at a time, so a name repeated across two pages is not refused.
+`ResolveRef` names the commit a ref points at. `ReadFile` reads a file's bytes and `ListDir` a directory's entries in that commit, and `ListCommits` lists the history from it, under `WithPath` the commits that touched a path. `ReadFile` reads up to 8 MiB unless `WithMaxBytes` sets another cap, and its bytes are never cached, as [the read cache](read-cache.md#what-is-never-cached) says. `DirEntry` names the tree entries a read takes, and each method's documentation names what it reads and refuses on each forge.
 
 ## Options
 
@@ -87,7 +85,7 @@ GitHub answers each tree in one answer, which the check reads whole. GitLab, Git
 - `WithState` holds `ListPRs` to open, closed, merged or all pull requests, open by default.
 - `WithMergeState(false)` leaves merge state unread on `ListPRs` and `ListMyPRs`, so every row answers `Mergeable` and `MergeBlocked` as unknown and the GitHub and GitLab documents leave both out. `WithReviews(false)` leaves reviews unread on `ListPRs`, `ListMyPRs` and `ReadPR`, so every pull request answers `Approvals` and `ChangesRequested` as `CountUnknown`; on Gitea and Forgejo it saves a request per row. Both default to `true`, and every other list refuses them at either value, with `CodeListMergeStateInvalid` and `CodeListReviewsInvalid`.
 - `WithReviewRequested(true)` lists, on `ListMyPRs`, the open pull requests that ask for the account's review instead of the ones it opened.
-- `WithRunState` holds `ListRuns` to queued, in-progress, waiting or completed runs, and `WithSince` to the runs created at or after a time. [Pages and continuations](pagination.md#runs-since-a-time) covers the since walk.
+- `WithRunState` holds `ListRuns` to queued, in-progress, waiting or completed runs, and `WithSince` to the runs created at or after a time. `ListRuns` names how each forge applies them.
 - `WithTagPrefix` holds `ListTags` to the tags whose name starts with a prefix.
 - Every list refuses a filter it cannot take with `CodeRequestInvalid` before any request, `WithSince` with `CodeListSinceInvalid`.
 - `WithAfter` continues a list from a `Next` cursor, and `WithPageBound` sets how many rows a page asks for. [Pages and continuations](pagination.md) covers both.

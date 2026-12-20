@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -26,8 +25,7 @@ const githubSHABytes = 128
 const githubRawMedia = "application/vnd.github.raw+json"
 
 // githubDirPrefix opens a ListDir continuation: the listed tree's id and the
-// offset of its next entry. The ref and path the call asked for ride the call's
-// digest, whose fixed length keeps a continuation for a long path inside the cap.
+// offset of its next entry.
 const githubDirPrefix = "d"
 
 // githubCommitsPrefix opens a ListCommits continuation: the pinned commit and
@@ -280,16 +278,22 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return Page[Commit]{}, err
 	}
-	// No continuation can name the page after the last page number.
-	if more && walk.page == math.MaxInt {
-		page.Partial = c.partial(PartialResultWindow, len(rows))
-		return page, nil
-	}
-	if more {
+	if more && !lastPage(walk.page) {
 		page.Next = githubCommitsWalk{pin: walk.pin, page: walk.page + 1}.mint(pages)
 	}
-	page.Partial = c.listPartial(resp, len(rows), page.Next, walk.page)
+	page.Partial = c.historyPartial(resp, len(rows), page.Next, walk.page, more)
 	return page, nil
+}
+
+// historyPartial is a history page's marker: the page's own first, then the
+// end of a walk at the last page number where more was named.
+func (c *githubClient) historyPartial(resp *transport.Response, rows int, next Cursor, page int, more bool) *Partial {
+	if p := c.listPartial(resp, rows, next, page); p != nil || !more || !lastPage(page) {
+		return p
+	}
+	p := c.partial(PartialResultWindow, rows)
+	p.OmittedAtLeast = 0
+	return p
 }
 
 type githubCommitsWalk struct {

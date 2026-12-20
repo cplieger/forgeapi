@@ -395,7 +395,8 @@ func (s *Releases) listTags(w http.ResponseWriter, r *http.Request, p project) {
 }
 
 // tagRows is the record of each of the project's tags whose name keep
-// admits.
+// admits. It takes the commit snapshot under s.mu, so a tag created meanwhile
+// is never paired with a snapshot older than its commit.
 func (s *Releases) tagRows(p project, keep func(string) bool) []map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()

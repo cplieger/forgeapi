@@ -419,11 +419,9 @@ func tagSegments(under, name string) []transport.Part {
 }
 
 // WithTagPrefix holds a tag list to the tags whose name starts with prefix,
-// compared as the bytes it holds. A prefix outside the form a tag route
-// carries (the bytes A-Z, a-z, 0-9 and "-_./+~", no empty or dot component,
-// one trailing "/" aside) is refused with [CodeRefInvalid], and a nonempty
-// prefix on another list with [CodeRequestInvalid], both before any request;
-// a continuation made under another prefix is refused with [CodeCursorInvalid].
+// compared byte for byte. A nonempty prefix must pass [ValidateRef] once one
+// trailing "/" is dropped, else it is refused with [CodeRefInvalid]; every
+// other list refuses a nonempty prefix with [CodeRequestInvalid].
 //
 // Default: every tag, which an empty prefix also sets.
 func WithTagPrefix(prefix string) ListOption {

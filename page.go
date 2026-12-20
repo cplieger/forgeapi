@@ -241,23 +241,22 @@ func relationType(s string) bool {
 	return true
 }
 
-// Cursor is an opaque forward continuation. It is the library's own encoding and
-// a consumer never interprets it: it is handed back to the next call unchanged,
-// and a consumer that puts it in a URL validates it as opaque rather than
-// parsing it. An empty Cursor ends a walk, cut short or not ([Page.Partial]).
+// Cursor is an opaque forward continuation: the library's own encoding, which
+// a consumer hands back to the next call unchanged and never parses.
 //
 // A cursor names a position and grants nothing: the call it resumes reads with
 // the client's own credential, so a consumer that takes cursors from its own
-// users holds each user to what that user may read itself.
+// users holds each user to what that user may read itself, and resumes a list
+// of the credential's own account, such as [Client.ListRepos] without
+// [WithOwner], under that same account.
 type Cursor string
 
-// ValidateCursor refuses a [Cursor] over 4,096 bytes or holding a byte
-// outside this library's encoding, for a cursor that comes back as untrusted
-// input; a failure is [CodeCursorInvalid] and never a request.
-// docs/pagination.md says what a list checks beyond it. No list hands out a
-// longer one: a forge position too long to carry is refused
-// [CodeAnswerMismatch] on the page that names it. The empty Cursor is valid
-// and means the first page.
+// ValidateCursor refuses, with [CodeCursorInvalid] and no request, a [Cursor]
+// over 4,096 bytes or holding a byte other than an ASCII letter, a digit or
+// one of "-_.=:", for a cursor that comes back as untrusted input. No list
+// hands out a longer one. A URL path segment carries a valid one unescaped,
+// and a query string escapes its "=" and ":". The empty Cursor is valid and
+// means the first page; the call it resumes checks the rest ([WithAfter]).
 func ValidateCursor(c Cursor) error {
 	switch {
 	case len(c) > transport.MaxCursorBytes:
@@ -286,19 +285,17 @@ const (
 	// the data is returned beside this marker rather than silently truncated or
 	// failed outright.
 	PartialGraphQLPartial
-	// PartialPaginationCap means a page bound was reached. On [Page.Partial] it is
-	// the list's page cap: ask again from [Page.Next], which is empty only where a
-	// zero [WithListPages] stopped a walk before its first page. On an item or a
-	// single read a collection inside it stopped short, with no cursor.
+	// PartialPaginationCap means the call used its page budget. On
+	// [Page.Partial] that is [WithListPages]: go on from [Page.Next]. On an item
+	// or a single read, a collection inside it stopped short, with no cursor.
 	PartialPaginationCap
-	// PartialResultWindow means the route stopped serving rows while its stated
-	// total says more, or it cut the list stating no exact total, and no
-	// continuation reaches them: [Client.ListDir] on a tree GitHub marks
-	// truncated. It arrives with no [Cursor], on the page where the walk ends.
-	// [Partial.Fetched] counts the rows the walk read and
-	// [Partial.OmittedAtLeast] bounds the rest from below, at least 1 where no
-	// total was stated. A consumer renders it as a list holding more rows than
-	// the route serves; each list that answers it says so in its documentation.
+	// PartialResultWindow means rows remain that no continuation reaches: the
+	// route stopped serving rows while its stated total says more, it cut the
+	// list stating no exact total ([Client.ListDir] on a tree GitHub marks
+	// truncated), or the walk reached the last page number a continuation can
+	// name. It arrives with no [Cursor], on the page where the walk ends. A
+	// consumer renders it as a list holding more rows than the walk serves;
+	// each list that answers it says when, and what its [Partial] counts.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its
@@ -352,9 +349,8 @@ type Partial struct {
 	Pool string
 	// Reason is why the result stopped short.
 	Reason PartialReason
-	// Fetched is how many items were actually read. On [PartialResultWindow]
-	// it counts the rows the walk read over all its pages rather than one
-	// page, a row the list dropped included.
+	// Fetched is the count of items the marker covers; the operation that
+	// answers it says what it counts, such as one page's rows or a walk's.
 	Fetched int
 	// OmittedAtLeast is a lower bound on what was left, because upstream
 	// rarely says how much remains.
@@ -371,10 +367,12 @@ type Partial struct {
 type Page[T any] struct { //nolint:govet // fieldalignment: the items come first because that is the reading order this type documents
 	// Items are the rows read, in the order upstream returned them.
 	Items []T
-	// Next is the continuation, empty where the walk ends; [Page.Partial]
-	// tells a complete list from one cut short.
+	// Next is the continuation [WithAfter] takes, empty where this page names
+	// none, which ends the walk. Read Partial on every page: a page can mark
+	// rows left out and still carry Next.
 	Next Cursor
-	// Partial is nil when the page is everything that was asked for.
+	// Partial is the incompleteness the list detected, nil where it detected
+	// none.
 	Partial *Partial
 	// Moved names the repository the one this list addressed had moved to,
 	// where the read followed the redirect: the rows are the new home's, and a
@@ -388,8 +386,8 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// compares the two, since a list read by path answers whatever
 	// repository holds the path now.
 	RepoForgeID int64
-	// Total is the count of rows the forge states for the whole list, nil
-	// where it states none or the list answers other rows than it counts.
+	// Total is the count of rows the list supplies for the whole list, as its
+	// documentation says, nil where it supplies none.
 	Total *int
 	// Indexed reports a page served from the forge's search index, which can
 	// lag, so an item missing here is unconfirmed until a single read

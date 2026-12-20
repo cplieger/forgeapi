@@ -283,8 +283,6 @@ func (d *declared) declares(rawQuery string) bool {
 	return true
 }
 
-// under reports whether u's path lies under the exchange's root by the one
-// path comparison, which refuses an ambiguous path outright.
 // outside is why u is off the exchange's endpoint root, empty where it is
 // under it; a path the comparison refuses keeps that refusal's reason.
 func (d *declared) outside(u *url.URL) string {

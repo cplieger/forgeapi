@@ -306,8 +306,7 @@ func applyRead(opts []ReadOption) readSettings {
 	return s
 }
 
-// prReadOptions resolves [Client.ReadPR]'s options: [WithMaxBytes], which
-// only [Client.ReadFile] takes, is refused.
+// prReadOptions resolves [Client.ReadPR]'s options.
 func prReadOptions(opts []ReadOption) (readSettings, error) {
 	s := applyRead(opts)
 	if s.maxBytesSet {

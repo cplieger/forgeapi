@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaReleaseTakes is the release inputs each product's creation takes:
+// releaseTakes is the release inputs each product's creation takes:
 // Gitea's tag_message, Forgejo's hide_archive_links
 // (modules/structs/release.go at v1.27.3 and v17.0.3).
 func (c *giteaClient) releaseTakes() releaseTakes {

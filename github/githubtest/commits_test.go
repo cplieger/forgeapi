@@ -78,8 +78,6 @@ func TestTheFakeListsACommitHistoryToTheClient(t *testing.T) {
 	}
 }
 
-// ResolveRef answers a seeded commit while commits are added; under -race,
-// a revisions copy taken without its lock fails the test.
 func TestTheFakeResolvesACommitWhileCommitsAreAdded(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGHES)
 	c := f.Client(t, "ghp_example")

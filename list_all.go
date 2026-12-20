@@ -8,13 +8,14 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// ListAll walks list from its first page to its last and answers every row,
-// or no rows and an error, for a caller that applies a list whole or not at
-// all. key is the row's own identity, such as a repository's forge id; list is
-// a list method value or a closure over one, handed opts on every page with
-// the walk's own [WithAfter] last. opts resolving to a nonempty [WithAfter]
-// that [ValidateCursor] passes are refused [CodeRequestInvalid] before any
-// request; docs/pagination.md lists every way the walk ends short of the whole list.
+// ListAll walks list from its first page and answers every row, or no rows and
+// an error, for a caller that applies a list whole or not at all. key is a
+// row's identity; list is a list method value or a closure over one, handed
+// opts with the walk's own [WithAfter] last, so a nonempty one in opts is
+// refused [CodeRequestInvalid]. A page's error ends the walk, as do a moved
+// repository [CodeRepoRefStale], a partial page not capped or a continuation
+// repeated or missing after a cap [CodeListIncomplete] ([CodeReserveHeld] if
+// held), and a repeated key or a count off the stated total [CodeListChanged].
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
 	set, err := resolveListing(opts)
 	if err != nil {

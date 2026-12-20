@@ -54,13 +54,13 @@ const valueTrue = "true"
 // itself.
 var errAnswered = errors.New("security: the page answered a refusal")
 
-// ListFindings is one page, at most 100, of repo's findings of class under
-// filter, open ones for a nil or zero [Filter], the filter held in its
-// continuation; only a walk such as [forgeapi.ListAll] reaching a page with no
-// continuation and no partial marker is the whole set. ClassUnknown is
-// [forgeapi.CodeRequestInvalid], and a filter member below its GHES floor
-// [forgeapi.CodeCapabilityUnsupported], before any request. A 403 or 404 that
-// is not a limit answers as the package doc says.
+// ListFindings is one page, at most 100, of repo's findings of class under filter, open
+// ones for a nil or zero [Filter], the filter held in its continuation; [forgeapi.ListAll]
+// collects every page. An alert with no positive number is skipped. ClassUnknown is
+// [forgeapi.CodeRequestInvalid] before any request, and a filter member below its GHES
+// floor [forgeapi.CodeCapabilityUnsupported] before the alert-list request, the
+// instance's version read first where the client holds none. A 403 or 404 that is not a
+// limit answers as the package doc says.
 //
 // Per forge:
 //

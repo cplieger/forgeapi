@@ -385,8 +385,6 @@ func TestListCommitsRefusesAContinuationOfAnotherRefOrPathUnsent(t *testing.T) {
 	}
 }
 
-// ResolveRef answers a seeded commit while commits are added; under -race,
-// a revisions copy taken without its lock fails the test.
 func TestResolveRefReadsACommitWhileCommitsAreAdded(t *testing.T) {
 	f, ids := chain(t, forgeapi.ProductGitea, 1)
 	c := f.Client(t, "example-token")

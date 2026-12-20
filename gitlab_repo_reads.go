@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"context"
 	"encoding/base64"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -188,9 +187,9 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 		return Page[Commit]{}, err
 	}
 	listed := Page[Commit]{Items: items}
-	// No continuation can name the page after the last page number.
-	if more && page == math.MaxInt {
+	if more && lastPage(page) {
 		listed.Partial = c.partial(PartialResultWindow, len(items))
+		listed.Partial.OmittedAtLeast = 0
 		return listed, nil
 	}
 	if more {
@@ -204,15 +203,12 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 // after page: an absent or empty field names none, and any other value or a
 // repeated field is refused.
 func (c *gitlabClient) statesNextPage(ctx context.Context, op string, resp *transport.Response, page int) (bool, error) {
-	after := strconv.Itoa(page + 1)
-	if page == math.MaxInt {
-		after = strconv.FormatUint(math.MaxInt+1, 10)
-	}
+	after := strconv.FormatUint(uint64(page)+1, 10) //nolint:gosec // G115: a history page is never below 1
 	stated := resp.Header.Values(gitlabHeaderNextPage)
 	switch {
-	case len(stated) == 0, len(stated) == 1 && strings.TrimSpace(stated[0]) == "":
+	case len(stated) == 0, len(stated) == 1 && strings.Trim(stated[0], " \t") == "":
 		return false, nil
-	case len(stated) == 1 && strings.TrimSpace(stated[0]) == after:
+	case len(stated) == 1 && strings.Trim(stated[0], " \t") == after:
 		return true, nil
 	}
 	return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,

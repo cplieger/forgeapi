@@ -356,7 +356,7 @@ const (
 	// [KindNotMergeable].
 	StrategyRequired = "strategy_required"
 	// CursorInvalid is a cursor or ticket a call cannot take: a [Cursor]
-	// [ValidateCursor] refuses or failing a check docs/pagination.md names, a
+	// [ValidateCursor] refuses or the call it is handed to does not take, a
 	// malformed [RotationCursor], or a malformed or inapplicable
 	// [MergeTicket].
 	CursorInvalid = "cursor_invalid"

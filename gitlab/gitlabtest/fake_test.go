@@ -268,7 +268,7 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	for _, d := range shapeDiff("", recordedBody, servedBody) {
 		t.Errorf("%s: %s", key, d)
 	}
-	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && strings.Count(rest, "/") <= 1 {
+	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && (rest == "" || strings.HasPrefix(rest, "/") && !strings.Contains(rest[1:], "/")) {
 		recorded, served := commitWebURLs(t, key, recordedBody), commitWebURLs(t, key, servedBody)
 		for i := range recorded {
 			recorded[i] = strings.Replace(recorded[i], "https://forge.example", f.WebURL(), 1)

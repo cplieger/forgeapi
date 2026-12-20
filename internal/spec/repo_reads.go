@@ -20,7 +20,7 @@ func repoReadsEntries() []Entry {
 		giteaCommits   = "GET /repos/{owner}/{repo}/commits"
 		listedMismatch = "; a returned row naming no full commit id, for the commit or a parent, refused answer_mismatch"
 		commitsCap     = "; a page at or past the list page budget that names a next page marked pagination_cap"
-		commitsLast    = "; the page at the largest page number a continuation can name ends the walk where it names a next page, marked result_window with no continuation"
+		commitsLast    = "; the page at the largest page number a continuation can name ends the walk where it names a next page and carries no other marker, with no continuation, marked result_window, Fetched its rows and OmittedAtLeast 0"
 		commitsPaging  = commitsCap + "; a continuation recording another page bound refused cursor_invalid before any request; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none"
 		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a commit naming no root tree of its own id width, or a tree answer missing its entry list or cut flag, naming another tree, or holding an entry no read may hand out, refused answer_mismatch"
 		githubFresh    = "each count is of fresh answers, since an authorized read GitHub answers not modified bills none"
@@ -102,7 +102,7 @@ func repoReadsEntries() []Entry {
 	gitlabCommitList.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)"}}
 	return slices.Concat([]Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
-			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
+			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, which the route serves up to 100 MB (https://docs.github.com/en/rest/git/blobs#get-a-blob), an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
 			Requests{Min: 1, Max: 6, PerNameCeiling: 1, Named: pathComponent}),
 		githubDir,
 		githubCommitList,

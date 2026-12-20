@@ -82,11 +82,14 @@ func filesRoutes() map[string]string {
 	}
 }
 
+// asError is err as this library's *Error. Any other error, nil included,
+// is reported and answers a zero Error, so the case's later checks still run.
 func asError(t *testing.T, err error) *Error {
 	t.Helper()
 	fe, ok := errors.AsType[*Error](errOf(err))
 	if !ok {
-		t.Fatalf("error %v (%T), want this library's *Error", err, err)
+		t.Errorf("error %v (%T), want this library's *Error", err, err)
+		return &Error{}
 	}
 	return fe
 }
@@ -578,22 +581,30 @@ func TestGitHubListDirRefusesAContinuationPastItsTreesLastEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	for _, offset := range []string{"3", "4"} {
+	resume := func(t *testing.T, tree, offset string) (*githubHarness, error) {
+		t.Helper()
 		h := githubNewHarness(t, filesRoutes())
-		past := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, filesDocs, offset))
-		_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(past))
-		if fe := asError(t, err); fe.Code != CodeCursorInvalid {
-			t.Errorf("listDir resumed at entry %s of docs' 3 = %v, want cursor_invalid", offset, err)
-		}
-		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{filesDocsGET}) {
-			t.Errorf("listDir resumed at entry %s sent %v, want the pinned tree's read alone", offset, sent)
-		}
+		at := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, tree, offset))
+		_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(at))
+		return h, err
 	}
-	h := githubNewHarness(t, filesRoutes())
-	zero := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, strings.Repeat("0", 40), "2"))
-	if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(zero)); codeOf(err) != CodeCursorInvalid || len(withoutPin(h.instance.arrived())) != 0 {
-		t.Errorf("listDir resumed at the zero tree id = %v after %v, want %s and nothing sent", err, h.instance.arrived(), CodeCursorInvalid)
+	for _, offset := range []string{"3", "4"} {
+		t.Run("entry_"+offset, func(t *testing.T) {
+			h, err := resume(t, filesDocs, offset)
+			if codeOf(err) != CodeCursorInvalid {
+				t.Errorf("listDir resumed at entry %s of docs' 3 = %v, want cursor_invalid", offset, err)
+			}
+			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{filesDocsGET}) {
+				t.Errorf("listDir resumed at entry %s sent %v, want the pinned tree's read alone", offset, sent)
+			}
+		})
 	}
+	t.Run("the_zero_tree_id", func(t *testing.T) {
+		h, err := resume(t, strings.Repeat("0", 40), "2")
+		if sent := h.instance.arrived(); codeOf(err) != CodeCursorInvalid || len(sent) != 0 {
+			t.Errorf("listDir resumed at the zero tree id = %v after %v, want %s and nothing sent", err, sent, CodeCursorInvalid)
+		}
+	})
 }
 
 func TestGitHubListDirMarksATruncatedTreesLastPagePartial(t *testing.T) {
