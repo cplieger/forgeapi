@@ -337,10 +337,10 @@ func WithReadCache(maxBytes int64) Option {
 }
 
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a
-// test does to answer without a network. It bypasses containment, which lives in
-// the transport it replaces: address policy, port allowlist, trust anchor,
-// redirect policy and proxy. Close leaves its pool to its author, and its reads are
-// cached only where each answer reports the request it answered as its Request.
+// test does to answer without a network. It drops the wire's containment: the
+// dial's address policy and port allowlist, the trust anchor and the proxy; the
+// redirect policy runs above the wire and stays. Close leaves its pool to its
+// author, and a read is cached only where its answer reports it as its Request.
 //
 // Default: none, and the library builds its own transport. It never falls back
 // to http.DefaultClient, which has no timeout and no redirect policy of ours.
