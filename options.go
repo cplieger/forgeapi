@@ -337,13 +337,13 @@ func WithReadCache(maxBytes int64) Option {
 }
 
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a
-// test does to answer without a network. It drops the wire's containment: the
-// dial's address policy and port allowlist, the trust anchor and the proxy; the
-// redirect policy runs above the wire and stays. Close leaves its pool to its
-// author, and a read is cached only where its answer reports it as its Request.
+// test does to answer without a network. The replacement owns every setting of
+// that wire, which docs/connecting.md lists, the dial-time address and port
+// checks among them. The redirect policy and the call's deadline still apply,
+// Close leaves its pool open, and a read is cached only where its answer's
+// Request is the request it answered.
 //
-// Default: none, and the library builds its own transport. It never falls back
-// to http.DefaultClient, which has no timeout and no redirect policy of ours.
+// Default: none: the library builds its own transport, never http.DefaultClient.
 func WithWireTransport(rt http.RoundTripper) Option {
 	return optionFunc(func(s *transport.Settings) { s.WireTransport = rt })
 }
