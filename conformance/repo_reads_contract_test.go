@@ -118,11 +118,6 @@ var repoReadOperations = []operation{
 	},
 }
 
-// resolvePaths points a live read at the file and directory the product's
-// FILE and DIR variables name, and skips where either is unset, since no
-// default project vouches for a path.
-// commitWebURL is the canonical commit's web address: GitLab's route puts it
-// under "/-/".
 func commitWebURL(p spec.Product) string {
 	if p == spec.GitLab {
 		return repoWebURL + "/-/commit/" + headSHA
@@ -130,6 +125,9 @@ func commitWebURL(p spec.Product) string {
 	return repoWebURL + "/commit/" + headSHA
 }
 
+// resolvePaths points a live read at the file and directory the product's
+// FILE and DIR variables name, and skips where either is unset, since no
+// default project vouches for a path.
 func resolvePaths(t *testing.T, _ *forgeapi.Client, s *subject) {
 	t.Helper()
 	file, dir := env(s.product, "FILE", ""), env(s.product, "DIR", "")

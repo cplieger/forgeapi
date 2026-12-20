@@ -257,8 +257,6 @@ type declared struct {
 	wholeGrant bool
 }
 
-// withExchange marks ctx with req's declaration, the root its redirect hops
-// stay under and the path it is sent to.
 func (c *Conn) withExchange(ctx context.Context, req *Request) context.Context {
 	row := req.Row
 	row.Estimate = max(row.Estimate, 1)
@@ -287,10 +285,18 @@ func (d *declared) declares(rawQuery string) bool {
 
 // under reports whether u's path lies under the exchange's root by the one
 // path comparison, which refuses an ambiguous path outright.
-func (d *declared) under(u *url.URL) bool {
+// outside is why u is off the exchange's endpoint root, empty where it is
+// under it; a path the comparison refuses keeps that refusal's reason.
+func (d *declared) outside(u *url.URL) string {
 	escaped := u.EscapedPath()
 	path, fe := pathSegments(escaped, d.keptSlashes(escaped))
-	return fe == nil && pathUnder(path, d.root)
+	switch {
+	case fe != nil:
+		return "redirect hop's " + fe.Message.String()
+	case !pathUnder(path, d.root):
+		return "redirect hop leaves the request's endpoint root"
+	}
+	return ""
 }
 
 // keptSlashes is the offsets in escaped of the %2F the request's builder

@@ -589,6 +589,11 @@ func TestGitHubListDirRefusesAContinuationPastItsTreesLastEntry(t *testing.T) {
 			t.Errorf("listDir resumed at entry %s sent %v, want the pinned tree's read alone", offset, sent)
 		}
 	}
+	h := githubNewHarness(t, filesRoutes())
+	zero := Cursor(h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: githubTestRef().Encode(), Ref: "main", Path: "docs"}, &set).MintPosition(githubDirPrefix, strings.Repeat("0", 40), "2"))
+	if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(zero)); codeOf(err) != CodeCursorInvalid || len(withoutPin(h.instance.arrived())) != 0 {
+		t.Errorf("listDir resumed at the zero tree id = %v after %v, want %s and nothing sent", err, h.instance.arrived(), CodeCursorInvalid)
+	}
 }
 
 func TestGitHubListDirMarksATruncatedTreesLastPagePartial(t *testing.T) {

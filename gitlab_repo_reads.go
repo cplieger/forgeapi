@@ -183,17 +183,40 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return Page[Commit]{}, err
 	}
+	more, err := c.statesNextPage(ctx, op, resp, page)
+	if err != nil {
+		return Page[Commit]{}, err
+	}
 	listed := Page[Commit]{Items: items}
-	switch next := strings.TrimSpace(resp.Header.Get(gitlabHeaderNextPage)); next {
-	case "":
-	case strconv.Itoa(page + 1):
+	// No continuation can name the page after the last page number.
+	if more && page == math.MaxInt {
+		listed.Partial = c.partial(PartialResultWindow, len(items))
+		return listed, nil
+	}
+	if more {
 		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), page+1))
-	default:
-		return Page[Commit]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the forge answered a history page whose next-page header names no page right after it")
 	}
 	listed.Partial = c.pagePartial(len(listed.Items), listed.Next, page)
 	return listed, nil
+}
+
+// statesNextPage reports whether a history page's X-Next-Page names the page
+// after page: an absent or empty field names none, and any other value or a
+// repeated field is refused.
+func (c *gitlabClient) statesNextPage(ctx context.Context, op string, resp *transport.Response, page int) (bool, error) {
+	after := strconv.Itoa(page + 1)
+	if page == math.MaxInt {
+		after = strconv.FormatUint(math.MaxInt+1, 10)
+	}
+	stated := resp.Header.Values(gitlabHeaderNextPage)
+	switch {
+	case len(stated) == 0, len(stated) == 1 && strings.TrimSpace(stated[0]) == "":
+		return false, nil
+	case len(stated) == 1 && strings.TrimSpace(stated[0]) == after:
+		return true, nil
+	}
+	return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+		"the forge answered a history page whose next-page header names no page right after it, or names one twice")
 }
 
 // gitlabCommitsAt reads a ListCommits continuation's pinned commit and page,
@@ -206,7 +229,7 @@ func gitlabCommitsAt(call transport.PageCall, c Cursor) (pin commitID, page int,
 	if err != nil {
 		return "", 0, err
 	}
-	if !objectID(string(held)) || n[0] < 2 || n[0] == math.MaxInt {
+	if !objectID(string(held)) || n[0] < 2 {
 		return "", 0, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
 	}
 	return commitID(held), n[0], nil
@@ -314,15 +337,15 @@ func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, tree
 		if err != nil {
 			return DirEntry{}, err
 		}
+		if read = append(read, token); next != "" && slices.Contains(read, next) {
+			return DirEntry{}, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+				transport.Own("the next page's link names a page token this lookup already read"))
+		}
 		if i := slices.IndexFunc(entries, func(e DirEntry) bool { return e.Name == name }); i >= 0 {
 			return entries[i], nil
 		}
 		if next == "" {
 			return DirEntry{}, entryAbsent(ctx, c.core, op, resp, position)
-		}
-		if read = append(read, token); slices.Contains(read, next) {
-			return DirEntry{}, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-				transport.Own("the next page's link names a page token this lookup already read"))
 		}
 		token = next
 	}

@@ -20,6 +20,7 @@ func repoReadsEntries() []Entry {
 		giteaCommits   = "GET /repos/{owner}/{repo}/commits"
 		listedMismatch = "; a returned row naming no full commit id, for the commit or a parent, refused answer_mismatch"
 		commitsCap     = "; a page at or past the list page budget that names a next page marked pagination_cap"
+		commitsLast    = "; the page at the largest page number a continuation can name ends the walk where it names a next page, marked result_window with no continuation"
 		commitsPaging  = commitsCap + "; a continuation recording another page bound refused cursor_invalid before any request; the first page costs the resolve and one list read, a later page reads the pinned history alone, 1 request, and a zero page budget sends none"
 		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a commit naming no root tree of its own id width, or a tree answer missing its entry list or cut flag, naming another tree, or holding an entry no read may hand out, refused answer_mismatch"
 		githubFresh    = "each count is of fresh answers, since an authorized read GitHub answers not modified bills none"
@@ -87,7 +88,7 @@ func repoReadsEntries() []Entry {
 	githubDir.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the tree route states no entry count"}}
 	githubCommitList := entry(methodCommits, GitHub, githubResolve,
 		[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommits, "sha", "path", "page", "per_page"), anonRead(GitHub, githubRepoID), githubVersionsAnon},
-		"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type resolves the ref to its commit id on a first page, as ResolveRef's first read does; then GET /repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, page, and per_page the page bound up to 100, the next page while the next link names one or a revalidated page came back full"+listedMismatch+commitsPaging+"; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+		"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type resolves the ref to its commit id on a first page, as ResolveRef's first read does; then GET /repos/{owner}/{repo}/commits with sha the resolved id, path where WithPath names one, page, and per_page the page bound up to 100, the next page while the next link names one or a revalidated page came back full"+listedMismatch+commitsPaging+commitsLast+"; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
 		Requests{Min: 0, Max: 5})
 	githubCommitList.Departures = []Departure{
 		{Field: "Items[].Author", Kind: DiffersInShape, Says: "empty, and AuthoredAt zero, where the list answers a null git author, which its schema allows"},
@@ -96,7 +97,7 @@ func repoReadsEntries() []Entry {
 	}
 	gitlabCommitList := entry(methodCommits, GitLab, gitlabResolve,
 		[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabCommits, "ref_name", "path", "follow", "page", "per_page"), anonRead(GitLab, gitlabRepoID)},
-		"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, the next page while x-next-page names one"+listedMismatch+commitsPaging+"; "+gitlabMoved+staleNote+", 2 more",
+		"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, the next page while x-next-page names the page after it, another value or the field repeated refused answer_mismatch"+listedMismatch+commitsPaging+commitsLast+"; "+gitlabMoved+staleNote+", 2 more",
 		Requests{Min: 0, Max: 4})
 	gitlabCommitList.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)"}}
 	return slices.Concat([]Entry{

@@ -56,10 +56,8 @@ func outsideBoundary(hop, first *url.URL, d *declared) string {
 		return "redirect hop's host is not in its ASCII (punycode) form"
 	case originOf(hop) != originOf(first):
 		return "redirect hop leaves the request's origin"
-	case !d.under(hop):
-		return "redirect hop leaves the request's endpoint root"
 	}
-	return ""
+	return d.outside(hop)
 }
 
 // checkHop is the per-hop verdict: the form checks, the address policy, and the

@@ -216,32 +216,43 @@ func pagedDocs() map[string]gitlabReply {
 }
 
 func TestGitLabReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
-	h := gitlabTargetHarness(t, pagedDocs())
-	got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"})
-	if err != nil || string(got.Content) != "hello" {
-		t.Fatalf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
+	read := func(t *testing.T, replies map[string]gitlabReply) (*gitlabHarness, File, error) {
+		t.Helper()
+		h := gitlabTargetHarness(t, replies)
+		got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"})
+		return h, got, err
 	}
-	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, glBlob}; !slices.Equal(sent, want) {
-		t.Errorf("readFile sent %v, want %v: the second page by the page token its next link names", sent, want)
-	}
-	looping := pagedDocs()
-	looping[glDocsTwo] = gitlabReply{link: glNext, body: "[]"}
-	h = gitlabTargetHarness(t, looping)
-	if _, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"}); asError(t, err).Code != CodeAnswerMismatch {
-		t.Errorf("readFile through a page whose next link names its own token = %v, want %s", err, CodeAnswerMismatch)
-	}
-	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo}; !slices.Equal(sent, want) {
-		t.Errorf("readFile sent %v, want %v", sent, want)
-	}
-	cycling, third := pagedDocs(), strings.Replace(glDocsTwo, "tok2", "tok3", 1)
-	cycling[glDocsTwo] = gitlabReply{link: strings.Replace(glNext, "tok2", "tok3", 1), body: "[]"}
-	cycling[third] = gitlabReply{link: glNext, body: "[]"}
-	h = gitlabTargetHarness(t, cycling)
-	if _, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"}); asError(t, err).Code != CodeAnswerMismatch {
-		t.Errorf("readFile through pages whose next links name a token read before = %v, want %s", err, CodeAnswerMismatch)
-	}
-	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, third}; !slices.Equal(sent, want) {
-		t.Errorf("readFile sent %v, want %v, ending at the page naming the earlier token", sent, want)
+	third, toThird := strings.Replace(glDocsTwo, "tok2", "tok3", 1), strings.Replace(glNext, "tok2", "tok3", 1)
+	entry := "[" + glEntry(glRow{id: filesBlob, path: "docs/a.txt", mode: "100644"}) + "]"
+	t.Run("found_on_the_second_page", func(t *testing.T) {
+		h, got, err := read(t, pagedDocs())
+		if err != nil || string(got.Content) != "hello" {
+			t.Fatalf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
+		}
+		if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, glBlob}; !slices.Equal(sent, want) {
+			t.Errorf("readFile sent %v, want %v: the second page by the page token its next link names", sent, want)
+		}
+	})
+	for _, test := range []struct {
+		name    string
+		replies map[string]gitlabReply
+		sent    []string
+	}{
+		{"a_page_naming_its_own_token", map[string]gitlabReply{glDocsTwo: {link: glNext, body: "[]"}}, []string{glResolve, glRoot, glDocs, glDocsTwo}},
+		{"a_cycle_through_a_later_page", map[string]gitlabReply{glDocsTwo: {link: toThird, body: "[]"}, third: {link: glNext, body: "[]"}}, []string{glResolve, glRoot, glDocs, glDocsTwo, third}},
+		{"a_match_on_a_page_naming_a_token_read_before", map[string]gitlabReply{glDocsTwo: {link: toThird, body: "[]"}, third: {link: glNext, body: entry}}, []string{glResolve, glRoot, glDocs, glDocsTwo, third}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := pagedDocs()
+			maps.Copy(replies, test.replies)
+			h, _, err := read(t, replies)
+			if asError(t, err).Code != CodeAnswerMismatch {
+				t.Errorf("readFile = %v, want %s", err, CodeAnswerMismatch)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, test.sent) {
+				t.Errorf("readFile sent %v, want %v", sent, test.sent)
+			}
+		})
 	}
 	for _, test := range []struct {
 		name  string
@@ -608,6 +619,7 @@ func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
 	}{
 		{"control", minted(listingCursor{sha: filesCommit, token: "dG9rMg"}), false},
 		{"no_commit_id", minted(listingCursor{sha: "main", token: "dG9rMg"}), true},
+		{"a_zero_commit_id", minted(listingCursor{sha: strings.Repeat("0", 40), token: "dG9rMg"}), true},
 		{"no_token", minted(listingCursor{sha: filesCommit, token: ""}), true},
 		{"token_not_base64url", minted(listingCursor{sha: filesCommit, token: "tok+2"}), true},
 	} {

@@ -280,6 +280,11 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return Page[Commit]{}, err
 	}
+	// No continuation can name the page after the last page number.
+	if more && walk.page == math.MaxInt {
+		page.Partial = c.partial(PartialResultWindow, len(rows))
+		return page, nil
+	}
 	if more {
 		page.Next = githubCommitsWalk{pin: walk.pin, page: walk.page + 1}.mint(pages)
 	}
@@ -300,7 +305,7 @@ func githubCommitsAt(call transport.PageCall, c Cursor) (githubCommitsWalk, erro
 	if err != nil {
 		return githubCommitsWalk{}, err
 	}
-	if !objectID(string(pin)) || n[0] < 2 || n[0] == math.MaxInt {
+	if !objectID(string(pin)) || n[0] < 2 {
 		return githubCommitsWalk{}, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
 	}
 	return githubCommitsWalk{pin: commitID(pin), page: n[0]}, nil

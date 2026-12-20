@@ -282,6 +282,14 @@ func TestGiteaListCommitsRefusesAContinuationNamingNoRowUnsent(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a_zero_pin", func(t *testing.T) {
+		h := giteaCommitsHarness(t, map[string]giteaReply{})
+		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: giteaTestRef().Encode(), Ref: "main"}, &set)
+		after := Cursor(pages.MintPinned(giteaCommitsPrefix, transport.Pin(strings.Repeat("0", 40)), 1, 1, 3, 2, 6))
+		if _, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithAfter(after)); codeOf(err) != CodeCursorInvalid || len(h.instance.arrived()) != 0 {
+			t.Errorf("ListCommits pinned to the zero id = %v after %v, want %s and nothing sent", err, h.instance.arrived(), CodeCursorInvalid)
+		}
+	})
 }
 
 // A continuation is the caller's to hand back, so one resuming inside a
@@ -433,24 +441,69 @@ func TestListCommitsRefusesAResumedPageAnswered404(t *testing.T) {
 	}
 }
 
-// A continuation at the largest page number names a page no walk can mint a
-// successor of.
-func TestListCommitsRefusesAContinuationAtTheLastPageNumber(t *testing.T) {
+// A walk resumed one page before the last page number a continuation can
+// name mints a continuation to it, and that page, where the forge names
+// another, ends the walk: no continuation can name the page after it.
+func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 	set, err := resolveHistory(nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
+	last := Partial{Reason: PartialResultWindow, Fetched: 1, OmittedAtLeast: 1}
+	t.Run("github", func(t *testing.T) {
+		const list = "GET /api/v3/repos/example/example/commits"
+		h := githubNewHarness(t, map[string]string{list: `[{"sha":"` + resolveSHA + `","commit":{"message":"m"},"parents":[]}]`})
+		h.instance.answerHeaders(list, http.Header{"Link": {`<https://api.github.com/x>; rel="next"`}})
+		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: githubTestRef().Encode(), Ref: "main"}, &set)
+		before := Cursor(pages.MintPinned(githubCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt-1))
+		page, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(before))
+		if err != nil || page.Next == "" {
+			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v), want a continuation", page, err)
+		}
+		end, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(page.Next))
+		h.instance.mu.Lock()
+		sent := h.instance.queries[list]
+		h.instance.mu.Unlock()
+		if err != nil || len(end.Items) != 1 || end.Next != "" || end.Partial == nil || *end.Partial != last || sent.Get("page") != strconv.Itoa(math.MaxInt) {
+			t.Errorf("ListCommits at page MaxInt = (%+v, %v) sent %v, want its row, no continuation and %+v", end, err, sent, last)
+		}
+	})
+	t.Run("gitlab", func(t *testing.T) {
+		const list = "GET /api/v4/projects/example%2Fexample/repository/commits"
+		h := gitlabNewHarness(t, map[string]string{list: `[{"id":"` + resolveSHA + `","parent_ids":[]}]`})
+		h.instance.answerHeader("X-Next-Page", strconv.Itoa(math.MaxInt))
+		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: gitlabRepoRef("example/example").Encode(), Ref: "main"}, &set)
+		before := Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt-1))
+		page, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(before))
+		if err != nil || page.Next == "" {
+			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v), want a continuation", page, err)
+		}
+		h.instance.answerHeader("X-Next-Page", "9223372036854775808")
+		end, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(page.Next))
+		h.instance.mu.Lock()
+		sent := h.instance.queries[list]
+		h.instance.mu.Unlock()
+		if err != nil || len(end.Items) != 1 || end.Next != "" || end.Partial == nil || *end.Partial != last || sent.Get("page") != strconv.Itoa(math.MaxInt) {
+			t.Errorf("ListCommits at page MaxInt = (%+v, %v) sent %v, want its row, no continuation and %+v", end, err, sent, last)
+		}
+	})
+}
+
+func TestListCommitsRefusesAContinuationPinnedToTheZeroID(t *testing.T) {
+	set, err := resolveHistory(nil)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	zero := transport.Pin(strings.Repeat("0", 40))
 	gh := githubNewHarness(t, nil)
 	pages := gh.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: githubTestRef().Encode(), Ref: "main"}, &set)
-	after := Cursor(pages.MintPinned(githubCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt))
-	if _, err := gh.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(after)); codeOf(err) != CodeCursorInvalid || len(withoutPin(gh.instance.arrived())) != 0 {
-		t.Errorf("GitHub ListCommits at page MaxInt = %v after %v, want %s and nothing sent", err, gh.instance.arrived(), CodeCursorInvalid)
+	if _, err := gh.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(Cursor(pages.MintPinned(githubCommitsPrefix, zero, 2)))); codeOf(err) != CodeCursorInvalid || len(withoutPin(gh.instance.arrived())) != 0 {
+		t.Errorf("GitHub ListCommits pinned to the zero id = %v after %v, want %s and nothing sent", err, gh.instance.arrived(), CodeCursorInvalid)
 	}
 	gl := gitlabNewHarness(t, nil)
 	pages = gl.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: gitlabRepoRef("example/example").Encode(), Ref: "main"}, &set)
-	after = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt))
-	if _, err := gl.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(after)); codeOf(err) != CodeCursorInvalid || gl.instance.count() != 0 {
-		t.Errorf("GitLab ListCommits at page MaxInt = %v after %d request(s), want %s and nothing sent", err, gl.instance.count(), CodeCursorInvalid)
+	if _, err := gl.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(Cursor(pages.MintPinned(gitlabCommitsPrefix, zero, 2)))); codeOf(err) != CodeCursorInvalid || gl.instance.count() != 0 {
+		t.Errorf("GitLab ListCommits pinned to the zero id = %v after %d request(s), want %s and nothing sent", err, gl.instance.count(), CodeCursorInvalid)
 	}
 }
 
@@ -469,6 +522,17 @@ func TestListCommitsRefusesAHistoryAnsweredNull(t *testing.T) {
 	if _, err := gl.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main"); codeOf(err) != CodeAnswerMismatch {
 		t.Errorf("GitLab ListCommits answered null = %v, want %s", err, CodeAnswerMismatch)
 	}
+	gh = githubNewHarness(t, map[string]string{
+		"GET /api/v3/repos/example/example/commits/main": resolveSHA,
+		"GET /api/v3/repos/example/example/commits":      "[]",
+	})
+	if page, err := gh.client.ListCommits(t.Context(), githubTestRef(), "main"); err != nil || len(page.Items) != 0 || page.Next != "" {
+		t.Errorf("GitHub ListCommits answered [] = (%+v, %v), want an empty history", page, err)
+	}
+	gl = gitlabNewHarness(t, map[string]string{list + "/main": `{"id":"` + resolveSHA + `"}`, list: "[]"})
+	if page, err := gl.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main"); err != nil || len(page.Items) != 0 || page.Next != "" {
+		t.Errorf("GitLab ListCommits answered [] = (%+v, %v), want an empty history", page, err)
+	}
 }
 
 // GitLab's commit list states its next page in x-next-page alone, and the walk
@@ -485,13 +549,17 @@ func TestGitLabListCommitsContinuesByXNextPage(t *testing.T) {
 		"a_page_ahead":    {header: "X-Next-Page", value: "3", code: CodeAnswerMismatch},
 		"this_page_again": {header: "X-Next-Page", value: "1", code: CodeAnswerMismatch},
 		"not_a_page":      {header: "X-Next-Page", value: "two", code: CodeAnswerMismatch},
+		"empty_then_next": {header: "X-Next-Page", value: ",2", code: CodeAnswerMismatch},
+		"next_then_empty": {header: "X-Next-Page", value: "2,", code: CodeAnswerMismatch},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := gitlabNewHarness(t, map[string]string{
 				list + "/main": `{"id":"` + resolveSHA + `"}`,
 				list:           `[{"id":"` + resolveSHA + `","parent_ids":[]}]`,
 			})
-			h.instance.answerHeader(c.header, c.value)
+			h.instance.mu.Lock()
+			h.instance.headers[c.header] = strings.Split(c.value, ",")
+			h.instance.mu.Unlock()
 			page, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main")
 			if c.code != "" {
 				if codeOf(err) != c.code {

@@ -268,8 +268,8 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	for _, d := range shapeDiff("", recordedBody, servedBody) {
 		t.Errorf("%s: %s", key, d)
 	}
-	if strings.Contains(w.Path, "/repository/commits") {
-		recorded, served := commitWebURLs(recordedBody), commitWebURLs(servedBody)
+	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && strings.Count(rest, "/") <= 1 {
+		recorded, served := commitWebURLs(t, key, recordedBody), commitWebURLs(t, key, servedBody)
 		for i := range recorded {
 			recorded[i] = strings.Replace(recorded[i], "https://forge.example", f.WebURL(), 1)
 		}
@@ -279,20 +279,20 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	}
 }
 
-// commitWebURLs is the web_url of the commit an answer holds, or of each
-// commit a list holds.
-func commitWebURLs(v any) []string {
+func commitWebURLs(t *testing.T, key string, v any) []string {
+	t.Helper()
 	rows, ok := v.([]any)
 	if !ok {
 		rows = []any{v}
 	}
-	var out []string
-	for _, row := range rows {
-		if m, ok := row.(map[string]any); ok {
-			if u, ok := m["web_url"].(string); ok {
-				out = append(out, u)
-			}
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		m, _ := row.(map[string]any)
+		u, ok := m["web_url"].(string)
+		if !ok {
+			t.Errorf("%s: commit row %d holds no web_url string", key, i)
 		}
+		out[i] = u
 	}
 	return out
 }

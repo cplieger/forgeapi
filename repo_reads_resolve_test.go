@@ -159,6 +159,11 @@ func TestResolveRefRefusesAnAnswerNamingNoFullCommitID(t *testing.T) {
 		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), "main")
 		mismatch(t, err)
 	})
+	t.Run("github all-zero parent", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{ghResolve: resolveSHA, ghCommit: `{"sha":"` + resolveSHA + `","parents":[{"sha":"` + zero + `"}]}`})
+		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
+		mismatch(t, err)
+	})
 	t.Run("github short parent", func(t *testing.T) {
 		h := githubNewHarness(t, map[string]string{ghResolve: resolveSHA, ghCommit: `{"sha":"` + resolveSHA + `","parents":[{"sha":"` + resolveParent1[:7] + `"}]}`})
 		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
@@ -481,7 +486,7 @@ func TestGitHubResolveRefRefusesAMoveMetOnTheObjectRead(t *testing.T) {
 func TestGiteaResolveRefOnAMovedRepositoryRefusesWithItsNewHome(t *testing.T) {
 	for _, forgejo := range []bool{false, true} {
 		for _, ref := range []string{"main", "feature/x"} {
-			t.Run(fmt.Sprintf("%s/forgejo_%t", strings.ReplaceAll(ref, "/", "_"), forgejo), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s_forgejo_%t", strings.ReplaceAll(ref, "/", "_"), forgejo), func(t *testing.T) {
 				commits := "/git/commits/" + strings.ReplaceAll(ref, "/", "%2F")
 				m := giteaNewMovedServer(t, map[string]giteaReply{
 					"GET /api/v1/repos/" + giteaTestSelector + commits:  {location: "/api/v1/repos/" + giteaMovedSelector + commits},

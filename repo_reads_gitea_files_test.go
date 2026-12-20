@@ -580,6 +580,7 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		{"another_ref", "dev", "docs", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
 		{"not_minted", "main", "docs", []ListOption{WithAfter("t." + filesDocs + ".2.2.7.3.x")}, CodeCursorInvalid},
 		{"no_tree_id", "main", "docs", []ListOption{bound, WithAfter(minted(treeCursor{tree: "docs", page: 2, size: 2, total: 7}))}, CodeCursorInvalid},
+		{"a_zero_tree_id", "main", "docs", []ListOption{bound, WithAfter(minted(treeCursor{tree: strings.Repeat("0", 40), page: 2, size: 2, total: 7}))}, CodeCursorInvalid},
 		{"first_page", "main", "docs", []ListOption{bound, WithAfter(minted(treeCursor{tree: filesDocs, page: 1, size: 2, total: 7}))}, CodeCursorInvalid},
 		{"past_the_tree", "main", "docs", []ListOption{bound, WithAfter(minted(treeCursor{tree: filesDocs, page: 5, size: 2, total: 7}))}, CodeCursorInvalid},
 		{"a_total_no_int_holds", "main", "docs", []ListOption{bound, WithAfter(mintedAt(filesDocs, "2", "2", "9223372036854775808", "3"))}, CodeCursorInvalid},

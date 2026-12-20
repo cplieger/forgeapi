@@ -91,44 +91,44 @@ func TestAMoveOfASlashRefIsReadWithTheSlashItsRequestWrote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: BuildPath = %v", err)
 	}
-	const location = "/api/v1/repositories/42/git/refs/tags%2Fv1"
+	const from, location = "/api/v1/repos/example/old/git/refs/tags%2Fv1", "/api/v1/repositories/42/git/refs/tags%2Fv1"
 	opts := testOptions()
 	opts.Family = ProductGitHub
-
-	h := newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusMovedPermanently, at(location))
-	c := openConnWith(t, Config{WebBaseURL: h.srv.URL}, opts)
-	resp, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built})
-	if uris, _ := h.seen(); err != nil || !resp.Redirected || len(uris) != 2 || uris[1] != location {
-		t.Fatalf("the read = %v after %v, want it followed to %s", err, uris, location)
-	}
-	if got := c.ForgeIDIn(resp); got != 42 {
-		t.Errorf("ForgeIDIn(where the read ended) = %d, want 42", got)
-	}
-	if rest, ok := c.EndedUnderAPI(resp); !ok || rest != "/repositories/42/git/refs/tags%2Fv1" {
-		t.Errorf("EndedUnderAPI = (%q, %t), want the path under the root with its slash kept", rest, ok)
-	}
-	if _, ok := c.UnderAPI(resp.Ended); ok {
-		t.Errorf("UnderAPI(%q) names a path: an address read on its own keeps no encoded slash", resp.Ended)
-	}
-
-	w := newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusPermanentRedirect, at(location))
-	c = openConnWith(t, Config{WebBaseURL: w.srv.URL}, opts, withMutations(true))
-	_, err = c.Do(t.Context(), &Request{
-		Op: "UpdateRef", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Built: built, Body: map[string]any{"sha": "x"},
+	t.Run("read", func(t *testing.T) {
+		h := newHopServer(t, from, http.StatusMovedPermanently, at(location))
+		c := openConnWith(t, Config{WebBaseURL: h.srv.URL}, opts)
+		resp, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built})
+		if uris, _ := h.seen(); err != nil || !resp.Redirected || len(uris) != 2 || uris[1] != location {
+			t.Fatalf("the read = %v after %v, want it followed to %s", err, uris, location)
+		}
+		if got := c.ForgeIDIn(resp); got != 42 {
+			t.Errorf("ForgeIDIn(where the read ended) = %d, want 42", got)
+		}
+		if rest, ok := c.EndedUnderAPI(resp); !ok || rest != "/repositories/42/git/refs/tags%2Fv1" {
+			t.Errorf("EndedUnderAPI = (%q, %t), want the path under the root with its slash kept", rest, ok)
+		}
+		if _, ok := c.UnderAPI(resp.Ended); ok {
+			t.Errorf("UnderAPI(%q) names a path: an address read on its own keeps no encoded slash", resp.Ended)
+		}
 	})
-	checkRefusedHop(t, w, err, codes.RepoRefStale)
-	if fe, ok := errors.AsType[*Failure](err); ok && (fe.Moved == nil || fe.Moved.ForgeID != 42) {
-		t.Errorf("the write's move = %+v, want forge id 42", fe.Moved)
-	}
-
-	w = newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusPermanentRedirect, at("/api/v1/repositories/42/git/refs/tags%2Fv2"))
-	c = openConnWith(t, Config{WebBaseURL: w.srv.URL}, opts, withMutations(true))
-	_, err = c.Do(t.Context(), &Request{
-		Op: "UpdateRef", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Built: built, Body: map[string]any{"sha": "x"},
-	})
-	checkRefusedHop(t, w, err, codes.RepoRefStale)
-	if fe, ok := errors.AsType[*Failure](err); ok && (fe.Moved == nil || fe.Moved.ForgeID != 0) {
-		t.Errorf("the write's move through a hop that changed the escaped ref = %+v, want no forge id", fe.Moved)
+	for _, test := range []struct {
+		name, location string
+		forgeID        int64
+	}{
+		{"a_write", location, 42},
+		{"a_write_through_a_changed_ref", "/api/v1/repositories/42/git/refs/tags%2Fv2", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newHopServer(t, from, http.StatusPermanentRedirect, at(test.location))
+			c := openConnWith(t, Config{WebBaseURL: w.srv.URL}, opts, withMutations(true))
+			_, err := c.Do(t.Context(), &Request{
+				Op: "UpdateRef", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Built: built, Body: map[string]any{"sha": "x"},
+			})
+			checkRefusedHop(t, w, err, codes.RepoRefStale)
+			if fe, ok := errors.AsType[*Failure](err); ok && (fe.Moved == nil || fe.Moved.ForgeID != test.forgeID) {
+				t.Errorf("the write's move = %+v, want forge id %d", fe.Moved, test.forgeID)
+			}
+		})
 	}
 }
 
