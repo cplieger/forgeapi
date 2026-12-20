@@ -217,6 +217,9 @@ type Fake struct {
 	metadata   metadata
 	mu         sync.Mutex
 	lastID     int64
+	// admissions counts the requests the repository gate admitted.
+	//
+	//deadset:ignore DS1301 -- gate_test.go checks through it that the gate admits each walked route
 	admissions int64
 }
 

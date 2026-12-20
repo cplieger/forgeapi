@@ -132,7 +132,7 @@ func (s *Releases) tagCommits(repo string) map[string]string {
 
 func (s *Releases) routes(m *seam.Mux) {
 	const base = "/repos/{owner}/{repo}/releases"
-	in := s.f.inRepo
+	in := inRepo
 	m.HandleFunc("GET "+base, in(s.list))
 	m.HandleFunc("POST "+base, s.f.writing(in(s.create)))
 	m.HandleFunc("GET "+base+"/latest", in(s.latest))

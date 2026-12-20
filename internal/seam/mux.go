@@ -2,6 +2,7 @@ package seam
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -14,10 +15,9 @@ import (
 // register a route, each with a method, and Miss answers a request no
 // route matches.
 type Mux struct {
-	reached  map[string]*atomic.Int64
-	patterns []string
-	mux      http.ServeMux
-	served   atomic.Int64
+	reached map[string]*atomic.Int64
+	mux     http.ServeMux
+	served  atomic.Int64
 }
 
 // HandleFunc registers handler for pattern, "METHOD /path", as
@@ -33,7 +33,6 @@ func (m *Mux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http
 		m.reached = map[string]*atomic.Int64{}
 	}
 	m.reached[pattern] = n
-	m.patterns = append(m.patterns, pattern)
 	m.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		n.Add(1)
 		handler(w, r)
@@ -42,6 +41,8 @@ func (m *Mux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http
 
 // Reached is how many requests the route registered for pattern has
 // served, 0 for a pattern none is registered for.
+//
+//deadset:ignore DS1102 -- the fakes' gate tests check through it that an admitted request reached its own route
 func (m *Mux) Reached(pattern string) int64 {
 	if n, ok := m.reached[pattern]; ok {
 		return n.Load()
@@ -55,6 +56,8 @@ func (m *Mux) Miss(handler func(http.ResponseWriter, *http.Request)) {
 }
 
 // Served is how many requests m has served, by a route or by Miss.
+//
+//deadset:ignore DS1102 -- the gitea and github fakes' gate tests check through it that a refused request reached no route
 func (m *Mux) Served() int64 { return m.served.Load() }
 
 // ServeHTTP serves r by the route its method and path match.
@@ -63,21 +66,25 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.mux.ServeHTTP(w, r)
 }
 
-// Under is every pattern registered whose path starts with prefix, in
-// registration order.
+// Under is every pattern registered whose path starts with prefix, sorted.
+//
+//deadset:ignore DS1102 -- the fakes' gate tests (gitea/giteatest, github/githubtest, gitlab/gitlabtest) walk every repository route the fake registered through it
 func (m *Mux) Under(prefix string) []string {
 	var out []string
-	for _, p := range m.patterns {
+	for p := range m.reached {
 		if _, path, _ := strings.Cut(p, " "); strings.HasPrefix(path, prefix) {
 			out = append(out, p)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 
 // Fill is pattern's method and its path with each wildcard replaced by its
 // value in values, or by "1" where values names none, and a trailing {$}
 // dropped.
+//
+//deadset:ignore DS1102 -- the fakes' gate tests build each walked route's request path through it
 func Fill(pattern string, values map[string]string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
 	segs := strings.Split(path, "/")

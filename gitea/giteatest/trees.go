@@ -15,8 +15,8 @@ import (
 type File = seam.File
 
 func (s *Checks) treeRoutes(m *seam.Mux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/trees/{sha}", s.f.inRepo(s.readTree))
-	m.HandleFunc("GET /repos/{owner}/{repo}/raw/{filepath...}", s.f.inRepo(s.readRaw))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/trees/{sha}", inRepo(s.readTree))
+	m.HandleFunc("GET /repos/{owner}/{repo}/raw/{filepath...}", inRepo(s.readRaw))
 }
 
 // inTrees takes s.mu, so a caller holding it deadlocks.

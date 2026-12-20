@@ -108,7 +108,7 @@ func (s *Issues) Labels(scope string) []Label {
 
 func (s *Issues) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/issues/{index}"
-	in := s.f.inRepo
+	in := inRepo
 	m.HandleFunc("GET /repos/issues/search", authed(s.search))
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues", in(s.list))
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(in(s.create)))
@@ -130,7 +130,7 @@ func (s *Issues) routes(m *seam.Mux) {
 
 // inRepo hands next the "owner/name" of the repository
 // [Fake.inRepository] admitted.
-func (f *Fake) inRepo(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+func inRepo(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		full, _ := r.Context().Value(repoKey{}).(string)
 		next(w, r, full)

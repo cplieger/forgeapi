@@ -125,9 +125,9 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 }
 
 func (s *Commits) routes(m *seam.Mux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits", s.f.withRepo(s.list))
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.withRepo(s.read))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.withRepo(s.object))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits", withRepo(s.list))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", withRepo(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", withRepo(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
 	s.treeRoutes(m)
 }

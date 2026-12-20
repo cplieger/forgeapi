@@ -8,8 +8,8 @@ import (
 )
 
 func (s *Commits) treeRoutes(m *seam.Mux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/trees/{sha}", s.f.withRepo(s.readTree))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/blobs/{sha}", s.f.withRepo(s.readBlob))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/trees/{sha}", withRepo(s.readTree))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/blobs/{sha}", withRepo(s.readBlob))
 }
 
 // inTrees takes s.mu, so a caller holding it deadlocks.

@@ -35,6 +35,9 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 // c another (`git mktree`).
 const dTree = "2679cc52d4fabb04f4e1663e660a83fafd8828c4"
 
+// oneBlob is git's id of the blob "1", which d/a and d/b hold.
+const oneBlob = "56a6051ca2b02b04ef92d5150c9ef600403cb1de"
+
 // gitalyRow is the row a Gitaly page token names: its path and the listed
 // tree's id.
 type gitalyRow struct{ file, tree string }
@@ -79,7 +82,7 @@ func TestTheFakeListsATreeInKeysetPages(t *testing.T) {
 		t.Errorf("keyset pages = %v, want %v once each and no next link after the last, the two equal files at a page edge included", seen, want)
 	}
 	for name, query := range map[string]string{
-		"an object id at the listed ref":              "ref=wide&page_token=56a6051ca2b02b04ef92d5150c9ef600403cb1de",
+		"an object id at the listed ref":              "ref=wide&page_token=" + oneBlob,
 		"a minted position at a ref lacking the tree": "ref=main&page_token=" + url.QueryEscape(gitalyToken(t, gitalyRow{file: "d/a", tree: dTree})),
 	} {
 		if status, _, rows := listed(t, tree+"?path=d&pagination=keyset&per_page=1&"+query); status != http.StatusOK || len(rows) != 1 || rows[0].Path != "d/b" {

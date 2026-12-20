@@ -13,6 +13,9 @@ func TestAMuxKeepsAndCountsEveryRouteItServes(t *testing.T) {
 	m.HandleFunc("POST /repos/{owner}/{repo}/tags/{$}", func(http.ResponseWriter, *http.Request) {})
 	m.HandleFunc("GET /user", func(http.ResponseWriter, *http.Request) {})
 	m.Miss(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	if method, path := Fill("POST /repos/{owner}/{repo}/tags/{$}", map[string]string{"owner": "example"}); method != http.MethodPost || path != "/repos/example/1/tags/" {
+		t.Errorf("Fill = %s %s, want POST /repos/example/1/tags/: each unnamed wildcard 1, the end anchor dropped", method, path)
+	}
 	if got, want := m.Under("/repos/"), []string{"GET /repos/{owner}/{repo}", "POST /repos/{owner}/{repo}/tags/{$}"}; !slices.Equal(got, want) {
 		t.Errorf("Under(/repos/) = %q, want %q", got, want)
 	}
@@ -35,12 +38,6 @@ func TestAMuxKeepsAndCountsEveryRouteItServes(t *testing.T) {
 		if n := m.Reached(pattern); n != 1 {
 			t.Errorf("after the miss %s reached %d times, want once", pattern, n)
 		}
-	}
-}
-
-func TestFillDropsAnEndAnchor(t *testing.T) {
-	if method, path := Fill("POST /repos/{owner}/{repo}/tags/{$}", map[string]string{"owner": "example"}); method != http.MethodPost || path != "/repos/example/1/tags/" {
-		t.Errorf("Fill = %s %s, want POST /repos/example/1/tags/", method, path)
 	}
 }
 

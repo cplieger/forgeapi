@@ -126,7 +126,7 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 }
 
 func (s *Pulls) routes(m *seam.Mux) {
-	in := s.f.inRepo
+	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(s.withPull(s.reviews)))
@@ -287,7 +287,7 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 
 // writeRoutes routes the pull request creation and edit.
 func (s *Pulls) writeRoutes(m *seam.Mux) {
-	in := s.f.inRepo
+	in := inRepo
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(in(s.create)))
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{index}", authed(in(s.edit)))
 }
@@ -429,7 +429,7 @@ func set[T any](field, v *T) {
 // reviewRoutes routes a pull request's review, review request and branch
 // update.
 func (s *Pulls) reviewRoutes(m *seam.Mux) {
-	in := s.f.inRepo
+	in := inRepo
 	const one = "/repos/{owner}/{repo}/pulls/{index}"
 	m.HandleFunc("POST "+one+"/reviews", authed(in(s.withHeld(s.review))))
 	m.HandleFunc("POST "+one+"/requested_reviewers", authed(in(s.withHeld(s.requestReviewers))))

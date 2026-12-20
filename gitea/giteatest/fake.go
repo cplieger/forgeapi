@@ -194,6 +194,8 @@ type Fake struct {
 	srv *httptest.Server
 	// mux is the route table, and handler serves it behind the repository
 	// gate, [Fake.inRepository].
+	//
+	//deadset:ignore DS1301 -- gate_test.go walks every repository route through it
 	mux       *seam.Mux
 	handler   http.Handler
 	overrides map[string]reply
@@ -492,7 +494,7 @@ type repoKey struct{}
 // as both products assign the repository before a route's own checks
 // (gitea-src routers/api/v1/api.go, the repository group's
 // repoAssignment); next reads the repository's name through
-// [Fake.inRepo].
+// [inRepo].
 func (f *Fake) inRepository(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

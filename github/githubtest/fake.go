@@ -133,6 +133,8 @@ type Fake struct {
 	srv *httptest.Server
 	// mux is the route table, and handler serves it behind the repository
 	// gate, [Fake.inRepository].
+	//
+	//deadset:ignore DS1301 -- gate_test.go walks every repository route through it
 	mux        *seam.Mux
 	handler    http.Handler
 	overrides  map[string]reply
@@ -645,7 +647,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /user/{account_id}", f.accountByID)
 	m.HandleFunc("GET /users/{owner}", f.ownerByLogin)
 	m.HandleFunc("GET /orgs/{org}", f.org)
-	m.HandleFunc("GET /repos/{owner}/{repo}", f.withRepo(f.repoByPath))
+	m.HandleFunc("GET /repos/{owner}/{repo}", withRepo(f.repoByPath))
 	m.HandleFunc("GET /repositories/{id}", f.repoByID)
 	m.HandleFunc("GET /user/repos", authed(f.userRepos))
 	m.HandleFunc("GET /user/orgs", authed(f.userOrgs))
@@ -683,7 +685,7 @@ type repoKey struct{}
 // repository and one the caller cannot see alike; 403 for a write by an
 // installation whose grant does not hold it, which GitHub answers "Resource
 // not accessible by integration"; else next, with the repository in the
-// request's context for [Fake.withRepo] and the path naming it as the fake
+// request's context for [withRepo] and the path naming it as the fake
 // holds it, since GitHub reads owner and repository names in any case.
 func (f *Fake) inRepository(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -730,7 +732,7 @@ func renamed(path string, at int, repo *Repo) string {
 }
 
 // withRepo hands next the repository [Fake.inRepository] admitted.
-func (f *Fake) withRepo(next func(http.ResponseWriter, *http.Request, *Repo)) http.HandlerFunc {
+func withRepo(next func(http.ResponseWriter, *http.Request, *Repo)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		repo := admitted(r)
 		next(w, r, &repo)
@@ -746,7 +748,7 @@ func admitted(r *http.Request) Repo {
 // writing is [authed] for a write to the route's repository, which an
 // archived repository refuses 403 with GitHub's archived body.
 func (f *Fake) writing(next http.HandlerFunc) http.HandlerFunc {
-	return authed(f.withRepo(func(w http.ResponseWriter, r *http.Request, repo *Repo) {
+	return authed(withRepo(func(w http.ResponseWriter, r *http.Request, repo *Repo) {
 		if repo.Archived {
 			raw(w, http.StatusForbidden, archivedBody)
 			return

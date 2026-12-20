@@ -168,7 +168,7 @@ func (s *Checks) Run(repo string, id int64) (Run, bool) {
 
 func (s *Checks) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/actions/runs/{run}"
-	in := s.f.inRepo
+	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{ref}", in(s.commit))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits", in(s.listCommits))
