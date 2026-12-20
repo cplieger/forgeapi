@@ -347,13 +347,20 @@ func TestAFloorWriteIsDurableOrRefused(t *testing.T) {
 			t.Errorf("Close again = %v, want ErrClosed", err)
 		}
 	})
-	t.Run("a_directory_open_to_others", func(t *testing.T) {
+	t.Run("a_directory_others_can_reach", func(t *testing.T) {
 		dir := floorDir(t)
-		if err := os.Mkdir(dir, 0o755); err != nil {
+		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if _, err := OpenFileFloor(dir); !errors.Is(err, ErrDirNotPrivate) {
-			t.Errorf("OpenFileFloor = %v, want ErrDirNotPrivate", err)
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		f, err := OpenFileFloor(dir)
+		if err != nil {
+			t.Fatalf("OpenFileFloor = %v, want the floor", err)
+		}
+		if err := f.Close(); err != nil {
+			t.Errorf("Close = %v", err)
 		}
 	})
 }

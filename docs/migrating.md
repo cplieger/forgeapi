@@ -2,6 +2,23 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A credential directory others can reach is opened with a warning
+
+forgeapi now takes `github.com/cplieger/go/filesafe` `v1.3.0-dev.16`, whose checks never refuse a directory for who else can reach it. `creds.OpenFileStore`, `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` open a credential directory that its group, other users or an access-control entry can reach, where they answered `creds.ErrDirNotPrivate`, and the reads and writes of an open store go on when the directory is widened later. `creds.ErrDirNotPrivate` now means a directory, or on Linux its lock file, that another user owns. Each open of such a directory logs one warning, `forgeapi credential directory reachable by others`, with a `reach` attribute such as `reachable by group bits` or `reachable by the owning group`, or `unproven` where it cannot be shown, followed by `; observed` and the classes seen where there are any, and no path: a writer through `creds.WithLogger`'s logger, and a reader, a floor and `creds.ResetFileStore` through `slog.Default()`. A reader that starts before the directory exists warns at the first `Snapshot` that finds it. The writer's warning names no family. Each warning is logged as the directory is opened, so an open that then fails, on a held lock file, a file that does not decode or a write not proved durable, has logged it too. On every platform but Linux and Windows the reach is unproven, so every open of a credential directory there warns; Windows still refuses the open. On Linux the reach can be unproven too, for example where the directory's access-control list cannot be read. On Linux a lock file others can read no longer refuses the writer's open, and it adds no warning of its own: it matters only where others can search the directory, which the directory's warning reports.
+
+### Edits, in order
+
+1. Where you relied on `creds.ErrDirNotPrivate` to stop a store over a directory others can reach, alert on the warning instead, or check the directory's mode and access-control entries yourself before the open: keeping it closed to others is the operator's call.
+2. In a test or an alert that expected `creds.ErrDirNotPrivate` for a directory at a mode such as 0750 or 0755, expect the open to succeed and the warning; for a lock file at 0644, expect the open to succeed.
+
+## A status line net/http cannot parse reads transport failure
+
+forgeapi now takes `github.com/cplieger/go/httpclient/v2` `v2.0.0-dev.21`, whose reduced errors no longer name a malformed status line.
+
+### Edits, in order
+
+1. For an answer whose status line net/http cannot parse, expect `transport failure` where the reason read `malformed HTTP response`: `cannot reach the forge: transport failure` with `CodeUnreachable`, or `lost the answer from the forge: transport failure` with `CodeOutcomeUnknown` for a write that was sent. The `forgeapi request` log line's `error` attribute reads the same, and its `retried_on` attribute reads `transport failure` where the last attempt retried got such an answer, whatever the next attempt got. Match `Code` and `Kind`, never the text. Every other reason reads as before.
+
 ## Continuations of label-filtered lists start again
 
 A continuation of a list filtered by at least one label now names those labels as the call resolves them, so one an earlier version stored is refused with `CodeCursorInvalid`.

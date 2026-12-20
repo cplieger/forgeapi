@@ -18,13 +18,14 @@ import (
 	"github.com/cplieger/go/filesafe"
 )
 
-// discard receives the dependency's log lines, which name paths.
+// discard receives the dependency's log lines, which name paths, and its
+// reach warnings: Open's caller raises the reach once, with [Reach.Warn].
 var discard = slog.New(slog.DiscardHandler)
 
 // causes are the sentinels a store's error may carry, so errors.Is tells
 // them apart without the text of the error beneath them.
 var causes = []error{
-	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned, filesafe.ErrModeTooOpen,
+	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned,
 	filesafe.ErrSymlinkTarget, filesafe.ErrNotRegular, filesafe.ErrRaced,
 	filesafe.ErrModeUnsupported, fs.ErrNotExist, fs.ErrPermission,
 }
@@ -39,11 +40,8 @@ func Cause(err error) error {
 	return nil
 }
 
-// NotPrivate reports whether err refuses a directory or file another user
-// owns, or one granting group or other access.
-func NotPrivate(err error) bool {
-	return errors.Is(err, filesafe.ErrModeTooOpen) || errors.Is(err, filesafe.ErrNotOwned)
-}
+// NotPrivate reports whether err refuses a directory or file another user owns.
+func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
 // RenameUnknown reports whether err is a write's replace whose outcome is
 // unknown: the rename can fail after it took effect, so the file may hold
@@ -77,40 +75,104 @@ type Dir struct {
 }
 
 // Open establishes custody of the absolute path: created at 0700 where
-// absent, refused where it has another owner or group or other access, then
-// held as a root whose own directory is checked again, since opening the
-// root resolves the path again.
-func Open(path string) (*Dir, error) {
-	if _, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard)); err != nil {
-		return nil, err
+// absent, refused where another user owns it, then held as a root whose own
+// directory is checked again, since opening the root resolves the path again.
+// Who besides the owner can reach the held directory, by its mode or an
+// access-control entry, is the operator's call and never refused: the reach
+// is for the caller to raise. The held root's check decides it; where that
+// check shows none, an unproven reach this call's create saw stands, since
+// only the create sees some causes, such as a mode it could not store.
+func Open(path string) (*Dir, Reach, error) {
+	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
+	if err != nil {
+		return nil, Reach{}, err
 	}
-	return hold(path)
+	var created *filesafe.Reach
+	if res.Created {
+		created = res.Reach
+	}
+	return hold(path, created)
 }
 
 // OpenExisting establishes custody of the absolute path as Open does, and
 // creates nothing: a missing directory matches fs.ErrNotExist.
-func OpenExisting(path string) (*Dir, error) {
-	if err := filesafe.CheckPrivateDir(path); err != nil {
-		return nil, err
+func OpenExisting(path string) (*Dir, Reach, error) {
+	if _, err := filesafe.CheckDataDir(path); err != nil {
+		return nil, Reach{}, err
 	}
-	return hold(path)
+	return hold(path, nil)
 }
 
-func hold(path string) (*Dir, error) {
+func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
-		return nil, err
+		return nil, Reach{}, err
 	}
-	d := &Dir{root: root, path: path}
-	if err := d.Private(); err != nil {
+	reach, err := filesafe.CheckDataDirInRoot(root, ".")
+	if err != nil {
 		_ = root.Close()
-		return nil, err
+		return nil, Reach{}, err
 	}
-	return d, nil
+	if reach == nil && created != nil && created.Kind == filesafe.ReachUnproven {
+		reach = created
+	}
+	return &Dir{root: root, path: path}, Reach{r: reach}, nil
 }
 
-// Private checks the directory again through the root.
-func (d *Dir) Private() error { return filesafe.CheckPrivateDirInRoot(d.root, ".") }
+// Reach is what an open found about who besides the owner can reach the
+// directory it held: a known reach, or a reach that could not be shown. The
+// zero Reach is nothing to warn of.
+type Reach struct{ r *filesafe.Reach }
+
+// Warn logs, through logger or slog.Default() where it is nil, one warning
+// that names the classes that can reach the directory, or that its reach is
+// unproven with the classes observed, and no path. The zero Reach logs
+// nothing.
+func (x Reach) Warn(logger *slog.Logger) {
+	if x.r == nil {
+		return
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn("forgeapi credential directory reachable by others", "reach", reachText(x.r))
+}
+
+// reachText words r in this package's own words, since a log line carries
+// only text this library wrote.
+func reachText(r *filesafe.Reach) string {
+	text, sep := "reachable by", " "
+	if r.Kind == filesafe.ReachUnproven {
+		text, sep = "unproven", "; observed "
+	}
+	p := r.Principals
+	if p&filesafe.PrincipalNamedUser != 0 {
+		text, sep = text+sep+"a named user", ", "
+	}
+	if p&filesafe.PrincipalNamedGroup != 0 {
+		text, sep = text+sep+"a named group", ", "
+	}
+	if p&filesafe.PrincipalOwningGroup != 0 {
+		text, sep = text+sep+"the owning group", ", "
+	}
+	if p&filesafe.PrincipalEveryone != 0 {
+		text, sep = text+sep+"everyone", ", "
+	}
+	if p&filesafe.PrincipalGroupBits != 0 {
+		text, sep = text+sep+"group bits", ", "
+	}
+	if p&filesafe.PrincipalOtherBits != 0 {
+		text += sep + "other bits"
+	}
+	return text
+}
+
+// Private checks the directory again through the root, refusing what
+// [filesafe.CheckDataDirInRoot] refuses; its reach is the open's to raise.
+func (d *Dir) Private() error {
+	_, err := filesafe.CheckDataDirInRoot(d.root, ".")
+	return err
+}
 
 // Same reports whether the path still names the directory the root holds.
 // The root follows a directory moved aside, so a copy restored at the path
@@ -161,7 +223,8 @@ func (d *Dir) Sweep() {
 }
 
 // Write replaces name with data atomically at mode 0600 and reports whether
-// the write was proved durable.
+// the write was proved durable. The file's own reach is not raised: it
+// matters only where others can search the directory, which Open reports.
 func (d *Dir) Write(name string, data []byte, maxBytes int64) (durable bool, err error) {
 	res, err := filesafe.WriteFileInRoot(context.Background(), d.root, name, data,
 		filesafe.WithMode(0o600), filesafe.WithMaxBytes(maxBytes), filesafe.WithLogger(discard))

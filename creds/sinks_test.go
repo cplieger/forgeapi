@@ -170,22 +170,6 @@ func failings(keyPath string, sealer *sealed.Sealer) []failing {
 			return nil, err
 		}, creds.ErrStorageFailed, "a_writer_under_a_missing_parent"},
 		{func(t *testing.T, dir string, logger *slog.Logger) (*creds.ReadOnlyFileStore, error) {
-			if err := os.Mkdir(dir, 0o755); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			_, err := creds.OpenFileStore(dir, opts(logger)...)
-			return nil, err
-		}, creds.ErrDirNotPrivate, "a_writer_of_a_directory_open_to_others"},
-		{func(t *testing.T, dir string, logger *slog.Logger) (*creds.ReadOnlyFileStore, error) {
-			writer(t, dir, logger)
-			r := readerAt(t, dir, keyPath)
-			if err := os.Chmod(dir, 0o705); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			_, err := r.Snapshot(t.Context())
-			return r, err
-		}, creds.ErrDirNotPrivate, "a_reader_of_a_directory_opened_to_others"},
-		{func(t *testing.T, dir string, logger *slog.Logger) (*creds.ReadOnlyFileStore, error) {
 			private(t, dir)
 			putPlanted(t, dir)
 			_, err := creds.OpenFileStore(dir, opts(logger)...)

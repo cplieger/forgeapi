@@ -112,14 +112,18 @@ func TestANonDurableCounterMayReadTheStore(t *testing.T) {
 	}
 }
 
-// readingHandler calls read before handing each record on.
+// readingHandler calls read on the durability warning, then hands each
+// record on.
 type readingHandler struct {
 	slog.Handler
 	read func()
 }
 
 func (h readingHandler) Handle(ctx context.Context, r slog.Record) error {
-	h.read()
+	// Off Linux the open warns too, of the directory's unproven reach.
+	if r.Level == slog.LevelWarn && r.Message == "forgeapi credential write not proved durable" {
+		h.read()
+	}
 	return h.Handler.Handle(ctx, r)
 }
 

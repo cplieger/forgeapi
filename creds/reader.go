@@ -25,15 +25,14 @@ type ReadOnlyFileStore struct {
 	closed bool
 }
 
-// OpenFileStoreReadOnly opens a reader on dir that opens the writer's
-// sealed values with key, from [sealed.OpenKeyFileReadOnly] on the
-// writer's key file; a nil key, or one holding no key, answers
-// [ErrNoSealer]. It creates, sweeps
-// and locks nothing, and a missing directory or file reads as no record. It
-// reads the directory it first finds at dir: one moved there later is not
-// followed. A reader cannot tell a file restored from an earlier state from
-// the current one and serves whatever file is committed, until the writer
-// replaces or removes each record or [ResetFileStore] replaces the file.
+// OpenFileStoreReadOnly opens a reader on dir that opens the writer's sealed
+// values with key, from [sealed.OpenKeyFileReadOnly]; a nil key, or one
+// holding no key, answers [ErrNoSealer]. It creates, sweeps and locks
+// nothing; a missing directory or file reads as no record. It holds the
+// first directory it finds at dir, warning through slog.Default(), naming no
+// path, where others can reach it. It serves whatever file is committed, one
+// restored from an earlier state included, until the writer replaces or
+// removes each record or [ResetFileStore] replaces the file.
 func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error) {
 	if key == nil {
 		return nil, ErrNoSealer
@@ -53,43 +52,50 @@ func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
 		return nil, ErrStorageFailed
 	}
 	r := &ReadOnlyFileStore{key: key, path: path}
-	if err := r.pin(); err != nil {
+	reach, err := r.pin()
+	if err != nil {
 		return nil, err
 	}
+	reach.Warn(nil)
 	return r, nil
 }
 
-// pin holds the directory at the reader's path once one is there.
-func (r *ReadOnlyFileStore) pin() error {
+// pin holds the directory at r.path once one exists; only the call that
+// holds it answers its reach. Once r is shared, its caller holds r.mu.
+func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
 	if r.dir != nil {
-		return nil
+		return credfile.Reach{}, nil
 	}
-	d, err := credfile.OpenExisting(r.path)
+	d, reach, err := credfile.OpenExisting(r.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil
+		return credfile.Reach{}, nil
 	case err != nil:
-		return custodyFailure(err)
+		return credfile.Reach{}, custodyFailure(err)
 	}
 	r.dir = d
-	return nil
+	return reach, nil
 }
 
 // Snapshot reads the file once and answers the state the writer last
 // published: one whole commit, every answer of the Snapshot from it. A
-// directory with group or other access or another owner is
-// [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid], a read
-// the operating system refuses [ErrStorageFailed].
+// directory shown to be another user's is [ErrDirNotPrivate], a file that
+// does not decode [ErrFileInvalid], and any other refused check or read, of
+// a directory the reader can no longer search included, [ErrStorageFailed].
 func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
+	var reach credfile.Reach
+	// Runs after the unlock below, so a log handler may call the reader.
+	defer func() { reach.Warn(nil) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return Snapshot{}, ErrClosed
 	}
-	if err := r.pin(); err != nil || r.dir == nil {
+	var err error
+	if reach, err = r.pin(); err != nil || r.dir == nil {
 		return Snapshot{}, err
 	}
-	if err := r.dir.Private(); err != nil {
+	if err = r.dir.Private(); err != nil {
 		return Snapshot{}, custodyFailure(err)
 	}
 	data, found, err := readFile(ctx, r.dir, fileName, maxFileBytes)

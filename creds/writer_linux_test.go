@@ -130,7 +130,7 @@ func TestARecreatedLockFileIsWriterLost(t *testing.T) {
 	}
 }
 
-func TestALockFileOpenToOthersIsRefused(t *testing.T) {
+func TestALockFileOpenToOthersIsLeased(t *testing.T) {
 	dir := privateDir(t)
 	if err := os.WriteFile(filepath.Join(dir, lockName), nil, 0o600); err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -139,12 +139,13 @@ func TestALockFileOpenToOthersIsRefused(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 	s, err := OpenFileStore(dir, WithSealer(codecSealer()))
-	if !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrModeTooOpen) || s != nil {
-		t.Errorf("OpenFileStore = %v, %v, want ErrDirNotPrivate carrying ErrModeTooOpen", s, err)
+	if err != nil || s == nil {
+		t.Fatalf("OpenFileStore = %v, %v, want the store", s, err)
 	}
-	if err != nil && err.Error() != ErrDirNotPrivate.Error() {
-		t.Errorf("the error reads %q, want the sentinel's text alone", err)
+	if second, err := OpenFileStore(dir, WithSealer(codecSealer())); !errors.Is(err, ErrWriterHeld) || second != nil {
+		t.Errorf("a second OpenFileStore = %v, %v, want ErrWriterHeld", second, err)
 	}
+	closeStore(t, s)
 }
 
 func TestASymlinkLockFileIsRefused(t *testing.T) {
@@ -167,7 +168,7 @@ func TestASymlinkLockFileIsRefused(t *testing.T) {
 
 func TestALockFileOfAnotherOwnerIsRefused(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("giving a file to another owner needs root; TestALockFileOpenToOthersIsRefused holds the same mapping unprivileged")
+		t.Skip("giving a file to another owner needs root")
 	}
 	dir := privateDir(t)
 	lock := filepath.Join(dir, lockName)

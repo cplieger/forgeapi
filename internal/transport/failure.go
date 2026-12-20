@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -120,22 +119,19 @@ func timedOut(err error) bool {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
 		return pe.Reason == ssrf.ProxyTimeout
 	}
-	return httpclient.CauseOf(httpclient.LogSafeError(err)) == httpclient.CauseTimeout
+	return httpclient.CauseOf(err) == httpclient.CauseTimeout
 }
 
 // reasonOf is why a request or a body read failed below HTTP, in words from a
 // closed set: a proxy failure's [proxyFailures] words, the class
-// [httpclient.CauseOf] names, else one of namedFailures, else transportFailure.
-// A rendering outside the set is never passed on, since a
-// reader's or a dialer's own error carries both socket addresses. CauseOf reads
-// the reduced error because a *url.Error above a cause that is not a net.Error
-// hides that cause's timeout from it.
+// [httpclient.CauseOf] names, else the namedFailures entry the error renders
+// as, else transportFailure. Each is this package's own text, never the
+// dependency's rendering, so the words stay a closed set an alert can match.
 func reasonOf(err error) string {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
 		return proxyFailureOf(pe, err).words
 	}
-	reduced := httpclient.LogSafeError(err)
-	switch httpclient.CauseOf(reduced) {
+	switch httpclient.CauseOf(err) {
 	case httpclient.CauseDNS:
 		return "the host name did not resolve"
 	case httpclient.CauseRefused:
@@ -145,22 +141,21 @@ func reasonOf(err error) string {
 	case httpclient.CauseTimeout:
 		return "the attempt timed out"
 	default:
-		if class := reduced.Error(); slices.Contains(namedFailures, class) {
-			return class
+		if i := slices.Index(namedFailures, httpclient.LogSafeError(err).Error()); i >= 0 {
+			return namedFailures[i]
 		}
 		return transportFailure
 	}
 }
 
 // namedFailures are the renderings of [httpclient.LogSafeError] that reasonOf
-// passes on whole: fixed classes, each naming no operand.
+// answers in these words of its own: fixed classes, each naming no operand.
 var namedFailures = []string{
-	"malformed HTTP response",
 	"malformed response header",
 	"tls: certificate signed by unknown authority",
 	"tls: certificate is not valid for the host",
 	"tls: certificate is not valid",
-	http.ErrSchemeMismatch.Error(),
+	"http: server gave HTTP response to HTTPS client",
 }
 
 // transportFailure is reasonOf's words for a failure no named class covers.
@@ -229,7 +224,7 @@ func unsentCause(err error, code string, wrote bool) bool {
 	case codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
 		return true
 	case codes.Unreachable:
-		switch httpclient.CauseOf(httpclient.LogSafeError(err)) {
+		switch httpclient.CauseOf(err) {
 		case httpclient.CauseDNS, httpclient.CauseRefused, httpclient.CauseTimeout:
 			return true
 		default:
