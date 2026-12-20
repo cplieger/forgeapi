@@ -702,24 +702,29 @@ func guard[T any](fn func() (T, error)) (v T, err error) {
 
 // answerWitness answers the Gitea family's witness exchange, which a pinned
 // client sends in Open, where a case's own routes do not: Forgejo's version
-// body, or Gitea's markerless body and its API document. It reports whether
-// it answered.
+// body, or Gitea's markerless body and the 404 Gitea answers on Forgejo's own
+// version route; and Gitea's API document, which a walk reads. It reports
+// whether it answered.
 func answerWitness(w http.ResponseWriter, r *http.Request, p spec.Product) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
+	status := http.StatusOK
 	var body string
 	switch path := r.URL.Path; {
 	case p == spec.Forgejo && strings.HasSuffix(path, "/api/v1/version"):
 		body = `{"version":"11.0.0+gitea-1.22.0"}`
 	case p == spec.Gitea && strings.HasSuffix(path, "/api/v1/version"):
 		body = `{"version":"1.22.0"}`
+	case p == spec.Gitea && strings.HasSuffix(path, "/api/forgejo/v1/version"):
+		status, body = http.StatusNotFound, `{"message":"not found"}`
 	case p == spec.Gitea && strings.HasSuffix(path, "/swagger.v1.json"):
 		body = `{"info":{"title":"Gitea API"},"paths":{}}`
 	default:
 		return false
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	_, _ = io.WriteString(w, body)
 	return true
 }

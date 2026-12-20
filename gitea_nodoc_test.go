@@ -6,16 +6,19 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
 )
 
 // The routes a Gitea-family write reaches, on the repository example/example,
-// and the API document no lock or re-run reads.
+// the API document no lock or re-run reads, and Forgejo's own version route,
+// which names the product on a pinned connection.
 const (
 	noDocVersion  = "GET /api/v1/version"
 	noDocDocument = "GET /swagger.v1.json"
+	noDocRoute    = "GET /api/forgejo/v1/version"
 	noDocLock     = "PUT /api/v1/repos/example/example/issues/7/lock"
 	noDocRun      = "GET /api/v1/repos/example/example/actions/runs/5"
 	noDocRerun    = "POST /api/v1/repos/example/example/actions/runs/5/rerun"
@@ -30,14 +33,16 @@ var noDocRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example
 // tag ships: the lock absent at v1.23.8, present at v1.24.0; rerun and
 // rerun-failed-jobs absent at v1.25.0, present at v1.26.0. Forgejo's lock and
 // re-run: absent at its v16.0 branch, present at v17.0, read 13 Dec 2026. A
-// version the table cannot place, a development, pre-release or describe
-// build of a floor's own release, answers unknown and is refused; one of a
+// version the table cannot place, a development, pre-release or other
+// unreleased build of a floor's own release, answers unknown and is refused;
+// a describe build N > 0 commits past a release is placed at it, and one of a
 // later release is placed by its numbers.
 func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 	const unknown, no, yes = forgeapi.SupportUnknown, forgeapi.SupportNo, forgeapi.SupportYes
-	// No Gitea release sends X-Gitea-Version, and Open refuses a real Gitea
-	// serving no document: these rows stand for one that sends it.
+	// No Gitea release sends X-Gitea-Version: these rows stand for one that
+	// sends it, which names the product with no other read.
 	gitea := func(version string) http.Header { return http.Header{"X-Gitea-Version": {version}} }
+	forgejo := func(version string) http.Header { return http.Header{"X-Forgejo-Version": {version}} }
 	for _, tc := range []struct {
 		name, version string
 		header        http.Header
@@ -49,13 +54,36 @@ func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 		{name: "forgejo_17.0.3", version: "17.0.3+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_17_dev", version: "17.0.0-dev-753-6bcc6da0+gitea-1.22.0", lock: unknown, rerun: unknown},
 		{name: "forgejo_17_rc", version: "17.0.0-rc1+gitea-1.22.0", lock: unknown, rerun: unknown},
-		// codeberg.org's answer on 17 Dec 2026, a build 166 commits past
-		// the 17.0.0 tag: no release, so neither route is placed.
-		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		// codeberg.org's answer on 17 Dec 2026, a describe build 166
+		// commits past the 17.0.0 tag, which holds all of 17.0.0.
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_g_hash", version: "17.0.0-166-g9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_full_hash", version: "17.0.0-3-9de2751c4f1b2a3e5d6c7b8a9f0e1d2c3b4a5f6e+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_no_mark", version: "17.0.0-166-9de2751", header: forgejo("17.0.0-166-9de2751"), lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_zero_commits", version: "17.0.0-0-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_short_hash", version: "17.0.0-166-9de275+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_long_hash", version: "17.0.0-3-9de2751c4f1b2a3e5d6c7b8a9f0e1d2c3b4a5f6e7+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_other_metadata", version: "17.0.0-166-9de2751+build.5", header: forgejo("17.0.0-166-9de2751+build.5"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_leading_zero_count", version: "17.0.0-01-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_zero_count_two_digits", version: "17.0.0-00-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_mixed_case_hash", version: "17.0.0-166-9De2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_plus_separator_bare_hash", version: "17.0.0+166-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_empty_mark", version: "17.0.0-166-9de2751+gitea-", header: forgejo("17.0.0-166-9de2751+gitea-"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_second_tail", version: "17.0.0-166-9de2751+gitea-1.22.0+x", header: forgejo("17.0.0-166-9de2751+gitea-1.22.0+x"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_no_count", version: "17.0.0--9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_letter_count", version: "17.0.0-1a-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_no_hash", version: "17.0.0-166-+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_dot_separator", version: "17.0.0-166.9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_non_hex_digit", version: "17.0.0-166-9de275z+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_capital_g", version: "17.0.0-166-G9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_double_g", version: "17.0.0-166-gg9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
 		{name: "forgejo_18_dev", version: "18.0.0-dev-12-4c1e0a2+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", lock: no, rerun: no},
 		{name: "gitea_1.26", version: "1.26.0", header: gitea("1.26.0"), lock: yes, rerun: yes, route: noDocFailed, scope: forgeapi.RerunScopeFailedJobs},
 		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301", header: gitea("1.26.0+dev-12-g1f3981a301"), lock: yes, rerun: unknown},
+		{name: "gitea_1.26_describe", version: "1.26.0+5-g1f3981a301", header: gitea("1.26.0+5-g1f3981a301"), lock: yes, rerun: yes, route: noDocFailed, scope: forgeapi.RerunScopeFailedJobs},
+		{name: "gitea_1.26_rc_metadata", version: "1.26.0+rc1", header: gitea("1.26.0+rc1"), lock: yes, rerun: unknown},
+		{name: "gitea_1.24_describe", version: "1.24.0+3-gabcdef1", header: gitea("1.24.0+3-gabcdef1"), lock: yes, rerun: no},
 		{name: "gitea_1.26_rc", version: "1.26.0-rc1", header: gitea("1.26.0-rc1"), lock: yes, rerun: unknown},
 		{name: "gitea_1.25", version: "1.25.0", header: gitea("1.25.0"), lock: yes, rerun: no},
 		{name: "gitea_1.24", version: "1.24.0", header: gitea("1.24.0"), lock: yes, rerun: no},
@@ -113,10 +141,10 @@ func noDocWrote(t *testing.T, op string, err error, capability forgeapi.Connecti
 	}
 }
 
-// A served document never answers the lock or the re-run: a Gitea that
-// names itself only by its API document's title answers both from its
-// version, whatever the document declares. Open reads the document once, for
-// the title, and no write reads it after.
+// A served document never answers the lock or the re-run: a Gitea answers
+// both from its version, whatever the document declares. A walk reads the
+// document once, for the title; a connection that names the family reads
+// none, since Forgejo's route answering 404 names Gitea; no write reads it.
 func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 	const (
 		declaresBoth = `{"info":{"title":"Gitea API"},"paths":{"/repos/{owner}/{repo}/issues/{index}/lock":{"put":{},"delete":{}},` +
@@ -147,14 +175,17 @@ func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 					noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.served, slices.Contains(sent, noDocLock))
 					noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.served, slices.Contains(sent, noDocFailed))
 				}
-				reads := 0
+				reads, want := 0, 0
+				if family == forgeapi.FamilyUnknown {
+					want = 1
+				}
 				for _, r := range f.requests() {
 					if r == noDocDocument {
 						reads++
 					}
 				}
-				if reads != 1 || slices.Contains(f.requests()[opened:], noDocDocument) {
-					t.Errorf("Open, two locks and two re-runs sent %q, want Open's one document read", f.requests())
+				if reads != want || slices.Contains(f.requests()[opened:], noDocDocument) {
+					t.Errorf("Open, two locks and two re-runs sent %q, want %d document read(s), all Open's", f.requests(), want)
 				}
 				for _, capability := range []forgeapi.ConnectionCap{forgeapi.CapLockIssues, forgeapi.CapRerunChecks} {
 					if s, ev := client.Caps().Support(capability); (s == forgeapi.SupportYes) != tc.served || ev.Source != forgeapi.EvidenceVersion {
@@ -166,11 +197,11 @@ func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 	}
 }
 
-// A Forgejo that names itself only by its API document's title takes
-// Forgejo's floors and its whole-run re-run, read once at Open, never
-// Gitea's: the product Open established decides the write, not the version
-// body's form.
-func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
+// A Forgejo whose version body carries no mark, named by its API document's
+// title on a walk and by its own version route on a connection that names the
+// family, takes Forgejo's floors and its whole-run re-run, never Gitea's: the
+// product Open established decides the write, not the version body's form.
+func TestAForgejoItsVersionDoesNotNameWritesAsForgejo(t *testing.T) {
 	const titled = `{"info":{"title":"Forgejo API"},"paths":{}}`
 	for _, tc := range []struct {
 		name, version string
@@ -184,6 +215,7 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 				f := newCapsFake(t, nil, map[string]string{
 					noDocVersion:  `{"version":"` + tc.version + `"}`,
 					noDocDocument: titled,
+					noDocRoute:    `{"version":"` + tc.version + `"}`,
 					noDocLock:     "",
 					noDocRun:      `{"id":5,"status":"failure"}`,
 					noDocRerun:    "",
@@ -225,9 +257,11 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 }
 
 // Every rule that differs by product follows the product Open established,
-// so a product named only by its API document's title, as every Gitea is,
-// takes its own rules.
-func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
+// so a product its version body does not name, as every Gitea is, takes its
+// own rules: named by its API document's title on a walk, and by Forgejo's
+// own version route, a release or a 404, on a connection that names the
+// family.
+func TestAProductItsVersionDoesNotNameTakesItsOwnRules(t *testing.T) {
 	const (
 		settings = "GET /api/v1/settings/api"
 		labels   = "GET /api/v1/repos/example/example/issues/7/labels"
@@ -338,9 +372,15 @@ func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
 					noDocDocument: `{"info":{"title":"` + product + ` API"},"paths":{}}`,
 					settings:      `{"max_response_items":50,"default_paging_num":30}`,
 				}
+				if tc.forgejo {
+					routes[noDocRoute] = `{"version":"` + version + `"}`
+				}
 				maps.Copy(routes, tc.routes)
 				f := newCapsFake(t, nil, routes)
 				client := f.open(t, family)
+				if got := client.Caps().Product.String(); !strings.EqualFold(got, product) {
+					t.Fatalf("Caps().Product = %s, want %s", got, product)
+				}
 				opened := len(f.requests())
 				err := tc.call(client)
 				// Where the page size is read is the path's, not the product's.

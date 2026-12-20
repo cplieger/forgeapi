@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/urlform"
 )
 
@@ -17,9 +18,6 @@ const gheSuffix = ".ghe.com"
 // dotcomAPIBase is github.com's API root.
 const dotcomAPIBase = "https://api.github.com"
 
-// An Enterprise Server's two roots under its web base. The document endpoint
-// sits beside the versioned REST root rather than under it, so [DocumentURL]
-// replaces that segment rather than appending to it.
 const (
 	applianceAPIPath      = "/api/v3"
 	applianceDocumentPath = "/api/graphql"
@@ -82,8 +80,8 @@ func bareOrigin(u *url.URL) (string, bool) {
 // UploadRoot is where a connection sends a release asset's bytes, derived
 // from its web base and the REST root it resolved: uploads.github.com and
 // uploads.SUBDOMAIN.ghe.com beside api.github.com and api.SUBDOMAIN.ghe.com,
-// and /api/uploads on an Enterprise Server, as each REST description's
-// upload server names it
+// and /api/uploads in place of an Enterprise Server's /api/v3, else under its
+// web base, as each REST description's upload server names it
 // (https://docs.github.com/en/rest/releases/assets#upload-a-release-asset).
 func UploadRoot(web, api *url.URL) string {
 	if host, ok := bareOrigin(api); ok {
@@ -91,18 +89,18 @@ func UploadRoot(web, api *url.URL) string {
 			return "https://uploads." + sub
 		}
 	}
-	if trimmed, ok := strings.CutSuffix(strings.TrimSuffix(api.String(), "/"), applianceAPIPath); ok {
-		return trimmed + applianceUploadPath
+	if root, ok := transport.Beside(api, applianceAPIPath, applianceUploadPath); ok {
+		return root
 	}
 	return strings.TrimSuffix(web.String(), "/") + applianceUploadPath
 }
 
 // DocumentURL is where a connection posts its GraphQL documents, derived from
-// the REST root it resolved.
+// the REST root it resolved: /api/graphql in place of an Enterprise Server's
+// /api/v3, else /graphql under the root.
 func DocumentURL(api *url.URL) string {
-	base := strings.TrimSuffix(api.String(), "/")
-	if trimmed, ok := strings.CutSuffix(base, applianceAPIPath); ok {
-		return trimmed + applianceDocumentPath
+	if document, ok := transport.Beside(api, applianceAPIPath, applianceDocumentPath); ok {
+		return document
 	}
-	return base + "/graphql"
+	return strings.TrimSuffix(api.String(), "/") + "/graphql"
 }

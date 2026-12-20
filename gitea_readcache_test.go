@@ -66,7 +66,7 @@ func TestGiteaTheReadCacheFollowsEachProductsRevalidationRow(t *testing.T) {
 				}))
 				t.Cleanup(in.server.Close)
 				h := giteaNewHarnessOver(t, in, time.Now)
-				if err := h.driver.resolveVersion(t.Context()); err != nil {
+				if _, err := h.driver.resolveVersion(t.Context()); err != nil {
 					t.Fatalf("Setup: detecting the product = %v", err)
 				}
 				if h.driver.forgejo != (test.product == spec.Forgejo) {

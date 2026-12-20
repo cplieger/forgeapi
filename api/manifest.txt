@@ -1158,11 +1158,12 @@ WithTagPrefix: forgeapi.TestAContinuationNamesItsTagPrefix (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: giteatest.Fake.Connection
 adapt: forgeapi.giteaOpen
-declare: forgeapi.giteaClient.get
+declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
+giteaClient.heldProduct: forgeapi.giteaClient.assetTakes
 giteaClient.listCommits: forgeapi.TestGiteaListCommitsIgnoresItsPagingHeaders (test)
 giteaClient.listDir: forgeapi.TestGiteaListDirListsADirectorysEntries (test)
 giteaClient.lockIssue: forgeapi.TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost (test)

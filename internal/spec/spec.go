@@ -966,10 +966,11 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Variants: []Variant{{Name: "Open", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /api/forgejo/v1/version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client",
+		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then, for the product, GET /api/forgejo/v1/version, which Gitea answers 404, where the connection names the family, or GET /swagger.v1.json, whose title names it, where it does not; then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
 	},
@@ -979,11 +980,12 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Variants: []Variant{{Name: "Open", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /api/forgejo/v1/version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body's +gitea- mark separates the two, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client; GET /swagger.v1.json between them only where the body carries no mark, for the product its title names",
-		Requests:  Requests{Max: 3},
+		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body's +gitea- mark separates the two, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client; only where the body carries no mark, between them, GET /api/forgejo/v1/version, whose release names the product, where the connection names the family, or GET /swagger.v1.json, for the product its title names, and that route after the document's 404, where it does not",
+		Requests:  Requests{Max: 4},
 		Support:   Supported,
 		Departures: []Departure{
 			{

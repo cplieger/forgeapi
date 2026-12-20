@@ -52,9 +52,10 @@ const (
 	// instance too old to serve a re-run verb, a Gitea before 1.26 or a
 	// Forgejo before 17, reports it no, and one whose evidence is unreadable
 	// reports it unknown, with its evidence. On Gitea and Forgejo the evidence
-	// is the version alone, unknown where no version was read and on a
-	// development, pre-release or describe build of the release that first
-	// serves the route.
+	// is the version alone: a recognized build past a release's tag is checked
+	// against that release, and a version it cannot place, none read or an
+	// unreleased build of the release that first serves the route, answers
+	// unknown.
 	CapRerunChecks ConnectionCap = "rerun_checks"
 	// CapPacing is whether the product publishes the secondary limits
 	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
@@ -237,10 +238,9 @@ const (
 	// cheapest source in practice for one family, whose products send no
 	// version header at all and separate themselves in the version body.
 	EvidenceVersion EvidenceSource = "version"
-	// EvidenceSwagger is the instance's swagger document, fetched under decode
-	// bounds and cached with the connection, for a capability no cheaper
-	// source answered. No capability answers from it today: the Gitea family
-	// reads the document only for the product its title names, and answers
+	// EvidenceSwagger is the instance's swagger document. No capability
+	// answers from it today: the Gitea family reads the document only in
+	// detection without a pin, for the product its title names, and answers
 	// the lock and the re-run from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.

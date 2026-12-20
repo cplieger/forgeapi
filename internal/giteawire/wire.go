@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // ForgejoMarker is the substring in the version body that separates the two
@@ -139,7 +141,26 @@ func ExposedStrategies(r *Repo) []string {
 // APIRoot is the family's API root under a web base, used where the connection
 // names no API base of its own.
 func APIRoot(web *url.URL) string {
-	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
+	return strings.TrimSuffix(web.String(), "/") + restPath
+}
+
+// restPath is the REST root both products mount, and forgejoVersionPath the
+// version route Forgejo mounts beside it on every release from 1.19, whatever
+// its document switch says
+// (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.0/routers/init.go#L181);
+// Gitea mounts none
+// (https://github.com/go-gitea/gitea/blob/v1.26.0/routers/init.go#L189-L191).
+const (
+	restPath           = "/api/v1"
+	forgejoVersionPath = "/api/forgejo/v1/version"
+)
+
+// ForgejoVersionURL is Forgejo's own version route for a connection whose REST
+// root is api: api with its final /api/v1 replaced by /api/forgejo/v1/version.
+// ok is false for a root not ending in /api/v1, beside which no such route is
+// known.
+func ForgejoVersionURL(api *url.URL) (string, bool) {
+	return transport.Beside(api, restPath, forgejoVersionPath)
 }
 
 // The commit status wire shapes (modules/structs/status.go at Gitea v1.27.3

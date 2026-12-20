@@ -41,6 +41,9 @@ func creationInstance(t *testing.T, p spec.Product, sandbox string) *recorder {
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
 		route, how := rec.take(f, r, body)
+		if how == undeclared && answerWitness(w, r, p) {
+			return
+		}
 		if how != answered {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)

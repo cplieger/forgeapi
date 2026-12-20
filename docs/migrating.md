@@ -19,6 +19,17 @@ A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, so GitLab's
 1. Where you store a cursor, size the field for 4,096 bytes.
 2. Where a cursor rides in a URL, leave room for its 4,096 bytes beside the rest of the request target under any length limit on the way, such as a proxy's.
 
+## A pinned Gitea family names its product by Forgejo's version route
+
+On a connection that names the Gitea family, `Open` no longer reads the API document, `/swagger.v1.json`. Where neither a `+gitea-` mark in the version nor an `X-Forgejo-Version` or `X-Gitea-Version` header names the product, as on every Gitea and on a Forgejo built with a version of its own, it reads Forgejo's version route beside the API base instead, `/api/forgejo/v1/version` where the base ends in `/api/v1`: a release there is Forgejo, and a 404 read whole is Gitea, whoever answers it, a proxy in front of the forge included. A 404 cut short is a failed read. A base that does not end in `/api/v1` does not show where that route is, so such a connection is refused with `CodeConnectionInvalid`, where before it opened on the document's title.
+
+### Edits, in order
+
+1. On a connection that names `FamilyGitea`, whose instance reports a version with no `+gitea-` mark and sends no `X-Forgejo-Version` or `X-Gitea-Version` header, and whose `APIBaseURL` does not end in `/api/v1`: set `APIBaseURL` to the forge's REST root ending in `/api/v1`. Leave it empty only where `WebBaseURL`'s origin and mount serve the API too, since `Open` then derives the API base from it. The base must reach the same forge under `/api/forgejo/v1` as under `/api/v1`, since the route is read there with the connection's credential.
+2. In front of a pinned Forgejo, forward `/api/forgejo/v1/version` to Forgejo in any proxy, since a 404 the proxy answers itself and that is read whole names the instance Gitea.
+3. In a test fake or a proxy in front of a pinned Gitea or Forgejo, answer a path the instance does not serve with a complete 404: any answer on Forgejo's route but a release or a 404 ends `Open`, a body that decodes and carries no release with `CodeFamilyMismatch`, and a failed read, a body that does not decode included, with that failure's own code.
+4. In a test that reads a pinned `gitea/giteatest` fake's `Requests` after `Open`, expect `GET /api/forgejo/v1/version` where it expected `GET /swagger.v1.json`, on a Gitea fake and on a Forgejo fake whose version carries no `+gitea-` mark and that sends no naming header.
+
 ## The read-only store takes sealed's read-only opener
 
 This change lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
