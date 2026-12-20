@@ -131,6 +131,8 @@ func waitMergeable(t *testing.T, l *lane, n int) {
 		if time.Now().After(deadline) {
 			t.Fatalf("Setup: merge request !%d reads %q, auto-merge %v after %s, want mergeable with none set", n, mr.Status, mr.AutoMerge, mergeableWait)
 		}
-		time.Sleep(lanePoll)
+		if err := sleepCtx(t.Context(), lanePoll); err != nil {
+			t.Fatalf("Setup: waiting for merge request !%d to settle: %v", n, err)
+		}
 	}
 }

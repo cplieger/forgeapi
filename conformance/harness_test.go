@@ -108,6 +108,11 @@ type subject struct {
 	ref          string
 	file         string
 	dir          string
+	// history is the newest commits the file's history lists at ref, from a
+	// default project or the HISTORY variable, nil where neither names it;
+	// historyMore is whether older ones follow.
+	history     []string
+	historyMore bool
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -164,15 +169,16 @@ func canonicalSubject(p spec.Product) subject {
 	}
 }
 
-// liveSubject is the subject a live case addresses, named by the environment so
-// that no repository, pull request or commit of anyone's is compiled in.
+// liveSubject is the subject a live case addresses: what the environment
+// names, and the product's default project where it names none.
 func liveSubject(p spec.Product) subject {
 	s := canonicalSubject(p)
-	s.repo = liveRepo(p, env(p, "REPO", defaultLiveRepo(p)))
+	d := defaultSubjects[p]
+	s.repo = liveRepo(p, env(p, "REPO", d.repo))
 	if i := strings.LastIndex(s.repo.Selector, "/"); i > 0 {
 		s.owner = s.repo.Selector[:i]
 	}
-	s.ref = env(p, "REF", defaultLiveRef(p))
+	s.ref = env(p, "REF", d.ref)
 	s.live = true
 	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
@@ -223,45 +229,50 @@ func liveVar(p spec.Product, name string) string {
 	return "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_" + name
 }
 
-// defaultLiveRepo and defaultLiveRef are one stable public project per product and
-// the ref to read on it, so the anonymous lane runs against an instance URL alone
-// rather than against three variables. Both are overridable per product.
-//
-// The subject is a harness PARAMETER rather than a fact about any product, which is
-// what makes a default admissible here: it decides which repository the lane reads,
-// and every case asserts the price, the contract and the shape rather than that
-// repository's own values. The instance URL keeps no default, because it is what
-// opts a run into the network at all: the default run of this suite is the offline
-// one and no case may reach an instance nobody named.
-//
-// Each default is a project its own vendor publishes and keeps: on the Gitea family
-// the two the anonymous recordings were read from, a GitLab project of that
-// product's own organization carrying open merge requests, and on GitHub the
-// repository that vendor maintains as its own example.
-func defaultLiveRepo(p spec.Product) string {
-	switch p {
-	case spec.GitHub:
-		return "octocat/Hello-World"
-	case spec.GitLab:
-		return "gitlab-org/editor-extensions/gitlab-jetbrains-plugin"
-	case spec.Gitea:
-		return "gitea/runner"
-	case spec.Forgejo:
-		return "forgejo/forgejo"
-	}
-	return ""
+// defaultSubjects are one stable public project per product, its vendor's own,
+// read where the environment names none, so an instance URL alone runs the
+// lane; the URL keeps no default, since it is what opts a run into the
+// network. Each pinned commit, path and history was read from its instance on
+// 2026-12-20, and each directory on the paths fits one listing page.
+var defaultSubjects = map[spec.Product]defaultSubject{
+	spec.GitHub: {
+		repo: "github/gitignore", ref: "main",
+		at: "fe629aa746a67d72ea3e0f7170a4f3e5cae95a5f", file: "Global/Linux.gitignore", dir: "Global",
+		history: [2]string{"9fccd00c6cddfbe267d4c755476c6cf8d13777e6", "71558441e9df93c271ff3b07ea98ec064b775a06"},
+	},
+	spec.GitLab: {
+		repo: "gitlab-org/editor-extensions/gitlab-jetbrains-plugin", ref: "main",
+		at: "fc236e1c58654fcf84f502be3a256bbf248c5a17", file: "src/main/resources/messages/GitLabBundle.properties", dir: "src/main/resources",
+		history: [2]string{"8ec028f7130f2617654240133b496d0d86ffc986", "f7a0ada4d960cddb055d27df90ead299f9e869bc"},
+	},
+	spec.Gitea: {
+		repo: "gitea/runner", ref: "main",
+		at: "38238b0168ff30b513b253bad8cb6037e37a7905", file: "docs/host-mode.md", dir: "docs",
+		history: [2]string{"fdd383b5c59a5c72c5c05ec61304797791c7f2ce", "645b17de721f20d2c9da75d02312962de6c5050d"},
+	},
+	spec.Forgejo: {
+		repo: "forgejo/forgejo", ref: "forgejo",
+		at: "6a127ba8f1d8fd91524c1576d66f4dea9cfccaf2", file: "docker/README.md", dir: "docker",
+		history: [2]string{"743d1e34ac562a8a1c177f5d50c975df1495dd39", "476b9d1589248b7bca6fb0f01825bd6955318cb3"},
+	},
 }
 
-func defaultLiveRef(p spec.Product) string {
-	switch p {
-	case spec.GitHub:
-		return "master"
-	case spec.GitLab, spec.Gitea:
-		return "main"
-	case spec.Forgejo:
-		return "forgejo"
-	}
-	return ""
+// defaultSubject is one product's default project: its repository, the ref
+// the reads resolve, and the commit, file and directory the path reads
+// address where the FILE and DIR variables name none, so the paths and the
+// file's history never move.
+type defaultSubject struct {
+	repo string
+	ref  string
+	// at is the pinned commit. On GitHub and GitLab it is a merge of a
+	// branch that changed the file, whose history lists that branch's commit
+	// and not the merge, as git log's default walk and the fakes do.
+	at   string
+	file string
+	dir  string
+	// history is the two newest commits the file's history lists at at;
+	// older ones follow.
+	history [2]string
 }
 
 // placeholderToken is the offline token, a placeholder rather than a secret.

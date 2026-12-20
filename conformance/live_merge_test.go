@@ -2,9 +2,7 @@ package conformance
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,27 +17,6 @@ import (
 
 // resultWait bounds how long a stale-head case follows a merge's ticket.
 const resultWait = 2 * time.Minute
-
-// pushTo adds one commit to branch through the contents route, which
-// commits to an existing branch in one request, and answers that commit
-// (https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents).
-func (l *lane) pushTo(ctx context.Context, branch, kind string) (string, error) {
-	path := "forgeapi-live/" + laneName(kind) + ".md"
-	var file struct {
-		Commit struct {
-			SHA string `json:"sha"`
-		} `json:"commit"`
-	}
-	_, err := l.call(ctx, http.MethodPut, l.repoPath("/contents/"+url.PathEscape(path)), map[string]string{
-		"message": laneTitlePrefix() + "push for " + kind,
-		"content": base64.StdEncoding.EncodeToString([]byte("Written by the forgeapi live lane, run " + laneRun() + ".\n")),
-		"branch":  branch,
-	}, &file)
-	if err == nil && file.Commit.SHA == "" {
-		err = fmt.Errorf("the push to %s answered no commit", branch)
-	}
-	return file.Commit.SHA, err
-}
 
 // awaitHead returns once the client's read of the subject's pull request
 // shows head, within resultWait: GitHub moves a pull request's head after a
@@ -57,7 +34,9 @@ func awaitHead(t *testing.T, c *forgeapi.Client, s *subject, head string) {
 		case time.Now().After(deadline):
 			t.Fatalf("Setup: pull request %d still read head %s %s after the push of %s", s.pr.Number, pr.HeadSHA, resultWait, head)
 		}
-		time.Sleep(lanePoll)
+		if err := sleepCtx(t.Context(), lanePoll); err != nil {
+			t.Fatalf("Setup: waiting for pull request %d's head %s: %v", s.pr.Number, head, err)
+		}
 	}
 }
 
@@ -142,7 +121,9 @@ func TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt(t *testing.T) {
 	t.Logf("MergePR answered %+v, %v", out, err)
 	deadline := time.Now().Add(resultWait)
 	for out.State == forgeapi.MergeAccepted && out.Ticket != "" && time.Now().Before(deadline) {
-		time.Sleep(lanePoll)
+		if err := sleepCtx(t.Context(), lanePoll); err != nil {
+			t.Fatalf("waiting for the merge's ticket: %v", err)
+		}
 		out, err = c.MergeResult(t.Context(), s.repo, s.pr, out.Ticket)
 		t.Logf("MergeResult answered %+v, %v", out, err)
 	}

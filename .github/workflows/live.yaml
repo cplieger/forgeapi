@@ -333,12 +333,12 @@ jobs:
           set -euo pipefail
           # The instance is fresh and holds nothing, so this step makes everything the
           # suite reads and writes: an admin through the product's own CLI, a token for
-          # it through the API, an organization the admin owns, which is the owner
-          # the owner-scoped cases name, and in it one public repository carrying the
-          # sandboxes' labels and the hosted sandboxes' read subject, a branch named
-          # seed with an open pull request from it into main and an open issue, each
-          # carrying the lane's label. Every secret here lives for one run in one
-          # throwaway container, and none is printed.
+          # it through the API, an organization the admin owns, which the owner-scoped
+          # cases name, and in it one public repository with the sandboxes' labels, the
+          # hosted sandboxes' read subject (a branch named seed, an open pull request
+          # from it into main and an open issue, each with the lane's label) and a file
+          # in a directory of main, committed twice, for the path reads. Every secret
+          # here lives for one run in one throwaway container, and none is printed.
           for _ in $(seq 1 90); do
             curl -fsS -o /dev/null "${FORGE_URL}/api/v1/version" && break
             sleep 2
@@ -390,6 +390,23 @@ jobs:
               exit 1
               ;;
           esac
+          content=$(printf 'A file the path reads read.\n' | base64 -w0)
+          # Its two commits, newest first, are the history the path history case reads.
+          read -r blob created < <(curl -fsS -K "${conf}" -H 'Content-Type: application/json' \
+            -d "{\"branch\":\"main\",\"content\":\"${content}\",\"message\":\"Add the path reads' file\"}" \
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | jq -r '.content.sha + " " + .commit.sha')
+          content=$(printf 'A file the path reads read, changed once.\n' | base64 -w0)
+          updated=$(curl -fsS -K "${conf}" -H 'Content-Type: application/json' -X PUT \
+            -d "{\"branch\":\"main\",\"sha\":\"${blob}\",\"content\":\"${content}\",\"message\":\"Change the path reads' file\"}" \
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | jq -r '.commit.sha')
+          for id in "${blob}" "${created}" "${updated}"; do
+            case "${id}" in
+              '' | null)
+                echo "::error title=live lane::a write of the path reads' file answered no id"
+                exit 1
+                ;;
+            esac
+          done
           content=$(printf 'The branch the seed pull request is opened from.\n' | base64 -w0)
           api -d "{\"branch\":\"main\",\"new_branch\":\"seed\",\"content\":\"${content}\",\"message\":\"Seed the second branch\"}" \
             "${FORGE_URL}/api/v1/repos/${repo}/contents/seed.md"
@@ -423,6 +440,9 @@ jobs:
             echo "FORGEAPI_LIVE_${upper}_REPO=${repo}"
             echo "FORGEAPI_LIVE_${upper}_SANDBOX=${repo}"
             echo "FORGEAPI_LIVE_${upper}_REF=main"
+            echo "FORGEAPI_LIVE_${upper}_FILE=docs/a.txt"
+            echo "FORGEAPI_LIVE_${upper}_DIR=docs"
+            echo "FORGEAPI_LIVE_${upper}_HISTORY=${updated},${created}"
             echo "FORGEAPI_LIVE_${upper}_PR=${pr}"
             echo "FORGEAPI_LIVE_${upper}_ISSUE=${issue}"
             echo "FORGEAPI_LIVE_${upper}_LABEL=forgeapi-a"
@@ -434,6 +454,16 @@ jobs:
         run: |
           set -euo pipefail
           go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/
+      # The same cases with no token: the reads the client serves an anonymous
+      # connection, against the instance's public repository.
+      - name: Run the anonymous read cases
+        env:
+          FORGE_PRODUCT: ${{ matrix.product }}
+          FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}-anon
+        run: |
+          set -euo pipefail
+          upper=$(printf '%s' "${FORGE_PRODUCT}" | tr '[:lower:]' '[:upper:]')
+          env "FORGEAPI_LIVE_${upper}_TOKEN=" go test -count=1 -v -timeout 10m -run 'TestLive' ./conformance/
 
   # A red scheduled run reaches nobody on its own, so this job keeps one issue for it:
   # opened on the first red run, commented on each later one, closed on the next green

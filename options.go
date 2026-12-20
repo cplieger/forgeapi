@@ -223,9 +223,8 @@ func WithMutations(allowed bool) Option {
 // [WithMutationConcurrency], since a client admitting no request runs nothing.
 
 // WithListPages sets the list page budget; each list's documentation says how
-// its pages count against it and where it stops. Where the budget cuts a walk
-// the list can resume, the page carries [PartialPaginationCap] and the
-// [Page.Next] that resumes it under a positive budget. Zero traverses none.
+// its pages count against it and where it stops, and [PartialPaginationCap]
+// how a walk it cut goes on. Zero traverses none.
 //
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
@@ -339,9 +338,9 @@ func WithReadCache(maxBytes int64) Option {
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a
 // test does to answer without a network. The replacement owns every setting of
 // that wire, which docs/connecting.md lists, the dial-time address and port
-// checks among them. The redirect policy and the call's deadline still apply,
-// Close leaves its pool open, and a read is cached only where its answer's
-// Request is the request it answered.
+// checks among them; the redirect policy still applies. The call's deadline
+// reaches it only through the request's context, which it must honour.
+// [Client.Close] leaves its pool open; docs/read-cache.md says what is cached.
 //
 // Default: none: the library builds its own transport, never http.DefaultClient.
 func WithWireTransport(rt http.RoundTripper) Option {
@@ -514,11 +513,11 @@ func WithPageBound(n int) ListOption {
 }
 
 // WithAfter resumes a list from the [Page.Next] an earlier page of the same
-// call answered: the same method, repository, owner, ref, path and filters, on
-// a client for the same API base. Each list refuses one [ValidateCursor]
-// refuses, and a paged list one of another call, with [CodeCursorInvalid]
-// ([WithPageBound] says where the bound must match); a list answered as one
-// page refuses any other nonempty one with the code its documentation names.
+// call answered: the same method, arguments and filters, on a client for the
+// same API base. Once its other options pass, a list refuses with
+// [CodeCursorInvalid] a cursor [ValidateCursor] refuses or, paged, one of
+// another call ([WithPageBound] says where the bound must match), and a list
+// answered as one page any other nonempty one, with the code it documents.
 //
 // Default: the first page, which the empty Cursor also names.
 func WithAfter(c Cursor) ListOption {

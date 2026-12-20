@@ -28,45 +28,24 @@ import (
 // variable it needs is unset, so the default run is the offline one and no case
 // silently reaches the network.
 //
-// A URL with no token runs the ANONYMOUS read cases alone, which is what makes the
-// harness runnable against a public instance: the two reads below need no
-// credential, and the recordings the fixtures were cut from were taken the same way.
+// A URL with no token runs the read cases the client serves an anonymous
+// connection alone ([servedAnonymously]), so the harness runs against a public
+// instance, as the fixtures' recordings were taken.
 func liveURLVar(p spec.Product) string { return liveVar(p, "URL") }
 
 func liveTokenVar(p spec.Product) string { return liveVar(p, "TOKEN") }
 
-// anonymousReads are the operations a public instance of one product answers
-// with no credential, keyed by product because the set is each product's own
-// authorization. Measured anonymously against gitlab.com on 2026-09-20: one
-// repository's pull requests and its pipelines answer 200 there, and the commit
-// statuses, labels, identity, metadata and cross-repository routes 401, since
-// GitLab gates those below its Reporter role and an anonymous caller is a
-// guest.
-var anonymousReads = map[spec.Product]map[string]bool{
-	// GitHub's set is empty, measured: its document surface answers an
-	// anonymous caller nothing. On 2026-09-20 an unauthenticated document
-	// selecting only the budget answered 403 "rate limit exceeded" while the
-	// same address read a public repository over REST at 200 in the same
-	// second, so the allowance on that surface is zero.
-	spec.GitHub: {},
-	spec.GitLab: {
-		"Client.ListPRs": true,
-		// A public project's pipelines answered the run listing anonymously on
-		// 2026-10-01, a page of five with no credential.
-		"Client.ListRuns": true,
-	},
-	spec.Gitea: {
-		"Client.ListPRs":      true,
-		"Client.CommitStatus": true,
-	},
-	spec.Forgejo: {
-		"Client.ListPRs":      true,
-		"Client.CommitStatus": true,
-		// A public repository's runs answered the run listing anonymously on
-		// 2026-10-01, pages of 50 with page sent and the whole listing's total in
-		// the body.
-		"Client.ListRuns": true,
-	},
+// servedAnonymously reports whether the client serves every variant of e to an
+// anonymous connection, which it decides from the variant's first row
+// ([spec.Row.Credential]): an anonymous case of any other entry would read the
+// client's own refusal, sent nowhere.
+func servedAnonymously(e *spec.Entry) bool {
+	for _, v := range e.Variants {
+		if row, ok := e.Row(v.Row); !ok || row.Credential == spec.CredentialRequired {
+			return false
+		}
+	}
+	return len(e.Variants) > 0
 }
 
 // counting wraps the wire so a live case can price a call the same way the offline
@@ -197,14 +176,19 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Skipf("%s is unset, so no live instance is named for %s", liveURLVar(e.Product), e.Product)
 	}
 	s := liveSubject(e.Product)
+	if op.path != nil {
+		if err := livePaths(&s); err != nil {
+			t.Fatalf("Setup: %s on %s reads a path: %v", e.Method, e.Product, err)
+		}
+	}
 	if op.mutation {
 		if reason := sandboxGate(e.Product, s); reason != "" {
 			t.Skipf("%s writes to the instance: %s", e.Method, reason)
 		}
 	}
 	token := os.Getenv(liveTokenVar(e.Product))
-	if token == "" && !anonymousReads[e.Product][e.Method] {
-		t.Skipf("%s is unset, so only the anonymous read cases run against %s: %s", liveTokenVar(e.Product), e.Product, strings.Join(anonymousReadNames(e.Product), " and "))
+	if token == "" && !servedAnonymously(&e) {
+		t.Skipf("%s is unset, so only the anonymous read cases run against %s: %s", liveTokenVar(e.Product), e.Product, strings.Join(anonymousReadNames(e.Product), ", "))
 	}
 	if s.repo.Selector == "" {
 		t.Skipf("%s names no repository and this product has no public default, so the live subject is unknown", env(e.Product, "REPO", ""))
@@ -224,7 +208,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 	e = atVersion(e, major)
 
-	wire := &counting{next: &http.Transport{}}
+	wire := &counting{next: liveWire(t)}
 	opts := liveOptions(base, wire)
 	conn := forgeapi.Connection{WebBaseURL: base, Anonymous: true}
 	if op.open == nil {
@@ -253,6 +237,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		}
 		if op.mutation {
 			sandbox = newLane(e.Product, base, token, s.repo.Selector)
+			t.Cleanup(sandbox.client.CloseIdleConnections)
 			sandbox.logf = t.Logf
 			var ok bool
 			if live, ok = liveMutations[e.Method]; !ok {
@@ -295,7 +280,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	if op.items != nil {
 		items = op.items(got)
 	}
-	low, high := price(&e, items, op.names)
+	low, high := price(&e, items, op.pricedNames(s))
 	if spent < low || spent > high {
 		t.Errorf("%s on %s against %s sent %d request(s), want %d to %d for %d item(s)",
 			e.Method, e.Product, base, spent, low, high, items)
@@ -309,6 +294,11 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 	for _, failure := range liveCellFailures(e, op, got, fixed, rows) {
 		t.Errorf("%s against %s", failure, base)
+	}
+	if op.holds != nil {
+		for _, failure := range op.holds(&e, s, got) {
+			t.Errorf("%s on %s against %s: %s", e.Method, e.Product, base, failure)
+		}
 	}
 	t.Logf("%s on %s against %s answered in %d request(s) with %d item(s)", e.Method, e.Product, base, spent, items)
 }
@@ -496,6 +486,7 @@ func liveMajor(ctx context.Context, p spec.Product, base, token string) (int, er
 		req.Header.Set("Authorization", "token "+token)
 	}
 	client := &http.Client{Transport: &http.Transport{}, Timeout: time.Minute}
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
@@ -558,13 +549,13 @@ func openLive(t *testing.T, e spec.Entry, op operation, conn forgeapi.Connection
 	return got, len(ownAttempts(e.Product, attempts.since(0))), err
 }
 
-// anonymousReadNames is one product's anonymous set, for a skip message that names
-// what would run.
+// anonymousReadNames is the operations the client serves one product's
+// anonymous connection, for a skip message that names what would run.
 func anonymousReadNames(p spec.Product) []string {
 	var out []string
-	for method, anonymous := range anonymousReads[p] {
-		if anonymous {
-			out = append(out, method)
+	for _, e := range baseTable() {
+		if _, ok := operationFor(e.Method); ok && e.Product == p && servedAnonymously(&e) {
+			out = append(out, e.Method)
 		}
 	}
 	slices.Sort(out)

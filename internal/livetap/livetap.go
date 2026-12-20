@@ -31,8 +31,9 @@ type Tap struct {
 }
 
 // Option installs t on a client's wire, beneath the attempt hook and the
-// read cache, so the address policy, the proxy, the trust anchors and the
-// redirect policy all still apply to what it records.
+// read cache, so the redirect policy still applies to what it records, and
+// over the library's own wire the address policy, the proxy and the trust
+// anchors too.
 func (t *Tap) Option() forgeapi.Option {
 	opt, ok := link.WireTap(func(r transport.WireRecord) {
 		t.mu.Lock()

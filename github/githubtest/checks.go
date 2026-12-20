@@ -191,7 +191,7 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
 // naming no commit, 409 for a repository holding none and 500 for a history
 // missing a parent (https://docs.github.com/en/rest/commits/commits#list-commits).
 // The history is git log's default walk ([seam.Revisions.History]); GitHub's
-// walk of a merge is unverified.
+// own, read past one merge, leaves out the merge as this walk does.
 func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	q := r.URL.Query()
 	ref := q.Get(keySHA)

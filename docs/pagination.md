@@ -16,8 +16,6 @@ Equal counts and unique keys do not prove a list whole: a row that left and anot
 
 ## Continuations
 
-Store `Next` as it is; `ValidateCursor` states its size and bytes, and checks one that comes back as untrusted input. Hand it back through `WithAfter` only to the call that produced it: the same method, repository, owner, ref, path and filters, on a client for the same API base. `WithPageBound` says which lists also hold the page bound. Any other call that pages refuses it with `CodeCursorInvalid`, so a walk whose filters change starts again from its first page.
-
-Every list refuses a continuation that `ValidateCursor` refuses with `CodeCursorInvalid`. A list that answers its rows as one page, such as `actions.ListWorkflowRuns` under a run state GitHub spells several ways, gives no `Next` and refuses any other continuation with the code its documentation names.
+Store `Next` as it is, and hand it back through `WithAfter` only to the call that produced it; when that call changes, start the walk again from its first page. The godocs hold the rules: `WithAfter` what counts as the same call and what a list refuses, `WithPageBound` which lists also hold the page bound, and `ValidateCursor` how to check a stored cursor as untrusted input.
 
 The API base is compared with its scheme and host lowercased, a default port dropped and a trailing slash trimmed. So a continuation survives a restart, and a client that names the same instance by another host name starts the walk again. What a cursor grants, which is nothing, is on `Cursor`.

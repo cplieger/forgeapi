@@ -10,9 +10,9 @@ import (
 
 // ListAll walks list from its first page and answers the rows its pages
 // returned, or no rows and an error. list, a list method or a closure over one,
-// gets opts with the walk's [WithAfter] last; a nonempty last [WithAfter] in
-// opts is [CodeCursorInvalid] if [ValidateCursor] refuses it, else
-// [CodeRequestInvalid]. key answers each row's unique identity. The walk reads
+// gets opts with the walk's [WithAfter] last; once the other options pass, a
+// nonempty last [WithAfter] in opts is [CodeCursorInvalid] if [ValidateCursor]
+// refuses it, else [CodeRequestInvalid]. key answers each row's unique identity. The walk reads
 // ctx before each page call and ends on its error or a page's,
 // [CodeRepoRefStale] on a moved repository, [CodeReserveHeld] on a held page,
 // and as [CodeListIncomplete] and [CodeListChanged] say.
