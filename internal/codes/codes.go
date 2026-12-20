@@ -412,12 +412,14 @@ const (
 	// Retryable false, since what the refusal means is the hook's to say.
 	AttemptRefused = "attempt_refused"
 
-	// ReserveHeld is an attempt held back, with nothing sent, because a
-	// rate-limit pool it draws on is at or under the [WithMutationReserve]
-	// reserve, is spent, or is held by a limit an earlier answer stated. Kind
-	// is [KindDeferred] and Status zero; [Error.Pool], [Error.Remaining] and
-	// [Error.Reset] are the held pool's figures, and [Error.RetryAfter] the
-	// wait to Reset.
+	// ReserveHeld is an attempt held back, with nothing sent, because it
+	// would leave a rate-limit pool it draws on under its [WithMutationReserve]
+	// reserve, the pool has less left than it needs, the pool admits one
+	// attempt at a time after a request went unanswered, or a limit an earlier
+	// answer stated holds it. Kind is [KindDeferred] and Status zero;
+	// [Error.Pool], [Error.Remaining] and [Error.Reset] are the held pool's,
+	// [Error.RetryAfter] is the wait to Reset, and [Error.Secondary] reports
+	// that a GitHub secondary limit set the end Reset reads.
 	ReserveHeld = "reserve_held"
 
 	// PollIntervalHeld is a read held back, with nothing sent, because an

@@ -2581,25 +2581,26 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 // deferred is what an attempt the governor held back answers:
 // [codes.ReserveHeld] with no status, since nothing was sent, carrying the
 // held pool's name and figures and the wait to its reset, or to the end of
-// the hold an answer stated, in RetryAfter. A
-// caller that can carry a partial marker turns it into one.
+// the hold an answer set, in RetryAfter, with Secondary where a secondary
+// limit set that end.
 func (c *Conn) deferred(op string, kind ExchangeKind, held *heldPool) *Failure {
-	why := "this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"
-	if kind == ExchangeWrite {
-		why = "this write was deferred: outside a person's action, a rate-limit pool it draws on is at or under the mutation reserve"
-	}
-	if held.spent {
-		why = "this attempt was deferred: a rate-limit pool it draws on is spent"
-	}
-	if !held.until.IsZero() {
+	why := "this read was deferred: it would leave a rate-limit pool it draws on under its reserve"
+	switch {
+	case !held.until.IsZero():
 		why = "this attempt was deferred: a rate limit an answer stated holds a pool it draws on"
+	case held.serial:
+		why = "this attempt was deferred: a rate-limit pool it draws on admits one attempt at a time after a request went unanswered"
+	case held.spent:
+		why = "this attempt was deferred: a rate-limit pool it draws on has less left than it needs"
+	case kind == ExchangeWrite:
+		why = "this write was deferred: outside a person's action, it would leave a rate-limit pool it draws on under its reserve"
 	}
 	reset := held.reset
 	if !held.until.IsZero() {
 		reset = held.until
 	}
 	fe := c.fail(op, codes.ReserveHeld, codes.KindDeferred, 0, own(why))
-	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, reset
+	fe.Pool, fe.Remaining, fe.Reset, fe.Secondary = own(held.name), held.remaining, reset, held.secondary
 	if !reset.IsZero() {
 		fe.RetryAfter = max(reset.Sub(c.gov.now()), 0)
 	}

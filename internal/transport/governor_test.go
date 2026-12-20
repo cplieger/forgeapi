@@ -163,7 +163,7 @@ func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
 		t.Fatalf("the deferral = code %q kind %v status %d, want %q, deferred, no status: a spent budget keeps the forge's status, a hold has its own code",
 			fe.Code, fe.Kind, fe.Status, codes.ReserveHeld)
 	}
-	if got, want := fe.Error(), "ListPRs: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
+	if got, want := fe.Error(), "ListPRs: reserve_held: this read was deferred: it would leave a rate-limit pool it draws on under its reserve"; got != want {
 		t.Errorf("the deferral renders as %q, want %q", got, want)
 	}
 }

@@ -274,13 +274,16 @@ func (g *governor) price(cost int) {
 
 // heldPool is the pool an admission held an attempt against, by name, with
 // its figure and reset; spent where the attempt needed only room above zero;
-// until where an answer's stated wait holds it.
+// serial where the pool admits one attempt at a time; until where an answer's
+// stated wait holds it, and secondary where a secondary limit set that end.
 type heldPool struct {
 	reset     time.Time
 	until     time.Time
 	name      string
 	remaining int
 	spent     bool
+	serial    bool
+	secondary bool
 }
 
 // take admits one attempt charged to name: it reserves units on name
@@ -331,21 +334,22 @@ func (g *governor) check(a *quotaAccount, names []string, units, floor int, now 
 		g.mu.Lock()
 		g.remaining, g.reset = remaining, p.reset
 		g.mu.Unlock()
-		return heldPool{name: n, remaining: remaining, reset: p.reset, spent: floor == 0}, false
+		return heldPool{name: n, remaining: remaining, reset: p.reset, spent: floor == 0, serial: serial}, false
 	}
 	return heldPool{}, true
 }
 
 // holding is the hold an answer stated that stands at now on the first of
-// names it holds. The caller holds a's lock.
+// names it holds: the later of that pool's own and the every-pool hold, the
+// pool's own on a tie. The caller holds a's lock.
 func (a *quotaAccount) holding(names []string, now time.Time) (heldPool, bool) {
 	for _, n := range names {
-		until := a.holds[n]
-		if now.Before(a.every) && a.every.After(until) {
-			until = a.every
+		held := heldPool{name: n, remaining: budgetRemainingUnknown, until: a.holds[n], spent: true}
+		if now.Before(a.every.until) && a.every.until.After(held.until) {
+			held.until, held.secondary = a.every.until, a.every.secondary
 		}
-		if now.Before(until) {
-			return heldPool{name: n, remaining: budgetRemainingUnknown, until: until, spent: true}, true
+		if now.Before(held.until) {
+			return held, true
 		}
 	}
 	return heldPool{}, false

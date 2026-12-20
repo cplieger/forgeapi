@@ -88,8 +88,9 @@ func (p *pool) remaining(now time.Time, f figure) int {
 // reservation.
 func (p *pool) balance(now time.Time, h *held) int { return p.remaining(now, h.fig) - p.outstanding }
 
-// reserveOf is the effective reserve: floor, or half the pool's limit where
-// that is smaller, so a small pool holds reads before it is spent.
+// reserveOf is the effective reserve: floor, or half the pool's limit,
+// rounded down, where that is smaller, so a pool no larger than floor still
+// serves reads.
 func (h *held) reserveOf(floor int) int {
 	if h.limit > 0 {
 		return min(floor, h.limit/2)

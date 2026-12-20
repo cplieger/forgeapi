@@ -131,8 +131,8 @@ func TestListAllAnswersARowHoldAsTheHeldCallsError(t *testing.T) {
 	}}
 	rows, err := ListAll(t.Context(), l.list, identity)
 	fe := walkRefused(t, rows, err, CodeReserveHeld, heldCallKind(t), true)
-	if fe.Status != 0 || fe.Pool != "" {
-		t.Errorf("ListAll over a held row = status %d, pool %q, want 0 and no pool: the page's Pool is no text this library quoted", fe.Status, fe.Pool)
+	if fe.Status != 0 || fe.Pool != "" || fe.Secondary || !fe.Reset.IsZero() || fe.RetryAfter != 0 {
+		t.Errorf("ListAll over a held row = status %d, pool %q, secondary %t, reset %v, retry after %v, want 0, no pool, false and no hold's end: the page's Pool is no text this library quoted, and a row hold states no hold's end", fe.Status, fe.Pool, fe.Secondary, fe.Reset, fe.RetryAfter)
 	}
 }
 

@@ -316,10 +316,10 @@ func WithMutationInterval(d time.Duration) Option {
 // WithMutationReserve sets the budget kept for a person's action: while a pool an attempt draws on reports
 // n or less, in the instance's units, a read, and a write outside [PersonAction], is deferred
 // ([CodeReserveHeld], or [PartialReserveHeld] on rows its call has) and counted by [Counters.Deferred];
-// under PersonAction a write, its counted preflights and the action's bounded reads are held only at zero.
+// under PersonAction a write, its counted preflights and the action's bounded reads pass the reserve.
 // An attempt is held against its operation's last-answered pool, and on GitLab the API throttle too; a
-// pool whose whole limit is n or less is not held, and Gitea reports none. Zero holds nothing back, and so
-// does any accepted n on a [Connection.Anonymous] connection. A negative n is refused [CodeBudgetInvalid].
+// pool whose limit is under 2n keeps half its limit, rounded down, instead, and Gitea reports none. Zero keeps no reserve, and
+// neither does any accepted n on a [Connection.Anonymous] connection. A negative n is refused [CodeBudgetInvalid].
 // Default: [DefaultMutationReserve].
 func WithMutationReserve(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.MutationReserve = n })
