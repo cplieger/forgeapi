@@ -109,7 +109,7 @@ func labelsEntries() []Entry {
 	}
 	return slices.Concat([]Entry{
 		entry(methodListLabels, GitHub, githubDoc, []Row{githubDocRow, baseRead(GitHub, githubRepoID)},
-			"the RepoLabels document, repository(owner, name).labels with each label's isDefault, createdAt and updatedAt, which the REST label record lacks, and its totalCount; where the answer names the repository under another nameWithOwner, a rename the document resolved, GET /repositories/{id} once reads its new home",
+			"the RepoLabels document, repository(owner, name).labels with each label's isDefault, createdAt and updatedAt, which the REST label record lacks, and its totalCount; "+resumesUnderAnyBound+"; where the answer names the repository under another nameWithOwner, a rename the document resolved, GET /repositories/{id} once reads its new home",
 			Requests{Min: 0, Max: 2, Paged: true}, labelOnly(GitHub, "Items[].", false)),
 		entry(methodAddLabels, GitHub, githubLabels, []Row{baseRead(GitHub, githubLabels, "page", "per_page"), baseWrite(GitHub, githubItem), baseRead(GitHub, githubRepoID), githubVersions},
 			"GET /repos/{owner}/{repo}/labels, its first page of 100, since the item route creates a label for a name the repository lacks, a name the page lacks refused validation, or label_page_truncated where it came back full; then POST /repos/{owner}/{repo}/issues/{number}/labels with the names, the issue route a pull request shares; where the repository moved, the read's redirect, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; "+githubVersionsNote,

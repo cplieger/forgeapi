@@ -323,9 +323,10 @@ const (
 	// any write, the message naming what the record allows. Kind is
 	// [KindNotMergeable].
 	CodeStrategyRequired = codes.StrategyRequired
-	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
-	// [ValidateCursor] and by every list before any request, or one that names no position in the
-	// call it was handed to, as [WithAfter] states, refused by the family.
+	// CodeCursorInvalid is a cursor or ticket a call cannot take: a [Cursor]
+	// [ValidateCursor] refuses or the call it is handed to does not take, a
+	// malformed [RotationCursor], or a malformed or inapplicable
+	// [MergeTicket].
 	CodeCursorInvalid = codes.CursorInvalid
 	// CodeListChanged is a list that changed under a [ListAll] walk: one key met
 	// twice, pages stating different totals, or a count other than the
@@ -333,13 +334,17 @@ const (
 	CodeListChanged = codes.ListChanged
 	// CodeListIncomplete is a [ListAll] walk that cannot answer the whole list:
 	// a page partial for a reason no continuation answers, named in the
-	// message, or a continuation that did not advance. Kind is
+	// message, or a continuation that did not advance; or a repository read
+	// whose lookup of a path's entry reached the list budget, or met a
+	// listing the forge cut, before the entry; or a GitHub release write
+	// whose lookup of its tag's draft on the release list did. Kind is
 	// [KindRateLimited] on a rate-limited page, [KindForbidden] on a page the
 	// credential reaches only in part, else [KindUpstream].
 	CodeListIncomplete = codes.ListIncomplete
-	// CodeRefInvalid is a commit ref unsafe to interpolate into an API path,
-	// refused by [ValidateRef]. It checks traversal and form, not git's grammar,
-	// which the forge judges.
+	// CodeRefInvalid is a commit ref the call cannot use: one unsafe to
+	// interpolate into an API path, refused by [ValidateRef] before any
+	// request, which checks traversal and form, not git's grammar; or, on
+	// GitHub, one its 422 says names no commit, with [KindNotFound].
 	CodeRefInvalid = codes.RefInvalid
 	// CodeHeaderReserved is an extra request header on a [Connection] whose
 	// name this library or net/http writes itself, the set [ReservedHeaders]
@@ -349,6 +354,15 @@ const (
 	// anything is sent. Kind is [KindUnknown], Status zero and Retryable
 	// false: the same request is refused again.
 	CodeRequestInvalid = codes.RequestInvalid
+	// CodePathKindRefused is a repository read whose path, or a component of
+	// it, names an entry of a kind the read does not take: a directory,
+	// symlink, submodule or unknown entry where [Client.ReadFile] reads a
+	// regular file, a file where a path continues or [Client.ListDir]
+	// lists, and never followed. It is refused after the tree read, before
+	// any byte of the entry is read. Kind is [KindUnknown], Status zero and
+	// Retryable false; the message names the component by its position and
+	// its kind.
+	CodePathKindRefused = codes.PathKindRefused
 	// CodeCapabilityUnsupported is an operation refused, with no request sent,
 	// because detection found the instance lacks a capability it requires. Only
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
@@ -521,6 +535,7 @@ func Codes() []string {
 		CodeRefInvalid,
 		CodeHeaderReserved,
 		CodeRequestInvalid,
+		CodePathKindRefused,
 		CodeCapabilityUnsupported,
 		CodeAttemptRefused,
 		CodeReserveHeld,

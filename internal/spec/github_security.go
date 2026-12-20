@@ -69,7 +69,7 @@ const memberSecret = "secret"
 func securityEntries() []Entry {
 	list := Entry{
 		Exercises: "GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, with the filter's state, open by default, and its other filters; " +
-			"on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role",
+			"on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role; the Dependabot list pages by GitHub's after cursor, so its continuation records no page bound and resumes under any, where the other two record theirs",
 		Requests: Requests{Min: 1, Max: 3, Paged: true},
 	}
 	confirm := Entry{

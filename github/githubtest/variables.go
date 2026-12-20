@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Variable is one Actions variable an [Actions] serves
@@ -81,7 +83,7 @@ func variableScope(r *http.Request) string {
 	return scopeOf(r)
 }
 
-func (a *Actions) variableRoutes(m *http.ServeMux) {
+func (a *Actions) variableRoutes(m *seam.Mux) {
 	for _, route := range []string{
 		"/repos/{owner}/{repo}/actions/variables", "/orgs/{org}/actions/variables",
 		"/repos/{owner}/{repo}/environments/{environment_name}/variables",

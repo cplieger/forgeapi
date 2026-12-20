@@ -68,6 +68,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.DeleteTag` | supported | supported | supported | supported |
 | `Client.AddReleaseAsset` | supported | supported | supported | supported |
 | `Client.DeleteReleaseAsset` | supported | supported | supported | supported |
+| `Client.ReadFile` | supported | supported | supported | supported |
+| `Client.ListDir` | supported | supported | supported | supported |
+| `Client.ListCommits` | supported | supported | supported | supported |
+| `Client.ResolveRef` | supported | supported | supported | supported |
 | `Client.EditRepo` | supported | supported | supported | supported |
 | `Client.ArchiveRepo` | supported | supported | supported | supported |
 | `Client.UnarchiveRepo` | supported | supported | supported | supported |
@@ -282,6 +286,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `DeleteTag` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `AddReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `DeleteReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReadFile` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ListDir` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ListCommits` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ResolveRef` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `EditRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ArchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `UnarchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |

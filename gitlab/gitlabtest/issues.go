@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Issue is one issue a [Fake] serves
@@ -109,7 +110,7 @@ func (s *Issues) Labels(projectID int64) []Label {
 	return slices.Clone(s.labels[projectID])
 }
 
-func (s *Issues) routes(m *http.ServeMux) {
+func (s *Issues) routes(m *seam.Mux) {
 	const one = "/projects/{id}/issues/{iid}"
 	m.HandleFunc("GET /issues", authed(s.listMine))
 	m.HandleFunc("GET /groups/{id}/issues", s.listGroup)
@@ -128,6 +129,7 @@ func (s *Issues) routes(m *http.ServeMux) {
 // full path.
 type project struct {
 	path string
+	head string
 	id   int64
 }
 
@@ -140,11 +142,10 @@ func (s *Issues) inProject(next func(http.ResponseWriter, *http.Request, project
 func (f *Fake) inProject(next func(http.ResponseWriter, *http.Request, project)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		i := f.projectAt(r.PathValue("id"))
 		var p project
-		ok := i >= 0 && readable(r, &f.projects[i])
+		held, ok := f.admit(r)
 		if ok {
-			p = project{id: f.projects[i].ID, path: f.projects[i].Path}
+			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch}
 		}
 		f.mu.Unlock()
 		if !ok {
@@ -423,7 +424,7 @@ func (s *Issues) note(w http.ResponseWriter, r *http.Request, p project, is *Iss
 	now, author, id := s.f.now(), s.f.author(), s.f.nextID()
 	is.Notes++
 	sendAt(w, http.StatusCreated, map[string]any{
-		keyID: id, "type": nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
+		keyID: id, keyType: nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
 		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
 		"resolvable": false, "confidential": false, "internal": false, "imported": false, "imported_from": "none",
 	})
@@ -457,7 +458,7 @@ func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), keyClosedAt: stamp(is.ClosedAt),
 		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyNotes: is.Notes,
 		"due_date": nullable(is.DueDate), "discussion_locked": is.Locked, "issue_type": is.IssueType,
-		"type": upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
+		keyType: upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
 		keyLinks: map[string]any{keySelf: self, "notes": self + "/notes", "closed_as_duplicate_of": nil},
 	}
 }

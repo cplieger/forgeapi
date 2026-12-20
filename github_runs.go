@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -229,6 +230,7 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	}
 	var runs githubwire.WorkflowRuns
 	var items []Run
+	var total *int
 	var moved githubRename
 	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: query, Into: &runs}
 	next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &set, req, func(resp *transport.Response) (link.PageRows, error) {
@@ -236,20 +238,19 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 		if failed != nil {
 			return link.PageRows{}, failed
 		}
-		items, failed = c.listedRuns(ctx, op, resp, runs.WorkflowRuns, home, &set)
+		items, failed = c.listedRuns(ctx, op, resp, &runs, home, &set, nil)
 		var window *int
 		if set.RunStateSet {
 			window = &runs.TotalCount
+		} else {
+			total = &runs.TotalCount
 		}
 		return link.PageRows{Answered: len(runs.WorkflowRuns), Window: window}, failed
 	})
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	page := Page[Run]{Items: items, Next: next, Partial: partial}
-	if !set.RunStateSet {
-		page.Total = &runs.TotalCount
-	}
+	page := Page[Run]{Items: items, Next: next, Partial: partial, Total: total}
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
@@ -268,33 +269,40 @@ func (c *githubClient) runsHome(ctx context.Context, op string, repo RepoRef, re
 	return repo, nil
 }
 
-// listedRuns is one page's runs in set's state, refusing a row with no id or
-// a negative number, and under a since bound one with no creation time;
-// rows created before the bound are dropped.
-func (c *githubClient) listedRuns(ctx context.Context, op string, resp *transport.Response, rows []githubwire.WorkflowRun, repo RepoRef, set *transport.ListSettings) ([]Run, error) {
-	out := make([]Run, 0, len(rows))
-	for i := range rows {
-		if refused := c.checkRun(ctx, op, resp, &rows[i], set); refused != nil {
-			return nil, refused
-		}
-		if run := c.normalizeRun(&rows[i], repo); runAnswers(set, &run) {
+func (c *githubClient) listedRuns(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, repo RepoRef, set *transport.ListSettings, span *githubSpan) ([]Run, error) {
+	if refused := c.checkRuns(ctx, op, resp, runs, span); refused != nil {
+		return nil, refused
+	}
+	out := make([]Run, 0, len(runs.WorkflowRuns))
+	for i := range runs.WorkflowRuns {
+		if run := c.normalizeRun(&runs.WorkflowRuns[i], repo); runInState(set, &run) {
 			out = append(out, run)
 		}
 	}
 	return out, nil
 }
 
-// checkRun refuses a run row this family will not answer.
-func (c *githubClient) checkRun(ctx context.Context, op string, resp *transport.Response, r *githubwire.WorkflowRun, set *transport.ListSettings) error {
+func (c *githubClient) checkRuns(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, span *githubSpan) error {
 	ex := transport.REST(http.MethodGet)
-	switch {
-	case r.ID <= 0:
-		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a run with no id")
-	case r.RunNumber < 0:
-		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a negative run number")
-	case set.SinceSet && r.CreatedAt.IsZero():
-		return c.core.Fail(ctx, op, ex, resp, CodeRunUndated, codes.KindUpstream,
-			"the run list answered a run with no creation time, so it cannot be held to the since bound")
+	if runs.TotalCount < 0 {
+		return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a total_count that is not a count")
+	}
+	for i := range runs.WorkflowRuns {
+		switch r := &runs.WorkflowRuns[i]; {
+		case r.ID <= 0:
+			return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a run with no id")
+		case r.RunNumber < 0:
+			return c.core.Fail(ctx, op, ex, resp, CodeValidation, codes.KindUpstream, "the run list answered a negative run number")
+		case span != nil && r.CreatedAt.IsZero():
+			return c.core.Fail(ctx, op, ex, resp, CodeRunUndated, codes.KindUpstream,
+				"the run list answered a run with no creation time, so it cannot be held to the since bound")
+		}
+	}
+	for i := range runs.WorkflowRuns {
+		if span != nil && !span.holds(runs.WorkflowRuns[i].CreatedAt) {
+			return c.core.Fail(ctx, op, ex, resp, CodeAnswerMismatch, codes.KindUpstream,
+				"the run list served a run created outside the range the page asked for")
+		}
 	}
 	return nil
 }
@@ -308,6 +316,9 @@ func (c *githubClient) stagedRuns(ctx context.Context, op string, repo RepoRef, 
 		return Page[Run]{}, localError(CodeRequestInvalid, "a run state GitHub spells several ways answers one page, which no continuation resumes")
 	}
 	u := githubRunUnion{set: set}
+	if set.SinceSet {
+		u.span = &githubSpan{lo: set.Since.Unix(), open: true}
+	}
 	for _, status := range statuses {
 		if err := u.walk(ctx, c, op, repo, status); err != nil {
 			return Page[Run]{}, err
@@ -324,6 +335,7 @@ func (c *githubClient) stagedRuns(ctx context.Context, op string, repo RepoRef, 
 // complete they were.
 type githubRunUnion struct {
 	set   *transport.ListSettings
+	span  *githubSpan
 	held  *Partial
 	moved githubRename
 	rows  []Run
@@ -338,8 +350,8 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 	sub := *u.set
 	sub.After, sub.RunStateSet, sub.SinceSet = "", false, false
 	query := url.Values{keyStatus: {status}}
-	if u.set.SinceSet {
-		query.Set("created", ">="+u.set.Since.Format("2006-01-02T15:04:05")+"+00:00")
+	if u.span != nil {
+		query.Set("created", u.span.created())
 	}
 	read := 0
 	for {
@@ -349,7 +361,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 		next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
 			home, err := c.runsHome(ctx, op, repo, resp, &u.moved)
 			if err == nil {
-				got, err = c.listedRuns(ctx, op, resp, runs.WorkflowRuns, home, &transport.ListSettings{SinceSet: u.set.SinceSet, Since: u.set.Since})
+				got, err = c.listedRuns(ctx, op, resp, &runs, home, &sub, u.span)
 			}
 			return link.PageRows{Answered: len(runs.WorkflowRuns)}, err
 		})
@@ -367,7 +379,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 			u.held = partial
 		}
 		if next == "" {
-			u.omitted += max(runs.TotalCount-read, 0)
+			u.omitted += min(max(runs.TotalCount-read, 0), math.MaxInt-u.omitted)
 			return nil
 		}
 		sub.After = transport.Cursor(next)
@@ -379,7 +391,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 func (u *githubRunUnion) add(runs []Run) {
 	for i := range runs {
 		at := slices.IndexFunc(u.rows, func(r Run) bool { return r.Ref.ID == runs[i].Ref.ID })
-		kept := runAnswers(u.set, &runs[i])
+		kept := runInState(u.set, &runs[i])
 		switch {
 		case at >= 0 && !kept:
 			u.rows = slices.Delete(u.rows, at, at+1)
@@ -410,7 +422,7 @@ func (u *githubRunUnion) partial(c *githubClient) *Partial {
 // runsSince is [githubClient.listRuns] under a since bound and at most one
 // status; [githubSinceWalk.step] owns where each page takes the walk.
 func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, statuses []string) (Page[Run], error) {
-	walk, err := githubSinceWalkAt(c.core.PageCall(op, repo.Encode(), set), set)
+	walk, err := githubSinceWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), set)
 	if err != nil {
 		return Page[Run]{}, err
 	}
@@ -431,20 +443,23 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.to != nil {
 		home = moved.to.Ref
 	}
-	kept, err := c.sinceRows(ctx, op, resp, runs.WorkflowRuns, set)
-	if err != nil {
-		return Page[Run]{}, err
+	if refused := c.sinceAnswer(ctx, op, resp, &runs, &walk, set); refused != nil {
+		return Page[Run]{}, refused
 	}
 	n := min(set.PageBound, githubRestPerPageMax)
 	served := (walk.window-1)*n + len(runs.WorkflowRuns)
-	answer, next, short := walk.step(kept, served, runs.TotalCount, githubHasNextLink(resp.Header), n)
+	linked, err := readNextLink(ctx, c.core, op, resp)
+	if err != nil {
+		return Page[Run]{}, err
+	}
+	answer, next, short := walk.step(runs.WorkflowRuns, served, runs.TotalCount, linked != nil, n)
 	if short {
 		return Page[Run]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the run list stated more runs than it served where no second holds more than its result window, so the rest cannot be reached")
 	}
 	items := make([]Run, 0, len(answer))
 	for i := range answer {
-		if run := c.normalizeRun(&answer[i], home); runAnswers(set, &run) {
+		if run := c.normalizeRun(&answer[i], home); runInState(set, &run) {
 			items = append(items, run)
 		}
 	}
@@ -452,30 +467,43 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
-	switch {
-	case next == nil && walk.omitted > 0:
-		page.Partial = c.partial(PartialResultWindow, walk.fetched+len(answer))
-		page.Partial.OmittedAtLeast = walk.omitted
-	case next != nil:
-		page.Next = next.mint()
-		page.Partial = c.pagePartial(len(items), page.Next, walk.page)
-	}
+	walk.end(c, &page, next, len(answer))
 	return page, nil
 }
 
-// sinceRows is one page's rows created at or after set's bound, refusing a
-// row [githubClient.checkRun] refuses.
-func (c *githubClient) sinceRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.WorkflowRun, set *transport.ListSettings) ([]githubwire.WorkflowRun, error) {
-	kept := make([]githubwire.WorkflowRun, 0, len(rows))
-	for i := range rows {
-		if refused := c.checkRun(ctx, op, resp, &rows[i], set); refused != nil {
-			return nil, refused
-		}
-		if !rows[i].CreatedAt.Before(set.Since) {
-			kept = append(kept, rows[i])
-		}
+func (w *githubSinceWalk) end(c *githubClient, page *Page[Run], next *githubSinceWalk, answered int) {
+	switch {
+	case next == nil && w.omitted > 0:
+		page.Partial = c.partial(PartialResultWindow, w.fetched+answered)
+		page.Partial.OmittedAtLeast = w.omitted
+	case next != nil:
+		page.Next = next.mint()
+		page.Partial = c.pagePartial(len(page.Items), page.Next, w.page)
 	}
-	return kept, nil
+}
+
+// sinceAnswer refuses, beside what [githubClient.checkRuns] refuses, a page
+// breaking a fact the walk mints its state from.
+func (c *githubClient) sinceAnswer(ctx context.Context, op string, resp *transport.Response, runs *githubwire.WorkflowRuns, walk *githubSinceWalk, set *transport.ListSettings) error {
+	span := walk.span()
+	if refused := c.checkRuns(ctx, op, resp, runs, &span); refused != nil {
+		return refused
+	}
+	mismatch := func(message string) error {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, message)
+	}
+	rows := runs.WorkflowRuns
+	if size := min(set.PageBound, githubRestPerPageMax); len(rows) > size {
+		return mismatch("the run list served " + strconv.Itoa(len(rows)) + " runs on a page of at most " + strconv.Itoa(size))
+	}
+	ids := make(map[int64]bool, len(rows))
+	for i := range rows {
+		if ids[rows[i].ID] {
+			return mismatch("the run list served one run twice on a page")
+		}
+		ids[rows[i].ID] = true
+	}
+	return nil
 }
 
 func (c *githubClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error) {
@@ -491,11 +519,8 @@ func (c *githubClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (R
 	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run}",
 		githubRepoRoute(repo, "/actions/runs/"+strconv.FormatInt(run.ID, 10)), nil, &record)
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return Run{}, stale
-	}
-	if moved.read {
-		return Run{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return Run{}, refused
 	}
 	return c.normalizeRun(&record, repo), nil
 }

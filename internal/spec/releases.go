@@ -180,10 +180,10 @@ func releasesEntries() []Entry {
 	noTotal := Departure{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the route states no total"}
 	githubTagsEntry := entry(methodListTags, GitHub, githubTags,
 		[]Row{anonRead(GitHub, githubTags, "page", "per_page"), anonRead(GitHub, githubRefs), anonRead(GitHub, githubRepoID), githubVersionsAnon},
-		"GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped; "+githubMoved+"; "+githubVersionsNote,
+		"GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped; its one continuation records the page bound as a page-numbered list's does; "+githubMoved+"; "+githubVersionsNote,
 		Requests{Min: 0, Max: 3, Paged: true}, append(tagFields(GitHub, "Items[]."), noTotal,
 			Departure{Field: underPrefix, Kind: DiffersInShape, Says: "empty for an annotated tag, whose ref names its tag object rather than a commit (REST git-ref object.type tag), where the list without a prefix names the commit"},
-			Departure{Field: nextPrefix, Kind: DiffersInShape, Says: "empty: the matching-refs route takes no page and answers every matching tag at once, whatever the page bound"}))
+			Departure{Field: nextPrefix, Kind: DiffersInShape, Says: "empty after the matching-refs read, which takes no page and answers every matching tag at once, whatever the page bound; only a zero page budget, which sends no read, hands back the continuation"}))
 	githubTagsEntry.Variants = tagVariants(githubTags, githubRefs)
 	gitea := func(p Product, latestFrom string) []Entry {
 		readRows := func(start string, query ...string) []Row {
@@ -290,7 +290,7 @@ func tagWritesEntries() []Entry {
 	}
 	out := slices.Concat([]Entry{
 		entry(methodCreateTag, GitHub, githubRefs, []Row{preflight(GitHub, githubRepo), preflight(GitHub, githubCommit), baseWrite(GitHub, githubObject), baseWrite(GitHub, githubRefs), githubVersions},
-			"where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} for the commit it names, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's"+githubWriteMoved+githubVersionsNote,
+			"where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type for the id of the commit it names, the ref sent as one argument, an answer over 128 bytes refused response_too_large and one naming no full commit id answer_mismatch, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's"+githubWriteMoved+githubVersionsNote,
 			Requests{Min: 1, Max: 5}, created(GitHub)),
 		entry(methodDeleteTag, GitHub, githubDelete, []Row{baseWrite(GitHub, githubDelete), githubVersions},
 			"DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}, the tag's / kept, which deletes the ref alone"+githubWriteMoved+githubVersionsNote,

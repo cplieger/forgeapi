@@ -165,12 +165,9 @@ func (c *githubClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr P
 		query := url.Values{githubKeyPerPage: {strconv.Itoa(githubRunPageMax)}, githubKeyPage: {strconv.Itoa(page)}, "head_sha": {head}}
 		var runs githubwire.WorkflowRuns
 		var moved githubRename
-		resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs", githubRepoRoute(repo, "/actions/runs"), query, &runs, &moved)
-		if err != nil {
-			return nil, nil, err
-		}
-		if moved.read {
-			return nil, nil, c.stale(ctx, op, resp, &moved)
+		resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs", githubRepoRoute(repo, "/actions/runs"), query, &runs)
+		if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+			return nil, nil, refused
 		}
 		return runs.WorkflowRuns, resp, nil
 	}
@@ -193,12 +190,9 @@ func (c *githubClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr P
 func (c *githubClient) pullHead(ctx context.Context, op string, repo RepoRef, pr PRRef) (string, error) {
 	var record githubwire.RestPull
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record, &moved)
-	if err != nil {
-		return "", err
-	}
-	if moved.read {
-		return "", c.stale(ctx, op, resp, &moved)
+	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return "", refused
 	}
 	if record.Head == nil || record.Head.SHA == "" {
 		return "", c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeMissingSHA, codes.KindUpstream,
@@ -310,12 +304,10 @@ func (c *githubClient) updateBranch(ctx context.Context, repo RepoRef, pr PRRef,
 func (c *githubClient) pullRecord(ctx context.Context, op string, repo RepoRef, pr PRRef) (githubwire.RestPull, error) {
 	var record githubwire.RestPull
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record, &moved)
-	switch {
-	case err != nil:
-		return record, err
-	case moved.read:
-		return record, c.stale(ctx, op, resp, &moved)
+	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record)
+	switch refused := c.repoAnswer(ctx, op, resp, err, &moved); {
+	case refused != nil:
+		return record, refused
 	case record.NodeID == "":
 		return record, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the pull request answered no node id, which its mutations address it by")

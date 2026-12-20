@@ -35,17 +35,6 @@ const githubRestPerPageMax = 100
 // githubPathUserRepos is the identity-scoped repository list's route.
 const githubPathUserRepos = "/user/repos"
 
-// githubHeaderLink is this product's own pagination witness: the next page's URL under a
-// next relation, absent on the last page.
-//
-// It is read as a WITNESS rather than as an address, and the continuation this
-// family mints is the page NUMBER, because that header is measured to be
-// id-addressed on repositories that were never renamed. Resuming from its URL would
-// therefore address the repository by an id no selector on this surface pins, and
-// comparing its path against the selector, which is the other thing a reader is
-// tempted to do with it, would report a rename on page two of every list.
-const githubHeaderLink = "Link"
-
 // githubHeaderRequestID is the header this product names itself with, which is the family
 // witness here. The reason it can be one is that the NAME is this product's own: a
 // release number identifies nobody, and every other service would have to send a
@@ -131,41 +120,37 @@ type githubRename struct {
 // becomes the moved refusal carrying what the further read resolved.
 func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) error {
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, row, path, query, out, &moved)
-	if err != nil {
-		return err
-	}
-	if moved.read {
-		return c.stale(ctx, op, resp, &moved)
-	}
-	return nil
-}
-
-// readMovedJSON is readJSON for a repository-addressed route on a call whose ANSWER
-// declares a move carrier: where the read followed a hop it resolves the new home
-// once and hands it back for the caller to publish, so the rows the new home
-// answered are returned rather than refused. A read the new home refused or answered
-// undecodably is the moved refusal, and so is a move whose new home could NOT be
-// resolved: a carrier naming no home beside rows from an address the caller did not
-// name would say nothing the caller could act on. A cut answer leaves no response to
-// read the hop from and is the transport failure.
-func (c *githubClient) readMovedJSON(ctx context.Context, op, row, path string, query url.Values, out any, moved *githubRename) (*transport.Response, error) {
 	resp, err := c.readJSON(ctx, op, row, path, query, out)
-	return resp, c.followMove(ctx, op, resp, err, moved)
+	return c.repoAnswer(ctx, op, resp, err, &moved)
 }
 
-// followMove is [githubClient.readMovedJSON]'s verdict on one read's answer, for a caller
-// that reads the hop's location itself before deciding it is a move.
+// followMove is the verdict on one repository-addressed read: one call looks
+// its new home up once, into moved, however many of its reads followed a hop,
+// and a hop the read failed after or whose home is unknown is the moved
+// refusal.
 func (c *githubClient) followMove(ctx context.Context, op string, resp *transport.Response, err error, moved *githubRename) error {
 	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
 		return err
 	}
 	if !moved.read {
 		moved.read = true
-		moved.forgeID = c.core.ForgeIDIn(resp.Ended)
+		moved.forgeID = c.core.ForgeIDIn(resp)
 		moved.to = c.newHomeOf(ctx, op, moved.forgeID)
 	}
 	if moved.to == nil || err != nil {
+		return c.stale(ctx, op, resp, moved)
+	}
+	return nil
+}
+
+// repoAnswer is [githubClient.followMove]'s verdict for a read whose answer
+// declares no move carrier: a followed hop is the moved refusal, carrying the
+// new home where the further read resolved it.
+func (c *githubClient) repoAnswer(ctx context.Context, op string, resp *transport.Response, err error, moved *githubRename) error {
+	if stale := c.followMove(ctx, op, resp, err, moved); stale != nil {
+		return stale
+	}
+	if moved.read {
 		return c.stale(ctx, op, resp, moved)
 	}
 	return nil
@@ -231,7 +216,7 @@ func githubListOptions(opts []ListOption) (transport.ListSettings, error) {
 
 // listQuery is listing over options already resolved.
 func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
-	walk, err := githubRestWalkAt(c.core.PageCall(op, scope, set), Cursor(set.After))
+	walk, err := githubRestWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
 		return nil, githubRestWalk{}, err
 	}
@@ -246,11 +231,9 @@ func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) 
 // restList sends req as one page of a REST list declared as row: the page
 // set's continuation names, added to req's query, its continuations naming
 // scope and set's options, and the answer handed to decode. The
-// continuation and the partial marker are read only from a page decode
-// accepted; a last page with no other marker, whose walk was served fewer
-// rows than the Window decode states, is marked [PartialResultWindow]. A
-// bound admitting no page answers [githubClient.unpagedList]'s continuation
-// and marker with nothing sent.
+// continuation and the partial marker ([githubClient.restPartial]) are read
+// only from a page decode accepted. A bound admitting no page answers
+// [githubClient.unpagedList]'s continuation and marker with nothing sent.
 func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
 	if declared, ok := spec.Physical(spec.GitHub, req.Op, row); ok && githubKeyset(&declared) {
 		return c.keysetList(ctx, row, scope, set, req, decode)
@@ -279,13 +262,27 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	if err != nil {
 		return "", nil, err
 	}
-	next := walk.nextAfter(resp, rows.Answered)
+	next, err := walk.nextAfter(ctx, c.core, req.Op, resp, rows.Answered)
+	if err != nil {
+		return "", nil, err
+	}
+	return next, c.restPartial(resp, walk, rows, next), nil
+}
+
+func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk, rows link.PageRows, next Cursor) *Partial {
 	partial := c.listPartial(resp, rows.Answered, next, walk.page)
-	if served := (walk.page-1)*walk.size + rows.Answered; partial == nil && next == "" && rows.Window != nil && served < *rows.Window {
+	if partial != nil || next != "" || rows.Window == nil {
+		return partial
+	}
+	// Dividing first proves the served count fits below the window before
+	// the page is multiplied: a caller may hand back a continuation at any
+	// page.
+	if left := *rows.Window - rows.Answered; left > 0 && walk.page-1 <= (left-1)/walk.size {
+		served := (walk.page-1)*walk.size + rows.Answered
 		partial = c.partial(PartialResultWindow, served)
 		partial.OmittedAtLeast = *rows.Window - served
 	}
-	return next, partial, nil
+	return partial
 }
 
 // githubKeysetPrefix opens the continuation of a REST list GitHub pages by
@@ -306,12 +303,16 @@ func githubKeyset(row *spec.Row) bool {
 // each continuation carries the after cursor the page's next link names,
 // which the next page sends.
 func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
-	call := c.core.PageCall(req.Op, scope, set)
+	call := c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set)
 	page, after, err := githubKeysetAt(call, Cursor(set.After))
 	if err != nil {
 		return "", nil, err
 	}
-	if bounded, ok := c.unpagedList[struct{}](githubKeysetMint(call, page, after)); ok {
+	here, err := githubKeysetMint(ctx, call, nil, page, after)
+	if err != nil {
+		return "", nil, err
+	}
+	if bounded, ok := c.unpagedList[struct{}](here); ok {
 		return bounded.Next, bounded.Partial, nil
 	}
 	if req.Query == nil {
@@ -330,24 +331,31 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	if err != nil {
 		return "", nil, err
 	}
+	linked, err := readNextLink(ctx, c.core, req.Op, resp)
+	if err != nil {
+		return "", nil, err
+	}
 	var next Cursor
-	switch cursor, linked := githubNextAfter(resp.Header); {
-	case cursor != "":
-		next = githubKeysetMint(call, page+1, cursor)
-	case linked:
-		return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
-			transport.Own("the next page's link names no after cursor"))
+	if linked != nil {
+		cursor := linkToken(linked, githubKeyAfter)
+		if cursor == "" || cursor == after {
+			return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
+				transport.Own("the next page's link names no after cursor past this page's"))
+		}
+		if next, err = githubKeysetMint(ctx, call, resp, page+1, cursor); err != nil {
+			return "", nil, err
+		}
 	}
 	return next, c.listPartial(resp, rows.Answered, next, page), nil
 }
 
-// githubKeysetMint is the continuation reading page at cursor after.
-func githubKeysetMint(call transport.PageCall, page int, after string) Cursor {
-	return Cursor(call.MintPosition(githubKeysetPrefix, strconv.Itoa(page), base64.RawURLEncoding.EncodeToString([]byte(after))))
+// githubKeysetMint is the continuation reading page at cursor after, which
+// answer named, nil where a continuation the call already resumed carried it.
+func githubKeysetMint(ctx context.Context, call transport.PageCall, answer *transport.Response, page int, after string) (Cursor, error) {
+	next, err := call.MintUpstream(ctx, transport.REST(http.MethodGet), answer, transport.UpstreamPosition{Prefix: githubKeysetPrefix, Fields: []string{strconv.Itoa(page)}, Token: after})
+	return Cursor(next), err
 }
 
-// githubKeysetAt is the page and after cursor a keyset continuation call
-// minted names, page 1 with no cursor for none.
 func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, err error) {
 	if c == "" {
 		return 1, "", nil
@@ -356,7 +364,7 @@ func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, 
 		return 0, "", invalid
 	}
 	if !strings.HasPrefix(string(c), githubKeysetPrefix) {
-		return 0, "", transport.Local(CodeCursorInvalid, "continuation was minted by another of this family's lists, so it names no position here")
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not in this list's encoding")
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), githubKeysetPrefix, 2)
 	if err != nil {
@@ -365,28 +373,9 @@ func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, 
 	page, err = strconv.Atoi(position[0])
 	raw, decoded := base64.RawURLEncoding.DecodeString(position[1])
 	if err != nil || decoded != nil || page < 1 || (page > 1) != (len(raw) > 0) {
-		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation's page and forge cursor fields name no keyset position")
 	}
 	return page, string(raw), nil
-}
-
-// githubNextAfter is the after cursor the header's next link names, and
-// whether it names a next link at all.
-func githubNextAfter(header http.Header) (string, bool) {
-	for _, value := range header.Values(githubHeaderLink) {
-		for field := range strings.SplitSeq(value, ",") {
-			target, rel, ok := strings.Cut(field, ";")
-			if !ok || !strings.Contains(rel, `rel="next"`) {
-				continue
-			}
-			u, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
-			if err != nil {
-				return "", true
-			}
-			return u.Query().Get(githubKeyAfter), true
-		}
-	}
-	return "", false
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,
@@ -397,9 +386,6 @@ type githubRestWalk struct {
 	size int
 }
 
-// githubRestWalkAt reads where a REST list call stands from its continuation, the empty one
-// being the first page, refusing one this library did not mint and one another call
-// minted rather than resuming from garbage or at a row of another walk.
 func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error) {
 	if c == "" {
 		return githubRestWalk{call: call, page: 1}, nil
@@ -409,11 +395,11 @@ func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error)
 	}
 	if strings.HasPrefix(string(c), githubDocumentPrefix) {
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's documents and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's list documents and this call reads REST")
 	}
 	if strings.HasPrefix(string(c), githubSearchPrefix) {
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's cross-repository searches and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's cross-repository searches and this call reads REST")
 	}
 	position, err := call.Resume(transport.Cursor(c), githubCursorPrefix, 1)
 	if err != nil {
@@ -432,35 +418,28 @@ func (w githubRestWalk) here() Cursor {
 }
 
 // nextAfter is the continuation for the page after this one, empty where the list
-// is complete, given the rows the page answered before any was dropped. The witness
-// is this product's own link header, read for the presence of a next relation
-// rather than for the URL it carries. A revalidated page's link header is the held
-// one: this product's 304 omits it and its ETag covers the body alone (measured), so
-// rows added beyond an unchanged page leave both as they were. A full revalidated
-// page therefore continues too, and the next page's own read answers what follows.
-func (w githubRestWalk) nextAfter(resp *transport.Response, rows int) Cursor {
-	if !githubMore(resp, rows, w.size) {
-		return ""
+// is complete, given the rows the page answered before any was dropped.
+func (w githubRestWalk) nextAfter(ctx context.Context, core *transport.Conn, op string, resp *transport.Response, rows int) (Cursor, error) {
+	more, err := githubMore(ctx, core, op, resp, rows >= w.size)
+	if err != nil || !more {
+		return "", err
 	}
-	return Cursor(w.call.Mint(githubCursorPrefix, w.page+1))
+	return Cursor(w.call.Mint(githubCursorPrefix, w.page+1)), nil
 }
 
-// githubMore reports whether a REST list page of size rows, answered rows,
-// has a page after it: [githubRestWalk.nextAfter]'s reading.
-func githubMore(resp *transport.Response, rows, size int) bool {
-	return (resp.Revalidated && rows >= size) || githubHasNextLink(resp.Header)
-}
-
-// githubHasNextLink reports whether one response's link header offers a next page.
-func githubHasNextLink(header http.Header) bool {
-	for _, value := range header.Values(githubHeaderLink) {
-		for field := range strings.SplitSeq(value, ",") {
-			if strings.Contains(field, `rel="next"`) {
-				return true
-			}
-		}
+// githubMore reports whether a REST list page, full or not, has a page
+// after it. The next link is a witness, never an address: a walk resumes
+// on the route it pinned, by page number, so no address the forge writes
+// is sent. A revalidated page's link is the held one, since GitHub's 304
+// omits it and its ETag covers the body alone (measured): rows added past
+// an unchanged page change neither, so a full revalidated page continues
+// and the next page's own read answers what follows.
+func githubMore(ctx context.Context, core *transport.Conn, op string, resp *transport.Response, full bool) (bool, error) {
+	linked, err := readNextLink(ctx, core, op, resp)
+	if err != nil {
+		return false, err
 	}
-	return false
+	return linked != nil || (resp.Revalidated && full), nil
 }
 
 // unpagedList is the answer a list gives when its page bound admits no page at all:

@@ -71,7 +71,7 @@ func TestALiveWhoamiNamingItsKindPassesOnlyFromGitea28(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 	client, _ := fixtureClient(t, spec.Gitea, f)
-	got, err := op.invoke(t.Context(), client, canonicalSubject(spec.Gitea))
+	got, err := op.call(t.Context(), client, canonicalSubject(spec.Gitea))
 	if err != nil {
 		t.Fatalf("Setup: Whoami on the Gitea fixture: %v", err)
 	}

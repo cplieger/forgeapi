@@ -88,12 +88,21 @@ func (e *SourceRefusal) Unwrap() error { return e.Refusal }
 // same string.
 type Cursor string
 
-// ValidCursor reports whether c is empty or within [MaxPathValueBytes] and
+// MaxCursorBytes bounds a continuation. A forge's position can carry a path
+// (GitLab's tree page token holds the page's last row), so it is above the
+// 3,886 bytes of that token's continuation under SHA-256 ids for a 512-byte
+// directory JSON writes as it is and a 255-byte name, the usual filesystem
+// limit, each byte of which JSON escapes to six; a position whose
+// continuation would pass it is refused on its page ([PageCall.MintUpstream]).
+// It is within what a URL carries.
+const MaxCursorBytes = 4096
+
+// ValidCursor reports whether c is empty or within [MaxCursorBytes] and
 // made of the bytes this library's continuation encoding uses: ASCII letters,
 // digits and "-_.=:". The check is over the class alone, since a cursor is
 // opaque by contract.
 func ValidCursor(c Cursor) bool {
-	if len(c) > MaxPathValueBytes {
+	if len(c) > MaxCursorBytes {
 		return false
 	}
 	for i := range len(c) {
@@ -242,6 +251,7 @@ type ListSettings struct {
 	After         Cursor
 	Owner         string
 	TagPrefix     string
+	Path          string
 	Labels        []string
 	PageBound     int
 	Visibility    Visibility
@@ -254,6 +264,7 @@ type ListSettings struct {
 	LabelsSet     bool
 	SinceSet      bool
 	TagPrefixSet  bool
+	PathSet       bool
 	// SkipMergeState and SkipReviews leave a pull request list's merge
 	// state and review counts unread; neither filters a row, so neither is
 	// in a continuation's digest.

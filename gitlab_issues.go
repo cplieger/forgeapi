@@ -118,7 +118,7 @@ func (c *gitlabClient) listMoved(ctx context.Context, op string, resp *transport
 	if resp == nil || !resp.Redirected {
 		return nil, nil
 	}
-	id := c.core.ForgeIDIn(resp.Ended)
+	id := c.core.ForgeIDIn(resp)
 	stale := func() error {
 		fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved,
 			"this project answered from another address, which on this product is a rename or a transfer, and no readable project answered there, so re-point by its forge id or by listing the repositories again")

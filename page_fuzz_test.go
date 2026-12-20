@@ -11,7 +11,7 @@ import (
 func FuzzValidateCursor_accepts_only_what_resumes_a_list(f *testing.F) {
 	for _, seed := range []string{
 		"", "az", "AZ09", "-_.=:", "v1:Zm9v.YmFy_baz-2=", "a/b", "a+b", "a%2Fb", "a b", "a\x00b", "a\xffb",
-		strings.Repeat("a", 512), strings.Repeat("a", 513),
+		strings.Repeat("a", 4096), strings.Repeat("a", 4097),
 	} {
 		f.Add(seed)
 	}
@@ -31,8 +31,8 @@ func FuzzValidateCursor_accepts_only_what_resumes_a_list(f *testing.F) {
 		if listErr != nil || forgeapi.Cursor(settings.After) != cursor {
 			t.Fatalf("resolveList(WithAfter(%q)) = (after %q, %v), want the cursor ValidateCursor accepts", raw, settings.After, listErr)
 		}
-		if len(raw) > 512 {
-			t.Fatalf("ValidateCursor(%d bytes) = nil, over the 512-byte cap", len(raw))
+		if len(raw) > 4096 {
+			t.Fatalf("ValidateCursor(%d bytes) = nil, over the 4,096-byte cap", len(raw))
 		}
 		if escaped := url.PathEscape(raw); escaped != raw {
 			t.Fatalf("ValidateCursor(%q) = nil, yet it path-escapes to %q", raw, escaped)

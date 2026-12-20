@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // PullRequest is one pull request as GitHub's PullRequest GraphQL type
@@ -127,24 +130,38 @@ func copyPull(pr *PullRequest) PullRequest {
 	return held
 }
 
+// The nested windows the documents select (internal/githubwire): labels on
+// a pull request (pullRequestFields) and an issue (IssueMine), a pull
+// request's reviews and review requests, a repository's topics (RepoOwned).
+const (
+	labelsWindow   = 100
+	reviewsWindow  = 20
+	requestsWindow = 10
+	topicsWindow   = 20
+)
+
 // node is pr as the PRList and PRRead documents select it, its head's
 // rollup a page of contexts under v.
 func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]any {
-	labels := make([]map[string]any, 0, len(pr.Labels))
-	for i := range pr.Labels {
-		labels = append(labels, map[string]any{keyName: pr.Labels[i].Name, keyColor: pr.Labels[i].Color, keyDescription: pr.Labels[i].Description})
+	heldLabels, heldReviews, heldRequests := seam.First(pr.Labels, labelsWindow), seam.First(pr.Reviews, reviewsWindow), seam.First(pr.Requested, requestsWindow)
+	labels := make([]map[string]any, 0, len(heldLabels))
+	for _, l := range heldLabels {
+		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
-	reviews := make([]map[string]any, 0, len(pr.Reviews))
-	for _, r := range pr.Reviews {
+	reviews := make([]map[string]any, 0, len(heldReviews))
+	for _, r := range heldReviews {
 		reviews = append(reviews, map[string]any{keyState: r})
 	}
-	requests := make([]map[string]any, 0, min(len(pr.Requested), 10))
-	for _, login := range pr.Requested[:min(len(pr.Requested), 10)] {
+	requests := make([]map[string]any, 0, len(heldRequests))
+	for _, login := range heldRequests {
 		requests = append(requests, map[string]any{"requestedReviewer": map[string]any{typename: typeUser, "isViewer": login == s.f.login()}})
 	}
 	var head, auto any
 	if pr.HeadRepo != "" {
 		head = map[string]any{keyNameWithOwner: pr.HeadRepo}
+		if x, ok := s.f.heldRepo(pr.HeadRepo); ok {
+			head = map[string]any{keyNameWithOwner: x.Owner.Login + "/" + x.Name}
+		}
 	}
 	if pr.AutoMerge {
 		auto = map[string]any{keyEnabledAt: stamp(pr.UpdatedAt)}
@@ -156,7 +173,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, keyBaseRefName: pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
-		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
+		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(pr.Labels), keyNodes: labels},
 		keyQueueEnabled:      pr.MergeQueue,
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
@@ -170,7 +187,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		node["stackEntry"] = stackOf(pr)
 	}
 	if v.Reviews {
-		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(reviews), keyNodes: reviews}
+		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(pr.Reviews), keyNodes: reviews}
 	}
 	return node
 }
@@ -178,10 +195,9 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 // list answers the PRList document: a page of the repository's pull
 // requests in the states asked, newest update first.
 func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, v.First, v)
 		return
 	}
 	s.mu.Lock()
@@ -211,10 +227,9 @@ func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 // null where the repository holds none, its contexts paged from
 // checksAfter.
 func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, 1, v)
 		return
 	}
 	s.mu.Lock()
@@ -233,13 +248,13 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	s.f.sendDocument(w, 1, map[string]any{keyRepository: data})
 }
 
-// search answers the PRMine document: the pull requests across the fake's
-// repositories its query's qualifiers select, of type:pr, author:@me or
+// search answers the PRMine document: the pull requests across the
+// repositories the caller may read that its query's qualifiers select, of type:pr, author:@me or
 // user:<owner>, user-review-requested:@me and state:open
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
 // each row naming its repository.
 func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
-	login := s.f.login()
+	login, readable := s.f.login(), s.f.readable(v.caller)
 	s.mu.Lock()
 	repos := slices.Sorted(maps.Keys(s.held))
 	type hit struct {
@@ -248,9 +263,13 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	}
 	var hits []hit
 	for _, repo := range repos {
+		if _, ok := readable[repo]; !ok {
+			continue
+		}
 		for i := range s.held[repo] {
-			if pullMatches(v.Query, login, repo, &s.held[repo][i]) {
-				hits = append(hits, hit{repo, s.held[repo][i]})
+			pr := &s.held[repo][i]
+			if searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, pr: true}) {
+				hits = append(hits, hit{repo, *pr})
 			}
 		}
 	}
@@ -260,9 +279,8 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	one.First, one.After = 1, nil
 	nodes := make([]map[string]any, 0, end-start)
 	for i := start; i < end; i++ {
-		r, _ := s.f.docRepo(hits[i].repo)
 		node := s.node(hits[i].repo, &hits[i].pr, &one)
-		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: hits[i].repo}
+		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: readable[hits[i].repo].ID, keyNameWithOwner: hits[i].repo}
 		nodes = append(nodes, node)
 	}
 	s.f.sendDocument(w, v.First, map[string]any{"search": map[string]any{
@@ -271,42 +289,9 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
-// valueMe is the search qualifier value naming the account.
-const valueMe = "@me"
-
-// pullMatches reports whether pr, of repo, holds every qualifier of q.
-func pullMatches(q, login, repo string, pr *PullRequest) bool {
-	for _, term := range commaSeparated(spacesToCommas(q)) {
-		key, value := term, ""
-		for i := range len(term) {
-			if term[i] == ':' {
-				key, value = term[:i], term[i+1:]
-				break
-			}
-		}
-		var holds bool
-		switch key {
-		case "type":
-			holds = value == "pr"
-		case keyAuthor:
-			holds = value == valueMe && pr.Author == login || value == pr.Author
-		case keyUser:
-			holds = len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
-		case "user-review-requested":
-			holds = value == valueMe && slices.Contains(pr.Requested, login)
-		case keyState:
-			holds = map[string]string{"open": docOpen, "closed": docClosed}[value] == pr.State
-		}
-		if !holds {
-			return false
-		}
-	}
-	return true
-}
-
 // restRoutes routes the pull request REST routes: the record read, the
 // creation and the update.
-func (s *Pulls) restRoutes(m *http.ServeMux) {
+func (s *Pulls) restRoutes(m *seam.Mux) {
 	const pull = "/repos/{owner}/{repo}/pulls/{pull_number}"
 	m.HandleFunc("GET "+pull, authed(s.withPull(s.readRecord)))
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(s.create))
@@ -386,18 +371,32 @@ func (s *Pulls) review(w http.ResponseWriter, r *http.Request, pr *PullRequest) 
 }
 
 // requestReviewers asks each login named, beside those already asked, and
-// answers the pull request with 201
+// answers the pull request with 201. GitHub asks only a collaborator, never
+// the author, and a refused request asks no one, so every login is checked
+// before any is asked: one naming no user the fake holds (it models no
+// repository membership), or the author, in any case, answers 422
 // (https://docs.github.com/en/rest/pulls/review-requests?apiVersion=2026-03-10#request-reviewers-for-a-pull-request).
 func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 	var body struct {
 		Reviewers []string `json:"reviewers"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Reviewers) == 0 {
+	asked := []string{}
+	if json.NewDecoder(r.Body).Decode(&body) == nil {
+		for _, sent := range body.Reviewers {
+			o, ok := s.f.account(func(o *forgeapi.Owner) bool { return o.Kind == forgeapi.OwnerUser && hasLogin(o, sent) })
+			if !ok || hasLogin(&o, pr.Author) {
+				asked = nil
+				break
+			}
+			asked = append(asked, o.Login)
+		}
+	}
+	if len(asked) == 0 {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	for _, login := range body.Reviewers {
-		if !slices.Contains(pr.Requested, login) {
+	for _, login := range asked {
+		if !slices.ContainsFunc(pr.Requested, func(l string) bool { return seam.FoldASCII(l) == seam.FoldASCII(login) }) {
 			pr.Requested = append(pr.Requested, login)
 		}
 	}
@@ -462,8 +461,8 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	}
 	side := func(ref, sha, full string) map[string]any {
 		var r any
-		if x, ok := s.f.docRepo(full); ok {
-			r = map[string]any{keyID: x.ID, keyFullName: full}
+		if x, ok := s.f.heldRepo(full); ok {
+			r = map[string]any{keyID: x.ID, keyFullName: x.Owner.Login + "/" + x.Name}
 		}
 		return map[string]any{"ref": ref, keySHA: sha, "repo": r}
 	}
@@ -517,11 +516,9 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request) {
 		Base  string `json:"base"`
 		Draft bool   `json:"draft"`
 	}
-	repo := repoOf(r)
+	repo, held := repoOf(r), admitted(r)
 	decoded := json.NewDecoder(r.Body).Decode(&body) == nil
-	s.f.Commits.mu.Lock()
-	head, found := s.f.Commits.resolve(repo, body.Head)
-	s.f.Commits.mu.Unlock()
+	head, found := s.f.Commits.revisions(&held).Branch(body.Head)
 	if !decoded || body.Title == "" || body.Base == "" || !found {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return

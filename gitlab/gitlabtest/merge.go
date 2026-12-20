@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Car is one car of a project's merge train: one merge request on it
@@ -100,12 +102,26 @@ func (m *Merge) leave(projectID int64, iid int) {
 
 // routes routes the merge trains API (gitlab-src ee/lib/api/merge_trains.rb:17-184),
 // which only Enterprise Edition carries.
-func (m *Merge) routes(mux *http.ServeMux) {
+func (m *Merge) routes(mux *seam.Mux) {
 	const train = "/projects/{id}/merge_trains"
-	mux.HandleFunc("GET "+train, authed(m.enterprise(m.s.f.inProject(m.list))))
-	mux.HandleFunc("GET "+train+"/{target_branch}", authed(m.enterprise(m.s.f.inProject(m.list))))
-	mux.HandleFunc("GET "+train+"/merge_requests/{iid}", authed(m.enterprise(m.s.trained(m.car))))
+	mux.HandleFunc("GET "+train, m.reading(m.list))
+	mux.HandleFunc("GET "+train+"/{target_branch}", m.reading(m.list))
+	mux.HandleFunc("GET "+train+"/merge_requests/{iid}", m.reading(func(w http.ResponseWriter, r *http.Request, _ project) { m.s.trained(m.car)(w, r) }))
 	mux.HandleFunc("POST "+train+"/merge_requests/{iid}", m.s.f.writing(m.enterprise(m.s.trained(m.add))))
+}
+
+// reading is the merge trains API's before block on a read
+// (ee/lib/api/merge_trains.rb:10-12, :194-196, authorize! :read_merge_train,
+// user_project): the project first, 404 where the caller cannot read it,
+// then the ability, which an anonymous caller lacks, 403.
+func (m *Merge) reading(next func(http.ResponseWriter, *http.Request, project)) http.HandlerFunc {
+	return m.enterprise(m.s.f.inProject(func(w http.ResponseWriter, r *http.Request, p project) {
+		if !authorized(r) {
+			forbidden(w)
+			return
+		}
+		next(w, r, p)
+	}))
 }
 
 // enterprise answers 404 on Community Edition, which mounts no route of

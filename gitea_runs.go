@@ -83,7 +83,7 @@ func (c *giteaClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListOp
 
 // runPage is one page of repo's run list on product.
 func (c *giteaClient) runPage(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, product Product) (Page[Run], error) {
-	walk, err := runWalkAt(c.core.PageCall(op, repo.Encode(), set), Cursor(set.After))
+	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), Cursor(set.After))
 	if err != nil {
 		return Page[Run]{}, err
 	}
@@ -197,12 +197,8 @@ func (c *giteaClient) runAt(ctx context.Context, op string, repo RepoRef, run Ru
 	if failed := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run}", addr, "/actions/runs/"+strconv.FormatInt(run.ID, 10), nil, &record); failed != nil {
 		return Run{}, nil, failed
 	}
-	if addr.successor != nil {
-		moved, err := c.listMoved(ctx, op, addr)
-		if err != nil {
-			return Run{}, nil, err
-		}
-		return Run{}, nil, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	if err := c.movedAt(ctx, op, addr); err != nil {
+		return Run{}, nil, err
 	}
 	return c.normalizeRun(&record, repo), addr.answer, nil
 }

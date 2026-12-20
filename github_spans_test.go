@@ -22,11 +22,14 @@ type spanSent struct {
 
 // spanForge is a GitHub instance whose list routes send an ETag and a
 // Last-Modified on every 200 and answer a replayed ETag 304, with
-// X-GitHub-SSO on a route's every answer while sso names it.
+// X-GitHub-SSO on a route's every answer while sso names it. A 200 sends
+// link as its Link field where it is set, else a next link before the last
+// page; a 304 sends none, as GitHub's does.
 type spanForge struct {
 	pages map[string][]string
 	fixed map[string]string
 	sso   map[string]bool
+	link  string
 	sent  []spanSent
 	mu    sync.Mutex
 }
@@ -64,9 +67,6 @@ func (f *spanForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Last-Modified", "Mon, 01 Dec 2025 00:00:00 GMT")
-	if page < len(pages) {
-		w.Header().Set("Link", `<https://forge.example/next?page=`+strconv.Itoa(page+1)+`>; rel="next"`)
-	}
 	if s.inm == etag {
 		s.status = http.StatusNotModified
 		f.sent = append(f.sent, s)
@@ -74,6 +74,12 @@ func (f *spanForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.sent = append(f.sent, s)
+	switch {
+	case f.link != "":
+		w.Header().Set("Link", f.link)
+	case page < len(pages):
+		w.Header().Set("Link", `<https://forge.example/next?page=`+strconv.Itoa(page+1)+`>; rel="next"`)
+	}
 	_, _ = w.Write([]byte(pages[page-1]))
 }
 
@@ -305,4 +311,23 @@ func TestListAllOfARepositorysIssuesKeepsItsRevalidationOnAClassicToken(t *testi
 	}
 	sent, _ := f.since(mark)
 	revalidated(t, "ListAll of the issues", sent, 2)
+}
+
+// A full page revalidated by a 304 is answered with its held Link field,
+// which is read before the page's fullness counts: a field the reader
+// refuses is refused again, never read as a page after it.
+func TestAFullRevalidatedGitHubPageStillRefusesAnUnreadLinkField(t *testing.T) {
+	f := newSpanForge()
+	f.pages["/api/v3/repos/example/example/issues"] = []string{githubIssueRows(1, 2)}
+	f.link = `</next?page=2>; rel="next"; title="open`
+	c := f.client(t, "ghp_placeholder")
+	repo := RepoRef{Family: FamilyGitHub, Selector: "example/example"}
+	for _, status := range []int{http.StatusOK, http.StatusNotModified} {
+		_, mark := f.since(0)
+		page, err := c.ListIssues(t.Context(), repo, WithPageBound(2))
+		sent, _ := f.since(mark)
+		if fe := asError(t, err); fe.Code != CodeAnswerMismatch || page.Next != "" || len(sent) != 1 || sent[0].status != status {
+			t.Errorf("ListIssues on a full page answered %d = (next %q, %v) after %+v, want %s and no continuation", status, page.Next, err, sent, CodeAnswerMismatch)
+		}
+	}
 }

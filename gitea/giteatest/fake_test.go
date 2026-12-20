@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -63,7 +64,14 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
 	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
-	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main", "example-feature", "example-other"}})
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Checks.AddCommit(repo, &giteatest.Commit{
+		SHA: sha, Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature", "example-other"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]giteatest.File{"docs/a.txt": {Content: []byte("hello")}},
+	})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
 	})
@@ -84,14 +92,15 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 	return f
 }
 
-// readQueries is the query each recorded read is sent with where its
-// answer depends on one, as the client sends it.
-var readQueries = map[string]string{
-	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
+// routeQueries is the query each recorded route is sent with where its
+// answer depends on one, as the client sends it, by method and path.
+var routeQueries = map[string]string{
+	"GET /api/v1/repos/issues/search":                       "type=issues&state=open&created=true",
+	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
 }
 
 // fileQueries is the query a recorded read of one fixture is sent with
-// where it differs from readQueries'.
+// where it differs from routeQueries'.
 var fileQueries = map[string]string{
 	"Client.ListMyPRs.json GET /api/v1/repos/issues/search": "type=pulls&state=open&created=true",
 }
@@ -133,11 +142,6 @@ var writeRequests = map[string]string{
 	"POST /api/v1/repos/example/example/pulls/1/update":                    ``,
 }
 
-// writeQueries is the query a write is sent with.
-var writeQueries = map[string]string{
-	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
-}
-
 // unserved is the fixture routes this fake does not answer, with why.
 var unserved = map[string]string{
 	"GET /api/v1/repos/example/example/pulls/1": "the grant probe reads a pull request, which this fake holds none of",
@@ -147,7 +151,30 @@ type fixtureRoute struct {
 	Method string          `json:"method"`
 	Path   string          `json:"path"`
 	Body   json.RawMessage `json:"body"`
-	Status int             `json:"status"`
+	// Query is the keys the recorded request carried, each at its value, or
+	// absent where it names null; Text is an answer that is not JSON,
+	// compared byte for byte.
+	Query  map[string]*string `json:"query"`
+	Text   *string            `json:"text"`
+	Status int                `json:"status"`
+}
+
+// sentQuery is query with the recorded route's keys set as pins names them,
+// so a route replays the request the client sent.
+func sentQuery(t *testing.T, query string, pins map[string]*string) string {
+	t.Helper()
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for key, want := range pins {
+		if want == nil {
+			v.Del(key)
+			continue
+		}
+		v.Set(key, *want)
+	}
+	return v.Encode()
 }
 
 // TestFakesAnswerAsRecorded holds every route of the Gitea and Forgejo
@@ -227,22 +254,19 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 	}
 	target := strings.TrimSuffix(f.APIURL(), "/api/v1") + strings.ReplaceAll(w.Path, "/{}", run)
 	body := ""
-	if w.Method == http.MethodGet {
-		if q, ok := readQueries[key]; ok {
-			target += "?" + q
-		}
-		if q, ok := fileQueries[file+" "+key]; ok {
-			target = strings.TrimSuffix(target, "?"+readQueries[key]) + "?" + q
-		}
-	} else {
+	query, ok := fileQueries[file+" "+key]
+	if !ok {
+		query = routeQueries[key]
+	}
+	if w.Method != http.MethodGet {
 		req, ok := writeRequests[key]
 		if !ok {
 			t.Fatalf("Setup: no request for %s", key)
 		}
 		body = req
-		if q, ok := writeQueries[key]; ok {
-			target += "?" + q
-		}
+	}
+	if q := sentQuery(t, query, w.Query); q != "" {
+		target += "?" + q
 	}
 	if strings.HasSuffix(key, "DELETE /api/v1/repos/example/example/tags/v1.0.0") {
 		// The products refuse to delete a tag a release holds
@@ -256,6 +280,12 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 	}
 	if status != want {
 		t.Fatalf("%s = %d %s, want %d", key, status, got, want)
+	}
+	if w.Text != nil {
+		if string(got) != *w.Text {
+			t.Errorf("%s = %q, want %q", key, got, *w.Text)
+		}
+		return
 	}
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return
@@ -349,6 +379,169 @@ func kindOf(v any) string {
 		return "bool"
 	}
 	return "other"
+}
+
+// Both products serve a public repository's commits to an anonymous reader
+// and answer a private one's 404 (routers/api/v1/api.go reqRepoReader).
+func TestAnAnonymousClientResolvesOnlyAPublicRepositorysRefs(t *testing.T) {
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			secret := example
+			secret.ID, secret.Name, secret.Private = 4, "secret", true
+			f.AddRepo(&secret)
+			f.Checks.AddCommit("example/secret", &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+			c := f.Client(t, "")
+			if got, err := c.ResolveRef(t.Context(), exampleRef, "main"); err != nil || got.SHA != sha {
+				t.Errorf("anonymous ResolveRef of the public repository = (%+v, %v), want %s", got, err, sha)
+			}
+			_, err := c.ResolveRef(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/secret"}, "main")
+			if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+				t.Errorf("anonymous ResolveRef of the private repository = %v, want not found", e.Kind)
+			}
+		})
+	}
+}
+
+// Both products resolve a ref by git's rules (GetSingleCommit reads it
+// through the repository): a full or unique abbreviated id, a branch or a
+// tag, bare or qualified as heads/ and tags/, an annotated tag peeled to its
+// commit; the combined status of a tag is its commit's.
+func TestTheFakeResolvesEveryRefFormTheGiteaFamilyTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.0", Commit: tagged, Message: "Annotated."})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.1", Commit: tagged})
+			c := f.Client(t, "example-token")
+			for ref, want := range map[string]string{
+				sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
+				tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+				"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
+			} {
+				if got, err := c.ResolveRef(t.Context(), exampleRef, ref); err != nil || got.SHA != want {
+					t.Errorf("ResolveRef(%q) = (%q, %v), want %s", ref, got.SHA, err, want)
+				}
+			}
+			for _, ref := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+				_, err := c.ResolveRef(t.Context(), exampleRef, ref)
+				if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+					t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", ref, e.Kind)
+				}
+			}
+			f.Checks.AddStatus(repo, tagged, &giteatest.Status{ID: 2, State: "failure", Context: "example/lint", CreatedAt: day, UpdatedAt: day})
+			if checks, err := c.CommitStatus(t.Context(), exampleRef, "v2.0.0"); err != nil || checks.Total != 1 || checks.Failing != 1 {
+				t.Errorf("CommitStatus(v2.0.0) = (%+v, %v), want the tagged commit's one failing status", checks, err)
+			}
+		})
+	}
+}
+
+// Both products make a tag from any revision, another tag included, an
+// annotated source tag peeled (routers/api/v1/repo/tag.go:204 GetCommit),
+// and open a pull request only between branches: a head naming a tag or a
+// commit answers 422, one naming nothing 404, a branch wins over a tag of
+// the same name (routers/api/v1/repo/pull.go:427), and each guess is an
+// exact lookup, so a branch literally named refs/heads/odd is that branch
+// and a branch named refs/tags/v9 is no tag v9 (modules/git/repo_ref.go:74-94).
+func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	const odd = "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: odd, Message: "Odd branches", Parents: []string{sha}, Branches: []string{"refs/heads/odd", "refs/tags/v9"}})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "heavy", Commit: tagged, Message: "Annotated."})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "example-other", Commit: tagged})
+			c := f.Client(t, "example-token")
+			for tagName, source := range map[string]string{"from-light": "v1.0.0", "from-heavy": "heavy"} {
+				want := map[string]string{"v1.0.0": sha, "heavy": tagged}[source]
+				if tag, err := c.CreateTag(t.Context(), exampleRef, forgeapi.NewTag{Name: tagName, Target: source}); err != nil || tag.Commit != want {
+					t.Errorf("CreateTag(%s from %s) = (%q, %v), want %s", tagName, source, tag.Commit, err, want)
+				}
+			}
+			if _, err := c.CreateRelease(t.Context(), exampleRef, forgeapi.NewRelease{TagName: "v3.0.0", Name: "Three", Target: "heavy"}); err != nil {
+				t.Fatalf("CreateRelease from the tag heavy = %v", err)
+			}
+			if got, err := c.ResolveRef(t.Context(), exampleRef, "v3.0.0"); err != nil || got.SHA != tagged {
+				t.Errorf("the release's tag names (%q, %v), want %s", got.SHA, err, tagged)
+			}
+			pr, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: "example-other", TargetBranch: "main", Title: "Other"})
+			if err != nil || pr.HeadSHA != sha {
+				t.Errorf("CreatePR from example-other = (%q, %v), want the branch's head %s, not the tag's", pr.HeadSHA, err, sha)
+			}
+			for head, status := range map[string]int{
+				"heavy": http.StatusUnprocessableEntity, tagged: http.StatusUnprocessableEntity, tagged[:8]: http.StatusUnprocessableEntity,
+				"main": http.StatusUnprocessableEntity, "gone": http.StatusNotFound, "heads/example-other": http.StatusNotFound,
+				"HEAD": http.StatusNotFound, strings.ToUpper(tagged[:8]): http.StatusNotFound, "0000000000000000000000000000000000000000": http.StatusNotFound,
+				"v9": http.StatusNotFound,
+			} {
+				_, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: head, TargetBranch: "main", Title: "Not a branch"})
+				if e := asError(t, err); e.Status != status {
+					t.Errorf("CreatePR from %s answered %d, want %d", head, e.Status, status)
+				}
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/pulls", strings.NewReader(`{"title":"Full ref","head":"refs/heads/main","base":"example-other"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the pull request: %v", err)
+			}
+			defer resp.Body.Close()
+			opened, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusCreated || !strings.Contains(string(opened), `"ref":"main"`) {
+				t.Errorf("a pull request from refs/heads/main = %d %s, want 201 from the branch main", resp.StatusCode, opened)
+			}
+			req, err = http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/pulls", strings.NewReader(`{"title":"Odd","head":"refs/heads/odd","base":"main"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			resp, err = http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the pull request: %v", err)
+			}
+			defer resp.Body.Close()
+			opened, _ = io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusCreated || !strings.Contains(string(opened), `"ref":"refs/heads/odd"`) || !strings.Contains(string(opened), `"sha":"`+odd+`"`) {
+				t.Errorf("a pull request from the branch named refs/heads/odd = %d %s, want 201 from that branch", resp.StatusCode, opened)
+			}
+		})
+	}
+}
+
+// Both products store a status written by any revision at that revision's
+// commit (CreateCommitStatus reads it through GetCommit).
+func TestAStatusWrittenByATagIsTheTaggedCommits(t *testing.T) {
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/statuses/v1.0.0", strings.NewReader(`{"state":"failure","context":"example/tagged"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the status: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("POST the status = %d, want 201", resp.StatusCode)
+			}
+			checks, err := f.Client(t, "example-token").CommitStatus(t.Context(), exampleRef, sha)
+			if err != nil || checks.Failing != 1 {
+				t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by the tag v1.0.0", sha, checks, err)
+			}
+		})
+	}
 }
 
 func asError(t *testing.T, err error) *forgeapi.Error {

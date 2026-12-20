@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Vulnerability is one finding a [Security] holds, in GitLab's GraphQL
@@ -251,8 +252,7 @@ func (s *Security) page(scope map[string]any, inScope func(string) bool, req *do
 	if req.Variables.After != nil {
 		from, _ = strconv.Atoi(strings.TrimPrefix(*req.Variables.After, cursorPrefix))
 	}
-	to := min(from+size, len(matched))
-	from = min(from, to)
+	from, to := seam.Span{Skip: from, Take: size}.In(len(matched))
 	nodes := []any{}
 	readable := !s.belowTier && (!s.fineGrained || s.tokenRead)
 	for _, v := range matched[from:to] {

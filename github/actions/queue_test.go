@@ -28,11 +28,28 @@ const (
 
 var helloWorld = forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octocat/Hello-World"}
 
-// dotCom is a github.com fake and a client on it with opts.
+// dotCom is a github.com fake holding the tests' repositories and a
+// client on it with opts.
 func dotCom(t *testing.T, opts ...forgeapi.Option) (*forgeapi.Client, *githubtest.Fake) {
 	t.Helper()
-	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	f := holding(t, forgeapi.ProductGitHubCom)
 	return f.Client(t, token, opts...), f
+}
+
+// heldRepos are the repositories the tests address: the fake answers a
+// repository's routes only while it holds that repository.
+var heldRepos = []githubtest.Repo{
+	{ID: 1296269, Name: "Hello-World", Owner: forgeapi.Owner{ForgeID: 1, Login: "octocat", Kind: forgeapi.OwnerUser}, DefaultBranch: "master"},
+	{ID: 1300192, Name: "octo-repo", Owner: forgeapi.Owner{ForgeID: 9919, Login: "octo-org", Kind: forgeapi.OwnerOrg}, DefaultBranch: "main"},
+}
+
+func holding(t *testing.T, p forgeapi.Product) *githubtest.Fake {
+	t.Helper()
+	f := githubtest.New(t, p)
+	for i := range heldRepos {
+		f.AddRepo(&heldRepos[i])
+	}
+	return f
 }
 
 func asError(t *testing.T, err error) *forgeapi.Error {

@@ -377,6 +377,10 @@ const (
 	RedirectNone   Redirect = "none"
 )
 
+// resumesUnderAnyBound is the clause of a list that continues from the
+// forge's own position or from an offset into an answer it read.
+const resumesUnderAnyBound = "the continuation records no page bound, so a walk resumes under any"
+
 // The pool names the table's variants spell, each a constant of its product.
 const (
 	PoolCore       = "core"
@@ -681,7 +685,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "GET /user/installations", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; under a positive page budget, a continuation of an App user token's walk resumed on another kind of token, or of another kind's walk resumed on an App user token, refused cursor_invalid, as is any continuation on a fine-grained token, whose list is one page; on an App user token, an installations page whose reread of GET /user/orgs chains other organization ids than the walk's first list, or the same ids in another order, refused list_changed; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 0, Max: 3, Paged: true, PerNameCeiling: 1, Named: "100 organizations"},
 		Support:   Supported,
 	},
@@ -811,7 +815,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 2, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way, and under an owner scope " + resumesUnderAnyBound + "; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 0, Max: 2, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
@@ -850,7 +854,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; an empty first page of the user route is marked profile_hidden, GitLab's answer for a private profile too, except under WithVisibility where GET /api/v4/users/{owner}/projects with per_page=1 and no filter, one request more, answers a project, so the user owns none at that level; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, and a resumed walk of the group route whose lookup now finds no group, or of the user route whose lookup now finds no user, refused owner_unresolved; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; an empty first page of the user route is marked profile_hidden, GitLab's answer for a private profile too, except under WithVisibility where GET /api/v4/users/{owner}/projects with per_page=1 and no filter, one request more, answers a project, so the user owns none at that level; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
 		Requests:  Requests{Min: 1, Max: 4, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
@@ -1264,7 +1268,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), repoReadsEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

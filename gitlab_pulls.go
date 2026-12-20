@@ -69,7 +69,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	pc := c.core.PageCall(op, repo.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 	after, err := gitlabDecodeAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -101,9 +101,11 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	if p.Pulls.PageInfo.HasNextPage && p.Pulls.PageInfo.EndCursor != "" {
-		page.Next = Cursor(pc.MintPosition(gitlabDocumentPrefix, base64.RawURLEncoding.EncodeToString([]byte(p.Pulls.PageInfo.EndCursor))))
+	next, refused := gitlabDocumentNext(ctx, pc, result.Answer, p.Pulls.PageInfo)
+	if refused != nil {
+		return Page[PullRequest]{}, refused
 	}
+	page.Next = next
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
@@ -111,6 +113,14 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		c.directOn(ctx, op, forgeID, page.Items)
 	}
 	return page, nil
+}
+
+func gitlabDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info gitlabwire.PageInfo) (Cursor, error) {
+	if !info.HasNextPage || info.EndCursor == "" {
+		return "", nil
+	}
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: gitlabDocumentPrefix, Token: info.EndCursor})
+	return Cursor(next), err
 }
 
 // directOn sets whether the base merges and cancels each of items, rows of
@@ -185,7 +195,10 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := resolveRead(opts)
+	set, err := prReadOptions(opts)
+	if err != nil {
+		return PullRequest{}, err
+	}
 	var payload gitlabwire.ProjectPullPayload
 	result, err := c.execute(ctx, op, gitlabwire.PRRead, map[string]any{
 		gitlabwire.VarFullPath: repo.Selector, varIID: strconv.Itoa(pr.Number), varReviews: !set.skipReviews,
@@ -351,8 +364,6 @@ func gitlabSupport(b *bool) Support {
 	return gitlabSupportOf(*b)
 }
 
-// gitlabDecodeAfter recovers the upstream cursor from a continuation a list
-// document minted, refusing a REST list's and another call's.
 func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	if c == "" {
 		return "", nil
@@ -362,7 +373,7 @@ func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	if !strings.HasPrefix(string(c), gitlabDocumentPrefix) {
 		return "", transport.Local(CodeCursorInvalid,
-			"continuation was minted by one of this family's REST lists and this call reads a document, so it names no position here")
+			"continuation is not in the encoding of this family's list documents")
 	}
 	position, err := call.ResumePosition(transport.Cursor(c), gitlabDocumentPrefix, 1)
 	if err != nil {
@@ -370,7 +381,7 @@ func gitlabDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(position[0])
 	if err != nil || len(raw) == 0 {
-		return "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", transport.Local(CodeCursorInvalid, "continuation's forge cursor field is empty or not base64url")
 	}
 	return string(raw), nil
 }

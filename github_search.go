@@ -48,7 +48,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	pc := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
 	after, served, err := githubDecodeSearchAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[Issue]{}, err
@@ -75,19 +75,16 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the search answered an issueCount below zero, which counts nothing")
 	}
-	items := make([]Issue, 0, len(search.Nodes))
-	for _, node := range search.Nodes {
-		if node == nil || node.Typename != "Issue" {
-			if !result.Partial {
-				return Page[Issue]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
-					"the search answered a row that is no Issue with no error beside it to say why")
-			}
-			continue
-		}
-		items = append(items, c.normalizeDocIssue(node))
+	items, err := c.searchedIssues(ctx, op, &result, search.Nodes)
+	if err != nil {
+		return Page[Issue]{}, err
 	}
 	served += len(items)
-	page := Page[Issue]{Items: items, Next: githubSearchNext(pc, search.PageInfo, served), Indexed: true}
+	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	page := Page[Issue]{Items: items, Next: next, Indexed: true}
 	switch {
 	case result.Partial:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
@@ -96,6 +93,21 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		page.Partial.OmittedAtLeast = search.IssueCount - served
 	}
 	return page, nil
+}
+
+func (c *githubClient) searchedIssues(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchIssue) ([]Issue, error) {
+	items := make([]Issue, 0, len(nodes))
+	for _, node := range nodes {
+		if node == nil || node.Typename != "Issue" {
+			if !result.Partial {
+				return nil, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+					"the search answered a row that is no Issue with no error beside it to say why")
+			}
+			continue
+		}
+		items = append(items, c.normalizeDocIssue(node))
+	}
+	return items, nil
 }
 
 // normalizeDocIssue is the search row normalizer; the row carries its own
@@ -136,15 +148,14 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 // githubSearchNext is the continuation one search page mints, empty where no
 // further page is reached: the rows the walk has been served, this page's
 // included, beside the connection's own position.
-func githubSearchNext(call transport.PageCall, info githubwire.DocPageInfo, served int) Cursor {
+func githubSearchNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo, served int) (Cursor, error) {
 	if !info.HasNextPage || info.EndCursor == "" {
-		return ""
+		return "", nil
 	}
-	return Cursor(call.MintPosition(githubSearchPrefix, strconv.Itoa(served), base64.RawURLEncoding.EncodeToString([]byte(info.EndCursor))))
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: info.EndCursor})
+	return Cursor(next), err
 }
 
-// githubDecodeSearchAfter recovers the upstream position and the rows served
-// from a search continuation call minted, the empty one being the first page.
 func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string, served int, err error) {
 	if c == "" {
 		return "", 0, nil
@@ -154,7 +165,7 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	}
 	if !strings.HasPrefix(string(c), githubSearchPrefix) {
 		return "", 0, transport.Local(CodeCursorInvalid,
-			"continuation was minted by another of this family's lists and this call reads a cross-repository search, so it names no position here")
+			"continuation is not in the encoding of this family's cross-repository searches")
 	}
 	fields, err := call.ResumePosition(transport.Cursor(c), githubSearchPrefix, 2)
 	if err != nil {
@@ -162,11 +173,11 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	}
 	served, notCount := strconv.Atoi(fields[0])
 	if notCount != nil || served < 0 || served > githubMaxSearchServed {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation names no count of the rows its walk was served")
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation's served count is not a number in range")
 	}
 	raw, notPosition := base64.RawURLEncoding.DecodeString(fields[1])
 	if notPosition != nil || len(raw) == 0 {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return "", 0, transport.Local(CodeCursorInvalid, "continuation's forge cursor field is empty or not base64url")
 	}
 	return string(raw), served, nil
 }
@@ -198,7 +209,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	pc := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
 	after, served, err := githubDecodeSearchAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -230,7 +241,11 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	served += len(items)
-	page := Page[PullRequest]{Items: items, Next: githubSearchNext(pc, search.PageInfo, served), Indexed: true}
+	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	page := Page[PullRequest]{Items: items, Next: next, Indexed: true}
 	switch {
 	case result.Partial:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))

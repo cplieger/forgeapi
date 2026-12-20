@@ -79,7 +79,7 @@ func TestApproveRunQueuesARunAForksApprovalHolds(t *testing.T) {
 }
 
 func TestApproveRunIsRefusedOnGHESBeforeAnyRequest(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGHES)
+	f := holding(t, forgeapi.ProductGHES)
 	f.SetInstalledVersion("3.20.0")
 	client := f.Client(t, token)
 	n := len(f.Requests())
@@ -208,7 +208,7 @@ func TestTheRunWritesRefuseAnInputTheyCannotSend(t *testing.T) {
 }
 
 func TestTheDeploymentReviewsAreRefusedBelowGHES32(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGHES)
+	f := holding(t, forgeapi.ProductGHES)
 	f.SetInstalledVersion("3.1.0")
 	client := f.Client(t, token, forgeapi.WithMutationInterval(0))
 	heldRun(f, "completed", "failure")

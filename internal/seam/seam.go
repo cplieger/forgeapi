@@ -464,14 +464,13 @@ type Rows[T any] struct {
 	Answered int
 }
 
-// List reads one page of op's paged REST read on this client under opts as
-// a base page: call is the page's request, its page keys the walk's own, and
-// rows decodes each answer, held in a W, into the page's rows. Its
-// continuation names the operation, its variant, call's segments and query
-// and the options, so [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// List reads one page of op's paged REST read on this client under opts as a
+// base page, which [forgeapi.ListAll] walks. Before any page request, [forgeapi.WithOwner] and
 // [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
 // [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
-// [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
+// [forgeapi.CodeListSinceInvalid]; a page stating a count below zero is refused
+// [forgeapi.CodeValidation]. The row's query declares per_page and the key its
+// list pages by: page for a page number, after for the forge's cursor.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
 	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)
@@ -481,8 +480,12 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	var got Rows[T]
 	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/")+"?"+call.Query.Encode(), call.Runs, opts, req,
 		func(resp *transport.Response) (link.PageRows, error) {
+			answer := x.answer(ctx, &row, req, resp)
 			var decoded error
-			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
+			got, decoded = rows(answer, &held)
+			if decoded == nil && (got.Total != nil && *got.Total < 0 || got.Window != nil && *got.Window < 0) {
+				decoded = answer.Refuse(codes.Validation, Say("the list answered a total that is not a count"))
+			}
 			return link.PageRows{Answered: got.Answered, Window: got.Window}, decoded
 		})
 	if err != nil {

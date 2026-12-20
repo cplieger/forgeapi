@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // RunnerGroup is one runner group of an organization an [Actions] serves
@@ -129,7 +131,7 @@ func (a *Actions) groupAt(org string, id int64) int {
 	return slices.IndexFunc(a.groups[org], func(g RunnerGroup) bool { return g.ID == id })
 }
 
-func (a *Actions) groupRoutes(m *http.ServeMux) {
+func (a *Actions) groupRoutes(m *seam.Mux) {
 	groups := "/orgs/{org}/actions/runner-groups"
 	group := groups + "/{runner_group_id}"
 	m.HandleFunc("GET "+groups, authed(a.listGroups))
@@ -402,7 +404,7 @@ func (a *Actions) groupMembersLocked(org string, id int64) []int64 {
 	return out
 }
 
-func (a *Actions) policyRoutes(m *http.ServeMux) {
+func (a *Actions) policyRoutes(m *seam.Mux) {
 	route := "/orgs/{org}/actions/permissions/self-hosted-runners"
 	m.HandleFunc("GET "+route, authed(a.withPolicy(func(w http.ResponseWriter, r *http.Request, p *policy) {
 		send(w, map[string]any{

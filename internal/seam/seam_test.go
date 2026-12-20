@@ -673,6 +673,31 @@ func TestListWalksThePagesUnderTheBasesContinuation(t *testing.T) {
 	}
 }
 
+// A stated count below zero is no count, so the page is refused rather than its
+// count published or its window computed from it.
+func TestListRefusesAPageStatingACountBelowZero(t *testing.T) {
+	f := githubFake(t, map[string]reply{
+		"GET /api/v3/lists/a/things?page=1&per_page=2": {body: `{"total_count":-1,"things":[{"name":"one"}]}`},
+	})
+	conn, _ := open(t, f, forgeapi.FamilyGitHub)
+	for name, count := range map[string]func(w *listed) seam.Rows[string]{
+		"total": func(w *listed) seam.Rows[string] {
+			return seam.Rows[string]{Items: []string{"one"}, Answered: 1, Total: &w.TotalCount}
+		},
+		"window": func(w *listed) seam.Rows[string] {
+			return seam.Rows[string]{Items: []string{"one"}, Answered: 1, Window: &w.TotalCount}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			page, err := seam.List(t.Context(), conn, seam.Lookup(pkgSeam, opList), &seam.Call{Segments: []string{"a"}}, []forgeapi.ListOption{forgeapi.WithPageBound(2)},
+				func(_ seam.Answer, w *listed) (seam.Rows[string], error) { return count(w), nil })
+			if e := asError(t, err); e.Code != forgeapi.CodeValidation || e.Kind != forgeapi.KindUpstream || e.Status != http.StatusOK || page.Items != nil {
+				t.Errorf("List stating a %s of -1 = (%+v, %q of kind %v at %d), want %q of kind %v at 200 and no page", name, page, e.Code, e.Kind, e.Status, forgeapi.CodeValidation, forgeapi.KindUpstream)
+			}
+		})
+	}
+}
+
 func TestListRefusesTheOptionsNoExtensionListTakes(t *testing.T) {
 	f := githubFake(t, map[string]reply{})
 	conn, before := open(t, f, forgeapi.FamilyGitHub)

@@ -102,7 +102,7 @@ func (c *giteaClient) listing(op string, repo RepoRef, opts []ListOption) (trans
 	if err != nil {
 		return set, nil, giteaPageWalk{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return set, nil, giteaPageWalk{}, err
 	}
@@ -151,7 +151,7 @@ func (c *giteaClient) pageQuery(ctx context.Context, op string, query url.Values
 func giteaFixLimit(began *int, limit int) error {
 	if *began != 0 && *began != limit {
 		return giteaErrorf(CodeCursorInvalid,
-			"continuation was minted where its pages were sent at a limit of %d and this connection's instance sends %d for the same page bound, so the page it names counts pages of another size; a walk on this connection starts again from the first page",
+			"continuation records pages sent at a limit of %d and this connection would send %d for the same page bound, so the page it names counts pages of another size; a walk on this connection starts again from the first page",
 			*began, limit)
 	}
 	*began = limit
@@ -167,14 +167,6 @@ type giteaPageWalk struct {
 	limit int
 }
 
-// giteaPageWalkAt reads where a page-numbered list call stands from its continuation, the
-// empty one being the first page with no limit fixed. It refuses one this library
-// did not mint and one another call minted, rather than resuming from garbage or at
-// a row of another walk.
-//
-// It refuses the run listing's with a message of its own, which is a real case rather
-// than a defensive one: this family mints both encodings, so a caller holding a run
-// continuation can hand it to another list, and the message names the change.
 func giteaPageWalkAt(call transport.PageCall, c Cursor) (giteaPageWalk, error) {
 	if c == "" {
 		return giteaPageWalk{call: call, page: 1}, nil
@@ -184,7 +176,7 @@ func giteaPageWalkAt(call transport.PageCall, c Cursor) (giteaPageWalk, error) {
 	}
 	if strings.HasPrefix(string(c), runCursorPrefix) {
 		return giteaPageWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by this family's run listing and this call reads another list, so it names no position here")
+			"continuation has the prefix of this family's run listing and this call reads another list")
 	}
 	position, err := call.Resume(transport.Cursor(c), giteaCursorPrefix, 2)
 	if err != nil {
@@ -217,9 +209,10 @@ func (w giteaPageWalk) next(rows int) Cursor {
 
 // nextOfTotal is the continuation while the pages this walk has stood at cover fewer
 // rows than the stated total, for a route that pages in SQL and then drops rows, so a
-// short page is no end.
+// short page is no end. The count is divided by the page, never the page multiplied:
+// a continuation is the caller's to hand back, at any page.
 func (w giteaPageWalk) nextOfTotal(total int) Cursor {
-	if w.page*w.limit >= total {
+	if total < 1 || w.limit > (total-1)/w.page {
 		return ""
 	}
 	return giteaPageWalk{call: w.call, page: w.page + 1, limit: w.limit}.here()

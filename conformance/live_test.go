@@ -114,6 +114,18 @@ func (c *counting) keep(r *http.Request) error {
 	return nil
 }
 
+// liveVersionTwice lets f's version route answer twice: a live case reads
+// the version once in [liveMajor] and once as its connection opens, where
+// the offline case reads it once, and a declared route answers only as often
+// as it says.
+func liveVersionTwice(f *fixture) {
+	for i := range f.Routes {
+		if f.Routes[i].Method == http.MethodGet && f.Routes[i].Path == "/api/v1/version" {
+			f.Routes[i].Repeat = 2
+		}
+	}
+}
+
 // liveOptions is the option set a live case passes: a wire of this test's own,
 // since the default one consults the environment's proxy variables, which this
 // library never does. It is called inside the guarded construction, since an
@@ -259,7 +271,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
-		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+		got, callErr = guard(func() (any, error) { return op.call(t.Context(), client, s) })
 		spent = int(wire.n.Load() - before)
 		if callErr == nil && live.made != nil {
 			live.made(t, sandbox, s, got)
@@ -445,7 +457,7 @@ func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, *s) })
+	got, err := guard(func() (any, error) { return pre.call(t.Context(), client, *s) })
 	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v%s", e.Method, e.Product, method, err, deferral(err, client))
 	}

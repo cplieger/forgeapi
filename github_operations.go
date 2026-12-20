@@ -119,7 +119,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 // for a login no user or organization holds, unless an error other than NOT_FOUND
 // nulled it.
 func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport.ListSettings) (Page[Repository], error) {
-	call := c.core.PageCall(op, RepoRef{}.Encode(), set)
+	call := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, set)
 	after, err := githubDecodeAfter(call, Cursor(set.After))
 	if err != nil {
 		return Page[Repository]{}, err
@@ -166,20 +166,22 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	page := Page[Repository]{Items: visibleRows(set, items), Next: githubDocumentNext(call, rows.PageInfo)}
+	next, err := githubDocumentNext(ctx, call, result.Answer, rows.PageInfo)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	page := Page[Repository]{Items: visibleRows(set, items), Next: next}
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
 	return page, nil
 }
 
-// githubDocumentNext is the continuation one page of a document connection mints for call,
-// empty on its last page.
-func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) Cursor {
+func githubDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo) (Cursor, error) {
 	if !info.HasNextPage {
-		return ""
+		return "", nil
 	}
-	return githubEncodeAfter(call, info.EndCursor)
+	return githubEncodeAfter(ctx, call, answer, info.EndCursor)
 }
 
 func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, error) {

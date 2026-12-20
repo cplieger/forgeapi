@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // The pull list's state filter members (gitea-src routers/api/v1/repo/pull.go:75).
@@ -123,8 +125,8 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 	s.held[repo] = append(s.held[repo], held)
 }
 
-func (s *Pulls) routes(m *http.ServeMux) {
-	in := s.f.inRepo
+func (s *Pulls) routes(m *seam.Mux) {
+	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(s.withPull(s.reviews)))
@@ -284,8 +286,8 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeRoutes routes the pull request creation and edit.
-func (s *Pulls) writeRoutes(m *http.ServeMux) {
-	in := s.f.inRepo
+func (s *Pulls) writeRoutes(m *seam.Mux) {
+	in := inRepo
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(in(s.create)))
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{index}", authed(in(s.edit)))
 }
@@ -304,26 +306,36 @@ type pullBody struct {
 
 // create opens a pull request from a head branch the repository holds
 // under the next number of its one sequence of issues and pull requests,
-// answering 201; a head or base it lacks answers 404, and an open pull
-// request between the same branches 409
-// (gitea-src routers/api/v1/repo/pull.go:370-584).
+// answering 201, in the products' order (gitea-src
+// routers/api/v1/repo/pull.go:370-584): the same head and base answer 422
+// (:409), a head or base [guessed] as no ref 404 (:1162-1166), one naming a
+// tag or a commit 422 (:427 "base and head must be branches"), and an open
+// pull request between the same branches 409.
 func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 	var body pullBody
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Title == nil || *body.Title == "" || body.Head == "" || body.Base == "" {
 		apiError(w, http.StatusUnprocessableEntity, "[Head Base Title]: Required")
 		return
 	}
-	s.f.Checks.mu.Lock()
-	head, headOK := s.f.Checks.resolve(repo, body.Head)
-	base, baseOK := s.f.Checks.resolve(repo, body.Base)
-	s.f.Checks.mu.Unlock()
-	if !headOK || !baseOK {
+	if body.Head == body.Base {
+		apiError(w, http.StatusUnprocessableEntity, "Invalid PullRequest: There are no changes between the head and the base")
+		return
+	}
+	refs := s.f.Checks.revisions(repo, s.f.headsOf(repo))
+	base, baseBranch, baseOK := guessed(refs, body.Base)
+	head, headBranch, headOK := guessed(refs, body.Head)
+	switch {
+	case !baseOK || !headOK:
 		notFound(w)
+		return
+	case baseBranch == "" || headBranch == "":
+		apiError(w, http.StatusUnprocessableEntity, "Invalid PullRequest: base and head must be branches")
 		return
 	}
 	now, login := s.f.now(), s.f.login()
 	pr := PullRequest{
-		Title: *body.Title, Draft: workInProgress(*body.Title), State: valueOpen, Author: login, HeadRef: body.Head, HeadSHA: head.SHA, BaseRef: body.Base,
+		Title: *body.Title, Draft: workInProgress(*body.Title), State: valueOpen, Author: login,
+		HeadRef: headBranch, HeadSHA: head.SHA, BaseRef: baseBranch,
 		BaseSHA: base.SHA, MergeBase: base.SHA, Labels: slices.Clone(body.Labels), Mergeable: true, CreatedAt: now, UpdatedAt: now,
 	}
 	if body.Body != nil {
@@ -416,8 +428,8 @@ func set[T any](field, v *T) {
 
 // reviewRoutes routes a pull request's review, review request and branch
 // update.
-func (s *Pulls) reviewRoutes(m *http.ServeMux) {
-	in := s.f.inRepo
+func (s *Pulls) reviewRoutes(m *seam.Mux) {
+	in := inRepo
 	const one = "/repos/{owner}/{repo}/pulls/{index}"
 	m.HandleFunc("POST "+one+"/reviews", authed(in(s.withHeld(s.review))))
 	m.HandleFunc("POST "+one+"/requested_reviewers", authed(in(s.withHeld(s.requestReviewers))))
@@ -547,4 +559,36 @@ func asciiLower(s string) string {
 		}
 	}
 	return string(b)
+}
+
+const branchRefs = "refs/heads/"
+
+// guessed is the commit name names as the products guess a pull request's
+// head or base (gitea-src modules/git/repo_ref.go:74-94,
+// UnstableGuessRefByShortName), each step an exact lookup: the branch named
+// name, then the tag, then a refs/heads/ or refs/tags/ name that exists,
+// then the commit whose id begins with name as given; branch is the
+// branch's short name where the guess is a branch, else ""; false for none,
+// which the products answer 404 (routers/api/v1/repo/pull.go:1162-1166).
+func guessed(refs seam.Revisions[Commit], name string) (c Commit, branch string, ok bool) {
+	if c, ok = refs.Branch(name); ok {
+		return c, name, true
+	}
+	if c, ok = refs.Tag(name); ok {
+		return c, "", true
+	}
+	if short, qualified := strings.CutPrefix(name, branchRefs); qualified {
+		if c, ok = refs.Branch(short); ok {
+			return c, short, true
+		}
+	}
+	if short, qualified := strings.CutPrefix(name, "refs/tags/"); qualified {
+		if c, ok = refs.Tag(short); ok {
+			return c, "", true
+		}
+	}
+	if c, ok = refs.Commit(name); ok && strings.HasPrefix(c.SHA, name) {
+		return c, "", true
+	}
+	return Commit{}, "", false
 }

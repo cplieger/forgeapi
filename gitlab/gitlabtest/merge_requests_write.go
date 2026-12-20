@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // draftTitle is the title prefix GitLab reads a draft by
@@ -30,7 +31,7 @@ type mergeRequestBody struct {
 }
 
 // writes routes the merge request create and update.
-func (s *MergeRequests) writes(m *http.ServeMux) {
+func (s *MergeRequests) writes(m *seam.Mux) {
 	m.HandleFunc("POST /projects/{id}/merge_requests", s.f.writing(s.f.inProject(s.create)))
 	m.HandleFunc("PUT /projects/{id}/merge_requests/{iid}", s.f.writing(s.f.inProject(s.update)))
 }
@@ -46,9 +47,7 @@ func (s *MergeRequests) create(w http.ResponseWriter, r *http.Request, p project
 		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "title is missing, source_branch is missing, target_branch is missing"})
 		return
 	}
-	s.f.Pipelines.mu.Lock()
-	head, ok := s.f.Pipelines.resolve(p.id, *body.SourceBranch)
-	s.f.Pipelines.mu.Unlock()
+	head, ok := s.f.Pipelines.revisions(p, nil).Branch(*body.SourceBranch)
 	if !ok {
 		sendAt(w, http.StatusBadRequest, map[string]any{keyMessage: map[string]any{keySource: []string{"does not exist"}}})
 		return
@@ -179,7 +178,7 @@ func (f *Fake) rerunHead(w http.ResponseWriter, r *http.Request, v *docVariables
 }
 
 // reviewWrites routes a merge request's note and rebase.
-func (s *MergeRequests) reviewWrites(m *http.ServeMux) {
+func (s *MergeRequests) reviewWrites(m *seam.Mux) {
 	const one = "/projects/{id}/merge_requests/{iid}"
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.f.inProject(s.withMR(s.note))))
 	m.HandleFunc("PUT "+one+"/rebase", s.f.writing(s.f.inProject(s.withMR(s.rebase))))

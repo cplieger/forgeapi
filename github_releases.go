@@ -89,11 +89,8 @@ func (c *githubClient) readRelease(ctx context.Context, op, row string, path tra
 	var record githubwire.RestRelease
 	resp, err := c.send(ctx, row, &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return Release{}, stale
-	}
-	if moved.read {
-		return Release{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return Release{}, refused
 	}
 	return c.normalizeRelease(&record), nil
 }
@@ -201,7 +198,7 @@ func (c *githubClient) listTags(ctx context.Context, repo RepoRef, opts ...ListO
 // takes no page and answers every ref under it at once
 // (https://docs.github.com/en/rest/git/refs?apiVersion=2026-03-10#list-matching-references).
 func (c *githubClient) matchingTags(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings) (Page[Tag], error) {
-	pc := c.core.PageCall(op, repo.Encode(), set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set)
 	walk, err := githubRestWalkAt(pc, Cursor(set.After))
 	if err != nil {
 		return Page[Tag]{}, err
@@ -272,17 +269,17 @@ func (c *githubClient) createTag(ctx context.Context, repo RepoRef, req *NewTag)
 	}
 	_, err = c.send(ctx, "POST /repos/{owner}/{repo}/git/refs", &transport.Request{
 		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, "/git/refs"),
-		Body: map[string]string{"ref": "refs/tags/" + req.Name, "sha": ref},
+		Body: map[string]string{"ref": "refs/tags/" + req.Name, keySHA: ref},
 	})
 	return out, err
 }
 
-// tagCommit is the full commit id target names, read where it is not one:
-// the default branch's for an empty target, since the ref and tag object
-// routes take a commit id alone.
+// tagCommit is the full commit id target names, its hex digits in either
+// case, read where it is not one: the default branch's for an empty target,
+// since the ref and tag object routes take a commit id alone.
 func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, target string) (string, error) {
-	if fullCommitID(target) {
-		return target, nil
+	if id := transport.FoldASCII(target); fullCommitID(id) {
+		return id, nil
 	}
 	if target == "" {
 		var record githubwire.RestRepo
@@ -291,20 +288,9 @@ func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, t
 		}
 		target = record.DefaultBranch
 	}
-	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/commits/")), transport.Ref(target))
-	if err != nil {
-		return "", err
-	}
-	var commit githubwire.RestCommitID
-	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/commits/{ref}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &commit})
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return "", stale
-	}
-	if moved.read {
-		return "", c.stale(ctx, op, resp, &moved)
-	}
-	return commit.SHA, nil
+	sha, err := c.commitSHA(ctx, op, repo, target, &moved)
+	return string(sha), err
 }
 
 func (c *githubClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {
@@ -396,13 +382,12 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
 	var fe *transport.Failure
-	switch stale := c.followMove(ctx, op, resp, err, &moved); {
-	case moved.read && stale == nil:
-		return githubwire.RestRelease{}, c.stale(ctx, op, resp, &moved)
-	case githubAsForgeError(stale, &fe) && fe.Status == http.StatusNotFound && !moved.read:
-		return c.draftRecord(ctx, op, repo, tag, stale)
-	case stale != nil:
-		return githubwire.RestRelease{}, stale
+	switch refused := c.repoAnswer(ctx, op, resp, err, &moved); {
+	case refused == nil:
+	case githubAsForgeError(refused, &fe) && fe.Status == http.StatusNotFound:
+		return c.draftRecord(ctx, op, repo, tag, refused)
+	default:
+		return githubwire.RestRelease{}, refused
 	}
 	if record.ID <= 0 {
 		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
@@ -413,13 +398,14 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 // draftRecord is repo's one draft of tag on the release list, read up to
 // the list page budget: the by-tag read's refusal unread where the whole
 // list carries no such row, [CodeListIncomplete] where the budget ended the
-// list before any release of the tag, and [CodeRequestInvalid] where two
+// list, or a page answered partial with the kind [ListAll] gives that page,
+// before any release of the tag, and [CodeRequestInvalid] where two
 // drafts the lookup read carry the tag, each with nothing written. A draft
 // read before the budget ends the list is written, since refusing every cut
 // list would refuse each draft write past the budget's releases.
 func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef, tag string, unread error) (githubwire.RestRelease, error) {
 	set := transport.ListSettings{PageBound: githubRestPerPageMax}
-	var cut bool
+	var cut *Partial
 	var found []githubwire.RestRelease
 	for {
 		var rows []githubwire.RestRelease
@@ -436,14 +422,17 @@ func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef,
 			}
 		}
 		if next == "" || partial != nil {
-			cut = partial != nil
+			cut = partial
 			break
 		}
 		set.After = transport.Cursor(next)
 	}
 	switch {
-	case len(found) == 0 && cut:
-		return githubwire.RestRelease{}, localError(CodeListIncomplete, "the list page budget ended the release list before a draft of this tag was found")
+	case len(found) == 0 && cut != nil:
+		if refused := pageVerdict(&Page[githubwire.RestRelease]{Partial: cut}); refused != nil {
+			return githubwire.RestRelease{}, refused
+		}
+		return githubwire.RestRelease{}, listIncomplete(codes.KindUpstream, false, "the list page budget ended the release list before a draft of this tag was found")
 	case len(found) == 0:
 		return githubwire.RestRelease{}, unread
 	case len(found) > 1:

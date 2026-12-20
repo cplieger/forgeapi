@@ -25,7 +25,7 @@ func (c *giteaClient) listLabels(ctx context.Context, repo RepoRef, opts ...List
 	if err != nil {
 		return Page[Label]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Label]{}, err
 	}
@@ -108,10 +108,7 @@ func (c *giteaClient) removeLabels(ctx context.Context, repo RepoRef, target Lab
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/issues/{index}/labels", addr, rest, nil, &carried); err != nil {
 		return err
 	}
-	if moved, err := c.listMoved(ctx, op, addr); err != nil || moved != nil {
-		if err == nil {
-			err = c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
-		}
+	if err := c.movedAt(ctx, op, addr); err != nil {
 		return err
 	}
 	return c.removeCarried(ctx, op, "/repos/"+repo.Selector+rest+"/", carried, names)

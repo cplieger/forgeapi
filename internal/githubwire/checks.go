@@ -59,8 +59,8 @@ type (
 		DatabaseID    int64            `json:"databaseId"`
 	}
 
-	// DocCommitObject is the object the ref resolved to; OID is empty on
-	// any object but a commit.
+	// DocCommitObject is the object the ref resolved to, Typename naming
+	// its kind; OID is empty on any object but a commit.
 	DocCommitObject struct {
 		Rollup   *DocRollup `json:"statusCheckRollup"`
 		Typename string     `json:"__typename"`

@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -182,13 +183,16 @@ func TestGitLabCommitStatusReadsTheFullCommitItsRefNames(t *testing.T) {
 	if q := h.instance.queries[statuses]; q.Get("per_page") != "100" || q.Get("page") != "1" {
 		t.Errorf("the status read sent %v, want page 1 of 100", q)
 	}
-	h = gitlabNewHarness(t, map[string]string{statuses: `[]`})
-	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA); err != nil || len(h.instance.arrived()) != 1 {
-		t.Errorf("CommitStatus at a full commit id = %v after %v, want the status read alone", err, h.instance.arrived())
+	for _, test := range fullIDSpellings {
+		h = gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/" + gitlabTestEncoded + "/repository/commits/" + test.id + "/statuses": `[]`})
+		if got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), test.asked); err != nil || got.Ref != test.id || len(h.instance.arrived()) != 1 {
+			t.Errorf("CommitStatus at the full commit id %s = (%+v, %v) after %v, want the status read alone at %s", test.asked, got, err, h.instance.arrived(), test.id)
+		}
 	}
 	h = gitlabNewHarness(t, map[string]string{commit: `{"id":"1f0e7b3"}`})
-	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x"); err == nil || len(h.instance.arrived()) != 1 {
-		t.Errorf("CommitStatus whose commit read names no full id = %v after %v, want refused with no status read", err, h.instance.arrived())
+	_, err = h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x")
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || len(h.instance.arrived()) != 1 {
+		t.Errorf("CommitStatus whose commit read names no full id = %v after %v, want answer_mismatch with no status read", err, h.instance.arrived())
 	}
 }
 
@@ -305,4 +309,29 @@ func TestSetCommitStatusSendsEachForgesStateOrRefusesIt(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A commit id a status read states must be a full one: the rollup document's
+// oid on GitHub and the combined status's sha on Gitea and Forgejo.
+func TestCommitStatusRefusesAStatedCommitIDThatIsNoFullID(t *testing.T) {
+	mismatch := func(t *testing.T, err error) {
+		t.Helper()
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+			t.Errorf("CommitStatus = %v, want answer_mismatch, KindUpstream", err)
+		}
+	}
+	for _, oid := range []string{"bc57e29", ""} {
+		t.Run("github oid "+oid, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + oid + `","statusCheckRollup":null}}}}`})
+			_, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+			mismatch(t, err)
+		})
+	}
+	t.Run("gitea", func(t *testing.T) {
+		const route = "GET /api/v1/repos/example/example/commits/main/status"
+		h := giteaNewHarness(t, map[string]string{route: `{"sha":"` + strings.ToUpper(githubTestSHA) + `","statuses":[]}`})
+		h.instance.answerHeader("X-Total-Count", "0")
+		_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "main")
+		mismatch(t, err)
+	})
 }

@@ -74,6 +74,10 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 
 `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`, the host and path joined by `/`. `Owner` and `Name` split the path at its last `/`. `WebOrigin` is the origin an `http` or `https` remote carries, with its port, and is empty for an ssh or scp remote. It answers false for a local path, a remote past 2,048 bytes, git's `<transport>::<address>` helper form, a URL with a query, a fragment or an escaped `/` in its path, a host outside ASCII (name an internationalized host by its punycode form, such as `xn--bcher-kva.example`), and a remote it cannot name canonically. It reads only the string, so it cannot tell which family serves the host. To learn that, pass the instance's web origin to `Open` as `Connection.WebBaseURL`.
 
+## Repository reads
+
+`ResolveRef` names the commit a ref points at. `ReadFile` reads a file's bytes and `ListDir` a directory's entries in that commit, and `ListCommits` lists the history from it, under `WithPath` the commits that touched a path. `WithMaxBytes` sizes what `ReadFile` reads, and [the read cache](read-cache.md#what-is-never-cached) names the reads it never holds. `DirEntry` names the tree entries a read takes, and each method's documentation names what it reads and refuses on each forge.
+
 ## Options
 
 `Option` configures a client, `ListOption` a single list call, `ReadOption` a single read and `GrantOption` a single `GrantCaps` read. `WithReviews` is both a `ListOption` and a `ReadOption`. Every option takes a parameter, and none is signalled by its presence alone. Leaving an option out gives its documented default, which `DefaultBudget` publishes.
@@ -86,7 +90,7 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 - `WithState` holds `ListPRs` to open, closed, merged or all pull requests, open by default.
 - `WithMergeState(false)` leaves merge state unread on `ListPRs` and `ListMyPRs`, so every row answers `Mergeable` and `MergeBlocked` as unknown and the GitHub and GitLab documents leave both out. `WithReviews(false)` leaves reviews unread on `ListPRs`, `ListMyPRs` and `ReadPR`, so every pull request answers `Approvals` and `ChangesRequested` as `CountUnknown`; on Gitea and Forgejo it saves a request per row. Both default to `true`, and every other list refuses them at either value, with `CodeListMergeStateInvalid` and `CodeListReviewsInvalid`.
 - `WithReviewRequested(true)` lists, on `ListMyPRs`, the open pull requests that ask for the account's review instead of the ones it opened.
-- `WithRunState` holds `ListRuns` to queued, in-progress, waiting or completed runs, and `WithSince` to the runs created at or after a time. [Pages and continuations](pagination.md#runs-since-a-time) covers the since walk.
+- `WithRunState` holds `ListRuns` to queued, in-progress, waiting or completed runs, and `WithSince` to the runs created at or after a time. `ListRuns` names how each forge applies them.
 - `WithTagPrefix` holds `ListTags` to the tags whose name starts with a prefix.
 - Every list refuses a filter it cannot take with `CodeRequestInvalid` before any request, `WithSince` with `CodeListSinceInvalid`.
 - `WithAfter` continues a list from a `Next` cursor, and `WithPageBound` sets how many rows a page asks for. [Pages and continuations](pagination.md) covers both.

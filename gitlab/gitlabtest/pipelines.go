@@ -1,6 +1,7 @@
 package gitlabtest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Pipeline is one pipeline a [Fake] serves
@@ -39,13 +42,27 @@ type Pipeline struct {
 }
 
 // Commit is one commit a [Fake] serves, which the commit route resolves by
-// its id or by a branch of Branches
+// its id, a tag at it or a branch of Branches
 // (gitlab-src lib/api/entities/commit.rb:6-49).
 type Commit struct {
+	// AuthoredAt and CommittedAt are the git author's and committer's times.
+	AuthoredAt  time.Time
 	CommittedAt time.Time
 	SHA         string
-	Title       string
-	Branches    []string
+	// Title is the message's first line, Message the whole message.
+	Title   string
+	Message string
+	// Author is the git author's name.
+	Author string
+	// Files is the commit's files by path from the root, whose trees and blobs
+	// the fake answers under git's ids.
+	Files map[string]File
+	tree  seam.Tree
+	// Branches are branches at the commit: where several commits list one,
+	// it names the last one added, as a push moves it.
+	Branches []string
+	// Parents are the parents' ids, in the order the commit records them.
+	Parents []string
 }
 
 // Status is one commit status
@@ -88,7 +105,12 @@ func (s *Pipelines) Add(projectID int64, p *Pipeline) {
 	s.pipelines[projectID] = append(s.pipelines[projectID], *p)
 }
 
-// AddCommit adds a copy of c to project projectID.
+// AddCommit adds a copy of c to project projectID. It panics on files no
+// repository holds (a path that is not slash-separated names, a path
+// naming both a file and a directory, a [File] its doc does not admit)
+// and, since git names them by SHA-1, on files under Go's FIPS 140-only
+// mode. A commit list that walks to a parent the project holds no commit
+// of answers 500 naming it.
 func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,7 +118,8 @@ func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 		s.commits = map[int64][]Commit{}
 	}
 	held := *c
-	held.Branches = slices.Clone(c.Branches)
+	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
+	held.tree = seam.NewTree(c.Files)
 	s.commits[projectID] = append(s.commits[projectID], held)
 }
 
@@ -135,16 +158,18 @@ func statusKey(projectID int64, sha string) string {
 	return strconv.FormatInt(projectID, 10) + "@" + sha
 }
 
-func (s *Pipelines) routes(m *http.ServeMux) {
+func (s *Pipelines) routes(m *seam.Mux) {
 	const one = "/projects/{id}/pipelines/{pipeline_id}"
 	m.HandleFunc("GET /projects/{id}/pipelines", s.f.inProject(s.list))
 	m.HandleFunc("GET "+one, s.f.inProject(s.withPipeline(s.read)))
 	m.HandleFunc("POST "+one+"/cancel", s.f.writing(s.f.inProject(s.withPipeline(s.cancel))))
 	m.HandleFunc("POST "+one+"/retry", s.f.writing(s.f.inProject(s.withPipeline(s.retry))))
+	m.HandleFunc("GET /projects/{id}/repository/commits", s.f.inProject(s.listCommits))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}", s.f.inProject(s.readCommit))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}/statuses", s.f.inProject(s.listStatuses))
 	m.HandleFunc("POST /projects/{id}/statuses/{sha}", s.f.writing(s.f.inProject(s.setStatus)))
 	s.jobRoutes(m)
+	s.treeRoutes(m)
 }
 
 // list answers the project's pipelines in id order, newest first unless
@@ -243,22 +268,22 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// resolve is the commit ref names, its id or one of its branches; s.mu is
-// held.
-func (s *Pipelines) resolve(projectID int64, ref string) (Commit, bool) {
-	i := slices.IndexFunc(s.commits[projectID], func(c Commit) bool { return c.SHA == ref || slices.Contains(c.Branches, ref) })
-	if i < 0 {
-		return Commit{}, false
+// revisions shares each commit's slices and tree, which nothing edits once
+// the commit is added.
+func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return seam.Revisions[Commit]{
+		Commits: slices.Clone(s.commits[p.id]), ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Tags: tags, Head: p.head,
 	}
-	return s.commits[projectID][i], true
 }
 
-// readCommit answers the commit a ref names, 404 "Commit Not Found" where
-// none (gitlab-src lib/api/commits.rb:454, lib/api/entities/commit.rb:6-49).
+// readCommit answers the commit a revision names, 404 "Commit Not Found"
+// where none (gitlab-src lib/api/commits.rb:454,
+// lib/api/entities/commit.rb:6-49).
 func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project) {
-	s.mu.Lock()
-	c, ok := s.resolve(p.id, r.PathValue(keySHA))
-	s.mu.Unlock()
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w, "Commit")
 		return
@@ -266,10 +291,48 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 	send(w, s.f.commitRecord(p, &c))
 }
 
+// listCommits answers the commit list: the history of the commit ref_name
+// names, the default branch where none, under path where one is named, in
+// offset pages without x-total and x-total-pages, which the route withholds;
+// 404 "Commit Not Found" for a revision naming no commit (gitlab-src
+// lib/api/commits.rb:31-110) and 500 for a history missing a parent. The
+// history is git log's default walk ([seam.Revisions.History]); Gitaly's
+// walk of a merge is unverified.
+func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
+	q := r.URL.Query()
+	revs := s.revisions(p, s.f.Releases.tagCommits(p.id))
+	from, ok := revs.Revision(cmp.Or(q.Get("ref_name"), p.head))
+	var history []Commit
+	var err error
+	if ok {
+		var at func(*Commit) string
+		if path := q.Get("path"); path != "" {
+			at = func(c *Commit) string { return c.tree.At(path) }
+		}
+		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+	}
+	switch {
+	case !ok:
+		notFound(w, "Commit")
+		return
+	case err != nil:
+		apiError(w, http.StatusInternalServerError, "gitlabtest: "+err.Error())
+		return
+	}
+	served := paged(w, r, history)
+	w.Header().Del("X-Total")
+	w.Header().Del("X-Total-Pages")
+	rows := make([]map[string]any, len(served))
+	for i := range served {
+		rows[i] = s.f.commitRecord(p, &served[i])
+	}
+	send(w, rows)
+}
+
 func (f *Fake) commitRecord(p project, c *Commit) map[string]any {
 	return map[string]any{
-		keyID: c.SHA, "short_id": c.SHA[:min(8, len(c.SHA))], keyCreatedAt: stamp(c.CommittedAt), "parent_ids": []string{},
-		keyTitle: c.Title, keyMessage: c.Title, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.CommittedAt),
+		keyID: c.SHA, "short_id": c.SHA[:min(8, len(c.SHA))], keyCreatedAt: stamp(c.CommittedAt), "parent_ids": append([]string{}, c.Parents...),
+		"author_name": c.Author, keyTitle: c.Title, keyMessage: c.Message, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.AuthoredAt),
 		keyWebURL: f.WebURL() + "/" + p.path + "/-/commit/" + c.SHA,
 	}
 }
@@ -309,11 +372,12 @@ func statusRecord(sha string, st *Status, author map[string]any) map[string]any 
 // (gitlab-src lib/api/commit_statuses.rb:98-99).
 var statusStates = []string{statusPending, statusRunning, "success", "failed", statusCanceled, "skipped"}
 
-// setStatus adds a status to a commit the fake holds, named "default"
-// where neither name nor context is sent, its ref the default branch
-// where none is; running stamps its start and a finished state its end;
-// 400 for another state, 404 for an unknown commit
-// (gitlab-src lib/api/commit_statuses.rb:96-115).
+// setStatus adds a status to the commit a revision names, under its id,
+// named "default" where neither name nor context is sent, its ref the
+// default branch where none is; running stamps its start and a finished
+// state its end; 400 for another state, 404 where no commit is named
+// (gitlab-src lib/api/commit_statuses.rb:96-115, the commit read through
+// user_project.commit).
 func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project) {
 	var body struct {
 		State       string `json:"state"`
@@ -334,14 +398,16 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 	if name == "" {
 		name = "default"
 	}
-	sha, now, id, author := r.PathValue(keySHA), s.f.now(), s.f.nextID(), s.f.author()
+	now, id, author := s.f.now(), s.f.nextID(), s.f.author()
 	branch := s.f.defaultBranch(p.id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.resolve(p.id, sha); !ok {
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(r.PathValue(keySHA))
+	if !ok {
 		notFound(w, "Commit")
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sha := c.SHA
 	ref := body.Ref
 	if ref == "" {
 		ref = branch

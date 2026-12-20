@@ -185,8 +185,9 @@ func byteClass(extra string) [256]bool {
 }
 
 // ValidateRef refuses, with [CodeRefInvalid] before any request, a ref, branch
-// name or SHA not safe to put in an API path: the selector rule with any
-// number of "/". The HTTP stack forwards ".." segments verbatim, so
+// name or SHA not safe to put in an API path: over 512 bytes, a byte outside
+// A-Z, a-z, 0-9 and "-_./+~", an empty, "." or ".." segment, or a leading or
+// trailing "/". The HTTP stack forwards ".." segments verbatim, so
 // "../../../user" would reach another endpoint. It checks traversal and form
 // only, never git's grammar: a name git rejects reaches the forge, which
 // answers it as its own refusal.

@@ -39,7 +39,7 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 	if err != nil {
 		return Page[Issue]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Issue]{}, err
 	}
@@ -97,33 +97,14 @@ func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/issues/{index}", addr, "/issues/"+strconv.Itoa(issue.Number), nil, &record); err != nil {
 		return Issue{}, err
 	}
-	moved, err := c.listMoved(ctx, op, addr)
-	if err != nil {
+	if err := c.movedAt(ctx, op, addr); err != nil {
 		return Issue{}, err
-	}
-	if moved != nil {
-		return Issue{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
 	}
 	if record.PullRequest != nil {
 		return Issue{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, "", codes.KindNotFound,
 			"the number names a pull request, and this operation reads issues alone")
 	}
 	return c.normalizeIssue(&record, repo), nil
-}
-
-// listMoved is the move one call's address followed, nil where it followed
-// none: the hop names the new home's path, which one read there turns into
-// the repository; a home that read cannot answer is the moved refusal.
-func (c *giteaClient) listMoved(ctx context.Context, op string, a *giteaAddress) (*Move, error) {
-	if a.successor == nil {
-		return nil, nil
-	}
-	var record giteawire.Repo
-	if _, err := c.get(ctx, op, "GET /repos/{owner}/{repo}", "/repos/"+a.successor.Selector, nil, 0, &record); err != nil || record.FullName == "" {
-		return nil, c.stale(ctx, op, a.answer, nil, 0)
-	}
-	home := c.normalizeRepo(&record)
-	return &Move{ForgeID: record.ID, To: &home}, nil
 }
 
 // normalizeIssue is the issue record normalizer.
@@ -190,7 +171,7 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		return Page[Issue]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Issue]{}, err
 	}

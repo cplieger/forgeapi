@@ -73,7 +73,7 @@ func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, 
 	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
 		return err
 	}
-	to := c.repoAt(resp.Ended)
+	to := c.repoAt(resp)
 	switch {
 	case to == nil:
 		return c.stale(ctx, op, resp, nil, 0)
@@ -100,11 +100,11 @@ func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress, rec
 	return c.stale(ctx, op, a.answer, &home, record.ID)
 }
 
-// repoAt is the repository an absolute address names on this connection, nil where it
+// repoAt is the repository where resp's exchange ended on this connection, nil where it
 // names none the family's selector rule admits: a redirect's location is upstream
 // input on its way into a request path.
-func (c *giteaClient) repoAt(address string) *RepoRef {
-	rest, ok := c.core.UnderAPI(address)
+func (c *giteaClient) repoAt(resp *transport.Response) *RepoRef {
+	rest, ok := c.core.EndedUnderAPI(resp)
 	if !ok {
 		return nil
 	}
@@ -125,6 +125,34 @@ func (c *giteaClient) repoAt(address string) *RepoRef {
 	}
 	ref := giteaRepoRef(selector)
 	return &ref
+}
+
+// listMoved is the move one call's address followed, nil where it followed
+// none: the hop names the new home's path, which one read there turns into
+// the repository; a home that read cannot answer is the moved refusal.
+func (c *giteaClient) listMoved(ctx context.Context, op string, a *giteaAddress) (*Move, error) {
+	if a.successor == nil {
+		return nil, nil
+	}
+	var record giteawire.Repo
+	if _, err := c.get(ctx, op, "GET /repos/{owner}/{repo}", "/repos/"+a.successor.Selector, nil, 0, &record); err != nil || record.FullName == "" {
+		return nil, c.stale(ctx, op, a.answer, nil, 0)
+	}
+	home := c.normalizeRepo(&record)
+	return &Move{ForgeID: record.ID, To: &home}, nil
+}
+
+// movedAt is the stale refusal of a repository whose read through addr
+// followed a move, with its new home, nil where none moved.
+func (c *giteaClient) movedAt(ctx context.Context, op string, addr *giteaAddress) error {
+	moved, err := c.listMoved(ctx, op, addr)
+	switch {
+	case err != nil:
+		return err
+	case moved != nil:
+		return c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	}
+	return nil
 }
 
 // stale is the refusal of a read whose repository moved, naming the new home where the

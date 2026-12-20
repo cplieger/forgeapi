@@ -52,6 +52,17 @@ type githubPlacement struct {
 	other   bool
 }
 
+// refusedPast reports a refused row at or past rows, which no answered row
+// carries.
+func (p *githubPlacement) refusedPast(rows int) bool {
+	for i := range p.refused {
+		if i >= rows {
+			return true
+		}
+	}
+	return false
+}
+
 // githubPlace sorts errs against the node at prefix, a row index following
 // it where rows is set. GitHub answers a fine-grained token without the
 // Checks permission a FORBIDDEN under each row's statusCheckRollup.
@@ -112,7 +123,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	pc := c.core.PageCall(op, repo.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 	after, err := githubDecodeAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -140,7 +151,11 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[PullRequest]{}, err
 	}
 	home := repo
-	page := Page[PullRequest]{RepoForgeID: r.DatabaseID, Next: githubDocumentNext(pc, r.Pulls.PageInfo), Total: new(r.Pulls.TotalCount)}
+	next, err := githubDocumentNext(ctx, pc, result.Answer, r.Pulls.PageInfo)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	page := Page[PullRequest]{RepoForgeID: r.DatabaseID, Next: next, Total: new(r.Pulls.TotalCount)}
 	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 		home = githubRepoRef(r.NameWithOwner)
@@ -156,12 +171,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	for i := range at.refused {
-		if i >= len(page.Items) {
-			at.other = true
-		}
-	}
-	if at.rollup || at.other {
+	if at.rollup || at.other || at.refusedPast(len(page.Items)) {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
 	return page, nil
@@ -193,7 +203,10 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := resolveRead(opts)
+	set, err := prReadOptions(opts)
+	if err != nil {
+		return PullRequest{}, err
+	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, "checksAfter": nil, varMergeState: true, varReviews: !set.skipReviews}
 	r, result, err := c.pullPage(ctx, op, vars, 0)
