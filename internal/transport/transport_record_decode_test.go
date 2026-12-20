@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/jsonx/v2"
 )
 
 // refusingThenServing answers its first request with a 502 and every later one with

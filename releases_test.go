@@ -18,7 +18,7 @@ import (
 // app/models/release.rb:141-147; Gitea v1.27.3 and Forgejo v17.0.3
 // modules/structs/release.go and services/convert/release.go; and the
 // decoder's 100,000-element bound, every array element and object member
-// at every depth (cplieger/go/jsonx Limits.MaxElements).
+// at every depth (cplieger/go/jsonx/v2 Limits.MaxElements).
 
 const githubReleases = "GET /api/v3/repos/example/example/releases"
 

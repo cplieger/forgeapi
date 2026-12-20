@@ -22,7 +22,7 @@ var admitted = map[string]string{
 	"github.com/cplieger/go/httpclient/v2": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
 	"github.com/cplieger/go/httpcache":     "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
 	"github.com/cplieger/go/ssrf/v2":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
-	"github.com/cplieger/go/jsonx":         "bounding what an untrusted response costs to decode",
+	"github.com/cplieger/go/jsonx/v2":      "bounding what an untrusted response costs to decode",
 	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",
 	"github.com/cplieger/go/urlform":       "one refusal at entry, a pasted instance URL whose browser reading differs from net/url's, and the ASCII-only host gate and case fold an identifier from outside is compared under",
 	"github.com/cplieger/go/masked":        "the secret type every connection and credential secret is kept in",
