@@ -119,9 +119,9 @@ type readingHandler struct {
 }
 
 func (h readingHandler) Handle(ctx context.Context, r slog.Record) error {
-	// Only the write's warning is the event under test: off Linux the open
-	// also warns of the directory's unproven reach, before the store returns.
-	if r.Message == "forgeapi credential write not proved durable" {
+	// Reads only on the durability warning, the event under test: off Linux
+	// the open also warns, of the directory's unproven reach.
+	if r.Level == slog.LevelWarn && r.Message == "forgeapi credential write not proved durable" {
 		h.read()
 	}
 	return h.Handler.Handle(ctx, r)

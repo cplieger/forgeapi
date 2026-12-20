@@ -95,7 +95,7 @@ func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	if reach, err = r.pin(); err != nil || r.dir == nil {
 		return Snapshot{}, err
 	}
-	if err := r.dir.Private(); err != nil {
+	if err = r.dir.Private(); err != nil {
 		return Snapshot{}, custodyFailure(err)
 	}
 	data, found, err := readFile(ctx, r.dir, fileName, maxFileBytes)

@@ -96,7 +96,7 @@ func TestANonDurableWriteIsAcknowledgedWithOneWarnLine(t *testing.T) {
 		t.Errorf("the counter's Keys = %v, want the store's keys", keysErr)
 	}
 	line := logged.String()
-	if n := strings.Count(line, "forgeapi credential write not proved durable"); n != 1 {
+	if n := strings.Count(line, `level=WARN msg="forgeapi credential write not proved durable"`); n != 1 {
 		t.Errorf("logged %d Warn lines, want one for the store:\n%s", n, line)
 	}
 	if !strings.Contains(line, "family=github") || strings.Contains(line, "secret-key-name") || strings.Contains(line, dir) {

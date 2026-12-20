@@ -53,7 +53,8 @@ func WithOldRecordDir(dir string) Option {
 // where it stored a successor and at Warn otherwise; a store failure a source
 // answered, with its DiagID; a refreshed pair dropped because its record was
 // replaced or removed meanwhile; once per store, the first write that could
-// not be proved durable. A nil logger, or leaving the option out, logs to
+// not be proved durable; at the open, before [OpenFileStore] returns, a
+// directory others can reach. A nil logger, or leaving the option out, logs to
 // [slog.Default].
 func WithLogger(l *slog.Logger) Option {
 	return optionFunc(func(o *options) { o.logger = l })

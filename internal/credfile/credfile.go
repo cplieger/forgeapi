@@ -81,14 +81,18 @@ type Dir struct {
 // Who besides the owner can reach the held directory, by its mode or an
 // access-control entry, is the operator's call and never refused: reach names
 // those classes, path-free, or is empty for the owner alone. The held root's
-// check decides it, or the create's where only the create saw its mode not
-// stored.
+// check decides it, or, for a directory this call created, the create's own
+// where only it saw its mode not stored.
 func Open(path string) (d *Dir, reach string, err error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {
 		return nil, "", err
 	}
-	return hold(path, res.Reach)
+	var created *filesafe.Reach
+	if res.Created {
+		created = res.Reach
+	}
+	return hold(path, created)
 }
 
 // OpenExisting establishes custody of the absolute path as Open does, and
@@ -188,8 +192,8 @@ func (d *Dir) Sweep() {
 }
 
 // Write replaces name with data atomically at mode 0600 and reports whether
-// the write was proved durable. The file's own reach is not raised: no one
-// reaches it without searching the directory, whose reach Open reports.
+// the write was proved durable. The file's own reach is not raised: it
+// matters only where others can search the directory, which Open reports.
 func (d *Dir) Write(name string, data []byte, maxBytes int64) (durable bool, err error) {
 	res, err := filesafe.WriteFileInRoot(context.Background(), d.root, name, data,
 		filesafe.WithMode(0o600), filesafe.WithMaxBytes(maxBytes), filesafe.WithLogger(discard))
