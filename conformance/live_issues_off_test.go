@@ -76,7 +76,7 @@ func liveIssuesOff(t *testing.T) issuesOff {
 	if base == "" || token == "" || repo == "" {
 		t.Skipf("%s, %s or %s is unset, so no GitHub repository with its issues turned off is named", liveURLVar(p), liveTokenVar(p), liveVar(p, "NO_ISSUES"))
 	}
-	tap := &answerTap{next: &http.Transport{}, suffix: "/issues"}
+	tap := &answerTap{next: liveWire(t), suffix: "/issues"}
 	wire := &counting{next: tap}
 	opts := liveOptions(base, wire)
 	conn, err := static(pin(forgeapi.Connection{WebBaseURL: base}, family(p)), token, opts...)

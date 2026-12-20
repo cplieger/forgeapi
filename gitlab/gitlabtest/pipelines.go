@@ -296,8 +296,9 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 // offset pages without x-total and x-total-pages, which the route withholds;
 // 404 "Commit Not Found" for a revision naming no commit (gitlab-src
 // lib/api/commits.rb:31-110) and 500 for a history missing a parent. The
-// history is git log's default walk ([seam.Revisions.History]); Gitaly's
-// walk of a merge is unverified.
+// history is git log's default walk ([seam.Revisions.History]); GitLab's own,
+// read past two merges, leaves out the one that matches a parent and lists the
+// one whose file differs from both, as this walk does.
 func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
 	revs := s.revisions(p, s.f.Releases.tagCommits(p.id))

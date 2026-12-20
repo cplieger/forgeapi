@@ -450,41 +450,68 @@ func (l *lane) createBranchWithCommit(ctx context.Context, name string) (string,
 	if err != nil {
 		return "", err
 	}
-	path := "forgeapi-live/" + name + ".md"
+	return l.commitFile(ctx, trunk, name, name, "commit for "+name)
+}
+
+// pushTo adds one commit to an existing branch, in one request, and answers
+// that commit.
+func (l *lane) pushTo(ctx context.Context, branch, kind string) (string, error) {
+	return l.commitFile(ctx, "", branch, laneName(kind), "push for "+kind)
+}
+
+// commitFile commits a new file, forgeapi-live/<file>.md, to branch and
+// answers the commit: onto a new branch from from's head where from is named,
+// else onto branch's own head.
+func (l *lane) commitFile(ctx context.Context, from, branch, file, what string) (string, error) {
+	path := "forgeapi-live/" + file + ".md"
 	content := "Written by the forgeapi live lane, run " + laneRun() + ".\n"
-	message := laneTitlePrefix() + "commit for " + name
+	message := laneTitlePrefix() + what
 	switch l.product {
 	case spec.GitHub:
-		return l.githubCommit(ctx, trunk, name, path, content, message)
+		if from != "" {
+			return l.githubCommit(ctx, from, branch, path, content, message)
+		}
+		return l.contentsCommit(ctx, http.MethodPut, map[string]string{"branch": branch}, path, content, message)
 	case spec.GitLab:
+		body := map[string]any{
+			"branch":         branch,
+			"commit_message": message,
+			"actions":        []map[string]string{{"action": "create", "file_path": path, "content": content}},
+		}
+		if from != "" {
+			body["start_branch"] = from
+		}
 		var commit struct {
 			ID string `json:"id"`
 		}
-		_, err := l.call(ctx, http.MethodPost, l.repoPath("/repository/commits"), map[string]any{
-			"branch":         name,
-			"start_branch":   trunk,
-			"commit_message": message,
-			"actions":        []map[string]string{{"action": "create", "file_path": path, "content": content}},
-		}, &commit)
+		_, err := l.call(ctx, http.MethodPost, l.repoPath("/repository/commits"), body, &commit)
 		if err == nil && commit.ID == "" {
-			err = fmt.Errorf("the commit on %s answered no id", name)
+			err = fmt.Errorf("the commit on %s answered no id", branch)
 		}
 		return commit.ID, err
 	case spec.Gitea, spec.Forgejo:
 	}
+	fields := map[string]string{"branch": branch}
+	if from != "" {
+		fields = map[string]string{"branch": from, "new_branch": branch}
+	}
+	return l.contentsCommit(ctx, http.MethodPost, fields, path, content, message)
+}
+
+// contentsCommit creates one file through the contents route, PUT on GitHub
+// and POST on the Gitea family, and answers its commit
+// (https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents).
+func (l *lane) contentsCommit(ctx context.Context, method string, fields map[string]string, path, content, message string) (string, error) {
+	fields["content"] = base64.StdEncoding.EncodeToString([]byte(content))
+	fields["message"] = message
 	var file struct {
 		Commit struct {
 			SHA string `json:"sha"`
 		} `json:"commit"`
 	}
-	_, err = l.call(ctx, http.MethodPost, l.repoPath("/contents/"+path), map[string]string{
-		"branch":     trunk,
-		"new_branch": name,
-		"content":    base64.StdEncoding.EncodeToString([]byte(content)),
-		"message":    message,
-	}, &file)
+	_, err := l.call(ctx, method, l.repoPath("/contents/"+path), fields, &file)
 	if err == nil && file.Commit.SHA == "" {
-		err = fmt.Errorf("the commit on %s answered no sha", name)
+		err = fmt.Errorf("the commit of %s answered no sha", path)
 	}
 	return file.Commit.SHA, err
 }
@@ -1193,6 +1220,7 @@ func bracketLane(t *testing.T, l *lane) {
 	t.Helper()
 	p := l.product
 	l.logf = t.Logf
+	t.Cleanup(l.client.CloseIdleConnections)
 	if err := l.sweep(t.Context()); err != nil {
 		t.Fatalf("Setup: removing what an earlier run left under the lane's marks in %s on %s: %v", l.repo, p, err)
 	}

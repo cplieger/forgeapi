@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,8 +62,16 @@ type operation struct {
 	// reads them beside the fields expect declares.
 	errorArms []string
 	// names is how many names a per-name price counts: the label names the
-	// case's call names, or the distinct owners its answer's rows name.
+	// case's call names, or the distinct owners its answer's rows name. A
+	// read of a path counts its components instead ([operation.pricedNames]).
 	names int
+	// path is the path a read of the subject's file or directory names, and
+	// nil for an operation naming none. Live, [livePaths] points it before any
+	// setup.
+	path func(s subject) string
+	// holds is what a live answer must hold of the subject it read, one
+	// failure a fact it misses.
+	holds func(e *spec.Entry, s subject, got any) []string
 	// rowArms are row fields the recorded fixture was trimmed of, asserted by a
 	// dedicated test over the fixture's own row carrying the key the product's
 	// published shape names.
@@ -92,6 +101,15 @@ func (op *operation) call(ctx context.Context, c *forgeapi.Client, s subject) (a
 		s.ref = op.offlineRef()
 	}
 	return op.invoke(ctx, c, s)
+}
+
+// pricedNames is how many names op's per-name price counts on s: a path's
+// components, each directory on it one listing page, or op.names.
+func (op *operation) pricedNames(s subject) int {
+	if op.path != nil {
+		return strings.Count(op.path(s), "/") + 1
+	}
+	return op.names
 }
 
 func (op *operation) offlineRef() string {

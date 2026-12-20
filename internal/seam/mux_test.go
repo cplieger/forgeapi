@@ -16,8 +16,8 @@ func TestAMuxKeepsAndCountsEveryRouteItServes(t *testing.T) {
 	if method, path := Fill("POST /repos/{owner}/{repo}/tags/{$}", map[string]string{"owner": "example"}); method != http.MethodPost || path != "/repos/example/1/tags/" {
 		t.Errorf("Fill = %s %s, want POST /repos/example/1/tags/: each unnamed wildcard 1, the end anchor dropped", method, path)
 	}
-	// Under reads a map, whose order varies by call, so an unsorted answer
-	// shows on one of 20 calls.
+	// Under reads a map, whose order varies by call, so 20 calls make an
+	// unsorted answer very likely to show.
 	want := []string{"GET /repos/{owner}/{repo}", "POST /repos/{owner}/{repo}/tags/{$}"}
 	for range 20 {
 		if got := m.Under("/repos/"); !slices.Equal(got, want) {

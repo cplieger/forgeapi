@@ -694,7 +694,7 @@ func checkPrice(t *testing.T, e spec.Entry, op operation, got any, spent int, ar
 	if op.items != nil {
 		items = op.items(got)
 	}
-	low, high := price(&e, items, op.names)
+	low, high := price(&e, items, op.pricedNames(canonicalSubject(e.Product)))
 	if spent < low || spent > high {
 		t.Errorf("%s on %s sent %d request(s), want %d to %d for %d item(s): %v",
 			e.Method, e.Product, spent, low, high, items, arrived)

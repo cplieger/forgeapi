@@ -184,7 +184,7 @@ Client.EditRelease: conformance.workItemOperations (test)
 Client.EditRepo: conformance.repoWriteOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.LatestRelease: conformance.workItemOperations (test)
-Client.ListCommits: conformance.repoReadOperations (test)
+Client.ListCommits: conformance.TestLiveAHistoryResumedAfterAPushReadsOnFromItsFirstCommit (test)
 Client.ListDir: conformance.TestListDirOfTheEmptyPathListsTheRoot (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
@@ -1141,7 +1141,7 @@ WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAGiteaFamilySendsTheWriteAfterAStalledRefresh (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
-WithPath: conformance.repoReadOperations (test)
+WithPath: conformance.TestLiveAPathHistoryReadsInOrderAcrossPages (test)
 WithPlaintextHTTP: giteatest.Fake.Connection
 WithPrivateAddresses: giteatest.Fake.Connection
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
