@@ -120,13 +120,15 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	return &Dir{root: root, path: path}, Reach{r: reach}, nil
 }
 
-// Reach is who besides the owner can reach a directory Open held; the zero
-// Reach is the owner alone.
+// Reach is what an open found about who besides the owner can reach the
+// directory it held: a known reach, or a reach that could not be shown. The
+// zero Reach is nothing to warn of.
 type Reach struct{ r *filesafe.Reach }
 
 // Warn logs, through logger or slog.Default() where it is nil, one warning
-// naming the classes that can reach the directory, and no path; the zero
-// Reach logs nothing.
+// that names the classes that can reach the directory, or that its reach is
+// unproven with the classes observed, and no path. The zero Reach logs
+// nothing.
 func (x Reach) Warn(logger *slog.Logger) {
 	if x.r == nil {
 		return
@@ -144,37 +146,26 @@ func reachText(r *filesafe.Reach) string {
 	if r.Kind == filesafe.ReachUnproven {
 		text, sep = "unproven", "; observed "
 	}
-	for _, c := range reachClasses {
-		if r.Principals&c != 0 {
-			text += sep + classWord(c)
-			sep = ", "
-		}
+	p := r.Principals
+	if p&filesafe.PrincipalNamedUser != 0 {
+		text, sep = text+sep+"a named user", ", "
+	}
+	if p&filesafe.PrincipalNamedGroup != 0 {
+		text, sep = text+sep+"a named group", ", "
+	}
+	if p&filesafe.PrincipalOwningGroup != 0 {
+		text, sep = text+sep+"the owning group", ", "
+	}
+	if p&filesafe.PrincipalEveryone != 0 {
+		text, sep = text+sep+"everyone", ", "
+	}
+	if p&filesafe.PrincipalGroupBits != 0 {
+		text, sep = text+sep+"group bits", ", "
+	}
+	if p&filesafe.PrincipalOtherBits != 0 {
+		text += sep + "other bits"
 	}
 	return text
-}
-
-// reachClasses are the classes a Reach can name, in the order reachText
-// lists them.
-var reachClasses = []filesafe.PrincipalClass{
-	filesafe.PrincipalNamedUser, filesafe.PrincipalNamedGroup, filesafe.PrincipalOwningGroup,
-	filesafe.PrincipalEveryone, filesafe.PrincipalGroupBits, filesafe.PrincipalOtherBits,
-}
-
-func classWord(c filesafe.PrincipalClass) string {
-	switch c {
-	case filesafe.PrincipalNamedUser:
-		return "a named user"
-	case filesafe.PrincipalNamedGroup:
-		return "a named group"
-	case filesafe.PrincipalOwningGroup:
-		return "the owning group"
-	case filesafe.PrincipalEveryone:
-		return "everyone"
-	case filesafe.PrincipalGroupBits:
-		return "group bits"
-	default:
-		return "other bits"
-	}
 }
 
 // Private checks the directory again through the root, refusing what

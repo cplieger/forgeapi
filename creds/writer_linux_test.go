@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,12 +155,14 @@ func TestADirectoryOthersCanReachOpensWithOneWarning(t *testing.T) {
 	const marker = "place-only-the-caller-knows"
 	const warning = "forgeapi credential directory reachable by others"
 	for _, test := range []struct {
-		name  string
-		mode  os.FileMode
-		reach string
+		name    string
+		mode    os.FileMode
+		reaches []string
 	}{
-		{"group_bits", 0o750, `reach="reachable by `},
-		{"owner_only", 0o700, ""},
+		// A filesystem that decodes a list names the owning group, one that
+		// does not the group bits.
+		{"group", 0o750, []string{`reach="reachable by group bits"`, `reach="reachable by the owning group"`}},
+		{"owner_only", 0o700, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), marker)
@@ -175,8 +178,9 @@ func TestADirectoryOthersCanReachOpensWithOneWarning(t *testing.T) {
 			if strings.Contains(out, marker) {
 				t.Errorf("the open logged %q, which names the directory", out)
 			}
-			if want := min(len(test.reach), 1); strings.Count(out, warning) != want || !strings.Contains(out, test.reach) {
-				t.Errorf("the open logged %q, want %d warning %s", out, want, test.reach)
+			named := len(test.reaches) == 0 || slices.ContainsFunc(test.reaches, func(r string) bool { return strings.Contains(out, r) })
+			if want := min(len(test.reaches), 1); strings.Count(out, warning) != want || !named {
+				t.Errorf("the open logged %q, want %d warning naming one of %q", out, want, test.reaches)
 			}
 		})
 	}

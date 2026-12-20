@@ -237,6 +237,16 @@ func TestAnOwnedRemoteIsAnsweredWithTheFamilysUsername(t *testing.T) {
 	}
 }
 
+func TestAStoreOthersCanReachIsServed(t *testing.T) {
+	s := newStore(t)
+	s.save(t, "k", "https://forge.example", "token-1")
+	h := s.helper(t, &tally{}, nil)
+	if err := os.Chmod(s.dir, 0o755); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	checkServed(t, get(t, h, "forge.example", "group/repo.git"), "token-1")
+}
+
 func TestTheOriginIsMatchedBySchemeHostAndEffectivePort(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, protocol, host string
