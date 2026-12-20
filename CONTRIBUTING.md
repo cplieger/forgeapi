@@ -15,6 +15,7 @@ A change that removes, renames or changes the signature of an entry in `api/forg
 - The JSON files under `conformance/testdata` and `testdata` are trimmed recordings of real responses. Never edit one to make a case pass, or the offline case asserts an answer no forge sent. Report a stale one in an issue.
 - A new option in `options.go` with a `Default:` line needs a row in `TestRuledDefaultsAreStated`. The golden file omits doc comments, so without that row nothing checks the default.
 - A route goes to the base only when GitHub, GitLab, Gitea and Forgejo all serve it, and otherwise to an extension package of each forge that does, as [Extensions](docs/extensions.md) states. An extension reaches the base only through `internal/seam`, and `go generate ./...` writes its `zz_ops.go` from its rows.
+- Every error an operation answers carries its client's posture in `Error.Anonymous`. A `Client` method answers each through `c.errOf`, and the refusals a `MergeOutcome` holds through `c.outcome`. An extension function starts with `x := seam.Of(c)` and defers `err = x.Answer(err)`, and stamps each refusal its result holds with `x.Refusal`. `TestEveryOperationsErrorCarriesItsClientsPosture` needs a case for each new operation.
 - Never reorder the fields of an exported struct to satisfy `fieldalignment`, because that changes the reading order the type documents and the field order `api/forgeapi.txt` records. Put `//nolint:govet // fieldalignment: <reason>` on the type instead.
 
 ## Checks

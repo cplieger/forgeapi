@@ -58,11 +58,12 @@ func (s *secretText) UnmarshalJSON(b []byte) error {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ConvertManifest  GitHub integration_manifest, estimate 1, 5 points, served anonymously
-func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (Manifest, error) {
+func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (_ Manifest, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if code.IsZero() || code.Reveal() == "" {
 		return Manifest{}, seam.Invalid(seam.Say("the manifest code is empty"))
 	}
-	x := seam.Of(c)
 	var w wireManifest
 	a, err := x.Write(ctx, opConvertManifest, &seam.Call{
 		Segments: []string{code.Reveal()}, Secrets: []masked.Secret{code}, Answers: []int{http.StatusNotFound},

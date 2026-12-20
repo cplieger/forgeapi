@@ -93,8 +93,9 @@ var mergingStrategies = map[string]MergingStrategy{"ALLGREEN": MergingAllGreen, 
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ReadQueue  GitHub graphql, estimate 1, 1 point
-func ReadQueue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, branch string) (Queue, bool, error) {
+func ReadQueue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, branch string) (_ Queue, _ bool, err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	vars := map[string]any{}
 	if branch != "" {
 		vars["branch"] = branch

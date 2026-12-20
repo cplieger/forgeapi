@@ -33,7 +33,9 @@ type Domains struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.InboundDomains  GitHub core, estimate 1, 1 point, served anonymously
-func InboundDomains(ctx context.Context, c *forgeapi.Client) (Domains, error) {
+func InboundDomains(ctx context.Context, c *forgeapi.Client) (_ Domains, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	var w struct {
 		Domains struct {
 			ActionsInbound struct {
@@ -42,7 +44,7 @@ func InboundDomains(ctx context.Context, c *forgeapi.Client) (Domains, error) {
 			} `json:"actions_inbound"`
 		} `json:"domains"`
 	}
-	a, err := seam.Of(c).Read(ctx, opInboundDomains, &seam.Call{}, &w)
+	a, err := x.Read(ctx, opInboundDomains, &seam.Call{}, &w)
 	if err != nil {
 		return Domains{}, err
 	}

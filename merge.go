@@ -186,13 +186,25 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 //	MergePR  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreatePR takes its NewPullRequest
 	if err := checkPRRef(pr); err != nil {
-		return MergeOutcome{}, err
+		return MergeOutcome{}, c.errOf(err)
 	}
 	if err := checkMergeRequest(&req); err != nil {
-		return MergeOutcome{}, err
+		return MergeOutcome{}, c.errOf(err)
 	}
 	v, err := c.d.mergePR(ctx, repo, pr, &req)
-	return v, errOf(err)
+	return c.outcome(v), c.errOf(err)
+}
+
+// outcome is o with its errors stamped as [Client.errOf] stamps one.
+func (c *Client) outcome(o MergeOutcome) MergeOutcome {
+	anonymous := c.d.wire().Anonymous()
+	if o.Refusal != nil {
+		o.Refusal = o.Refusal.of(anonymous)
+	}
+	if o.Followup != nil {
+		o.Followup = o.Followup.of(anonymous)
+	}
+	return o
 }
 
 // checkMergeRequest refuses a request missing what the person confirmed,
@@ -323,10 +335,10 @@ type MergeStatus struct { //nolint:govet // fieldalignment: field order is the r
 //	MergeResult  GitHub core, estimate 1, 1 point
 func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error) {
 	if err := checkPRRef(pr); err != nil {
-		return MergeOutcome{}, err
+		return MergeOutcome{}, c.errOf(err)
 	}
 	v, err := c.d.mergeResult(ctx, repo, pr, t)
-	return v, errOf(err)
+	return c.outcome(v), c.errOf(err)
 }
 
 // MergeStatus reads one pull request's merge state, compared in the same
@@ -357,13 +369,13 @@ func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t Merg
 //	AutoMergeArmed  cannot supply  SupportUnknown: no pull read answers a scheduled merge (routers/api/v1/repo/pull.go)
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error) {
 	if err := checkPRRef(pr); err != nil {
-		return MergeStatus{}, err
+		return MergeStatus{}, c.errOf(err)
 	}
 	if repoForgeID <= 0 {
-		return MergeStatus{}, localError(CodeRequestInvalid, "a merge status read names no confirmed repository id")
+		return MergeStatus{}, c.errOf(localError(CodeRequestInvalid, "a merge status read names no confirmed repository id"))
 	}
 	v, err := c.d.mergeStatus(ctx, repo, pr, repoForgeID)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // CancelAutoMerge cancels one pull request's armed auto-merge after reading its
@@ -386,10 +398,10 @@ func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoFo
 //	CancelAutoMerge  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req CancelRequest) error {
 	if err := checkPRRef(pr); err != nil {
-		return err
+		return c.errOf(err)
 	}
 	if err := checkCancelRequest(&req); err != nil {
-		return err
+		return c.errOf(err)
 	}
-	return errOf(c.d.cancelAutoMerge(ctx, repo, pr, &req))
+	return c.errOf(c.d.cancelAutoMerge(ctx, repo, pr, &req))
 }

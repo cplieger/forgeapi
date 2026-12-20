@@ -223,7 +223,9 @@ type (
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListJobs  GitHub core, estimate 1, 1 point
-func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (forgeapi.Page[Job], error) {
+func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (_ forgeapi.Page[Job], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if attempts != AttemptsLatest && attempts != AttemptsAll {
 		return forgeapi.Page[Job]{}, seam.Invalid(seam.Say("name the attempts to list: AttemptsLatest or AttemptsAll"))
 	}
@@ -235,7 +237,6 @@ func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, ru
 	if err != nil {
 		return forgeapi.Page[Job]{}, err
 	}
-	x := seam.Of(c)
 	call := &seam.Call{Segments: append(segments, run), Query: url.Values{"filter": {attempts.String()}}}
 	return seam.List(ctx, x, opListJobs, call, opts, func(_ seam.Answer, w *wireJobs) (seam.Rows[Job], error) {
 		rows := make([]Job, 0, len(w.Jobs))

@@ -11,7 +11,8 @@ import (
 
 // Client is one connection's client, which [Open] answers. Every shared
 // operation is a method, and every product answers each one; [Client.Caps]
-// says what a product supplies. A Client is safe for concurrent use.
+// says what a product supplies. A Client is safe for concurrent use. Only
+// [Open] makes a usable one: a nil or zero Client is not.
 type Client struct {
 	d        driver
 	instance Instance
@@ -126,7 +127,7 @@ type driver interface {
 //	Kind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
 func (c *Client) Whoami(ctx context.Context) (Account, error) {
 	v, err := c.d.whoami(ctx)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ResolveOwner answers the owner login names: its kind, its forge id and its
@@ -147,7 +148,7 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	ResolveOwner:digits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login of digits alone)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) {
 	v, err := c.d.resolveOwner(ctx, login)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListOwners answers the account's own namespace, alone on the first page,
@@ -175,7 +176,7 @@ func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) 
 //	min_access_level  query  no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	v, err := c.d.listOwners(ctx, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReadRepo reads the repository sel names, with its forge id, its owner and
@@ -216,10 +217,10 @@ func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner
 //	PushedAt  cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
 	if sel.byID && sel.forgeID <= 0 {
-		return Repository{}, localError(CodeRequestInvalid, "a forge id is a positive number")
+		return Repository{}, c.errOf(localError(CodeRequestInvalid, "a forge id is a positive number"))
 	}
 	v, err := c.d.readRepo(ctx, sel)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListRepos returns the account's repositories, or under [WithOwner] every
@@ -278,7 +279,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //	visibility  query  every visibility, unless WithVisibility names one
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 	v, err := c.d.listRepos(ctx, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // Caps reports what this instance can do, whoever is asking, from what the
@@ -327,14 +328,14 @@ func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps,
 	// GitLab and the Gitea family answer it with no request, so the
 	// transport's refusal of an anonymous call never meets it.
 	if c.d.wire().Anonymous() {
-		return GrantCaps{}, localError(CodeAnonymousRefused, "an anonymous connection holds no grant")
+		return GrantCaps{}, c.errOf(localError(CodeAnonymousRefused, "an anonymous connection holds no grant"))
 	}
 	probe, err := resolveGrant(opts)
 	if err != nil {
-		return GrantCaps{}, err
+		return GrantCaps{}, c.errOf(err)
 	}
 	v, err := c.d.grantCaps(ctx, probe)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // RepoAffordances reports what one repository allows.
@@ -364,7 +365,7 @@ func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps,
 //	error, scope insufficient       not measured      no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	v, err := c.d.repoAffordances(ctx, repo)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // BudgetState reports the remaining budget, when it renews and what the last call
@@ -431,11 +432,22 @@ func (c *Client) Close() {
 	c.d.wire().Close()
 }
 
-// errOf is err as a caller receives it: a transport failure becomes its
-// [*Error], nil stays nil, and every other error passes unchanged.
+// errOf is err as a function no client answers returns it: a transport
+// failure becomes its [*Error]. A [Client] method answers through
+// [Client.errOf].
 func errOf(err error) error {
 	if f, ok := errors.AsType[*transport.Failure](err); ok && f == err {
 		return errorOf(f, nil)
+	}
+	return err
+}
+
+// errOf is how every error of c's exported methods leaves: an [*Error] as its
+// own copy, carrying c's posture.
+func (c *Client) errOf(err error) error {
+	err = errOf(err)
+	if fe, ok := errors.AsType[*Error](err); ok && fe == err {
+		return fe.of(c.d.wire().Anonymous())
 	}
 	return err
 }

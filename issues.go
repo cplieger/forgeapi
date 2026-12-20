@@ -449,7 +449,7 @@ func checkIssueRef(issue IssueRef) error {
 //	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error) {
 	v, err := c.d.listIssues(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListMyIssues lists one page of the open issues the account filed, in every
@@ -515,7 +515,7 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
 	v, err := c.d.listMyIssues(ctx, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReadIssue reads one issue by its number. A number naming a pull request
@@ -581,7 +581,7 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
 	v, err := c.d.readIssue(ctx, repo, issue)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // memberOf maps raw, a forge's spelling read in field, through table on

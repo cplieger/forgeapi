@@ -34,8 +34,9 @@ const (
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Status  GitHub graphql, estimate 1, 1 point
-func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, repoForgeID int64, t forgeapi.MergeTicket) (Outcome, error) {
+func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, repoForgeID int64, t forgeapi.MergeTicket) (outcome Outcome, err error) {
 	x := seam.Of(c)
+	defer func() { outcome.answered(x); err = x.Answer(err) }()
 	if s, _ := x.Support(opStatus); s == forgeapi.SupportNo {
 		return Outcome{}, x.Require(ctx, opStatus)
 	}
@@ -46,7 +47,8 @@ func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr i
 		return Outcome{}, seam.Invalid(seam.Say("the status read names no confirmed repository id"))
 	}
 	if t == "" {
-		st, err := readState(ctx, x, repo, pr, repoForgeID)
+		var st state
+		st, err = readState(ctx, x, repo, pr, repoForgeID)
 		if err != nil {
 			return Outcome{}, err
 		}

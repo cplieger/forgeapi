@@ -46,8 +46,9 @@ func repoRows(x *seam.Conn) func(seam.Answer, *wireRepos) (seam.Rows[forgeapi.Re
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ListInstallationRepos  GitHub core, estimate 1, 1 point
-func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	return seam.List(ctx, x, opListInstallationRepos, &seam.Call{}, opts, repoRows(x))
 }
 
@@ -71,13 +72,14 @@ func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forg
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ReadInstallationRepo  GitHub core, estimate 1, 1 point
-func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (forgeapi.Repository, error) {
+func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (_ forgeapi.Repository, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return forgeapi.Repository{}, err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	x := seam.Of(c)
 	var w seam.GitHubRepoRecord
 	a, err := x.Read(ctx, opReadInstallationRepo, call, &w)
 	if err != nil {

@@ -539,7 +539,7 @@ func prefixed(tags []Tag, prefix string) []Tag {
 //	Items[].PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
 func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error) {
 	v, err := c.d.listReleases(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // LatestRelease is the release the forge names repo's latest: GitHub's,
@@ -610,7 +610,7 @@ func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOpt
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error) {
 	v, err := c.d.latestRelease(ctx, repo)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ReleaseByTag is repo's release of tag, [KindNotFound] where the tag has
@@ -680,7 +680,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
 func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error) {
 	v, err := c.d.releaseByTag(ctx, repo, tag)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // CreateRelease cuts a release and answers it as the forge created it.
@@ -748,7 +748,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
 func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateIssue takes its NewIssue
 	v, err := c.d.createRelease(ctx, repo, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // ListTags lists one page of repo's tags, whether or not a release names
@@ -786,7 +786,7 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 //	Total, under WithTagPrefix  cannot supply  nil: X-Total-Count counts every tag, the route taking no filter
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
 	v, err := c.d.listTags(ctx, repo, opts...)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // EditRelease changes repo's release of tag, the fields req sets, and
@@ -856,7 +856,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
 func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as EditIssue takes its IssueEdit
 	v, err := c.d.editRelease(ctx, repo, tag, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // DeleteRelease deletes repo's release of tag and keeps the tag. A tag with
@@ -873,7 +873,7 @@ func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req 
 //
 //	DeleteRelease  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) error {
-	return errOf(c.d.deleteRelease(ctx, repo, tag))
+	return c.errOf(c.d.deleteRelease(ctx, repo, tag))
 }
 
 // CreateTag creates a tag in repo and answers it as the forge created it. A
@@ -903,7 +903,7 @@ func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) er
 //	Protected  cannot supply  false: only GitLab's tag record says whether a protection rule covers it
 func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error) {
 	v, err := c.d.createTag(ctx, repo, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // DeleteTag deletes repo's tag named name. What becomes of a release of the
@@ -920,7 +920,7 @@ func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, 
 //
 //	DeleteTag  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error {
-	return errOf(c.d.deleteTag(ctx, repo, name))
+	return c.errOf(c.d.deleteTag(ctx, repo, name))
 }
 
 // NewAsset is the file or link [Client.AddReleaseAsset] adds to a release:
@@ -1091,7 +1091,7 @@ func assetNamed(ctx context.Context, core *transport.Conn, op string, names []st
 //	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
 func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateRelease takes its NewRelease
 	v, err := c.d.addReleaseAsset(ctx, repo, tag, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // DeleteReleaseAsset deletes the asset named name from repo's release of
@@ -1110,5 +1110,5 @@ func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, 
 //
 //	DeleteReleaseAsset  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) DeleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {
-	return errOf(c.d.deleteReleaseAsset(ctx, repo, tag, name))
+	return c.errOf(c.d.deleteReleaseAsset(ctx, repo, tag, name))
 }

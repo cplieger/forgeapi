@@ -41,7 +41,9 @@ var locationKinds = map[string]LocationKind{
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ListInstances  GitHub core, estimate 1, 1 point
-func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, filter InstanceFilter, opts ...forgeapi.ListOption) (forgeapi.Page[Instance], error) {
+func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, filter InstanceFilter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Instance], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, ClassCode, id)
 	if err != nil {
 		return forgeapi.Page[Instance]{}, err
@@ -53,7 +55,6 @@ func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 	if filter.PR > 0 {
 		query.Set("pr", strconv.Itoa(filter.PR))
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListInstances, &seam.Call{Segments: segments, Query: query}, opts,
 		func(_ seam.Answer, w *[]wireInstance) (seam.Rows[Instance], error) {
 			rows := make([]Instance, 0, len(*w))
@@ -78,12 +79,13 @@ func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ListLocations  GitHub core, estimate 1, 1 point
-func ListLocations(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, opts ...forgeapi.ListOption) (forgeapi.Page[Location], error) {
+func ListLocations(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, opts ...forgeapi.ListOption) (_ forgeapi.Page[Location], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, ClassSecret, id)
 	if err != nil {
 		return forgeapi.Page[Location]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListLocations, &seam.Call{Segments: segments}, opts,
 		func(_ seam.Answer, w *[]wireLocation) (seam.Rows[Location], error) {
 			rows := make([]Location, 0, len(*w))

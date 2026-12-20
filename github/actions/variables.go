@@ -129,12 +129,13 @@ func variable(x *seam.Conn, w *wireVariable) Variable {
 //	actions.ListVariables:repo  GitHub core, estimate 1, 1 point (a RepoVariables scope)
 //	actions.ListVariables:org  GitHub core, estimate 1, 1 point (an OrgVariables scope)
 //	actions.ListVariables:env  GitHub core, estimate 1, 1 point (an EnvVariables scope)
-func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, opts ...forgeapi.ListOption) (forgeapi.Page[Variable], error) {
+func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Variable], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := s.call()
 	if err != nil {
 		return forgeapi.Page[Variable]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListVariables, call, opts, func(_ seam.Answer, w *wireVariables) (seam.Rows[Variable], error) {
 		rows := make([]Variable, 0, len(w.Variables))
 		for i := range w.Variables {
@@ -160,12 +161,13 @@ func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, op
 //	actions.ReadVariable:org  GitHub core, estimate 1, 1 point (an OrgVariables scope)
 //	actions.ReadVariable:env  GitHub core, estimate 1, 1 point (an EnvVariables scope)
 func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (v Variable, found bool, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := s.call(name)
 	if err != nil {
 		return Variable{}, false, err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	x := seam.Of(c)
 	var w wireVariable
 	a, err := x.Read(ctx, opReadVariable, call, &w)
 	if err != nil || a.Status == http.StatusNotFound {
@@ -242,7 +244,9 @@ func (v *VariableValue) body(variant string) (map[string]any, error) {
 //	actions.SetVariable:repo  GitHub core, estimate 1, 5 points (a RepoVariables scope)
 //	actions.SetVariable:org  GitHub core, estimate 1, 5 points (an OrgVariables scope)
 //	actions.SetVariable:env  GitHub core, estimate 1, 5 points (an EnvVariables scope)
-func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *VariableValue) error {
+func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *VariableValue) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	create, err := s.call()
 	if err != nil {
 		return err
@@ -256,7 +260,6 @@ func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *V
 		return err
 	}
 	update.Body, update.Answers = body, []int{http.StatusNotFound}
-	x := seam.Of(c)
 	a, err := x.Write(ctx, opSetVariable, update, nil)
 	if err != nil || a.Status != http.StatusNotFound {
 		return err
@@ -281,13 +284,15 @@ func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *V
 //	actions.DeleteVariable:repo  GitHub core, estimate 1, 5 points (a RepoVariables scope)
 //	actions.DeleteVariable:org  GitHub core, estimate 1, 5 points (an OrgVariables scope)
 //	actions.DeleteVariable:env  GitHub core, estimate 1, 5 points (an EnvVariables scope)
-func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) error {
+func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := s.call(name)
 	if err != nil {
 		return err
 	}
 	call.Answers = []int{http.StatusNotFound}
-	_, err = seam.Of(c).Write(ctx, opDeleteVariable, call, nil)
+	_, err = x.Write(ctx, opDeleteVariable, call, nil)
 	return err
 }
 
@@ -321,12 +326,13 @@ func orgVariableCall(s *VariableScope, name string) (*seam.Call, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListVariableRepos  GitHub core, estimate 1, 1 point
-func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgVariableCall(s, name)
 	if err != nil {
 		return forgeapi.Page[forgeapi.Repository]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListVariableRepos, call, opts, repoRows(x))
 }
 
@@ -345,7 +351,9 @@ func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SetVariableRepos  GitHub core, estimate 1, 5 points
-func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, repoIDs []int64) error {
+func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, repoIDs []int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgVariableCall(s, name)
 	if err != nil {
 		return err
@@ -355,6 +363,6 @@ func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope,
 		return err
 	}
 	call.Body = map[string][]int64{"selected_repository_ids": held}
-	_, err = seam.Of(c).Write(ctx, opSetVariableRepos, call, nil)
+	_, err = x.Write(ctx, opSetVariableRepos, call, nil)
 	return err
 }

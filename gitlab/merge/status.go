@@ -23,12 +23,13 @@ import (
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Status  GitLab throttle_authenticated_api, estimate 1
-func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, repoForgeID int64) (Outcome, error) {
+func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, repoForgeID int64) (outcome Outcome, err error) {
 	x := seam.Of(c)
+	defer func() { outcome.answered(x); err = x.Answer(err) }()
 	if s, _ := x.Support(opStatus); s == forgeapi.SupportNo {
 		return Outcome{}, x.Require(ctx, opStatus)
 	}
-	if _, err := seam.GitLabProject(repo); err != nil {
+	if _, err = seam.GitLabProject(repo); err != nil {
 		return Outcome{}, err
 	}
 	if mr < 1 {

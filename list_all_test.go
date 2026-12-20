@@ -42,12 +42,12 @@ func (l *pagedList) list(ctx context.Context, opts ...ListOption) (Page[int], er
 func identity(v int) int { return v }
 
 // walkRefused fails unless err is a *Error with the code, kind and retryability
-// given, and rows is nil.
+// given and Anonymous false, the walk's own, and rows is nil.
 func walkRefused(t *testing.T, rows []int, err error, code string, kind ErrorKind, retryable bool) *Error {
 	t.Helper()
 	fe, ok := errors.AsType[*Error](err)
-	if !ok || fe.Code != code || fe.Kind != kind || fe.Retryable != retryable {
-		t.Fatalf("ListAll = %v, want %q, kind %v, retryable %v", err, code, kind, retryable)
+	if !ok || fe.Code != code || fe.Kind != kind || fe.Retryable != retryable || fe.Anonymous {
+		t.Fatalf("ListAll = %v, want %q, kind %v, retryable %v, Anonymous false", err, code, kind, retryable)
 	}
 	if rows != nil {
 		t.Errorf("ListAll answered rows %v beside its error, want none", rows)

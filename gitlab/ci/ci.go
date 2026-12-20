@@ -85,12 +85,13 @@ const (
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	ci.PlayManualJobs  GitLab throttle_authenticated_api, estimate 1
-func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pipelineID int64) ([]Job, error) {
+func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pipelineID int64) (_ []Job, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	pipeline, err := seam.ID(pipelineID)
 	if err != nil {
 		return nil, err
 	}
-	x := seam.Of(c)
 	held, err := blocking(ctx, x, repo, pipeline)
 	if err != nil {
 		return nil, err

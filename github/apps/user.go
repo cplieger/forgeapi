@@ -28,8 +28,9 @@ type wireUserInstallations struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ListUserInstallations  GitHub core, estimate 1, 1 point
-func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[Installation], error) {
+func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	return seam.List(ctx, x, opListUserInstallations, &seam.Call{}, opts,
 		func(_ seam.Answer, w *wireUserInstallations) (seam.Rows[Installation], error) {
 			return seam.Rows[Installation]{Items: installations(x, w.Installations), Answered: len(w.Installations), Total: &w.TotalCount}, nil
@@ -51,12 +52,13 @@ func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forg
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ListUserInstallationRepos  GitHub core, estimate 1, 1 point
-func ListUserInstallationRepos(ctx context.Context, c *forgeapi.Client, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+func ListUserInstallationRepos(ctx context.Context, c *forgeapi.Client, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := installationCall(id)
 	if err != nil {
 		return forgeapi.Page[forgeapi.Repository]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListUserInstallationRepos, call, opts, repoRows(x))
 }
 
@@ -97,12 +99,14 @@ func (r InstallationRepo) segments() ([]string, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.AddUserInstallationRepo  GitHub core, estimate 1, 5 points
-func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) error {
+func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := r.segments()
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opAddUserInstallationRepo, &seam.Call{Segments: segments}, nil)
+	_, err = x.Write(ctx, opAddUserInstallationRepo, &seam.Call{Segments: segments}, nil)
 	return err
 }
 
@@ -121,11 +125,13 @@ func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r Installa
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.RemoveUserInstallationRepo  GitHub core, estimate 1, 5 points
-func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) error {
+func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := r.segments()
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opRemoveUserInstallationRepo, &seam.Call{Segments: segments}, nil)
+	_, err = x.Write(ctx, opRemoveUserInstallationRepo, &seam.Call{Segments: segments}, nil)
 	return err
 }

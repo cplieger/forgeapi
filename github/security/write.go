@@ -162,7 +162,9 @@ func send(x *seam.Conn, ex exchange, repo forgeapi.RepoRef, class Class, variant
 //	security.SetState:code  GitHub core, estimate 1, 5 points (ClassCode)
 //	security.SetState:dependency  GitHub core, estimate 1, 5 points (ClassDependency)
 //	security.SetState:secret  GitHub core, estimate 1, 5 points (ClassSecret)
-func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, change StateChange) (Finding, error) {
+func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, change StateChange) (_ Finding, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, class, id)
 	if err != nil {
 		return Finding{}, err
@@ -171,7 +173,6 @@ func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, cl
 	if err != nil {
 		return Finding{}, err
 	}
-	x := seam.Of(c)
 	ex := exchange{
 		write: func(call *seam.Call, into any) (seam.Answer, error) { return x.Write(ctx, opSetState, call, into) },
 		read:  func(call *seam.Call, into any) error { _, err := x.Read(ctx, opSetState, call, into); return err },
@@ -197,12 +198,13 @@ func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, cl
 //	security.Assign:code  GitHub core, estimate 1, 5 points (ClassCode)
 //	security.Assign:dependency  GitHub core, estimate 1, 5 points (ClassDependency)
 //	security.Assign:secret  GitHub core, estimate 1, 5 points (ClassSecret)
-func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, logins []string) (Finding, error) {
+func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, logins []string) (_ Finding, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, class, id)
 	if err != nil {
 		return Finding{}, err
 	}
-	x := seam.Of(c)
 	body := map[string]any{"assignees": append([]string{}, logins...)}
 	if class == ClassSecret {
 		if len(logins) > 1 {
@@ -239,7 +241,9 @@ func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, clas
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.SetValidity  GitHub core, estimate 1, 5 points
-func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, v Validity) (Finding, error) {
+func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, v Validity) (_ Finding, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if v != ValidityActive && v != ValidityInactive {
 		return Finding{}, seam.Invalid(seam.Say("a validity override is active or inactive"))
 	}
@@ -247,7 +251,6 @@ func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef,
 	if err != nil {
 		return Finding{}, err
 	}
-	x := seam.Of(c)
 	if err := x.RequireMember(ctx, opSetValidity, floorSecretValidity); err != nil {
 		return Finding{}, err
 	}
@@ -272,12 +275,13 @@ func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef,
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ClearValidity  GitHub core, estimate 1, 5 points
-func ClearValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string) (Finding, error) {
+func ClearValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string) (_ Finding, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := target(repo, ClassSecret, id)
 	if err != nil {
 		return Finding{}, err
 	}
-	x := seam.Of(c)
 	if err := x.RequireMember(ctx, opClearValidity, floorSecretValidity); err != nil {
 		return Finding{}, err
 	}

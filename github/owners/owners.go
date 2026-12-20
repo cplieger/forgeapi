@@ -64,9 +64,11 @@ type account struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	owners.ReadByID  GitHub core, estimate 1, 1 point, served anonymously
-func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (forgeapi.Owner, error) {
+func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (_ forgeapi.Owner, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	var rec account
-	a, err := seam.Of(c).Read(ctx, opReadByID, &seam.Call{
+	a, err := x.Read(ctx, opReadByID, &seam.Call{
 		Segments: []string{strconv.FormatInt(forgeID, 10)},
 		Answers:  []int{http.StatusNotFound},
 	}, &rec)
@@ -123,9 +125,11 @@ type organization struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	owners.ReadPlan  GitHub core, estimate 1, 1 point
-func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (Plan, error) {
+func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (_ Plan, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	var rec organization
-	a, err := seam.Of(c).Read(ctx, opReadPlan, &seam.Call{Segments: []string{org}}, &rec)
+	a, err := x.Read(ctx, opReadPlan, &seam.Call{Segments: []string{org}}, &rec)
 	if err != nil {
 		return Plan{}, err
 	}

@@ -44,7 +44,9 @@ type Rerun struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.RerunRun  GitHub core, estimate 1, 5 points
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, r Rerun) error {
+func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, r Rerun) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runCall(repo, runID)
 	if err != nil {
 		return err
@@ -52,7 +54,7 @@ func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, ru
 	if r.DebugLogging {
 		call.Body = map[string]bool{"enable_debug_logging": true}
 	}
-	_, err = seam.Of(c).Write(ctx, opRerunRun, call, nil)
+	_, err = x.Write(ctx, opRerunRun, call, nil)
 	return err
 }
 
@@ -71,12 +73,14 @@ func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, ru
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ApproveRun  GitHub core, estimate 1, 5 points
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) error {
+func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runCall(repo, runID)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opApproveRun, call, nil)
+	_, err = x.Write(ctx, opApproveRun, call, nil)
 	return err
 }
 
@@ -195,12 +199,13 @@ func pendingDeployment(x *seam.Conn, w *wirePending) PendingDeployment {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.PendingDeployments  GitHub core, estimate 1, 1 point
-func PendingDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) ([]PendingDeployment, error) {
+func PendingDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (_ []PendingDeployment, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := runCall(repo, runID)
 	if err != nil {
 		return nil, err
 	}
-	x := seam.Of(c)
 	var w []wirePending
 	if _, err := x.Read(ctx, opPendingDeployments, call, &w); err != nil {
 		return nil, err
@@ -252,7 +257,9 @@ type DeploymentReview struct {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ReviewDeployments  GitHub core, estimate 1, 5 points
-func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, review *DeploymentReview) error {
+func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, review *DeploymentReview) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	var state string
 	switch {
 	case review == nil:
@@ -276,6 +283,6 @@ func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.Re
 		return err
 	}
 	call.Body = map[string]any{"environment_ids": envs, "state": state, "comment": review.Comment}
-	_, err = seam.Of(c).Write(ctx, opReviewDeployments, call, nil)
+	_, err = x.Write(ctx, opReviewDeployments, call, nil)
 	return err
 }

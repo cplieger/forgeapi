@@ -77,7 +77,9 @@ var reasonNames = map[Reason]string{
 //	security.SetState:resolve  GitLab throttle_authenticated_api, estimate 1 (StateResolved)
 //	security.SetState:dismiss  GitLab throttle_authenticated_api, estimate 1 (StateDismissed)
 //	security.SetState:revert  GitLab throttle_authenticated_api, estimate 1 (StateOpen)
-func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateChange) (Status, error) {
+func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateChange) (_ Status, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if _, ok := globalNumber(id); !ok {
 		return Status{}, seam.Invalid(seam.Say("the id is no GitLab vulnerability global id"))
 	}
@@ -100,7 +102,6 @@ func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateCh
 	if change.Comment != "" {
 		d.Vars["comment"] = change.Comment
 	}
-	x := seam.Of(c)
 	var out map[string]*wireWrite
 	a, err := x.Document(ctx, opSetState, d, &out)
 	if err != nil {

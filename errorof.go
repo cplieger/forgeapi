@@ -13,12 +13,17 @@ func errorOf(f *transport.Failure, to *Repository) *Error {
 	held := *f
 	held.Needs = slices.Clone(f.Needs)
 	held.Evidence.Needs = slices.Clone(f.Evidence.Needs)
+	if f.Moved != nil {
+		moved := *f.Moved
+		held.Moved = &moved
+	}
 	e := &Error{
 		Op:         f.Op,
 		Code:       f.Code,
 		Family:     Family(f.Family),
 		Status:     f.Status,
 		Source:     f.Source,
+		Anonymous:  f.Anonymous,
 		Kind:       ErrorKind(f.Kind),
 		Retryable:  f.Retryable,
 		Message:    f.Message.String(),

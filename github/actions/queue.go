@@ -53,12 +53,13 @@ const runsPerPage = 100
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListQueuedRuns  GitHub core, estimate 1, 1 point
-func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (forgeapi.Page[QueuedRun], error) {
+func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (_ forgeapi.Page[QueuedRun], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	segments, err := seam.RepoSegments(repo)
 	if err != nil {
 		return forgeapi.Page[QueuedRun]{}, err
 	}
-	x := seam.Of(c)
 	u := union{keep: func(s forgeapi.RunState) bool { return s != forgeapi.RunCompleted }}
 	src := runSource{segments: segments, bound: runsPerPage}
 	if err := u.walkEach(ctx, x, &src, unfinished); err != nil {

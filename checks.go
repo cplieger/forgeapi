@@ -245,7 +245,7 @@ func checkStatusTarget(repo RepoRef, sha string, check func(RepoRef) error) erro
 //	Contexts[].FinishedAt  cannot supply  zero: the status record carries no finish (modules/structs/status.go)
 func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error) {
 	v, err := c.d.commitStatus(ctx, repo, ref)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // SetCommitStatus sets a status on the commit sha and answers it as the
@@ -278,7 +278,7 @@ func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (Co
 //	FinishedAt  cannot supply  zero: the status record carries no finish (modules/structs/status.go)
 func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error) {
 	v, err := c.d.setCommitStatus(ctx, repo, sha, &req)
-	return v, errOf(err)
+	return v, c.errOf(err)
 }
 
 // stateOn maps raw, trimmed and its ASCII letters lowercased, through table, counting a value

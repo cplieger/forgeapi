@@ -31,12 +31,13 @@ const gidPrefix = "gid://gitlab/Vulnerability/"
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ConfirmFinding  GitLab throttle_authenticated_api, estimate 1
-func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (Presence, error) {
+func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (_ Presence, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	n, ok := globalNumber(id)
 	if !ok {
 		return PresenceUnknown, seam.Invalid(seam.Say("the id is no GitLab vulnerability global id"))
 	}
-	x := seam.Of(c)
 	var w struct {
 		State string `json:"state"`
 		ID    int64  `json:"id"`

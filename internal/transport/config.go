@@ -346,6 +346,7 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Family     Product
 	Status     int
 	Source     bool
+	Anonymous  bool
 	Kind       codes.Kind
 	Retryable  bool
 	Message    Quoted

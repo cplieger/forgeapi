@@ -59,12 +59,13 @@ var _ fmt.Stringer = Enabled(0)
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SelfHostedPolicy  GitHub core, estimate 1, 1 point
-func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (Enabled, error) {
+func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (_ Enabled, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgCall(org)
 	if err != nil {
 		return EnabledUnknown, err
 	}
-	x := seam.Of(c)
 	var w struct {
 		Enabled string `json:"enabled_repositories"`
 	}
@@ -100,7 +101,9 @@ func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (Enab
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SetSelfHostedPolicy  GitHub core, estimate 1, 5 points
-func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) error {
+func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if e.String() == nameUnknown {
 		return seam.Invalid(seam.Say("the policy names no setting GitHub takes"))
 	}
@@ -109,7 +112,7 @@ func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e 
 		return err
 	}
 	call.Body = map[string]string{"enabled_repositories": e.String()}
-	_, err = seam.Of(c).Write(ctx, opSetSelfHostedPolicy, call, nil)
+	_, err = x.Write(ctx, opSetSelfHostedPolicy, call, nil)
 	return err
 }
 
@@ -128,12 +131,13 @@ func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e 
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListSelfHostedRepos  GitHub core, estimate 1, 1 point
-func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgCall(org)
 	if err != nil {
 		return forgeapi.Page[forgeapi.Repository]{}, err
 	}
-	x := seam.Of(c)
 	return seam.List(ctx, x, opListSelfHostedRepos, call, opts, repoRows(x))
 }
 
@@ -151,7 +155,9 @@ func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, op
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.SetSelfHostedRepos  GitHub core, estimate 1, 5 points
-func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) error {
+func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := orgCall(org)
 	if err != nil {
 		return err
@@ -161,7 +167,7 @@ func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, rep
 		return err
 	}
 	call.Body = map[string][]int64{"selected_repository_ids": held}
-	_, err = seam.Of(c).Write(ctx, opSetSelfHostedRepos, call, nil)
+	_, err = x.Write(ctx, opSetSelfHostedRepos, call, nil)
 	return err
 }
 
@@ -179,12 +185,14 @@ func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, rep
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.AddSelfHostedRepo  GitHub core, estimate 1, 5 points
-func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error {
+func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := selfHostedRepoCall(org, repoID)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opAddSelfHostedRepo, call, nil)
+	_, err = x.Write(ctx, opAddSelfHostedRepo, call, nil)
 	return err
 }
 
@@ -202,12 +210,14 @@ func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repo
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.RemoveSelfHostedRepo  GitHub core, estimate 1, 5 points
-func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error {
+func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	call, err := selfHostedRepoCall(org, repoID)
 	if err != nil {
 		return err
 	}
-	_, err = seam.Of(c).Write(ctx, opRemoveSelfHostedRepo, call, nil)
+	_, err = x.Write(ctx, opRemoveSelfHostedRepo, call, nil)
 	return err
 }
 

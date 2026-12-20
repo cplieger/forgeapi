@@ -146,8 +146,9 @@ func projectID(id int64) (string, error) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ListTargets  GitLab throttle_authenticated_api, estimate 1
-func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, inLine []int) (forgeapi.Page[Target], error) {
+func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, inLine []int) (_ forgeapi.Page[Target], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opListTargets); s == forgeapi.SupportNo {
 		return forgeapi.Page[Target]{}, x.Require(ctx, opListTargets)
 	}
@@ -254,8 +255,9 @@ func (t *train) lacked(ctx context.Context, a seam.Answer, n int, queue bool) (T
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ReadTarget  GitLab throttle_authenticated_api, estimate 1
-func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int) (Target, error) {
+func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int) (_ Target, err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opReadTarget); s == forgeapi.SupportNo {
 		return Target{}, x.Require(ctx, opReadTarget)
 	}
@@ -313,8 +315,9 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ListCompleted  GitLab throttle_authenticated_api, estimate 1
-func ListCompleted(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, opts ...forgeapi.ListOption) (forgeapi.Page[Target], error) {
+func ListCompleted(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[Target], err error) {
 	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opListCompleted); s == forgeapi.SupportNo {
 		return forgeapi.Page[Target]{}, x.Require(ctx, opListCompleted)
 	}

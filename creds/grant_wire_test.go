@@ -193,7 +193,8 @@ func startGrant(t *testing.T, w *grantWire, extra ...forgeapi.Option) *creds.Dev
 
 // grantErr is err's *forgeapi.Error, failing t where it is not code or not
 // the grant's own: Source true and status, the status of the issuer's answer
-// to the grant's own request, zero where it read none.
+// to the grant's own request, zero where it read none, and Anonymous false:
+// no client built it.
 func grantErr(t *testing.T, err error, code string, status int) *forgeapi.Error {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
@@ -201,8 +202,8 @@ func grantErr(t *testing.T, err error, code string, status int) *forgeapi.Error 
 		t.Errorf("error %v, want a *forgeapi.Error with %q", err, code)
 		return &forgeapi.Error{}
 	}
-	if fe.Code != code || !fe.Source || fe.Status != status {
-		t.Errorf("error %v (code %q, Source %v, Status %d), want %q from the grant at Status %d", err, fe.Code, fe.Source, fe.Status, code, status)
+	if fe.Code != code || !fe.Source || fe.Status != status || fe.Anonymous {
+		t.Errorf("error %v (code %q, Source %v, Status %d, Anonymous %v), want %q from the grant at Status %d, Anonymous false", err, fe.Code, fe.Source, fe.Status, fe.Anonymous, code, status)
 	}
 	return fe
 }

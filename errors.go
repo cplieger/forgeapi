@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,6 +66,14 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// RetryAfter. A forge's refusal of the token an attempt presented is the
 	// only [KindUnauthorized] with Source false.
 	Source bool
+	// Anonymous reports that the client that built this error was opened with
+	// [Connection.Anonymous]: it sends no credential, and its limits are the
+	// instance's anonymous ones. It is false on an error of a client that sends
+	// a credential, and on an error no client built: [ValidateCursor]'s
+	// refusals, [ListAll]'s own, creds' standalone exchanges and [Open]'s
+	// refusals of its arguments. Open's detection and witness reads are a
+	// client's.
+	Anonymous bool
 	// Kind is the class of failure.
 	Kind ErrorKind
 	// Retryable reports whether another attempt may succeed, not that this
@@ -154,8 +163,8 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// JSON encodes none of it.
 	Refusal error `json:"-"`
 
-	// origin is the failure errorOf built this error from, shared unedited by
-	// every copy; nil on an error the module did not build from the transport.
+	// origin is errorOf's own copy of the failure it built this error from;
+	// nil on an error the module did not build from the transport.
 	origin *transport.Failure
 }
 
@@ -185,6 +194,18 @@ func (e *Error) Error() string {
 // lost revoke from creds.RevokeRecord.
 func (e *Error) Unwrap() error { return e.Refusal }
 
+// of is e as a client of posture anonymous answers it, built again from its
+// origin, so it shares nothing a caller can edit.
+func (e *Error) of(anonymous bool) *Error {
+	f := *e.origin
+	f.Anonymous = anonymous
+	var to *Repository
+	if e.Moved != nil {
+		to = e.Moved.To.clone()
+	}
+	return errorOf(&f, to)
+}
+
 // localError builds a refusal reached before any operation began: no
 // operation, family, status or diagnostic id exists to report.
 func localError(code, message string) *Error {
@@ -203,4 +224,15 @@ type Move struct { //nolint:govet // fieldalignment: the id comes first because 
 	// To is where it now lives; nil where the credential cannot read it or
 	// the answer named no repository this family addresses.
 	To *Repository
+}
+
+// clone is a copy of r whose slices are its own; nil stays nil.
+func (r *Repository) clone() *Repository {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	out.Topics = slices.Clone(r.Topics)
+	out.Affordances.MergeStrategies = slices.Clone(r.Affordances.MergeStrategies)
+	return &out
 }
