@@ -12,7 +12,7 @@ import (
 
 func TestADirectoryOfAnotherOwnerIsNotPrivate(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("giving a directory to another owner needs root; TestAWidenedDirectoryIsNotPrivate holds the same mapping unprivileged")
+		t.Skip("giving a directory to another owner needs root")
 	}
 	t.Run("at_open", func(t *testing.T) {
 		dir := privateDir(t)

@@ -115,10 +115,11 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	if err != nil {
 		return nil, ErrStorageFailed
 	}
-	d, err := credfile.Open(path, o.logger)
+	d, reach, err := credfile.Open(path)
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
+	credfile.WarnReach(o.logger, reach)
 	s := &fileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters, floor: o.floor, custodies: map[string]*custody{}}
 	s.drained.L = &s.cmu
 	if err := s.takeLease(); err != nil {
@@ -278,10 +279,11 @@ func ResetFileStore(dir string, f Floor) error {
 	if err != nil {
 		return ErrStorageFailed
 	}
-	d, err := credfile.Open(path, nil)
+	d, reach, err := credfile.Open(path)
 	if err != nil {
 		return custodyFailure(err)
 	}
+	credfile.WarnReach(nil, reach)
 	s := &fileStore{dir: d, floor: f, id: drawID()}
 	if err = s.takeLease(); err != nil {
 		_ = d.Close()

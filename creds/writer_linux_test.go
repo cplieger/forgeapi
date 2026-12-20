@@ -144,6 +144,9 @@ func TestALockFileOpenToOthersIsLeased(t *testing.T) {
 	if err != nil || s == nil {
 		t.Fatalf("OpenFileStore = %v, %v, want the store", s, err)
 	}
+	if second, err := OpenFileStore(dir, WithSealer(codecSealer())); !errors.Is(err, ErrWriterHeld) || second != nil {
+		t.Errorf("a second OpenFileStore = %v, %v, want ErrWriterHeld", second, err)
+	}
 	closeStore(t, s)
 }
 
@@ -160,7 +163,7 @@ func TestADirectoryOthersCanReachOpensWithOneWarning(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), marker)
-			if err := os.Mkdir(dir, test.mode); err != nil {
+			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			if err := os.Chmod(dir, test.mode); err != nil {
@@ -199,7 +202,7 @@ func TestASymlinkLockFileIsRefused(t *testing.T) {
 
 func TestALockFileOfAnotherOwnerIsRefused(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("giving a file to another owner needs root; TestALockFileOpenToOthersIsRefused holds the same mapping unprivileged")
+		t.Skip("giving a file to another owner needs root")
 	}
 	dir := privateDir(t)
 	lock := filepath.Join(dir, lockName)

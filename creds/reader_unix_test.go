@@ -5,7 +5,6 @@ package creds
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -52,14 +51,14 @@ func TestAReaderStaysOnTheDirectoryItOpened(t *testing.T) {
 
 func TestAReaderNeverRefusesADirectoryOthersCanReach(t *testing.T) {
 	t.Run("at_open", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "credentials")
-		if err := os.Mkdir(dir, 0o750); err != nil {
+		dir := storeDir(t)
+		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		r, err := openReadOnly(dir, codecSealer())
-		if err != nil || r == nil {
-			t.Fatalf("openReadOnly = %v, %v, want a reader", r, err)
+		if err := os.Chmod(dir, 0o750); err != nil {
+			t.Fatalf("Setup: %v", err)
 		}
+		r := openReader(t, dir)
 		if e := snapshotOf(t, r).Load("k"); e.Present {
 			t.Error("the empty directory answers a record")
 		}
@@ -78,7 +77,10 @@ func TestAReaderNeverRefusesADirectoryOthersCanReach(t *testing.T) {
 	t.Run("created_after_the_open", func(t *testing.T) {
 		dir := storeDir(t)
 		r := openReader(t, dir)
-		if err := os.Mkdir(dir, 0o755); err != nil {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if err := os.Chmod(dir, 0o755); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
 		if _, err := r.Snapshot(t.Context()); err != nil {

@@ -36,10 +36,11 @@ func OpenFileFloor(dir string) (*FileFloor, error) {
 	if err != nil {
 		return nil, ErrStorageFailed
 	}
-	d, err := credfile.Open(path, nil)
+	d, reach, err := credfile.Open(path)
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
+	credfile.WarnReach(nil, reach)
 	f := &FileFloor{dir: d}
 	if err := f.prove(); err != nil {
 		_ = d.Close()

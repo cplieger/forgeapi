@@ -349,7 +349,10 @@ func TestAFloorWriteIsDurableOrRefused(t *testing.T) {
 	})
 	t.Run("a_directory_others_can_reach", func(t *testing.T) {
 		dir := floorDir(t)
-		if err := os.Mkdir(dir, 0o755); err != nil {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if err := os.Chmod(dir, 0o755); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
 		f, err := OpenFileFloor(dir)

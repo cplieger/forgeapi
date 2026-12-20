@@ -19,7 +19,7 @@ import (
 )
 
 // discard receives the dependency's log lines, which name paths, and its
-// reach warning, which hold raises once from the held root's check.
+// reach warnings: Open's caller raises the reach once, with [WarnReach].
 var discard = slog.New(slog.DiscardHandler)
 
 // causes are the sentinels a store's error may carry, so errors.Is tells
@@ -41,7 +41,7 @@ func Cause(err error) error {
 }
 
 // NotPrivate reports whether err refuses a directory or file another user
-// owns. Who else can reach one is never refused: [Open] warns of it.
+// owns. Who else can reach one is never refused: [Open] reports it.
 func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
 // RenameUnknown reports whether err is a write's replace whose outcome is
@@ -79,41 +79,57 @@ type Dir struct {
 // absent, refused where another user owns it, then held as a root whose own
 // directory is checked again, since opening the root resolves the path again.
 // Who besides the owner can reach the held directory, by its mode or an
-// access-control entry, is the operator's call: never refused, it is one
-// warning through logger, or slog.Default() where logger is nil, naming no path.
-func Open(path string, logger *slog.Logger) (*Dir, error) {
-	if _, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard)); err != nil {
-		return nil, err
+// access-control entry, is the operator's call and never refused: reach names
+// those classes, path-free, or is empty for the owner alone. The held root's
+// check decides it, or the create's where only the create saw its mode not
+// stored.
+func Open(path string) (d *Dir, reach string, err error) {
+	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
+	if err != nil {
+		return nil, "", err
 	}
-	return hold(path, logger)
+	return hold(path, res.Reach)
 }
 
 // OpenExisting establishes custody of the absolute path as Open does, and
 // creates nothing: a missing directory matches fs.ErrNotExist.
-func OpenExisting(path string, logger *slog.Logger) (*Dir, error) {
+func OpenExisting(path string) (d *Dir, reach string, err error) {
 	if _, err := filesafe.CheckDataDir(path); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return hold(path, logger)
+	return hold(path, nil)
 }
 
-func hold(path string, logger *slog.Logger) (*Dir, error) {
+func hold(path string, created *filesafe.Reach) (*Dir, string, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	reach, err := filesafe.CheckDataDirInRoot(root, ".")
 	if err != nil {
 		_ = root.Close()
-		return nil, err
+		return nil, "", err
 	}
-	if reach != nil {
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.Warn("forgeapi credential directory reachable by others", "reach", reach.String())
+	if reach == nil {
+		reach = created
 	}
-	return &Dir{root: root, path: path}, nil
+	d := &Dir{root: root, path: path}
+	if reach == nil {
+		return d, "", nil
+	}
+	return d, reach.String(), nil
+}
+
+// WarnReach logs, through logger or slog.Default() where it is nil, the one
+// warning for an Open reach that is not empty. It names no path.
+func WarnReach(logger *slog.Logger, reach string) {
+	if reach == "" {
+		return
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn("forgeapi credential directory reachable by others", "reach", reach)
 }
 
 // Private checks the directory again through the root, refusing what
@@ -172,7 +188,8 @@ func (d *Dir) Sweep() {
 }
 
 // Write replaces name with data atomically at mode 0600 and reports whether
-// the write was proved durable.
+// the write was proved durable. The file's own reach is not raised: no one
+// reaches it without searching the directory, whose reach Open reports.
 func (d *Dir) Write(name string, data []byte, maxBytes int64) (durable bool, err error) {
 	res, err := filesafe.WriteFileInRoot(context.Background(), d.root, name, data,
 		filesafe.WithMode(0o600), filesafe.WithMaxBytes(maxBytes), filesafe.WithLogger(discard))
