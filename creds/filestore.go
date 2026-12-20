@@ -103,9 +103,8 @@ type outstanding struct {
 // directory from any process on this host is [ErrWriterHeld]; elsewhere two
 // writers are a caller error it does not detect. A directory another user
 // owns is [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid]. A
-// directory others can reach, by its mode or an access-control entry, is
-// opened with one warning through [WithLogger]'s logger, naming no path. It never reads, moves or deletes credentials.json,
-// the file of releases through v3.0.0-dev.13, and starts empty beside it.
+// directory others can reach is opened with one warning through
+// [WithLogger]'s logger, naming no path.
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	o := resolve(opts)
 	if !sealerHolds(o.sealer) {
@@ -273,7 +272,8 @@ func openRefused(err error) error {
 // [ErrRolledBack], [ErrStoreFull] of removed keys, [ErrStoreExhausted] or
 // [ErrFileInvalid]. With f, nil for none, it settles f at the empty state,
 // and answers [ErrNotDurable], the step left pending, unless the medium
-// proves the write durable. It takes the directory as [OpenFileStore] does.
+// proves the write durable. It takes the directory as [OpenFileStore] does,
+// warning of who else can reach it through slog.Default().
 func ResetFileStore(dir string, f Floor) error {
 	path, err := filepath.Abs(dir)
 	if err != nil {
@@ -799,10 +799,10 @@ func custodyFailure(err error) error {
 // commit publishes st as the next commit of key, inside the caller's hold
 // of mu, leaving a file of at most limit bytes with room for what every
 // claim in st still owes; claiming is st holding key's claim, which is
-// counted too. With a floor, the floor
-// reserves the commit's step first and settles it once the write is proved
-// durable; without one, a write not proved durable is acknowledged and
-// reported to the store's observers through b.
+// counted too. With a floor, the floor reserves the commit's step first and
+// settles it once the write is proved durable; without one, a write not
+// proved durable is acknowledged and reported to the store's observers
+// through b.
 func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int, claiming bool) error {
 	st.seq++
 	owing := s.claimed(st, key, claiming)

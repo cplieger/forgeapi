@@ -41,7 +41,7 @@ func Cause(err error) error {
 }
 
 // NotPrivate reports whether err refuses a directory or file another user
-// owns. Who else can reach one is never refused: [Open] reports it.
+// owns.
 func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
 // RenameUnknown reports whether err is a write's replace whose outcome is
@@ -80,9 +80,9 @@ type Dir struct {
 // directory is checked again, since opening the root resolves the path again.
 // Who besides the owner can reach the held directory, by its mode or an
 // access-control entry, is the operator's call and never refused: the reach
-// is for the caller to raise. The held root's check decides it, or, for a
-// directory this call created, the create's own where only it saw its mode not
-// stored.
+// is for the caller to raise. The held root's check decides it; a reach this
+// call's create could not show stands where that check shows none, since a
+// stat cannot prove the mode the create failed to store.
 func Open(path string) (*Dir, Reach, error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {
@@ -114,7 +114,7 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 		_ = root.Close()
 		return nil, Reach{}, err
 	}
-	if reach == nil {
+	if reach == nil && created != nil && created.Kind == filesafe.ReachUnproven {
 		reach = created
 	}
 	return &Dir{root: root, path: path}, Reach{r: reach}, nil

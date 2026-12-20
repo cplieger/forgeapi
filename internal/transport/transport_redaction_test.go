@@ -417,8 +417,8 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 			if !asError(err, &fe) {
 				t.Fatalf("Do against a malformed head = %v, want a *forgeapi.Error", err)
 			}
-			if !strings.Contains(buf.String(), `"retried_on"`) {
-				t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
+			if retried := `"retried_on":"` + test.kept + `"`; !strings.Contains(buf.String(), retried) {
+				t.Fatalf("the log = %s, want a line with %s", buf.String(), retried)
 			}
 			if !strings.Contains(fe.Message.String(), test.kept) {
 				t.Errorf("Do failed with message %q, want it to keep %q", fe.Message.String(), test.kept)

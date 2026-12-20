@@ -117,7 +117,7 @@ func failureCases(t *testing.T) []failureCase {
 		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), "", "the address check refused the address dialled"),
 		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
 		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused, "transport failure"),
-		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, http.ErrSchemeMismatch.Error()),
+		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, "server gave HTTP response to HTTPS client"),
 		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused, "transport failure"),
 		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
 		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused, "tls: certificate is not valid for the host"),

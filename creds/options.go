@@ -47,15 +47,14 @@ func WithOldRecordDir(dir string) Option {
 	return optionFunc(func(o *options) { o.oldDir = dir })
 }
 
-// WithLogger receives the log lines of the store and of every
-// [StoredSource] over it, each naming the family, and for a refresh the
-// instance, and no key, path or secret: each refresh's outcome, at Info
-// where it stored a successor and at Warn otherwise; a store failure a source
+// WithLogger receives the store's log lines and those of every
+// [StoredSource] over it, naming no key, path or secret: at the open, a
+// directory others can reach; each refresh's outcome, at Info where it
+// stored a successor and at Warn otherwise; a store failure a source
 // answered, with its DiagID; a refreshed pair dropped because its record was
 // replaced or removed meanwhile; once per store, the first write that could
-// not be proved durable; at the open, before [OpenFileStore] returns, a
-// directory others can reach. A nil logger, or leaving the option out, logs to
-// [slog.Default].
+// not be proved durable. Each but the open's names the family, a refresh's
+// the instance too. A nil logger, or none, logs to [slog.Default].
 func WithLogger(l *slog.Logger) Option {
 	return optionFunc(func(o *options) { o.logger = l })
 }

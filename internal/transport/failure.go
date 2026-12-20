@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -125,9 +124,9 @@ func timedOut(err error) bool {
 
 // reasonOf is why a request or a body read failed below HTTP, in words from a
 // closed set: a proxy failure's [proxyFailures] words, the class
-// [httpclient.CauseOf] names, else one of namedFailures, else transportFailure.
-// A rendering outside the set is never passed on, so the words stay a closed
-// set an alert can match.
+// [httpclient.CauseOf] names, else the namedFailures entry the error renders
+// as, else transportFailure. Each is this package's own text, never the
+// dependency's rendering, so the words stay a closed set an alert can match.
 func reasonOf(err error) string {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
 		return proxyFailureOf(pe, err).words
@@ -142,21 +141,21 @@ func reasonOf(err error) string {
 	case httpclient.CauseTimeout:
 		return "the attempt timed out"
 	default:
-		if class := httpclient.LogSafeError(err).Error(); slices.Contains(namedFailures, class) {
-			return class
+		if i := slices.Index(namedFailures, httpclient.LogSafeError(err).Error()); i >= 0 {
+			return namedFailures[i]
 		}
 		return transportFailure
 	}
 }
 
 // namedFailures are the renderings of [httpclient.LogSafeError] that reasonOf
-// passes on whole: fixed classes, each naming no operand.
+// answers in these words of its own: fixed classes, each naming no operand.
 var namedFailures = []string{
 	"malformed response header",
 	"tls: certificate signed by unknown authority",
 	"tls: certificate is not valid for the host",
 	"tls: certificate is not valid",
-	http.ErrSchemeMismatch.Error(),
+	"server gave HTTP response to HTTPS client",
 }
 
 // transportFailure is reasonOf's words for a failure no named class covers.
