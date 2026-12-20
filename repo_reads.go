@@ -188,7 +188,7 @@ type treeRow struct {
 // read may hand it out: its name must be one path component and its id a
 // full id width digits long, the tree's own format.
 func treeEntry(row treeRow, width int) (DirEntry, bool) {
-	if len(row.id) != width || !fullCommitID(row.id) || strings.Trim(row.id, "0") == "" || row.mode == "" || strings.Trim(row.mode, "01234567") != "" ||
+	if len(row.id) != width || !objectID(row.id) || row.mode == "" || strings.Trim(row.mode, "01234567") != "" ||
 		row.name == "" || row.name == "." || row.name == ".." || strings.ContainsAny(row.name, "/\x00") || (row.size != nil && *row.size < 0) {
 		return DirEntry{}, false
 	}
@@ -282,6 +282,11 @@ func fullCommitID(id string) bool {
 	return true
 }
 
+// objectID reports an id a forge answered, or a continuation recorded, for
+// an object a read walks: a full id that is not git's all-zero null id, which
+// names no object.
+func objectID(id string) bool { return fullCommitID(id) && strings.Trim(id, "0") != "" }
+
 // keySHA is the query and body key every family names a commit id by.
 const keySHA = "sha"
 
@@ -297,11 +302,11 @@ type (
 // sha must be that id; any other ref may name any commit.
 func answersRef(sha commitID, ref string) bool {
 	asked := transport.FoldASCII(ref)
-	return fullCommitID(string(sha)) && (len(asked) != len(sha) || !fullCommitID(asked) || string(sha) == asked)
+	return objectID(string(sha)) && (len(asked) != len(sha) || !fullCommitID(asked) || string(sha) == asked)
 }
 
 func fullCommit(c *Commit, ref string) bool {
-	return answersRef(commitID(c.SHA), ref) && !slices.ContainsFunc(c.Parents, func(id string) bool { return !fullCommitID(id) })
+	return answersRef(commitID(c.SHA), ref) && !slices.ContainsFunc(c.Parents, func(id string) bool { return !objectID(id) })
 }
 
 // commitMismatch is the refusal of an answer, on exchange ex, that names no
@@ -310,6 +315,25 @@ func fullCommit(c *Commit, ref string) bool {
 func commitMismatch(ctx context.Context, core *transport.Conn, op string, ex transport.Exchange, answer *transport.Response) error {
 	return core.Fail(ctx, op, ex, answer, CodeAnswerMismatch, codes.KindUpstream,
 		"the forge answered no full commit id, or another commit than the one asked for")
+}
+
+// historyRows is a history page's commits, refused where the answer holds no
+// commit list, which an empty history answers as an empty one, or a row
+// [fullCommit] refuses.
+func historyRows[T any](ctx context.Context, core *transport.Conn, op string, answer *transport.Response, rows []T, commitOf func(*T) Commit) ([]Commit, error) {
+	if rows == nil {
+		return nil, core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the forge answered a history page without its commit list")
+	}
+	commits := make([]Commit, 0, len(rows))
+	for i := range rows {
+		commit := commitOf(&rows[i])
+		if !fullCommit(&commit, "") {
+			return nil, commitMismatch(ctx, core, op, transport.REST(http.MethodGet), answer)
+		}
+		commits = append(commits, commit)
+	}
+	return commits, nil
 }
 
 // ResolveRef resolves ref, a branch, a tag or a commit id, to the commit it

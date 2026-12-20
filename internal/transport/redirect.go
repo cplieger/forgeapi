@@ -117,10 +117,10 @@ func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Setting
 // (go1.27.4 net/http/client.go redirectBehavior), whose answer is not the
 // request's.
 func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *Failure {
-	if exchangeOf(req.Context()).kind == ExchangeWrite {
+	if d := exchangeOf(req.Context()); d.kind == ExchangeWrite {
 		fe := c.fail(opOf(via), codes.RepoRefStale, codes.KindMoved, 0,
 			own("redirect answered to a write, which follows none: the repository moved, so address its new home"))
-		fe.Moved = &Move{ForgeID: c.ForgeIDIn(req.URL.String())}
+		fe.Moved = &Move{ForgeID: c.forgeIDAt(req.URL.String(), d.keptSlashes(req.URL.EscapedPath()))}
 		return fe
 	}
 	if rewritten(via[len(via)-1].Method, req.Response.StatusCode) {

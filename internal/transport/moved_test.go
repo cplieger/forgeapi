@@ -1,8 +1,12 @@
 package transport
 
 import (
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -72,11 +76,107 @@ func TestForgeIDInReadsOnlyAnInstanceRouteUnderTheAPIRoot(t *testing.T) {
 		web + "/api/v1/projects/%39":                9,
 		"://not a url":                              0,
 	} {
-		if got := c.ForgeIDIn(address); got != want {
+		if got := c.ForgeIDIn(&Response{Ended: address}); got != want {
 			t.Errorf("ForgeIDIn(%q) = %d, want %d", address, got, want)
 		}
 	}
-	if got := c.ForgeIDIn(web + "/api/v1/projects/" + strconv.Itoa(1<<30)); got != 1<<30 {
+	if got := c.ForgeIDIn(&Response{Ended: web + "/api/v1/projects/" + strconv.Itoa(1<<30)}); got != 1<<30 {
 		t.Errorf("ForgeIDIn(a large id) = %d, want %d", got, 1<<30)
+	}
+}
+
+// GitHub's and GitLab's move Location keeps the escaped ref under an id route.
+func TestAMoveOfASlashRefIsReadWithTheSlashItsRequestWrote(t *testing.T) {
+	built, err := BuildPath(Literal("/repos/example/old/git/refs/"), Ref("tags/v1"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	const location = "/api/v1/repositories/42/git/refs/tags%2Fv1"
+	opts := testOptions()
+	opts.Family = ProductGitHub
+
+	h := newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusMovedPermanently, at(location))
+	c := openConnWith(t, Config{WebBaseURL: h.srv.URL}, opts)
+	resp, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built})
+	if uris, _ := h.seen(); err != nil || !resp.Redirected || len(uris) != 2 || uris[1] != location {
+		t.Fatalf("the read = %v after %v, want it followed to %s", err, uris, location)
+	}
+	if got := c.ForgeIDIn(resp); got != 42 {
+		t.Errorf("ForgeIDIn(where the read ended) = %d, want 42", got)
+	}
+	if rest, ok := c.EndedUnderAPI(resp); !ok || rest != "/repositories/42/git/refs/tags%2Fv1" {
+		t.Errorf("EndedUnderAPI = (%q, %t), want the path under the root with its slash kept", rest, ok)
+	}
+	if _, ok := c.UnderAPI(resp.Ended); ok {
+		t.Errorf("UnderAPI(%q) names a path: an address read on its own keeps no encoded slash", resp.Ended)
+	}
+
+	w := newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusPermanentRedirect, at(location))
+	c = openConnWith(t, Config{WebBaseURL: w.srv.URL}, opts, withMutations(true))
+	_, err = c.Do(t.Context(), &Request{
+		Op: "UpdateRef", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Built: built, Body: map[string]any{"sha": "x"},
+	})
+	checkRefusedHop(t, w, err, codes.RepoRefStale)
+	if fe, ok := errors.AsType[*Failure](err); ok && (fe.Moved == nil || fe.Moved.ForgeID != 42) {
+		t.Errorf("the write's move = %+v, want forge id 42", fe.Moved)
+	}
+
+	w = newHopServer(t, "/api/v1/repos/example/old/git/refs/tags%2Fv1", http.StatusPermanentRedirect, at("/api/v1/repositories/42/git/refs/tags%2Fv2"))
+	c = openConnWith(t, Config{WebBaseURL: w.srv.URL}, opts, withMutations(true))
+	_, err = c.Do(t.Context(), &Request{
+		Op: "UpdateRef", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Built: built, Body: map[string]any{"sha": "x"},
+	})
+	checkRefusedHop(t, w, err, codes.RepoRefStale)
+	if fe, ok := errors.AsType[*Failure](err); ok && (fe.Moved == nil || fe.Moved.ForgeID != 0) {
+		t.Errorf("the write's move through a hop that changed the escaped ref = %+v, want no forge id", fe.Moved)
+	}
+}
+
+func TestASlashRefKeepsItsSlashesAcrossTwoHops(t *testing.T) {
+	built, err := BuildPath(Literal("/repos/example/old/commits/"), Ref("a/b/c"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	const (
+		first = "/api/v1/repos/example/old/commits/a%2Fb%2Fc"
+		via   = "/api/v1/repositories/42/elsewhere"
+		final = "/api/v1/repositories/42/commits/a%2Fb%2Fc"
+	)
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.RequestURI)
+		mu.Unlock()
+		switch r.URL.EscapedPath() {
+		case first:
+			w.Header().Set("Location", via)
+			w.WriteHeader(http.StatusMovedPermanently)
+		case via:
+			w.Header().Set("Location", final)
+			w.WriteHeader(http.StatusMovedPermanently)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			if _, err := w.Write([]byte(`{}`)); err != nil {
+				t.Errorf("Setup: writing the answer: %v", err)
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	opts := testOptions()
+	opts.Family = ProductGitHub
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts)
+	resp, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built})
+	mu.Lock()
+	sent := slices.Clone(seen)
+	mu.Unlock()
+	if err != nil || !slices.Equal(sent, []string{first, via, final}) {
+		t.Fatalf("the read = %v after %v, want it followed through %s to %s", err, sent, via, final)
+	}
+	if got := c.ForgeIDIn(resp); got != 42 {
+		t.Errorf("ForgeIDIn(where the read ended) = %d, want 42", got)
+	}
+	if rest, ok := c.EndedUnderAPI(resp); !ok || rest != "/repositories/42/commits/a%2Fb%2Fc" {
+		t.Errorf("EndedUnderAPI = (%q, %t), want the path under the root with both slashes kept", rest, ok)
 	}
 }

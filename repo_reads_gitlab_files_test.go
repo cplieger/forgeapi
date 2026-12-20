@@ -233,6 +233,16 @@ func TestGitLabReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
 	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo}; !slices.Equal(sent, want) {
 		t.Errorf("readFile sent %v, want %v", sent, want)
 	}
+	cycling, third := pagedDocs(), strings.Replace(glDocsTwo, "tok2", "tok3", 1)
+	cycling[glDocsTwo] = gitlabReply{link: strings.Replace(glNext, "tok2", "tok3", 1), body: "[]"}
+	cycling[third] = gitlabReply{link: glNext, body: "[]"}
+	h = gitlabTargetHarness(t, cycling)
+	if _, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"}); asError(t, err).Code != CodeAnswerMismatch {
+		t.Errorf("readFile through pages whose next links name a token read before = %v, want %s", err, CodeAnswerMismatch)
+	}
+	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, third}; !slices.Equal(sent, want) {
+		t.Errorf("readFile sent %v, want %v, ending at the page naming the earlier token", sent, want)
+	}
 	for _, test := range []struct {
 		name  string
 		pages int
@@ -370,6 +380,25 @@ func TestGitLabRepositoryReadsRefuseAMoveMetOnAnyRead(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// GitLab's hop replaces only the project's path with its id (lib/api/helpers.rb
+// url_with_project_id).
+func TestGitLabResolveRefOfASlashRefOnAMovedProjectRefusesWithItsNewHome(t *testing.T) {
+	const at = glAt + "commits/feature%2Fx?stats=false"
+	moved := strings.Replace(at, "/projects/example%2Fexample/", "/projects/9/", 1)
+	replies := gitlabFiles()
+	replies[at], replies[moved] = gitlabReply{location: strings.TrimPrefix(moved, "GET ")}, replies[glResolve]
+	replies["GET /api/v4/projects/9"] = gitlabReply{body: `{"id":9,"path_with_namespace":"example/renamed","namespace":{"id":7,"kind":"group","full_path":"example"}}`}
+	h := gitlabTargetHarness(t, replies)
+	_, err := h.driver.resolveRef(t.Context(), gitlabRepoRef("example/example"), "feature/x")
+	if fe := asError(t, err); fe.Code != CodeRepoRefStale || fe.Moved == nil || fe.Moved.ForgeID != 9 ||
+		fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
+		t.Errorf("ResolveRef(feature/x) on a moved project = %v, want %s naming example/renamed", err, CodeRepoRefStale)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{at, moved, "GET /api/v4/projects/9"}) {
+		t.Errorf("sent %v, want the hop, then the new home's read", sent)
 	}
 }
 

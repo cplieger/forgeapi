@@ -36,7 +36,7 @@ func giteaCommitsAt(call transport.PageCall, c Cursor, bound int) (giteaCommitWa
 		return giteaCommitWalk{}, err
 	}
 	w := giteaCommitWalk{pin: commitID(pin), page: n[0], offset: n[1], width: n[2], limit: n[3], total: n[4]}
-	if !fullCommitID(string(w.pin)) || w.limit < 1 || w.limit > bound || w.width < 1 || w.width > w.total || w.page < 1 ||
+	if !objectID(string(w.pin)) || w.limit < 1 || w.limit > bound || w.width < 1 || w.width > w.total || w.page < 1 ||
 		w.offset < 0 || w.offset >= w.width || w.page-1 > (w.total-1-w.offset)/w.width {
 		return giteaCommitWalk{}, transport.Local(CodeCursorInvalid, "continuation's commit id, page, offset, width, limit and count name no row of a commit walk")
 	}

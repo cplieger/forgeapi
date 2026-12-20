@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -134,6 +135,30 @@ func TestResolveRefRefusesAnAnswerNamingNoFullCommitID(t *testing.T) {
 		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), "main")
 		mismatch(t, err)
 	})
+	zero := strings.Repeat("0", 40)
+	t.Run("github all-zero id", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{ghResolve: zero})
+		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
+		mismatch(t, err)
+		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{ghResolve}) {
+			t.Errorf("ResolveRef sent %v, want the id read alone", sent)
+		}
+	})
+	t.Run("gitlab all-zero id", func(t *testing.T) {
+		h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/main": `{"id":"` + zero + `"}`})
+		_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), "main")
+		mismatch(t, err)
+	})
+	t.Run("gitea all-zero id", func(t *testing.T) {
+		h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/main": `{"sha":"` + zero + `"}`})
+		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), "main")
+		mismatch(t, err)
+	})
+	t.Run("gitea all-zero parent", func(t *testing.T) {
+		h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/main": `{"sha":"` + resolveSHA + `","parents":[{"sha":"` + zero + `"}]}`})
+		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), "main")
+		mismatch(t, err)
+	})
 	t.Run("github short parent", func(t *testing.T) {
 		h := githubNewHarness(t, map[string]string{ghResolve: resolveSHA, ghCommit: `{"sha":"` + resolveSHA + `","parents":[{"sha":"` + resolveParent1[:7] + `"}]}`})
 		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
@@ -179,23 +204,26 @@ func TestResolveRefRefusesARefOutsideTheFormUnsent(t *testing.T) {
 }
 
 func TestGitHubResolveRefOnAMovedRepositoryRefusesWithItsNewHome(t *testing.T) {
-	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.EscapedPath() {
-		case "/api/v3/repos/example/example/commits/main":
-			http.Redirect(w, r, "/api/v3/repositories/77/commits/main", http.StatusMovedPermanently)
-		case "/api/v3/repositories/77/commits/main":
-			githubWrite(t, w, resolveSHA)
-		case "/api/v3/repositories/77":
-			githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
+	for _, ref := range []string{"main", "feature/x"} {
+		escaped := strings.ReplaceAll(ref, "/", "%2F")
+		h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.EscapedPath() {
+			case "/api/v3/repos/example/example/commits/" + escaped:
+				http.Redirect(w, r, "/api/v3/repositories/77/commits/"+escaped, http.StatusMovedPermanently)
+			case "/api/v3/repositories/77/commits/" + escaped:
+				githubWrite(t, w, resolveSHA)
+			case "/api/v3/repositories/77":
+				githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
+			default:
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		})
+		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), ref)
+		var fe *Error
+		if !githubAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Moved == nil || fe.Moved.ForgeID != 77 ||
+			fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
+			t.Errorf("ResolveRef(%q) on a renamed repository = %v, want %s naming example/renamed", ref, err, CodeRepoRefStale)
 		}
-	})
-	_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
-	var fe *Error
-	if !githubAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Moved == nil || fe.Moved.ForgeID != 77 ||
-		fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
-		t.Fatalf("ResolveRef on a renamed repository = %v, want %s naming example/renamed", err, CodeRepoRefStale)
 	}
 }
 
@@ -449,29 +477,35 @@ func TestGitHubResolveRefRefusesAMoveMetOnTheObjectRead(t *testing.T) {
 
 // Both products answer a moved repository's old path with a 301 to its new
 // path; the new home is read there once.
+// Gitea's RedirectToRepo rewrites only the owner and name of the escaped path.
 func TestGiteaResolveRefOnAMovedRepositoryRefusesWithItsNewHome(t *testing.T) {
 	for _, forgejo := range []bool{false, true} {
-		m := giteaNewMovedServer(t, map[string]giteaReply{
-			"GET /api/v1/repos/" + giteaTestSelector + "/git/commits/main":  {location: "/api/v1/repos/" + giteaMovedSelector + "/git/commits/main"},
-			"GET /api/v1/repos/" + giteaMovedSelector + "/git/commits/main": {body: `{"sha":"` + resolveSHA + `"}`},
-			"GET /api/v1/repos/" + giteaMovedSelector:                       {body: giteaMovedRow},
-		})
-		c := m.clientAt(t, m.server.URL)
-		c.d.(*giteaClient).named(forgejo)
-		_, err := c.ResolveRef(t.Context(), giteaTestRef(), "main")
-		fe := giteaStaleRefusal(t, "ResolveRef on a moved repository", err)
-		if fe.Moved == nil || fe.Moved.ForgeID != 7 || fe.Moved.To == nil || fe.Moved.To.Ref.Selector != giteaMovedSelector {
-			t.Errorf("ResolveRef on a moved repository (forgejo %t) = move %+v, want forge id 7 and new home %q", forgejo, fe.Moved, giteaMovedSelector)
-		}
-		want := []string{
-			"GET /api/v1/repos/" + giteaTestSelector + "/git/commits/main", "GET /api/v1/repos/" + giteaMovedSelector + "/git/commits/main",
-			"GET /api/v1/repos/" + giteaMovedSelector,
-		}
-		m.mu.Lock()
-		sent := slices.Clone(m.sent)
-		m.mu.Unlock()
-		if !slices.Equal(sent, want) {
-			t.Errorf("ResolveRef (forgejo %t) sent %v, want %v", forgejo, sent, want)
+		for _, ref := range []string{"main", "feature/x"} {
+			t.Run(fmt.Sprintf("%s/forgejo_%t", strings.ReplaceAll(ref, "/", "_"), forgejo), func(t *testing.T) {
+				commits := "/git/commits/" + strings.ReplaceAll(ref, "/", "%2F")
+				m := giteaNewMovedServer(t, map[string]giteaReply{
+					"GET /api/v1/repos/" + giteaTestSelector + commits:  {location: "/api/v1/repos/" + giteaMovedSelector + commits},
+					"GET /api/v1/repos/" + giteaMovedSelector + commits: {body: `{"sha":"` + resolveSHA + `"}`},
+					"GET /api/v1/repos/" + giteaMovedSelector:           {body: giteaMovedRow},
+				})
+				c := m.clientAt(t, m.server.URL)
+				c.d.(*giteaClient).named(forgejo)
+				_, err := c.ResolveRef(t.Context(), giteaTestRef(), ref)
+				fe := giteaStaleRefusal(t, "ResolveRef on a moved repository", err)
+				if fe.Moved == nil || fe.Moved.ForgeID != 7 || fe.Moved.To == nil || fe.Moved.To.Ref.Selector != giteaMovedSelector {
+					t.Errorf("ResolveRef(%q) on a moved repository (forgejo %t) = move %+v, want forge id 7 and new home %q", ref, forgejo, fe.Moved, giteaMovedSelector)
+				}
+				want := []string{
+					"GET /api/v1/repos/" + giteaTestSelector + commits, "GET /api/v1/repos/" + giteaMovedSelector + commits,
+					"GET /api/v1/repos/" + giteaMovedSelector,
+				}
+				m.mu.Lock()
+				sent := slices.Clone(m.sent)
+				m.mu.Unlock()
+				if !slices.Equal(sent, want) {
+					t.Errorf("ResolveRef(%q) (forgejo %t) sent %v, want %v", ref, forgejo, sent, want)
+				}
+			})
 		}
 	}
 }

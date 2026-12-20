@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"encoding/base64"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -178,16 +179,18 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if refused := c.unmoved(ctx, op, resp, err); refused != nil {
 		return Page[Commit]{}, refused
 	}
-	listed := Page[Commit]{Items: make([]Commit, 0, len(rows))}
-	for i := range rows {
-		commit := gitlabCommitOf(&rows[i])
-		if !fullCommit(&commit, "") {
-			return Page[Commit]{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
-		}
-		listed.Items = append(listed.Items, commit)
+	items, err := historyRows(ctx, c.core, op, resp, rows, gitlabCommitOf)
+	if err != nil {
+		return Page[Commit]{}, err
 	}
-	if next, ok := gitlabNextPage(resp.Header); ok {
-		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), next))
+	listed := Page[Commit]{Items: items}
+	switch next := strings.TrimSpace(resp.Header.Get(gitlabHeaderNextPage)); next {
+	case "":
+	case strconv.Itoa(page + 1):
+		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), page+1))
+	default:
+		return Page[Commit]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the forge answered a history page whose next-page header names no page right after it")
 	}
 	listed.Partial = c.pagePartial(len(listed.Items), listed.Next, page)
 	return listed, nil
@@ -203,7 +206,7 @@ func gitlabCommitsAt(call transport.PageCall, c Cursor) (pin commitID, page int,
 	if err != nil {
 		return "", 0, err
 	}
-	if !fullCommitID(string(held)) || n[0] < 2 {
+	if !objectID(string(held)) || n[0] < 2 || n[0] == math.MaxInt {
 		return "", 0, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
 	}
 	return commitID(held), n[0], nil
@@ -218,7 +221,7 @@ func gitlabTreeAt(call transport.PageCall, c Cursor) (sha commitID, token string
 		return "", "", err
 	}
 	raw, decodeErr := base64.RawURLEncoding.DecodeString(position[1])
-	if decodeErr != nil || len(raw) == 0 || !fullCommitID(position[0]) {
+	if decodeErr != nil || len(raw) == 0 || !objectID(position[0]) {
 		return "", "", transport.Local(CodeCursorInvalid, "continuation's pinned commit id is no full commit id, or its page token field is empty or not base64url")
 	}
 	return commitID(position[0]), string(raw), nil
@@ -305,6 +308,7 @@ func (c *gitlabClient) entryAt(ctx context.Context, op string, repo RepoRef, com
 
 func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, tree gitlabTree, name string, position int) (DirEntry, error) {
 	var token string
+	var read []string
 	for range c.core.Budget().ListPages {
 		entries, next, resp, err := c.treePage(ctx, op, repo, tree, gitlabTreePageMax, token)
 		if err != nil {
@@ -315,6 +319,10 @@ func (c *gitlabClient) lookup(ctx context.Context, op string, repo RepoRef, tree
 		}
 		if next == "" {
 			return DirEntry{}, entryAbsent(ctx, c.core, op, resp, position)
+		}
+		if read = append(read, token); slices.Contains(read, next) {
+			return DirEntry{}, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+				transport.Own("the next page's link names a page token this lookup already read"))
 		}
 		token = next
 	}

@@ -365,6 +365,7 @@ func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 		{"duplicate_name", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + filesDocs + `"},{"path":"docs","mode":"100644","sha":"` + filesBlob + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"root_tree_of_the_other_width", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":"` + sha256Root + `"},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 		{"no_root_tree", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":""},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
+		{"all_zero_root_tree", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":"` + strings.Repeat("0", 40) + `"},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			routes := filesRoutes()

@@ -230,6 +230,7 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	}
 	var runs githubwire.WorkflowRuns
 	var items []Run
+	var total *int
 	var moved githubRename
 	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: query, Into: &runs}
 	next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &set, req, func(resp *transport.Response) (link.PageRows, error) {
@@ -241,16 +242,15 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 		var window *int
 		if set.RunStateSet {
 			window = &runs.TotalCount
+		} else {
+			total = &runs.TotalCount
 		}
 		return link.PageRows{Answered: len(runs.WorkflowRuns), Window: window}, failed
 	})
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	page := Page[Run]{Items: items, Next: next, Partial: partial}
-	if !set.RunStateSet {
-		page.Total = &runs.TotalCount
-	}
+	page := Page[Run]{Items: items, Next: next, Partial: partial, Total: total}
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}

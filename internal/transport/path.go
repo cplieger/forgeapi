@@ -194,8 +194,9 @@ func isHex(c byte) bool {
 // 3986 §6.2.2.1, §6.2.2.2). It refuses what a server or proxy in front of the
 // forge could resolve to another mount: an empty segment, a dot segment in any
 // encoding (§5.2.4 removes only the plain form), a literal "\", an encoded "\"
-// or "/", and a "%25" before two hex digits. An encoded "/" passes only at an
-// offset in slashes, between components that are neither empty nor dots.
+// or "/", and an escape a second decode would read, such as "%252F" or
+// "%25%32%46". An encoded "/" passes only at an offset in slashes, between
+// components that are neither empty nor dots.
 func pathSegments(escaped string, slashes []int) ([]string, *Failure) {
 	if escaped == "" {
 		return nil, nil
@@ -234,6 +235,9 @@ func normalSegment(raw string, start int, slashes []int) (string, *Failure) {
 			b.WriteByte(c)
 		}
 	}
+	if escapedTwice(raw) {
+		return "", local(codes.RequestInvalid, "path carries a nested escape")
+	}
 	segment := b.String()
 	for component := range strings.SplitSeq(segment, "%2F") {
 		if component == "" || component == "." || component == ".." {
@@ -258,12 +262,24 @@ func writeEscape(b *strings.Builder, escaped string, built bool) *Failure {
 		b.WriteString("%2F")
 	case d == '/' || d == '\\':
 		return local(codes.RequestInvalid, "path carries an encoded separator")
-	case d == '%' && len(escaped) >= 5 && isHex(escaped[3]) && isHex(escaped[4]):
-		return local(codes.RequestInvalid, "path carries a nested escape")
 	default:
 		b.WriteString("%" + strings.ToUpper(escaped[1:3]))
 	}
 	return nil
+}
+
+// escapedTwice reports whether raw, decoded once, still holds an escape.
+func escapedTwice(raw string) bool {
+	once, err := url.PathUnescape(raw)
+	if err != nil {
+		return true
+	}
+	for i := 0; i+2 < len(once); i++ {
+		if once[i] == '%' && isHex(once[i+1]) && isHex(once[i+2]) {
+			return true
+		}
+	}
+	return false
 }
 
 // pathUnder reports whether a path's segments start with root's.

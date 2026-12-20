@@ -205,5 +205,5 @@ func (c *gitlabClient) moved(ctx context.Context, op string, resp *transport.Res
 		reason = "this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
 	}
 	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved, reason)
-	return movedError(fe, c.core.ForgeIDIn(resp.Ended), to)
+	return movedError(fe, c.core.ForgeIDIn(resp), to)
 }

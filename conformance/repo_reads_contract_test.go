@@ -79,7 +79,7 @@ var repoReadOperations = []operation{
 			return c.ListCommits(ctx, s.repo, s.ref, forgeapi.WithPath(s.file))
 		},
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Commit]).Items) },
-		expect: func(_ spec.Product, got any) []check {
+		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.Page[forgeapi.Commit])
 			row := first(g.Items)
 			return []check{
@@ -88,7 +88,7 @@ var repoReadOperations = []operation{
 				eq("Items[].Author", row.Author, accountName),
 				eq("Items[].AuthoredAt", row.AuthoredAt, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				eq("Items[].CommittedAt", row.CommittedAt, updatedAt),
-				eq("Items[].WebURL", row.WebURL, repoWebURL+"/commit/"+headSHA),
+				eq("Items[].WebURL", row.WebURL, commitWebURL(p)),
 				eq("Items[].Parents", row.Parents, []string{parentSHA}),
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
@@ -103,7 +103,7 @@ var repoReadOperations = []operation{
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ResolveRef(ctx, s.repo, s.ref)
 		},
-		expect: func(_ spec.Product, got any) []check {
+		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.Commit)
 			return []check{
 				eq("SHA", g.SHA, headSHA),
@@ -111,7 +111,7 @@ var repoReadOperations = []operation{
 				eq("Author", g.Author, accountName),
 				eq("AuthoredAt", g.AuthoredAt, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				eq("CommittedAt", g.CommittedAt, updatedAt),
-				eq("WebURL", g.WebURL, repoWebURL+"/commit/"+headSHA),
+				eq("WebURL", g.WebURL, commitWebURL(p)),
 				eq("Parents", g.Parents, []string{parentSHA}),
 			}
 		},
@@ -121,6 +121,15 @@ var repoReadOperations = []operation{
 // resolvePaths points a live read at the file and directory the product's
 // FILE and DIR variables name, and skips where either is unset, since no
 // default project vouches for a path.
+// commitWebURL is the canonical commit's web address: GitLab's route puts it
+// under "/-/".
+func commitWebURL(p spec.Product) string {
+	if p == spec.GitLab {
+		return repoWebURL + "/-/commit/" + headSHA
+	}
+	return repoWebURL + "/commit/" + headSHA
+}
+
 func resolvePaths(t *testing.T, _ *forgeapi.Client, s *subject) {
 	t.Helper()
 	file, dir := env(s.product, "FILE", ""), env(s.product, "DIR", "")

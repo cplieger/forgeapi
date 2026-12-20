@@ -886,6 +886,19 @@ func TestTheListPageCapCountsABoundedRunWalkAcrossItsRanges(t *testing.T) {
 	}
 }
 
+// A page read from no answer states no count.
+func TestAZeroPageBudgetRunListCarriesNoTotal(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":7,"workflow_runs":[]}`}, WithListPages(0))
+	page, err := h.client.ListRuns(t.Context(), githubTestRef())
+	if err != nil || page.Total != nil || h.instance.count() != 0 {
+		t.Errorf("ListRuns(cap 0) = Total %v, error %v after %d request(s), want no total and no request", page.Total, err, h.instance.count())
+	}
+	h = githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":7,"workflow_runs":[]}`})
+	if page, err := h.client.ListRuns(t.Context(), githubTestRef()); err != nil || page.Total == nil || *page.Total != 7 {
+		t.Errorf("ListRuns = Total %v, error %v, want the stated 7", page.Total, err)
+	}
+}
+
 // A bound range's filter comes from the walk's kind, never from its upper second's
 // value, so the last second a created filter spells still sends a closed range.
 func TestABoundRangeSendsItsClosedRangeWhateverItsUpper(t *testing.T) {

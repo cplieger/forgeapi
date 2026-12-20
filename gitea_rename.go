@@ -73,7 +73,7 @@ func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, 
 	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
 		return err
 	}
-	to := c.repoAt(resp.Ended)
+	to := c.repoAt(resp)
 	switch {
 	case to == nil:
 		return c.stale(ctx, op, resp, nil, 0)
@@ -100,11 +100,11 @@ func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress, rec
 	return c.stale(ctx, op, a.answer, &home, record.ID)
 }
 
-// repoAt is the repository an absolute address names on this connection, nil where it
+// repoAt is the repository where resp's exchange ended on this connection, nil where it
 // names none the family's selector rule admits: a redirect's location is upstream
 // input on its way into a request path.
-func (c *giteaClient) repoAt(address string) *RepoRef {
-	rest, ok := c.core.UnderAPI(address)
+func (c *giteaClient) repoAt(resp *transport.Response) *RepoRef {
+	rest, ok := c.core.EndedUnderAPI(resp)
 	if !ok {
 		return nil
 	}

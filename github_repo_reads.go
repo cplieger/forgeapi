@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -172,7 +173,7 @@ func githubDirAt(call transport.PageCall, c Cursor) (githubDirWalk, error) {
 		return githubDirWalk{}, err
 	}
 	offset, err := strconv.Atoi(position[1])
-	if err != nil || offset < 1 || !fullCommitID(position[0]) {
+	if err != nil || offset < 1 || !objectID(position[0]) {
 		return githubDirWalk{}, transport.Local(CodeCursorInvalid, "continuation carries an invalid tree id or entry offset")
 	}
 	return githubDirWalk{tree: treeID(position[0]), offset: offset}, nil
@@ -205,7 +206,7 @@ func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 	if err != nil {
 		return DirEntry{}, err
 	}
-	if len(record.Tree.SHA) != len(sha) || !fullCommitID(record.Tree.SHA) {
+	if len(record.Tree.SHA) != len(sha) || !objectID(record.Tree.SHA) {
 		return DirEntry{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
 			"the forge answered a commit naming no root tree of its own id width")
 	}
@@ -270,14 +271,11 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
 		return Page[Commit]{}, refused
 	}
-	page := Page[Commit]{Items: make([]Commit, 0, len(rows))}
-	for i := range rows {
-		listed := githubListedCommit(&rows[i])
-		if !fullCommit(&listed, "") {
-			return Page[Commit]{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
-		}
-		page.Items = append(page.Items, listed)
+	items, err := historyRows(ctx, c.core, op, resp, rows, githubListedCommit)
+	if err != nil {
+		return Page[Commit]{}, err
 	}
+	page := Page[Commit]{Items: items}
 	more, err := githubMore(ctx, c.core, op, resp, len(rows) >= size)
 	if err != nil {
 		return Page[Commit]{}, err
@@ -302,7 +300,7 @@ func githubCommitsAt(call transport.PageCall, c Cursor) (githubCommitsWalk, erro
 	if err != nil {
 		return githubCommitsWalk{}, err
 	}
-	if !fullCommitID(string(pin)) || n[0] < 2 {
+	if !objectID(string(pin)) || n[0] < 2 || n[0] == math.MaxInt {
 		return githubCommitsWalk{}, transport.Local(CodeCursorInvalid, "continuation's commit id and page name no page of a commit walk")
 	}
 	return githubCommitsWalk{pin: commitID(pin), page: n[0]}, nil
@@ -357,7 +355,7 @@ func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, s
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
 		return record, resp, refused
 	}
-	if record.SHA != string(sha) || slices.ContainsFunc(record.Parents, func(p githubwire.GitObjectRef) bool { return !fullCommitID(p.SHA) }) {
+	if record.SHA != string(sha) || slices.ContainsFunc(record.Parents, func(p githubwire.GitObjectRef) bool { return !objectID(p.SHA) }) {
 		return record, resp, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return record, resp, nil

@@ -134,7 +134,7 @@ func (c *githubClient) followMove(ctx context.Context, op string, resp *transpor
 	}
 	if !moved.read {
 		moved.read = true
-		moved.forgeID = c.core.ForgeIDIn(resp.Ended)
+		moved.forgeID = c.core.ForgeIDIn(resp)
 		moved.to = c.newHomeOf(ctx, op, moved.forgeID)
 	}
 	if moved.to == nil || err != nil {

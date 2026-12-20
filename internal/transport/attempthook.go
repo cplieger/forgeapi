@@ -8,6 +8,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -246,6 +247,8 @@ type declared struct {
 	sent       url.Values
 	answers    []int
 	root       []string
+	path       string
+	slashes    []int
 	row        Row
 	kind       ExchangeKind
 	document   bool
@@ -254,14 +257,15 @@ type declared struct {
 	wholeGrant bool
 }
 
-// withExchange marks ctx with req's declaration and root, the path its
-// redirect hops stay under.
-func withExchange(ctx context.Context, req *Request, root []string) context.Context {
+// withExchange marks ctx with req's declaration, the root its redirect hops
+// stay under and the path it is sent to.
+func (c *Conn) withExchange(ctx context.Context, req *Request) context.Context {
 	row := req.Row
 	row.Estimate = max(row.Estimate, 1)
+	path, slashes, _ := c.escapedPath(req)
 	return context.WithValue(ctx, exchangeKey{}, declared{
 		row: row, kind: req.Exchange, answers: req.Answers, document: req.Document,
-		noRedirect: req.NoRedirect, root: root, sent: req.Query,
+		noRedirect: req.NoRedirect, root: c.boundary(req), sent: req.Query, path: path, slashes: slashes,
 		secret: len(req.Secrets) > 0, wholeGrant: req.WholeGrant,
 	})
 }
@@ -284,8 +288,34 @@ func (d *declared) declares(rawQuery string) bool {
 // under reports whether u's path lies under the exchange's root by the one
 // path comparison, which refuses an ambiguous path outright.
 func (d *declared) under(u *url.URL) bool {
-	path, fe := pathSegments(u.EscapedPath(), nil)
+	escaped := u.EscapedPath()
+	path, fe := pathSegments(escaped, d.keptSlashes(escaped))
 	return fe == nil && pathUnder(path, d.root)
+}
+
+// keptSlashes is the offsets in escaped of the %2F the request's builder
+// wrote, where both paths end in the same whole segments that hold them: a
+// forge that moves a repository rewrites the route's head and sends the rest
+// as it was sent (GitLab lib/api/helpers.rb url_with_project_id, Gitea
+// services/context/repo.go RedirectToRepo). Any other encoded "/" stays
+// refused.
+func (d *declared) keptSlashes(escaped string) []int {
+	n := 0
+	for n < len(d.path) && n < len(escaped) && d.path[len(d.path)-1-n] == escaped[len(escaped)-1-n] {
+		n++
+	}
+	from := strings.IndexByte(d.path[len(d.path)-n:], '/')
+	if from < 0 {
+		return nil
+	}
+	from += len(d.path) - n
+	var kept []int
+	for _, at := range d.slashes {
+		if at > from {
+			kept = append(kept, at+len(escaped)-len(d.path))
+		}
+	}
+	return kept
 }
 
 func exchangeOf(ctx context.Context) declared {

@@ -1127,31 +1127,41 @@ func (c *Conn) APIBase() *url.URL { return c.apiBase }
 // names one: a host outside ASCII or another origin, compared as the redirect
 // policy compares them, a path outside the root, or a path the comparison
 // refuses names nothing here.
-func (c *Conn) UnderAPI(address string) (string, bool) { return under(c.apiBase, address) }
+func (c *Conn) UnderAPI(address string) (string, bool) { return under(c.apiBase, address, nil) }
+
+// EndedUnderAPI is [Conn.UnderAPI]'s reading of where resp's exchange ended,
+// which keeps the %2F the request's builder wrote ([declared.keptSlashes]).
+func (c *Conn) EndedUnderAPI(resp *Response) (string, bool) {
+	return under(c.apiBase, resp.Ended, resp.endedSlashes)
+}
 
 // UnderWeb is the path address names beneath this connection's web base, as
 // [Conn.UnderAPI] reads one beneath the API root.
-func (c *Conn) UnderWeb(address string) (string, bool) { return under(c.web, address) }
+func (c *Conn) UnderWeb(address string) (string, bool) { return under(c.web, address, nil) }
 
 // under is the path address names beneath base, as [Conn.UnderAPI] reads it.
-func under(base *url.URL, address string) (string, bool) {
+func under(base *url.URL, address string, slashes []int) (string, bool) {
 	u, err := url.Parse(address)
 	if err != nil || !asciiHost(u) || originOf(u) != originOf(base) {
 		return "", false
 	}
 	root, rootFailed := basePath(base)
-	path, pathFailed := pathSegments(u.EscapedPath(), nil)
+	path, pathFailed := pathSegments(u.EscapedPath(), slashes)
 	if rootFailed != nil || pathFailed != nil || len(path) == len(root) || !pathUnder(path, root) {
 		return "", false
 	}
 	return "/" + strings.Join(path[len(root):], "/"), true
 }
 
-// ForgeIDIn is the repository forge id an address names, 0 where it names none:
+// ForgeIDIn is the repository forge id where resp's exchange ended, as
+// [Conn.forgeIDAt] reads one.
+func (c *Conn) ForgeIDIn(resp *Response) int64 { return c.forgeIDAt(resp.Ended, resp.endedSlashes) }
+
+// forgeIDAt is the repository forge id an address names, 0 where it names none:
 // only an instance route under the API root, as the one path comparison reads
-// it, names one (/repositories/{id} on GitHub, /projects/{id} on GitLab). The
-// id is positive digits, because it goes back into a request path.
-func (c *Conn) ForgeIDIn(address string) int64 {
+// it with slashes, names one (/repositories/{id} on GitHub, /projects/{id} on
+// GitLab). The id is positive digits, because it goes back into a request path.
+func (c *Conn) forgeIDAt(address string, slashes []int) int64 {
 	var route string
 	switch c.family {
 	case ProductGitHub:
@@ -1161,7 +1171,7 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 	default:
 		return 0
 	}
-	rest, ok := c.UnderAPI(address)
+	rest, ok := under(c.apiBase, address, slashes)
 	if !ok {
 		return 0
 	}
@@ -1383,6 +1393,9 @@ type Response struct {
 	Header http.Header
 	quote  *quoter
 	Ended  string
+	// endedSlashes is the offsets in Ended's escaped path of the %2F the
+	// request's builder wrote ([declared.keptSlashes]).
+	endedSlashes []int
 	// Refused is the address of a hop the redirect policy refused, with the status
 	// and headers that asked for it: a write's hop is refused, so a family reads
 	// the move here without sending the write again.
@@ -1510,10 +1523,8 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if sendErr != nil {
 		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started)
 	}
-	out := &Response{
-		Header: resp.Header, Status: resp.StatusCode, quote: q,
-		Redirected: followed(resp, target), Ended: ended(resp, target),
-	}
+	out := &Response{Header: resp.Header, Status: resp.StatusCode, quote: q, Redirected: followed(resp, target)}
+	out.Ended, out.endedSlashes = ended(resp, target)
 	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req, resp.StatusCode))
 	if readErr != nil {
 		// The answer goes back beside the failure, bodyless: the instance
@@ -1608,12 +1619,13 @@ func refusedHop(resp *http.Response, q *quoter) *Response {
 }
 
 // ended is the address the exchange's last request went to, which is the target where
-// the client reports none.
-func ended(resp *http.Response, target string) string {
+// the client reports none, and its [declared.keptSlashes].
+func ended(resp *http.Response, target string) (address string, slashes []int) {
 	if resp.Request == nil || resp.Request.URL == nil {
-		return target
+		return target, nil
 	}
-	return resp.Request.URL.String()
+	d := exchangeOf(resp.Request.Context())
+	return resp.Request.URL.String(), d.keptSlashes(resp.Request.URL.EscapedPath())
 }
 
 // permit is the refusals a request meets before anything is sent: a request
@@ -1952,7 +1964,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		payload = encoded
 	}
 	cell := &carried{prepare: prepare, authenticated: c.credential != nil && !req.NoCredential}
-	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
+	marked := withCarried(withPayload(c.withExchange(ctx, req), req.Method, payload), cell)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
 		return nil, err

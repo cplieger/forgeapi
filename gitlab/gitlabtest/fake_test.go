@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,9 +264,37 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return
 	}
-	for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+	recordedBody, servedBody := decode(t, w.Body), decode(t, got)
+	for _, d := range shapeDiff("", recordedBody, servedBody) {
 		t.Errorf("%s: %s", key, d)
 	}
+	if strings.Contains(w.Path, "/repository/commits") {
+		recorded, served := commitWebURLs(recordedBody), commitWebURLs(servedBody)
+		for i := range recorded {
+			recorded[i] = strings.Replace(recorded[i], "https://forge.example", f.WebURL(), 1)
+		}
+		if !slices.Equal(recorded, served) {
+			t.Errorf("%s answered the commits' web_url %q, want %q as recorded", key, served, recorded)
+		}
+	}
+}
+
+// commitWebURLs is the web_url of the commit an answer holds, or of each
+// commit a list holds.
+func commitWebURLs(v any) []string {
+	rows, ok := v.([]any)
+	if !ok {
+		rows = []any{v}
+	}
+	var out []string
+	for _, row := range rows {
+		if m, ok := row.(map[string]any); ok {
+			if u, ok := m["web_url"].(string); ok {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
 }
 
 func decode(t *testing.T, b []byte) any {

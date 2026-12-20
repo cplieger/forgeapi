@@ -168,7 +168,7 @@ func giteaTreeAt(call transport.PageCall, c Cursor, bound int) (giteaTreeWalk, e
 		return giteaTreeWalk{}, err
 	}
 	at := giteaTreeWalk{tree: treeID(tree), page: n[0], size: n[1], total: n[2]}
-	if !fullCommitID(string(at.tree)) || at.size < 1 || at.size > bound || at.total < 1 || at.page < 2 || at.page > (at.total-1)/at.size+1 {
+	if !objectID(string(at.tree)) || at.size < 1 || at.size > bound || at.total < 1 || at.page < 2 || at.page > (at.total-1)/at.size+1 {
 		return giteaTreeWalk{}, transport.Local(CodeCursorInvalid, "continuation's tree id, page, size and count name no page of a tree walk")
 	}
 	return at, nil
