@@ -60,8 +60,8 @@ func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
 	return r, nil
 }
 
-// pin holds the directory at r.path once one exists, under r.mu; only the
-// call that holds it answers its reach.
+// pin holds the directory at r.path once one exists; only the call that
+// holds it answers its reach. Once r is shared, its caller holds r.mu.
 func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
 	if r.dir != nil {
 		return credfile.Reach{}, nil

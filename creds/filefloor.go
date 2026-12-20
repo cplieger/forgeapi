@@ -12,9 +12,10 @@ import (
 // FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory this
 // process owns. That directory must sit outside the credential directory and
 // outside every backup that restores it: a floor restored with the file
-// passes the file as the present. Each method reads the file, compares the
-// transition it is asked for, and answers only once the file it wrote is
-// proved durable, else [ErrFloorFailed]. It is safe for concurrent use.
+// passes the file as the present. Each method reads the file; one that moves
+// the floor compares the transition it is asked for and answers only once
+// the file it wrote is proved durable, else [ErrFloorFailed]. It is safe for
+// concurrent use.
 type FileFloor struct {
 	dir    *credfile.Dir
 	mu     sync.Mutex

@@ -796,13 +796,12 @@ func custodyFailure(err error) error {
 	return failure(ErrStorageFailed, err)
 }
 
-// commit publishes st as the next commit of key, inside the caller's hold
-// of mu, leaving a file of at most limit bytes with room for what every
-// claim in st still owes; claiming is st holding key's claim, which is
-// counted too. With a floor, the floor reserves the commit's step first and
-// settles it once the write is proved durable; without one, a write not
-// proved durable is acknowledged and reported to the store's observers
-// through b.
+// commit publishes st as the next commit of key, inside the caller's hold of
+// mu, leaving a file of at most limit bytes with room for what every claim in
+// st still owes; claiming is st holding key's claim, which is counted too.
+// With a floor, the floor reserves the commit's step first and settles it
+// once the write is proved durable; without one, a write not proved durable
+// is acknowledged and reported to the store's observers through b.
 func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int, claiming bool) error {
 	st.seq++
 	owing := s.claimed(st, key, claiming)

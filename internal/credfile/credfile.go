@@ -40,8 +40,7 @@ func Cause(err error) error {
 	return nil
 }
 
-// NotPrivate reports whether err refuses a directory or file another user
-// owns.
+// NotPrivate reports whether err refuses a directory or file another user owns.
 func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
 // RenameUnknown reports whether err is a write's replace whose outcome is
@@ -80,9 +79,9 @@ type Dir struct {
 // directory is checked again, since opening the root resolves the path again.
 // Who besides the owner can reach the held directory, by its mode or an
 // access-control entry, is the operator's call and never refused: the reach
-// is for the caller to raise. The held root's check decides it; a reach this
-// call's create could not show stands where that check shows none, since a
-// stat cannot prove the mode the create failed to store.
+// is for the caller to raise. The held root's check decides it; where that
+// check shows none, an unproven reach this call's create saw stands, since
+// only the create sees some causes, such as a mode it could not store.
 func Open(path string) (*Dir, Reach, error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {

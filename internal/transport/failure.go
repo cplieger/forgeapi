@@ -155,7 +155,7 @@ var namedFailures = []string{
 	"tls: certificate signed by unknown authority",
 	"tls: certificate is not valid for the host",
 	"tls: certificate is not valid",
-	"server gave HTTP response to HTTPS client",
+	"http: server gave HTTP response to HTTPS client",
 }
 
 // transportFailure is reasonOf's words for a failure no named class covers.
