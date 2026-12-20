@@ -16,6 +16,6 @@ Equal counts and unique keys do not prove a list whole: a row that left and anot
 
 ## Continuations
 
-Store `Next` as it is, and hand it back through `WithAfter` only to the call that produced it; when that call changes, start the walk again from its first page. The godocs hold the rules: `WithAfter` what counts as the same call and what a list refuses, `WithPageBound` which lists also hold the page bound, and `ValidateCursor` how to check a stored cursor as untrusted input.
+Store `Next` as it is, and hand it back through `WithAfter` only to the call that produced it; when that call changes, start the walk again from its first page. The godocs hold the rules. [`WithAfter`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3#WithAfter) defines when a cursor resumes a call and what a list refuses. [`WithPageBound`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3#WithPageBound) names the lists that also hold the page bound. [`ValidateCursor`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3#ValidateCursor) checks a stored cursor as untrusted input.
 
 The API base is compared with its scheme and host lowercased, a default port dropped and a trailing slash trimmed. So a continuation survives a restart, and a client that names the same instance by another host name starts the walk again. What a cursor grants, which is nothing, is on `Cursor`.
