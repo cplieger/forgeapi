@@ -90,12 +90,17 @@ func (m *giteaMovedServer) clientAt(t *testing.T, web string) *Client {
 	return &Client{d: client}
 }
 
-// giteaStaleRefusal is the refusal err carries, which must be the stale reference's.
+// giteaStaleRefusal is the refusal err carries, reporting one that is not the
+// stale reference's. Any other error answers a zero Error, so the case's later
+// checks still run.
 func giteaStaleRefusal(t *testing.T, call string, err error) *Error {
 	t.Helper()
 	var fe *Error
-	if !giteaAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
-		t.Fatalf("%s = error %v, want code %q on %v", call, err, CodeRepoRefStale, KindMoved)
+	if !giteaAsError(err, &fe) {
+		fe = &Error{}
+	}
+	if fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
+		t.Errorf("%s = error %v, want code %q on %v", call, err, CodeRepoRefStale, KindMoved)
 	}
 	return fe
 }

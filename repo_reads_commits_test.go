@@ -446,36 +446,64 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
+	const lastSHA = "89abcdef0123456789abcdef0123456789abcdef"
 	last := Partial{Reason: PartialResultWindow, Fetched: 1}
+	githubRow := func(sha string) string { return `[{"sha":"` + sha + `","commit":{"message":"m"},"parents":[]}]` }
+	const githubList = "GET /api/v3/repos/example/example/commits"
 	github := func(t *testing.T, header http.Header) (*githubHarness, Page[Commit], error) {
 		t.Helper()
-		const list = "GET /api/v3/repos/example/example/commits"
-		h := githubNewHarness(t, map[string]string{list: `[{"sha":"` + resolveSHA + `","commit":{"message":"m"},"parents":[]}]`})
-		h.instance.answerHeaders(list, header)
+		h := githubNewHarness(t, map[string]string{githubList: githubRow(resolveSHA)})
+		h.instance.answerHeaders(githubList, header)
 		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: githubTestRef().Encode(), Ref: "main"}, &set)
 		before := Cursor(pages.MintPinned(githubCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt-1))
 		page, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(before))
-		if sent := h.instance.query(list, "page"); err != nil || page.Next == "" || sent != strconv.Itoa(math.MaxInt-1) {
+		if sent := h.instance.query(githubList, "page"); err != nil || page.Next == "" || sent != strconv.Itoa(math.MaxInt-1) {
 			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v) sent page %s, want a continuation", page, err, sent)
 		}
+		h.instance.mu.Lock()
+		h.instance.routes[githubList] = githubRow(lastSHA)
+		h.instance.mu.Unlock()
 		end, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithAfter(page.Next))
-		if sent := h.instance.query(list, "page"); sent != strconv.Itoa(math.MaxInt) {
+		if sent := h.instance.query(githubList, "page"); sent != strconv.Itoa(math.MaxInt) {
 			t.Errorf("ListCommits from the minted continuation sent page %s, want %d", sent, math.MaxInt)
 		}
 		return h, end, err
 	}
 	t.Run("github", func(t *testing.T) {
 		_, end, err := github(t, http.Header{"Link": {`<https://api.github.com/x>; rel="next"`}})
-		if err != nil || len(end.Items) != 1 || end.Next != "" || end.Partial == nil || *end.Partial != last {
-			t.Errorf("ListCommits at page MaxInt = (%+v, %v), want its row, no continuation and %+v", end, err, last)
+		if err != nil || len(end.Items) != 1 || end.Items[0].SHA != lastSHA || end.Next != "" || end.Partial == nil || *end.Partial != last {
+			t.Errorf("ListCommits at page MaxInt = (%+v, %v), want its row %s, no continuation and %+v", end, err, lastSHA, last)
 		}
 	})
 	t.Run("github_sso_withheld", func(t *testing.T) {
 		_, end, err := github(t, http.Header{"Link": {`<https://api.github.com/x>; rel="next"`}, "X-Github-Sso": {githubSSOPartial}})
-		if err != nil || len(end.Items) != 1 || end.Next != "" {
-			t.Errorf("ListCommits at page MaxInt = (%+v, %v), want its row and no continuation", end, err)
+		if err != nil || len(end.Items) != 1 || end.Items[0].SHA != lastSHA || end.Next != "" {
+			t.Errorf("ListCommits at page MaxInt = (%+v, %v), want its row %s and no continuation", end, err, lastSHA)
 		}
 		ssoWithheld(t, "ListCommits at page MaxInt", end.Partial, 1)
+	})
+	// GitHub's 304 omits the Link field, so a full page revalidated at the
+	// last page number ends the walk partial: rows may remain.
+	t.Run("github_revalidated_full_page_without_a_link", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{githubList: githubRow(lastSHA)})
+		h.instance.answerHeaders(githubList, http.Header{"Etag": {`W/"last"`}})
+		one, err := resolveHistory([]ListOption{WithPageBound(1)})
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		pages := h.driver.core.PageCall(transport.CallName{Op: "ListCommits", Scope: githubTestRef().Encode(), Ref: "main"}, &one)
+		at := Cursor(pages.MintPinned(githubCommitsPrefix, transport.Pin(resolveSHA), math.MaxInt))
+		fresh, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithPageBound(1), WithAfter(at))
+		if err != nil || len(fresh.Items) != 1 || fresh.Next != "" || fresh.Partial != nil {
+			t.Errorf("ListCommits of a full page at MaxInt with no Link = (%+v, %v), want its row and a complete end", fresh, err)
+		}
+		h.instance.mu.Lock()
+		h.instance.routes[githubList], h.instance.statuses[githubList] = "", http.StatusNotModified
+		h.instance.mu.Unlock()
+		held, err := h.client.ListCommits(t.Context(), githubTestRef(), "main", WithPageBound(1), WithAfter(at))
+		if err != nil || len(held.Items) != 1 || held.Items[0].SHA != lastSHA || held.Next != "" || held.Partial == nil || *held.Partial != last {
+			t.Errorf("ListCommits of that page revalidated = (%+v, %v), want the held row %s, no continuation and %+v", held, err, lastSHA, last)
+		}
 	})
 	t.Run("gitlab", func(t *testing.T) {
 		const list = "GET /api/v4/projects/example%2Fexample/repository/commits"
@@ -492,10 +520,13 @@ func TestListCommitsEndsAtTheLastPageNumber(t *testing.T) {
 		if sent := sentPage(); err != nil || page.Next == "" || sent != strconv.Itoa(math.MaxInt-1) {
 			t.Fatalf("ListCommits at page MaxInt-1 = (%+v, %v) sent page %s, want a continuation", page, err, sent)
 		}
+		h.instance.mu.Lock()
+		h.instance.routes[list] = `[{"id":"` + lastSHA + `","parent_ids":[]}]`
+		h.instance.mu.Unlock()
 		h.instance.answerHeader("X-Next-Page", strconv.FormatUint(uint64(math.MaxInt)+1, 10))
 		end, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(page.Next))
-		if sent := sentPage(); err != nil || len(end.Items) != 1 || end.Next != "" || end.Partial == nil || *end.Partial != last || sent != strconv.Itoa(math.MaxInt) {
-			t.Errorf("ListCommits at page MaxInt = (%+v, %v) sent page %s, want its row, no continuation and %+v", end, err, sent, last)
+		if sent := sentPage(); err != nil || len(end.Items) != 1 || end.Items[0].SHA != lastSHA || end.Next != "" || end.Partial == nil || *end.Partial != last || sent != strconv.Itoa(math.MaxInt) {
+			t.Errorf("ListCommits at page MaxInt = (%+v, %v) sent page %s, want its row %s, no continuation and %+v", end, err, sent, lastSHA, last)
 		}
 	})
 }

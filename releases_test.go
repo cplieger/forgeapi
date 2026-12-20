@@ -589,6 +589,9 @@ func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *test
 				}
 			})
 			err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
+			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{old, next, home}) {
+				t.Errorf("DeleteRelease sent %v, want the read, its hop and the home lookup alone", sent)
+			}
 			fe, ok := errors.AsType[*Error](err)
 			if !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 {
 				t.Fatalf("DeleteRelease on a moved repository = %v, want %s naming forge id 77", err, CodeRepoRefStale)
@@ -598,9 +601,6 @@ func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *test
 				t.Errorf("DeleteRelease's move names %+v, want the new home example/renamed", to)
 			case !test.renamed && to != nil:
 				t.Errorf("DeleteRelease's move names %+v after its home lookup failed, want none", to)
-			}
-			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{old, next, home}) {
-				t.Errorf("DeleteRelease sent %v, want the read, its hop and the home lookup alone", sent)
 			}
 		})
 	}

@@ -217,7 +217,7 @@ func TestGiteaReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
 	h.driver.treesPerPage = 2
 	got, err := h.driver.readFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 	if err != nil || string(got.Content) != "hello" {
-		t.Fatalf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
+		t.Errorf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
 	}
 	if sent, want := h.instance.arrived(), []string{gtResolve, root, docs, docsTwo, gtRaw}; !slices.Equal(sent, want) {
 		t.Errorf("readFile sent %v, want %v: the second page while the total is not covered", sent, want)
@@ -431,7 +431,7 @@ func TestGiteaListDirListsADirectorysEntries(t *testing.T) {
 		{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown},
 	}
 	if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil || page.Total == nil || *page.Total != 3 {
-		t.Fatalf("listDir(docs) = (%+v, %v), want %+v, complete, total 3", page, err, want)
+		t.Errorf("listDir(docs) = (%+v, %v), want %+v, complete, total 3", page, err, want)
 	}
 	if sent, walk := h.instance.arrived(), []string{gtResolve, gtRoot, gtDocsDir}; !slices.Equal(sent, walk) {
 		t.Errorf("listDir sent %v, want %v: the resolve, the commit's tree finding docs, docs' own tree at the page bound", sent, walk)
@@ -478,11 +478,11 @@ func TestGiteaListDirListsTheRootForTheEmptyPath(t *testing.T) {
 		{Name: "top.txt", Path: "top.txt", SHA: filesBlob, Kind: EntryFile, Size: 5},
 		{Name: "docs", Path: "docs", SHA: filesDocs, Kind: EntryDir, Size: CountUnknown},
 	}
-	if err != nil || !slices.Equal(page.Items, want) || page.Next == "" || page.Total == nil || *page.Total != 4 {
-		t.Fatalf("listDir(the root) at a bound of 2 = (%+v, %v), want %+v, total 4 and a continuation", page, err, want)
-	}
 	if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, first}) {
 		t.Errorf("ListDir(the root) sent %v, want the resolve and the commit's tree at the page bound", sent)
+	}
+	if err != nil || !slices.Equal(page.Items, want) || page.Next == "" || page.Total == nil || *page.Total != 4 {
+		t.Fatalf("listDir(the root) at a bound of 2 = (%+v, %v), want %+v, total 4 and a continuation", page, err, want)
 	}
 	before := len(h.instance.arrived())
 	rest, err := h.client.ListDir(t.Context(), giteaTestRef(), root, WithPageBound(2), WithAfter(page.Next))

@@ -203,9 +203,9 @@ type Run struct { //nolint:govet // fieldalignment: field order is the reading o
 
 // WithRunState holds a run list to the runs in state s, one of [RunQueued],
 // [RunInProgress], [RunWaiting] and [RunCompleted]; another value is refused
-// with [CodeRequestInvalid]. [Client.ListRuns] names how each forge applies it
-// and what it refuses, and every other list refuses the option with
-// [CodeRequestInvalid].
+// with [CodeRequestInvalid]. A run list that takes it, such as
+// [Client.ListRuns], names how each forge applies it; every other list refuses
+// the option with [CodeRequestInvalid].
 //
 // Default: every state.
 func WithRunState(s RunState) ListOption {

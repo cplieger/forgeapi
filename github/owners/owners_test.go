@@ -50,11 +50,14 @@ func dotCom(t *testing.T, tok string) (*forgeapi.Client, *githubtest.Fake) {
 	return f.Client(t, tok), f
 }
 
+// asError is err as a *forgeapi.Error. Any other error, nil included, is
+// reported and answers a zero Error, so the case's later checks still run.
 func asError(t *testing.T, err error) *forgeapi.Error {
 	t.Helper()
 	e, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
-		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+		t.Errorf("error %v (%T), want a *forgeapi.Error", err, err)
+		return &forgeapi.Error{}
 	}
 	return e
 }

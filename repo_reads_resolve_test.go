@@ -53,7 +53,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 		})
 		got, err := h.client.ResolveRef(t.Context(), githubTestRef(), "release/v1")
 		if err != nil || !sameCommit(&got, &resolveWant) {
-			t.Fatalf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
+			t.Errorf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
 		}
 		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{ghResolve, ghCommit}) {
 			t.Errorf("ResolveRef sent %v, want the id read, then the commit object read", sent)
@@ -66,7 +66,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 		})
 		got, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), "release/v1")
 		if err != nil || !sameCommit(&got, &resolveWant) {
-			t.Fatalf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
+			t.Errorf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
 		}
 		if q := h.instance.queries[glResolve]; q.Get("stats") != "false" {
 			t.Errorf("ResolveRef sent %v, want stats=false", q)
@@ -80,7 +80,7 @@ func TestResolveRefAnswersTheCommitARefNames(t *testing.T) {
 		})
 		got, err := h.client.ResolveRef(t.Context(), giteaTestRef(), "release/v1")
 		if err != nil || !sameCommit(&got, &resolveWant) {
-			t.Fatalf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
+			t.Errorf("ResolveRef = (%+v, %v), want %+v", got, err, resolveWant)
 		}
 		if q := h.instance.queries[gtResolve]; q.Get("stat") != "false" || q.Get("verification") != "false" || q.Get("files") != "false" {
 			t.Errorf("ResolveRef sent %v, want stat, verification and files false", q)
@@ -261,7 +261,7 @@ func TestGitHubResolveRefAsksForTheIDByItsMediaType(t *testing.T) {
 		}
 	})
 	if _, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main"); err != nil {
-		t.Fatalf("ResolveRef = %v, want the commit", err)
+		t.Errorf("ResolveRef = %v, want the commit", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -469,7 +469,7 @@ func TestGitHubResolveRefRefusesAMoveMetOnTheObjectRead(t *testing.T) {
 	var fe *Error
 	if !githubAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 ||
 		fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
-		t.Fatalf("ResolveRef on a repository renamed between its reads = %v, want %s naming example/renamed", err, CodeRepoRefStale)
+		t.Errorf("ResolveRef on a repository renamed between its reads = %v, want %s naming example/renamed", err, CodeRepoRefStale)
 	}
 	want := []string{
 		"GET /api/v3/repos/example/example/commits/main", "GET /api/v3/repos/example/example/git/commits/" + resolveSHA,

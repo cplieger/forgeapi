@@ -285,17 +285,15 @@ const (
 	// the data is returned beside this marker rather than silently truncated or
 	// failed outright.
 	PartialGraphQLPartial
-	// PartialPaginationCap means the call used its page budget. On
+	// PartialPaginationCap means a page budget stopped the read. On
 	// [Page.Partial] that is [WithListPages]: go on from [Page.Next]. On an item
-	// or a single read, a collection inside it stopped short, with no cursor.
+	// or a single read, a collection inside it stopped at its own budget, such
+	// as [WithStatusPages], with no cursor.
 	PartialPaginationCap
-	// PartialResultWindow means rows remain that no continuation reaches: the
-	// route stopped serving rows while its stated total says more, it cut the
-	// list stating no exact total ([Client.ListDir] on a tree GitHub marks
-	// truncated), or the walk reached the last page number a continuation can
-	// name. It arrives with no [Cursor], on the page where the walk ends. A
-	// consumer renders it as a list holding more rows than the walk serves;
-	// each list that answers it says when, and what its [Partial] counts.
+	// PartialResultWindow means rows remain, or may remain, that no
+	// continuation reaches. It arrives with no [Cursor], on the page where the
+	// walk ends. Each list that answers it says when, and what its [Partial]
+	// counts.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its

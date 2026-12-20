@@ -249,11 +249,11 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	if want == 0 {
 		want = http.StatusOK
 	}
-	if resp.StatusCode != want {
-		t.Fatalf("%s = %d %s, want %d", key, resp.StatusCode, got, want)
-	}
 	if resp.Header.Get("X-Gitlab-Meta") == "" {
 		t.Errorf("%s answered no X-Gitlab-Meta, the witness every GitLab answer carries", key)
+	}
+	if resp.StatusCode != want {
+		t.Fatalf("%s = %d %s, want %d", key, resp.StatusCode, got, want)
 	}
 	if w.Text != nil {
 		if string(got) != *w.Text {
@@ -268,7 +268,7 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	for _, d := range shapeDiff("", recordedBody, servedBody) {
 		t.Errorf("%s: %s", key, d)
 	}
-	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && (rest == "" || strings.HasPrefix(rest, "/") && !strings.Contains(rest[1:], "/")) {
+	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && w.Method == http.MethodGet && (rest == "" || len(rest) > 1 && rest[0] == '/' && !strings.Contains(rest[1:], "/")) {
 		recorded, served := commitWebURLs(t, key, recordedBody), commitWebURLs(t, key, servedBody)
 		for i := range recorded {
 			recorded[i] = strings.Replace(recorded[i], "https://forge.example", f.WebURL(), 1)
@@ -355,11 +355,14 @@ func kindOf(v any) string {
 	return "other"
 }
 
+// asError is err as a *forgeapi.Error. Any other error, nil included, is
+// reported and answers a zero Error, so the case's later checks still run.
 func asError(t *testing.T, err error) *forgeapi.Error {
 	t.Helper()
 	e, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
-		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+		t.Errorf("error %v (%T), want a *forgeapi.Error", err, err)
+		return &forgeapi.Error{}
 	}
 	return e
 }

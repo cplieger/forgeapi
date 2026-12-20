@@ -4,11 +4,11 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## Continuations of label-filtered lists start again
 
-A continuation now names the labels of a `WithLabels` list as the call resolves them, so one an earlier version stored is refused with `CodeCursorInvalid`.
+A continuation of a list filtered by at least one label now names those labels as the call resolves them, so one an earlier version stored is refused with `CodeCursorInvalid`.
 
 ### Edits, in order
 
-1. Discard every stored continuation of a list called with `WithLabels`, and walk that list again from its first page.
+1. Discard every stored continuation of a list called with at least one label in `WithLabels`, and walk that list again from its first page.
 
 ## A continuation can be up to 4,096 bytes
 

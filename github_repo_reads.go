@@ -286,7 +286,7 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 }
 
 // historyPartial is a history page's marker: the page's own first, then the
-// end of a walk at the last page number where more was named.
+// end of a walk at the last page number where it would otherwise go on.
 func (c *githubClient) historyPartial(resp *transport.Response, rows int, next Cursor, page int, more bool) *Partial {
 	if p := c.listPartial(resp, rows, next, page); p != nil || !more || !lastPage(page) {
 		return p

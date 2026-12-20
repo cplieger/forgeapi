@@ -38,7 +38,7 @@ func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
 	}
 	want := map[string]forgeapi.EntryKind{"bin": forgeapi.EntryDir, "lib": forgeapi.EntrySubmodule, "link": forgeapi.EntrySymlink, "readme": forgeapi.EntryFile}
 	if err != nil || len(got) != len(want) {
-		t.Fatalf("ListDir at the root = (%+v, %v), want %v", page, err, want)
+		t.Errorf("ListDir at the root = (%+v, %v), want %v", page, err, want)
 	}
 	for path, kind := range want {
 		if got[path] != kind {

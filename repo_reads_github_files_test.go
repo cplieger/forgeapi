@@ -103,7 +103,7 @@ func TestGitHubReadFileReadsTheBlobItsPathNames(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
 	got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 	if err != nil || got.Path != "docs/a.txt" || got.Ref != "main" || got.SHA != filesBlob || got.Size != 5 || string(got.Content) != "hello" {
-		t.Fatalf("readFile(docs/a.txt) = (%+v, %v), want hello, blob %s", got, err, filesBlob)
+		t.Errorf("readFile(docs/a.txt) = (%+v, %v), want hello, blob %s", got, err, filesBlob)
 	}
 	if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve, filesObject, filesRootGET, filesDocsGET, filesBlobGET}) {
 		t.Errorf("readFile sent %v, want the pin, the resolve, the commit, one tree per component and the blob", sent)
@@ -138,7 +138,7 @@ func TestGitHubRepositoryReadsSendNoQueryAndTheRawMediaTypeForTheBlob(t *testing
 	t.Cleanup(in.server.Close)
 	h := githubNewHarnessOver(t, in)
 	if _, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"}); err != nil || !pinRead.Load() || !blobRead.Load() {
-		t.Fatalf("readFile = %v, pin read %v, blob read %v, want both read", err, pinRead.Load(), blobRead.Load())
+		t.Errorf("readFile = %v, pin read %v, blob read %v, want both read", err, pinRead.Load(), blobRead.Load())
 	}
 	if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}); err != nil {
 		t.Fatalf("listDir = %v", err)
@@ -463,7 +463,7 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 		{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown},
 	}
 	if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil {
-		t.Fatalf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
+		t.Errorf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
 	}
 	if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve, filesObject, filesRootGET, filesDocsGET}) {
 		t.Errorf("listDir sent %v, want the pin, the resolve, the commit, the root tree and docs' tree", sent)
@@ -532,7 +532,7 @@ func TestGitHubListDirPagesAtItsBoundFromThePinnedTree(t *testing.T) {
 		before := len(h.instance.arrived())
 		second, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(bound), WithAfter(first.Next))
 		if err != nil || len(second.Items) != 1 || second.Items[0] != (DirEntry{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown}) || second.Next != "" {
-			t.Fatalf("the second page at %s = (%+v, %v), want img and no continuation", name, second, err)
+			t.Errorf("the second page at %s = (%+v, %v), want img and no continuation", name, second, err)
 		}
 		if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesDocsGET}) {
 			t.Errorf("the second page at %s sent %v, want the pinned tree's read alone", name, sent)

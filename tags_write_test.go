@@ -48,7 +48,7 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 			})
 			got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: test.target, Message: test.message})
 			if commit := cmp.Or(test.commit, tagCommit); err != nil || got != (Tag{Name: "v1", Commit: commit, Message: test.message}) {
-				t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, commit)
+				t.Errorf("CreateTag = (%+v, %v), want v1 at %s", got, err, commit)
 			}
 			var reads []string
 			for _, sent := range h.instance.arrived() {
@@ -60,16 +60,16 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 				t.Errorf("CreateTag read %v, want %v", reads, test.reads)
 			}
 			h.instance.mu.Lock()
-			ref, tag := sentJSON(t, h.instance.bodies[refs]), h.instance.bodies[object]
+			sentRef, tag := h.instance.bodies[refs], h.instance.bodies[object]
 			h.instance.mu.Unlock()
-			if ref["ref"] != "refs/tags/v1" || ref["sha"] != test.refSHA || len(ref) != 2 {
-				t.Errorf("CreateTag's reference = %v, want refs/tags/v1 at %s", ref, test.refSHA)
-			}
 			if want := `{"message":"Tagged.","object":"` + tagCommit + `","tag":"v1","type":"commit"}`; test.message != "" && tag != want {
 				t.Errorf("CreateTag's tag object = %s, want %s", tag, want)
 			}
 			if test.message == "" && tag != "" {
 				t.Errorf("a lightweight CreateTag sent a tag object %s, want none", tag)
+			}
+			if ref := sentJSON(t, sentRef); ref["ref"] != "refs/tags/v1" || ref["sha"] != test.refSHA || len(ref) != 2 {
+				t.Errorf("CreateTag's reference = %v, want refs/tags/v1 at %s", ref, test.refSHA)
 			}
 		})
 	}
@@ -287,7 +287,7 @@ func TestGitHubCreateTagReadsASymbolicTargetsIDByItsMediaType(t *testing.T) {
 	})
 	got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "release/1"})
 	if err != nil || got.Commit != tagCommit {
-		t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, tagCommit)
+		t.Errorf("CreateTag = (%+v, %v), want v1 at %s", got, err, tagCommit)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -311,7 +311,7 @@ func TestGitHubCreateTagRefusesAMoveMetOnTheTargetReadUnwritten(t *testing.T) {
 	})
 	_, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "trunk"})
 	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
-		t.Fatalf("CreateTag whose target read moved = %v, want %s", err, CodeRepoRefStale)
+		t.Errorf("CreateTag whose target read moved = %v, want %s", err, CodeRepoRefStale)
 	}
 	for _, sent := range h.instance.arrived() {
 		if strings.HasPrefix(sent, "POST ") {

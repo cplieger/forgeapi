@@ -71,7 +71,7 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 
 ## Repository reads
 
-`ResolveRef` names the commit a ref points at. `ReadFile` reads a file's bytes and `ListDir` a directory's entries in that commit, and `ListCommits` lists the history from it, under `WithPath` the commits that touched a path. `ReadFile` reads up to 8 MiB unless `WithMaxBytes` sets another cap, and its bytes are never cached, as [the read cache](read-cache.md#what-is-never-cached) says. `DirEntry` names the tree entries a read takes, and each method's documentation names what it reads and refuses on each forge.
+`ResolveRef` names the commit a ref points at. `ReadFile` reads a file's bytes and `ListDir` a directory's entries in that commit, and `ListCommits` lists the history from it, under `WithPath` the commits that touched a path. `WithMaxBytes` sizes what `ReadFile` reads, and [the read cache](read-cache.md#what-is-never-cached) names the reads it never holds. `DirEntry` names the tree entries a read takes, and each method's documentation names what it reads and refuses on each forge.
 
 ## Options
 

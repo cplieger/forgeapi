@@ -683,7 +683,7 @@ func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T)
 			}
 			h.instance.serve(githubRunsRoute, empty)
 			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(last.Next))...); err != nil {
-				t.Fatalf("ListRuns(WithAfter(the held second's Next)) = %v, want the page", err)
+				t.Errorf("ListRuns(WithAfter(the held second's Next)) = %v, want the page", err)
 			}
 			below, at := h.instance.query(githubRunsRoute, "created"), h.instance.query(githubRunsRoute, githubKeyPage)
 			if below != "2026-01-01T00:00:00Z..2026-01-01T23:59:59Z" || at != "1" {
@@ -712,7 +712,7 @@ func TestABoundedRunPageServingNoRowPastTheSplitBudgetHoldsItsSecondBack(t *test
 		t.Fatalf("ListRuns(page 99 of a walk, 512 bytes, serving no row) = %+v, Next of %d bytes, error %v, want no row and a continuation of 512 bytes at most", page, len(page.Next), err)
 	}
 	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...); err != nil {
-		t.Fatalf("ListRuns(WithAfter(Next)) = %v, want the page", err)
+		t.Errorf("ListRuns(WithAfter(Next)) = %v, want the page", err)
 	}
 	if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"; got != want {
 		t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, want)
@@ -907,7 +907,7 @@ func TestABoundRangeSendsItsClosedRangeWhateverItsUpper(t *testing.T) {
 	opts := []ListOption{WithPageBound(100), WithSince(bound)}
 	after := runCursor(t, h.client, githubSinceWalk{page: 4, window: 1, kind: githubBoundRange, upper: githubLastSecond, fetched: 300}, opts...)
 	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...); err != nil {
-		t.Fatalf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) = %v, want the page", err)
+		t.Errorf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) = %v, want the page", err)
 	}
 	if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-01T00:00:00Z..9999-12-31T23:59:59Z"; got != want {
 		t.Errorf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) sent created %q, want %q", got, want)

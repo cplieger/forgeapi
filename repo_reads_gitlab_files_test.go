@@ -227,7 +227,7 @@ func TestGitLabReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
 	t.Run("found_on_the_second_page", func(t *testing.T) {
 		h, got, err := read(t, pagedDocs())
 		if err != nil || string(got.Content) != "hello" {
-			t.Fatalf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
+			t.Errorf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
 		}
 		if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, glBlob}; !slices.Equal(sent, want) {
 			t.Errorf("readFile sent %v, want %v: the second page by the page token its next link names", sent, want)
@@ -483,7 +483,7 @@ func TestGitLabListDirListsADirectorysEntries(t *testing.T) {
 		{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown},
 	}
 	if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil {
-		t.Fatalf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
+		t.Errorf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
 	}
 	if sent, walk := h.instance.arrived(), []string{glResolve, glRoot, glDocs}; !slices.Equal(sent, walk) {
 		t.Errorf("listDir sent %v, want %v: the resolve, the root's listing finding docs, docs' own listing", sent, walk)

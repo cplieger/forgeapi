@@ -45,7 +45,7 @@ func TestAFixtureRefusesARouteDeclaringWhatItsAnswerIgnores(t *testing.T) {
 func TestAFixtureNamingAnUnknownKeyIsRefused(t *testing.T) {
 	const route = `"method": "GET", "path": "/x", "status": 200, "body": {}`
 	if _, err := decodeFixture("f.json", []byte(`{"//": "cut from a capture, read 2026-12-18", "routes": [{`+route+`}]}`)); err != nil {
-		t.Fatalf("decodeFixture(a known route) = %v, want it taken", err)
+		t.Errorf("decodeFixture(a known route) = %v, want it taken", err)
 	}
 	for name, b := range map[string]string{
 		"a misspelled route key": `{"//": "cut from a capture, read 2026-12-18", "routes": [{` + route + `, "acept": "a"}]}`,

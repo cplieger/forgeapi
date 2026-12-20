@@ -75,7 +75,7 @@ func TestARawAnswerOneByteOverItsCapIsRefusedWithNoBytes(t *testing.T) {
 	resp, err := c.Do(Call(t.Context(), "ReadFile"), rawRead(8))
 	var fe *Failure
 	if !asError(err, &fe) || fe.Code != codes.ResponseTooLarge {
-		t.Fatalf("a raw 200 of 9 bytes under a cap of 8 = %v, want %q", err, codes.ResponseTooLarge)
+		t.Errorf("a raw 200 of 9 bytes under a cap of 8 = %v, want %q", err, codes.ResponseTooLarge)
 	}
 	if resp != nil && resp.Body != nil {
 		t.Errorf("Body = %q, want no bytes beside the refusal", resp.Body)
@@ -145,7 +145,7 @@ func TestARawAnswerIsNeverHeldByTheReadCache(t *testing.T) {
 				req.Unconditional = i == 0 && test.firstUnconditional
 				resp, err := c.Do(Call(t.Context(), "ReadFile"), req)
 				if err != nil || string(resp.Body) != "bytes" || resp.Revalidated {
-					t.Fatalf("raw read %d = %v, %v, want its bytes as sent", i, resp, err)
+					t.Errorf("raw read %d = %v, %v, want its bytes as sent", i, resp, err)
 				}
 			}
 			if len(s.matches) != 2 || s.matches[1] != "" {
@@ -163,7 +163,7 @@ func TestARawRequestNamingADecodeTargetIsRefusedUnsent(t *testing.T) {
 	_, err := c.Do(Call(t.Context(), "ReadFile"), req)
 	var fe *Failure
 	if !asError(err, &fe) || fe.Code != codes.RequestInvalid {
-		t.Fatalf("a raw request with Into = %v, want %q", err, codes.RequestInvalid)
+		t.Errorf("a raw request with Into = %v, want %q", err, codes.RequestInvalid)
 	}
 	if len(s.accepts) != 0 {
 		t.Errorf("the instance saw %d requests, want none", len(s.accepts))
