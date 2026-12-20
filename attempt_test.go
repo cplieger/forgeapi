@@ -128,7 +128,7 @@ func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
 		t.Errorf("a Whoami past the reserve = code %q kind %v status %d remaining %d source %t, want %q, %v, 0, 10, false",
 			fe.Code, fe.Kind, fe.Status, fe.Remaining, fe.Source, forgeapi.CodeReserveHeld, forgeapi.KindDeferred)
 	}
-	if got, want := fe.Error(), "Whoami: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
+	if got, want := fe.Error(), "Whoami: reserve_held: this read was deferred: it would leave a rate-limit pool it draws on under its reserve"; got != want {
 		t.Errorf("the hold renders as %q, want %q", got, want)
 	}
 	if n := sent.Load(); n != 1 {

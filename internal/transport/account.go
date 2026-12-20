@@ -21,11 +21,10 @@ type quotaAccount struct {
 	// moved is the known account a join moved this pending one into: a
 	// lock taken on a moved account is let go and taken on moved.
 	moved *quotaAccount
-	// every is the deadline of a hold on every pool.
-	every time.Time
-	// step is the last hold of a secondary limit stating no wait, begun at
-	// stepped: the next within the hour doubles it.
+	// stepped is when step, the last hold of a secondary limit stating no
+	// wait, began: the next within the hour doubles it.
 	stepped time.Time
+	every   everyHold
 	step    time.Duration
 	// pos is the ledger's position: one more for each attempt settled.
 	pos uint64
@@ -84,7 +83,7 @@ func (a *quotaAccount) absorb(p *quotaAccount) {
 	for n, until := range p.holds {
 		a.holds[n] = later(a.holds[n], until)
 	}
-	a.every = later(a.every, p.every)
+	a.every.raise(p.every)
 	for key, until := range p.polls {
 		a.polls[key] = later(a.polls[key], until)
 	}

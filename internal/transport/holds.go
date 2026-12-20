@@ -30,7 +30,7 @@ func (g *governor) hold(a *quotaAccount, res *reservation, out settlement, now t
 	names := g.chain(out.name)
 	switch {
 	case r.Secondary, out.name == "" && !r.Unlisted && g.family != ProductGitea:
-		a.every = later(a.every, until)
+		a.every.raise(everyHold{until: until, secondary: r.Secondary})
 		return
 	case out.name == "":
 		names = res.pools
@@ -87,4 +87,18 @@ func later(a, b time.Time) time.Time {
 		return b
 	}
 	return a
+}
+
+// everyHold is a hold on every pool and whether a secondary limit set its end.
+type everyHold struct {
+	until     time.Time
+	secondary bool
+}
+
+// raise moves the hold to o where o ends later. The cause belongs to the end
+// it set, so an end raise does not move keeps its own.
+func (h *everyHold) raise(o everyHold) {
+	if o.until.After(h.until) {
+		*h = o
+	}
 }

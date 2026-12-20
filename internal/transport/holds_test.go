@@ -126,8 +126,11 @@ func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 				g.bound.Load().acct.marks[0]++
 			}
 			g.settle(res, "ListRepos", "core", secondary(limits.Reading{Remaining: limits.RemainingUnknown}))
-			if got := g.bound.Load().acct.every.Sub(clock.read()); got != want {
+			if got := g.bound.Load().acct.every.until.Sub(clock.read()); got != want {
 				t.Errorf("a secondary limit stating no wait held %v, want %v", got, want)
+			}
+			if held, ok := heldOn(g, "graphql"); !ok || !held.secondary || held.until.Sub(clock.read()) != want {
+				t.Errorf("graphql inside that hold = held %t until +%v, secondary %t, want +%v, secondary", ok, held.until.Sub(clock.read()), held.secondary, want)
 			}
 		}
 	})
