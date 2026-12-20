@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 // TestEveryCaseHasALoadableFixture holds the fixture set to the table's shape and to
 // the recording rules: one fixture per case, each naming the capture it was cut
 // from and the date that capture was read, each declaring at least one route, and
-// each route carrying a body the JSON decoder accepts.
+// each route carrying a body the JSON decoder accepts or a text answer.
 //
 // It runs with no client, so it reports a fixture defect on a tree where every
 // operation panics, which is the tree this suite was written against.
@@ -35,7 +36,7 @@ func TestEveryCaseHasALoadableFixture(t *testing.T) {
 				if w.Status < 200 || w.Status > 299 {
 					t.Errorf("%s route %d answers %d, want a 2xx: a case asserting the normalized contract is served the successful arm", f.path, i, w.Status)
 				}
-				if !json.Valid(w.Body) {
+				if w.Text == nil && !json.Valid(w.Body) {
 					t.Errorf("%s route %d carries a body the JSON decoder refuses", f.path, i)
 				}
 			}
@@ -189,6 +190,42 @@ func tableDocument(e *spec.Entry) (string, bool) {
 	return "", false
 }
 
+// The expected ref comes from the fixture, never from the offline ref the
+// verdict resolves.
+func TestARoutesRefIsTheOneItsCaseNames(t *testing.T) {
+	refs := map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA}
+	other := map[string]string{targetBranch: headSHA, headSHA: targetBranch}
+	checked := map[string]int{}
+	for _, e := range baseTable() {
+		ref, ok := refs[e.Method]
+		if !ok || e.Product != spec.Gitea {
+			continue
+		}
+		f, err := loadFixture(e.Product, e.Method)
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		for _, w := range f.Routes {
+			at := w.Path + "/"
+			if w.Method != http.MethodGet || !strings.Contains(at, "/"+ref+"/") {
+				continue
+			}
+			moved := strings.TrimSuffix(strings.Replace(at, "/"+ref+"/", "/"+other[ref]+"/", 1), "/")
+			_, took := routeVerdict(&e, f, sent{method: w.Method, path: w.Path})
+			_, tookMoved := routeVerdict(&e, f, sent{method: w.Method, path: moved})
+			if !took || tookMoved {
+				t.Errorf("%s on %s: the route check took %q %v and %q %v, want the first alone", e.Method, e.Product, w.Path, took, moved, tookMoved)
+			}
+			checked[e.Method]++
+		}
+	}
+	for method := range refs {
+		if checked[method] == 0 {
+			t.Errorf("%s on %s: no fixture route at its ref was checked", method, spec.Gitea)
+		}
+	}
+}
+
 // tablePaths is every request path one table row names, with the row's own
 // placeholders resolved onto the canonical subject. A row that names a document
 // rather than a route yields nothing, and so does a row that names no route at all.
@@ -202,18 +239,19 @@ func tablePaths(e *spec.Entry) []string {
 		if i := strings.IndexByte(path, '?'); i >= 0 {
 			path = path[:i]
 		}
-		out = append(out, resolvePlaceholders(path, e.Product))
+		out = append(out, resolvePlaceholders(path, e))
 	}
 	return out
 }
 
-// resolvePlaceholders rewrites the table's own path placeholders onto the canonical
-// subject, so a table row and a fixture route can be compared as strings. The run
-// id becomes the any-segment wildcard, because nothing this library publishes pins
-// which run a re-run addresses.
-func resolvePlaceholders(path string, p spec.Product) string {
-	id := selector
-	if p == spec.GitLab {
+// The run id is the any-segment wildcard, because nothing this library
+// publishes pins which run a re-run addresses.
+func resolvePlaceholders(path string, e *spec.Entry) string {
+	id, ref := selector, headSHA
+	if op, ok := operationFor(e.Method); ok {
+		ref = op.offlineRef()
+	}
+	if e.Product == spec.GitLab {
 		id = strings.ReplaceAll(selector, "/", "%2F")
 	}
 	return strings.NewReplacer(
@@ -224,7 +262,7 @@ func resolvePlaceholders(path string, p spec.Product) string {
 		"{index}", "1",
 		"{id}", id,
 		"{sha}", headSHA,
-		"{ref}", headSHA,
+		"{ref}", ref,
 		"{run}", "{}",
 		"{name}", labelName,
 		"{label_id}", "{}",

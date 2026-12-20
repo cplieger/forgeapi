@@ -40,7 +40,7 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
@@ -324,18 +324,18 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := resolveRead(opts)
-	var record giteawire.Pull
-	addr := &giteaAddress{named: repo}
-	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record); err != nil {
-		return PullRequest{}, err
-	}
-	moved, err := c.listMoved(ctx, op, addr)
+	set, err := prReadOptions(opts)
 	if err != nil {
 		return PullRequest{}, err
 	}
-	if moved != nil {
-		return PullRequest{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	var record giteawire.Pull
+	addr := &giteaAddress{named: repo}
+	err = c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record)
+	if err != nil {
+		return PullRequest{}, err
+	}
+	if refused := c.movedAt(ctx, op, addr); refused != nil {
+		return PullRequest{}, refused
 	}
 	if record.Base == nil || record.Base.RepoID <= 0 {
 		return PullRequest{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
@@ -463,7 +463,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		return Page[PullRequest]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}

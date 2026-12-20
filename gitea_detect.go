@@ -601,10 +601,7 @@ func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error
 	if held := c.heldMaximum(); held > 0 {
 		return held, nil
 	}
-	var body giteawire.Settings
-	resp, err := c.core.Do(ctx, declare(c.core, "GET /settings/api", &transport.Request{
-		Op: op, Method: http.MethodGet, Path: giteaSettingsPath, Into: &body,
-	}))
+	body, resp, err := c.readSettings(ctx, op)
 	if err != nil {
 		return 0, err
 	}
@@ -612,10 +609,61 @@ func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error
 		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the API settings answered no positive max_response_items, which is what says whether a short page is the end of a list")
 	}
-	c.mu.Lock()
-	c.maxItems = body.MaxResponseItems
-	c.mu.Unlock()
 	return body.MaxResponseItems, nil
+}
+
+// treePageSize is the most entries one page of a tree read serves on this
+// instance, read as [giteaClient.statedMaximum] reads its fact: both products
+// cut a tree page at default_git_trees_per_page whatever per_page asks above
+// it (services/repository/files/tree.go GetTreeBySHA), so a walk counts pages
+// of that size.
+func (c *giteaClient) treePageSize(ctx context.Context, op string) (int, error) {
+	if held := c.heldTreePage(); held > 0 {
+		return held, nil
+	}
+	if err := c.takeResolve(ctx); err != nil {
+		return 0, err
+	}
+	defer c.giveResolve()
+	if held := c.heldTreePage(); held > 0 {
+		return held, nil
+	}
+	body, resp, err := c.readSettings(ctx, op)
+	if err != nil {
+		return 0, err
+	}
+	if body.DefaultGitTreesPerPage <= 0 {
+		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
+			"the API settings answered no positive default_git_trees_per_page, which is the size every tree page is cut at")
+	}
+	return body.DefaultGitTreesPerPage, nil
+}
+
+func (c *giteaClient) heldTreePage() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.treesPerPage
+}
+
+// readSettings reads the settings route and holds each positive page size it
+// states. Its caller holds the resolution owner.
+func (c *giteaClient) readSettings(ctx context.Context, op string) (giteawire.Settings, *transport.Response, error) {
+	var body giteawire.Settings
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /settings/api", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: giteaSettingsPath, Into: &body,
+	}))
+	if err != nil {
+		return body, resp, err
+	}
+	c.mu.Lock()
+	if body.MaxResponseItems > 0 {
+		c.maxItems = body.MaxResponseItems
+	}
+	if body.DefaultGitTreesPerPage > 0 {
+		c.treesPerPage = body.DefaultGitTreesPerPage
+	}
+	c.mu.Unlock()
+	return body, resp, nil
 }
 
 // pageLimit is the limit one page of a page-numbered list asks for: the smaller of the

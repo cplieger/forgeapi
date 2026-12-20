@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // MergeRequest is one merge request a [Fake] serves, as GitLab's
@@ -100,12 +101,17 @@ func (s *MergeRequests) Add(projectID int64, mr *MergeRequest) {
 	s.held[projectID] = append(s.held[projectID], held)
 }
 
+// nestedWindow is the first: the PRList and PRRead documents give a merge
+// request's labels and reviewers (internal/gitlabwire mergeRequestFields).
+const nestedWindow = 100
+
 // node is mr of project p as the PRList and PRRead documents select it.
 // The merge state rides the document's own @include, so a document sent
 // mergeState false answers neither field.
 func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews bool, labels map[string]Label) map[string]any {
-	nodes := make([]map[string]any, 0, len(mr.Labels))
-	for _, name := range mr.Labels {
+	heldLabels := seam.First(mr.Labels, nestedWindow)
+	nodes := make([]map[string]any, 0, len(heldLabels))
+	for _, name := range heldLabels {
 		l := labels[name]
 		nodes = append(nodes, map[string]any{keyTitle: name, "color": l.Color, keyDescription: l.Description})
 	}
@@ -124,17 +130,18 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 		"state": mr.State, keyDraft: mr.Draft, keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
 		"sourceBranch": mr.SourceBranch, "sourceProject": source, "targetBranch": mr.TargetBranch, "diffHeadSha": mr.HeadSHA,
 		"autoMergeEnabled": mr.AutoMerge,
-		keyLabels:          map[string]any{keyCount: len(nodes), keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: nodes},
+		keyLabels:          map[string]any{keyCount: len(mr.Labels), keyPageInfo: map[string]any{keyHasNextPage: len(nodes) < len(mr.Labels)}, keyNodes: nodes},
 		"userNotesCount":   mr.Notes, "headPipeline": pipeline,
 	}
 	if mergeState {
 		node["mergeable"], node["detailedMergeStatus"] = mr.Mergeable, mr.DetailedMergeStatus
 	}
-	reviewers := make([]map[string]any, 0, len(mr.Reviewers))
-	for _, r := range mr.Reviewers {
+	heldReviewers := seam.First(mr.Reviewers, nestedWindow)
+	reviewers := make([]map[string]any, 0, len(heldReviewers))
+	for _, r := range heldReviewers {
 		reviewers = append(reviewers, map[string]any{keyID: userGID(r.UserID), "mergeRequestInteraction": map[string]any{"reviewState": r.State}})
 	}
-	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: reviewers}
+	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: len(reviewers) < len(mr.Reviewers)}, keyNodes: reviewers}
 	if reviews {
 		node["approvedBy"] = map[string]any{keyCount: mr.Approvals}
 	}
@@ -163,12 +170,11 @@ func (s *MergeRequests) pulls(p *Project, v *docVariables) map[string]any {
 	}
 	rows = slices.DeleteFunc(rows, func(mr MergeRequest) bool { return v.State != nil && *v.State != mr.State })
 	slices.SortStableFunc(rows, func(a, b MergeRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	start := 0
+	after := 0
 	if v.After != nil {
-		start, _ = strconv.Atoi(*v.After)
-		start = min(max(start, 0), len(rows))
+		after, _ = strconv.Atoi(*v.After)
 	}
-	end := min(start+max(v.First, 0), len(rows))
+	start, end := seam.Span{Skip: after, Take: v.First}.In(len(rows))
 	nodes := make([]map[string]any, 0, end-start)
 	for i := start; i < end; i++ {
 		nodes = append(nodes, s.node(p, &rows[i], v.MergeState, v.Reviews, labels))
@@ -226,7 +232,7 @@ func (f *Fake) projectByPath(path string) (Project, bool) {
 // lists routes the merge request lists: the instance-wide one, its default
 // scope created_by_me, and a group's and a project's, theirs all
 // (lib/api/merge_requests.rb:250-275, :307, :401).
-func (s *MergeRequests) lists(m *http.ServeMux) {
+func (s *MergeRequests) lists(m *seam.Mux) {
 	m.HandleFunc("GET /merge_requests", authed(func(w http.ResponseWriter, r *http.Request) {
 		s.sendAcross(w, r, "created_by_me", func(string, int64) bool { return true })
 	}))
@@ -240,21 +246,9 @@ func (s *MergeRequests) lists(m *http.ServeMux) {
 		}
 		s.sendAcross(w, r, "all", func(path string, _ int64) bool { return strings.HasPrefix(path, ns.Path+"/") })
 	})
-	m.HandleFunc("GET /projects/{id}/merge_requests", func(w http.ResponseWriter, r *http.Request) {
-		s.f.mu.Lock()
-		i := s.f.projectAt(r.PathValue("id"))
-		var id int64
-		ok := i >= 0 && readable(r, &s.f.projects[i])
-		if ok {
-			id = s.f.projects[i].ID
-		}
-		s.f.mu.Unlock()
-		if !ok {
-			notFound(w, "Project")
-			return
-		}
-		s.sendAcross(w, r, "all", func(_ string, project int64) bool { return project == id })
-	})
+	m.HandleFunc("GET /projects/{id}/merge_requests", s.f.inProject(func(w http.ResponseWriter, r *http.Request, p project) {
+		s.sendAcross(w, r, "all", func(_ string, id int64) bool { return id == p.id })
+	}))
 }
 
 // sendAcross answers, a page at a time, the merge requests of every

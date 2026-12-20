@@ -61,7 +61,7 @@ func (g *githubLike) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l := g.link[page]; l != "" && strings.HasSuffix(r.URL.Path, "/labels") {
-		w.Header().Set(githubHeaderLink, l)
+		w.Header().Set(headerLink, l)
 	}
 	w.Header().Set("X-OAuth-Scopes", g.scopes)
 	w.Header().Set("Content-Type", "application/json")

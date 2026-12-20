@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/go/masked"
 )
 
@@ -69,6 +70,7 @@ const (
 	keyProjectID      = "project_id"
 	keyRef            = "ref"
 	keySHA            = "sha"
+	keyType           = "type"
 	keyCommit         = "commit"
 	keyTagName        = "tag_name"
 	keyVisibility     = "visibility"
@@ -205,7 +207,7 @@ type Fake struct {
 	Security *Security
 
 	srv        *httptest.Server
-	mux        *http.ServeMux
+	mux        *seam.Mux
 	overrides  map[string]reply
 	user       *User
 	mount      string
@@ -215,6 +217,10 @@ type Fake struct {
 	metadata   metadata
 	mu         sync.Mutex
 	lastID     int64
+	// admissions counts the requests the repository gate admitted.
+	//
+	//deadset:ignore DS1301 -- gate_test.go checks through it that the gate admits each walked route
+	admissions int64
 }
 
 // metadata is what GET /metadata answers.
@@ -475,17 +481,15 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		notFound(w, "")
 		return
 	}
-	in := r.Clone(r.Context())
 	escaped := route[len(r.Method)+1:]
 	if route == documentKey {
 		escaped = "/graphql"
 	}
-	decoded, err := url.PathUnescape(escaped)
-	if err != nil {
+	in, ok := seam.Routed(r, escaped)
+	if !ok {
 		notFound(w, "")
 		return
 	}
-	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.mux.ServeHTTP(w, in)
 }
 
@@ -509,7 +513,7 @@ func figures(h http.Header) {
 }
 
 func (f *Fake) routes() {
-	m := http.NewServeMux()
+	m := new(seam.Mux)
 	m.HandleFunc("GET /metadata", authed(f.readMetadata))
 	m.HandleFunc("GET /user", authed(f.whoami))
 	m.HandleFunc("GET /personal_access_tokens/self", authed(f.tokenSelf))
@@ -533,7 +537,7 @@ func (f *Fake) routes() {
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
 	f.Releases.routes(m)
-	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w, "") })
+	m.Miss(func(w http.ResponseWriter, _ *http.Request) { notFound(w, "") })
 	f.mux = m
 }
 
@@ -598,13 +602,12 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultPerPage
 	}
 	size = min(size, maxPerPage)
-	start := min((page-1)*size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	h := w.Header()
 	h.Set("X-Page", strconv.Itoa(page))
 	h.Set("X-Per-Page", strconv.Itoa(size))
 	h.Set("X-Total", strconv.Itoa(len(rows)))
-	h.Set("X-Total-Pages", strconv.Itoa(max(1, (len(rows)+size-1)/size)))
+	h.Set("X-Total-Pages", strconv.Itoa(1+(max(len(rows), 1)-1)/size))
 	h.Set("X-Next-Page", "")
 	h.Set("X-Prev-Page", "")
 	if page > 1 {
@@ -613,7 +616,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 	if end < len(rows) {
 		h.Set("X-Next-Page", strconv.Itoa(page+1))
 		q.Set("page", strconv.Itoa(page+1))
-		h.Set("Link", `<`+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+		h.Set("Link", seam.NextLink(r, q))
 	}
 	return append([]T{}, rows[start:end]...)
 }
@@ -821,6 +824,17 @@ func (f *Fake) projectAt(id string) int {
 	return slices.IndexFunc(f.projects, func(p Project) bool { return err == nil && p.ID == n || p.Path == id })
 }
 
+// admit is the project the route's id names where r may read it, and
+// counts the admission; f.mu is held.
+func (f *Fake) admit(r *http.Request) (*Project, bool) {
+	i := f.projectAt(r.PathValue("id"))
+	if i < 0 || !readable(r, &f.projects[i]) {
+		return nil, false
+	}
+	f.admissions++
+	return &f.projects[i], true
+}
+
 // withProject answers the route's project to next with f.mu held, 404
 // "Project Not Found" where none is readable (gitlab-src
 // lib/api/helpers.rb:636-641).
@@ -828,12 +842,12 @@ func (f *Fake) withProject(next func(http.ResponseWriter, *http.Request, *Projec
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		i := f.projectAt(r.PathValue("id"))
-		if i < 0 || !readable(r, &f.projects[i]) {
+		p, ok := f.admit(r)
+		if !ok {
 			notFound(w, "Project")
 			return
 		}
-		next(w, r, &f.projects[i])
+		next(w, r, p)
 	}
 }
 

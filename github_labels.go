@@ -31,7 +31,7 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 	if err != nil {
 		return Page[Label]{}, err
 	}
-	pc := c.core.PageCall(op, repo.Encode(), &set)
+	pc := c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 	after, err := githubDecodeAfter(pc, Cursor(set.After))
 	if err != nil {
 		return Page[Label]{}, err
@@ -61,7 +61,11 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 			CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
 		}))
 	}
-	page := Page[Label]{Items: items, Next: githubDocumentNext(pc, r.Labels.PageInfo), Total: new(r.Labels.TotalCount)}
+	next, err := githubDocumentNext(ctx, pc, result.Answer, r.Labels.PageInfo)
+	if err != nil {
+		return Page[Label]{}, err
+	}
+	page := Page[Label]{Items: items, Next: next, Total: new(r.Labels.TotalCount)}
 	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 	}
@@ -127,12 +131,9 @@ func (c *githubClient) checkDefined(ctx context.Context, op string, repo RepoRef
 	query := url.Values{"page": {"1"}, githubKeyPerPage: {strconv.Itoa(githubLabelPageMax)}}
 	var rows []githubwire.RestLabel
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/labels", githubRepoRoute(repo, "/labels"), query, &rows, &moved)
-	if err != nil {
-		return err
-	}
-	if moved.read {
-		return c.stale(ctx, op, resp, &moved)
+	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/labels", githubRepoRoute(repo, "/labels"), query, &rows)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return refused
 	}
 	for _, name := range names {
 		if !slices.ContainsFunc(rows, func(r githubwire.RestLabel) bool { return r.Name == name }) {

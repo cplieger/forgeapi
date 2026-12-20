@@ -222,8 +222,12 @@ func WithMutations(allowed bool) Option {
 // [CodeBudgetInvalid], and a zero on [WithReadConcurrency] and
 // [WithMutationConcurrency], since a client admitting no request runs nothing.
 
-// WithListPages sets how many pages one list operation traverses before
-// reporting [PartialPaginationCap]. Zero traverses none.
+// WithListPages sets the list page budget; each list's documentation says how
+// its pages count against it and where it stops. A list that answers a
+// continuation stops at the budget with [PartialPaginationCap] and the
+// [Page.Next] that resumes the walk under a positive budget; that Next is
+// empty where the walk has not begun, and then means the first page. Zero
+// traverses none.
 //
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
@@ -392,12 +396,41 @@ type ListOption interface {
 
 // resolveList applies defaults, then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound
-// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s
-// form, [CodeRequestInvalid] for a visibility, run state or label name outside
-// its option's, [CodeListStateInvalid] for a state outside [WithState]'s,
+// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
+// [CodeRequestInvalid] for a visibility, run state or label name outside its
+// option's and for [WithPath], which only [Client.ListCommits] takes
+// ([resolveHistory]), [CodeListStateInvalid] for a state outside [WithState]'s,
 // [CodeListSinceInvalid] for a zero [WithSince] and [CodeCursorInvalid] for a
 // malformed cursor. The family method refuses a filter its list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
+	s, err := resolveListing(opts)
+	if err == nil && s.PathSet {
+		return transport.ListSettings{}, localError(CodeRequestInvalid, "only ListCommits takes WithPath")
+	}
+	return s, err
+}
+
+// resolveHistory resolves [Client.ListCommits]'s options as [resolveList]
+// does, but takes [WithPath], refused [CodeRequestInvalid] outside the form
+// [Client.ReadFile] takes; every other filter is refused ([fixedListing]).
+func resolveHistory(opts []ListOption) (transport.ListSettings, error) {
+	s, err := resolveListing(opts)
+	if err != nil {
+		return transport.ListSettings{}, err
+	}
+	if s.PathSet {
+		if fe := transport.CheckPathValue(s.Path, CodeRequestInvalid); fe != nil {
+			return transport.ListSettings{}, fe
+		}
+	}
+	if err := fixedListing(&s, "ListCommits"); err != nil {
+		return transport.ListSettings{}, err
+	}
+	return s, nil
+}
+
+// resolveListing is [resolveList] with no judgement of [WithPath].
+func resolveListing(opts []ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
 		if o != nil {
@@ -472,9 +505,9 @@ func ownerByte(b byte) bool {
 
 var ownerBytes = byteClass("-_.")
 
-// WithPageBound asks for n items per page. A page-numbered continuation
-// resumes only at the bound it was minted at, as [WithAfter] states, so such a
-// walk wanting another bound starts again from the first page.
+// WithPageBound asks for n items per page. Where a list records the bound in
+// its continuation, as its documentation says, a resume under another bound
+// is refused with [CodeCursorInvalid].
 //
 // Default: [DefaultPageBound]. A zero or negative n is refused with
 // [CodePageBoundInvalid] before any request.
@@ -482,14 +515,14 @@ func WithPageBound(n int) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.PageBound = n })
 }
 
-// WithAfter resumes a list from the opaque cursor a previous [Page] returned.
-// A malformed one is refused with [CodeCursorInvalid] before any request, the
-// check [ValidateCursor] makes. A call differing from the minting
-// one in family, API base, operation, repository, state filter, visibility, scope or since
-// bound refuses it with that code before any request. A page-numbered one is also refused at
-// another page bound; an upstream connection position resumes at any bound.
+// WithAfter resumes a list from the [Page.Next] an earlier page of the same
+// call answered: the same method, repository, owner, ref, path and filters, on
+// a client for the same API base. A continuation of another call is refused
+// with [CodeCursorInvalid]; [WithPageBound] says where the bound must match.
+// A list answered as one page refuses any continuation, as its documentation
+// says.
 //
-// Default: the first page.
+// Default: the first page, which the empty Cursor also names.
 func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
@@ -510,16 +543,30 @@ func WithOwner(owner string) ListOption {
 }
 
 // WithVisibility holds [Client.ListRepos] to the rows whose
-// [Repository.Visibility] is v, a known member. Rows the forge's own filter
-// cannot hold to v are dropped after the read, so a page can hold
-// fewer rows than its bound, none included, with a [Page.Next] to follow and no
-// [Page.Total]. Any other value, or the option on another list, is refused with
-// [CodeRequestInvalid] before any request; a continuation names its filter ([WithAfter]).
+// [Repository.Visibility] is v, a known member. Rows the forge cannot filter
+// to v are dropped after the read, so a page can hold fewer rows than its
+// bound, none included, with a [Page.Next] and no [Page.Total]. Any other v,
+// or the option on another list, is refused with [CodeRequestInvalid] before
+// any request, and a continuation of another filter with [CodeCursorInvalid].
 //
 // Default: every visibility.
 func WithVisibility(v Visibility) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Visibility = transport.Visibility(v)
 		ls.VisibilitySet = true
+	})
+}
+
+// WithPath holds [Client.ListCommits] to the commits that changed path, a
+// file or a directory, whether or not the listed ref's own tree still holds
+// it, in the form [Client.ReadFile] takes. A path outside that form, the
+// empty one included, is refused with [CodeRequestInvalid] before any
+// request, as is the option on another list; a continuation names its path,
+// and a call with another refuses it with [CodeCursorInvalid].
+//
+// Default: every commit the ref reaches.
+func WithPath(path string) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Path, ls.PathSet = path, true
 	})
 }

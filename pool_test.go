@@ -109,7 +109,7 @@ var localNames = []string{
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "ValidateCursor", "DecodeRepoRef", "RepoAt", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "WithPath", "WithMaxBytes", "ValidateCursor", "DecodeRepoRef", "RepoAt", "ValidateSelector", "ValidateRef", "ParseRemote",
 	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",
 }
 

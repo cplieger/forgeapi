@@ -26,11 +26,9 @@ const (
 // rides a continuation as.
 const githubDigestWords = sha256.Size / 4
 
-// listOwners reads by the token's kind, which the token's prefix names
-// ([githubTokenKind]): GET /user/orgs answers a fine-grained token an empty
-// list, and an App user token reaches the owners its App is installed on.
-// The kind is known only once a token was held, so a continuation is first
-// read as either walk's, refusing one neither minted before any request.
+// listOwners reads by the token's kind ([githubTokenKind]), which is known
+// once a request has drawn the token from its source ([tokenKindOf]), so the
+// pin read comes before the kind is read.
 func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
 	const op = "ListOwners"
 	ctx = call(ctx, c.core, op, op)
@@ -38,36 +36,39 @@ func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 	if err != nil {
 		return Page[Owner]{}, err
 	}
-	call := c.core.PageCall(op, RepoRef{}.Encode(), &set)
-	member, memberErr := githubRestWalkAt(call, Cursor(set.After))
-	walk, walkErr := githubOwnerWalkAt(call, Cursor(set.After))
-	if memberErr != nil && walkErr != nil {
-		return Page[Owner]{}, memberErr
+	call := c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, &set)
+	after := Cursor(set.After)
+	appWalk := strings.HasPrefix(string(after), githubOrgsCursorPrefix) || strings.HasPrefix(string(after), githubInstallsCursorPrefix)
+	member, walk := githubRestWalk{call: call, page: 1}, githubOwnerWalk{call: call, page: 1}
+	if appWalk {
+		walk, err = githubOwnerWalkAt(call, after)
+	} else {
+		member, err = githubRestWalkAt(call, after)
 	}
-	if bounded, ok := c.unpagedList[Owner](Cursor(set.After)); ok {
+	if err != nil {
+		return Page[Owner]{}, err
+	}
+	if bounded, ok := c.unpagedList[Owner](after); ok {
 		return bounded, nil
 	}
 	if err := c.ensurePin(ctx, op); err != nil {
 		return Page[Owner]{}, err
 	}
-	switch tokenKindOf(c.credential, githubTokenKind) {
-	case TokenFineGrained:
+	kind := tokenKindOf(c.credential, githubTokenKind)
+	switch {
+	case kind == TokenFineGrained:
 		return c.scopedOwners(ctx, op, &set)
-	case TokenAppUser:
-		if walkErr != nil {
-			return Page[Owner]{}, walkErr
-		}
+	case after != "" && appWalk != (kind == TokenAppUser):
+		return Page[Owner]{}, transport.Local(CodeCursorInvalid, "continuation records the owner walk of another kind of token than this connection's")
+	case kind == TokenAppUser:
 		return c.appUserOwners(ctx, op, &walk, &set)
-	case TokenUnknown, TokenClassic, TokenOAuth, TokenAppInstallation:
-	}
-	if memberErr != nil {
-		return Page[Owner]{}, memberErr
 	}
 	return c.memberOwners(ctx, op, member, &set)
 }
 
 // scopedOwners is a fine-grained token's one page: its own namespace, since
-// the token reaches one owner and states none of the account's others.
+// the token reaches one owner and states none of the account's others (GET
+// /user/orgs answers it an empty list).
 func (c *githubClient) scopedOwners(ctx context.Context, op string, set *transport.ListSettings) (Page[Owner], error) {
 	if set.After != "" {
 		return Page[Owner]{}, transport.Local(CodeCursorInvalid, "a fine-grained token's owner list is one page, so no continuation names a position in it")
@@ -100,7 +101,10 @@ func (c *githubClient) memberOwners(ctx context.Context, op string, walk githubR
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}
 	items = append(items, orgs...)
-	next := walk.nextAfter(resp, len(orgs))
+	next, err := walk.nextAfter(ctx, c.core, op, resp, len(orgs))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
 	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, walk.page)}, nil
 }
 
@@ -199,8 +203,12 @@ func (c *githubClient) appUserOwners(ctx context.Context, op string, w *githubOw
 		w.digest = githubChain(w.digest, orgs[i].ForgeID)
 	}
 	items = append(items, orgs...)
+	more, err := githubMore(ctx, c.core, op, resp, len(orgs) >= min(size, githubRestPerPageMax))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
 	w.page++
-	if !githubMore(resp, len(orgs), min(size, githubRestPerPageMax)) {
+	if !more {
 		w.page, w.installs = 1, true
 	}
 	next := w.mint()
@@ -220,25 +228,15 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 		return Page[Owner]{}, err
 	}
 	answered[w.own] = struct{}{}
-	items := make([]Owner, 0, len(page.Installations))
-	for i := range page.Installations {
-		a := page.Installations[i].Account
-		if a == nil {
-			return Page[Owner]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
-		}
-		if a.Login == "" && a.Slug != "" {
-			// An enterprise account, which owns no repositories.
-			continue
-		}
-		o := Owner{ForgeID: a.ID, Login: a.Login, Kind: ownerKindOf(a.Type), WebURL: a.WebURL}
-		if !ownerRowOK(&o) {
-			return Page[Owner]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
-		}
-		if _, ok := answered[o.ForgeID]; !ok {
-			items = append(items, o)
-		}
+	items, err := c.installedRows(ctx, op, resp, page.Installations, answered)
+	if err != nil {
+		return Page[Owner]{}, err
 	}
-	if !githubMore(resp, len(page.Installations), min(size, githubRestPerPageMax)) {
+	more, err := githubMore(ctx, c.core, op, resp, len(page.Installations) >= min(size, githubRestPerPageMax))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
+	if !more {
 		if githubwire.SSOWithheld(resp.Header) {
 			return Page[Owner]{Items: items, Partial: c.listPartial(resp, len(items), "", w.page)}, nil
 		}
@@ -250,6 +248,27 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 	w.page++
 	next := w.mint()
 	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, current)}, nil
+}
+
+func (c *githubClient) installedRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.RestInstallation, answered map[int64]struct{}) ([]Owner, error) {
+	items := make([]Owner, 0, len(rows))
+	for i := range rows {
+		a := rows[i].Account
+		if a == nil {
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
+		}
+		if a.Login == "" && a.Slug != "" { // an enterprise account owns no repositories
+			continue
+		}
+		o := Owner{ForgeID: a.ID, Login: a.Login, Kind: ownerKindOf(a.Type), WebURL: a.WebURL}
+		if !ownerRowOK(&o) {
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
+		}
+		if _, ok := answered[o.ForgeID]; !ok {
+			items = append(items, o)
+		}
+	}
+	return items, nil
 }
 
 // memberIDs reads GET /user/orgs to its end and answers the ids it names,
@@ -267,7 +286,11 @@ func (c *githubClient) memberIDs(ctx context.Context, op string, want [sha256.Si
 			ids[orgs[i].ForgeID] = struct{}{}
 			digest = githubChain(digest, orgs[i].ForgeID)
 		}
-		if len(orgs) == 0 || !githubMore(resp, len(orgs), githubRestPerPageMax) {
+		more, err := githubMore(ctx, c.core, op, resp, len(orgs) >= githubRestPerPageMax)
+		if err != nil {
+			return nil, err
+		}
+		if len(orgs) == 0 || !more {
 			if digest != want {
 				fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeListChanged, codes.KindConflict,
 					"the account's organizations changed between the walk's two lists")

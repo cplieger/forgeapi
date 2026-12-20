@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // AlertClass is the route segment of one class of security alerts.
@@ -128,7 +131,7 @@ func number(r map[string]any) int {
 	return 0
 }
 
-func (s *Security) routes(m *http.ServeMux) {
+func (s *Security) routes(m *seam.Mux) {
 	for _, class := range []AlertClass{AlertCode, AlertDependabot, AlertSecret} {
 		m.HandleFunc("GET /repos/{owner}/{repo}/"+string(class)+"/alerts", authed(func(w http.ResponseWriter, r *http.Request) { s.list(w, r, class) }))
 		m.HandleFunc("GET /repos/{owner}/{repo}/"+string(class)+"/alerts/{number}", authed(func(w http.ResponseWriter, r *http.Request) { s.one(w, r, class) }))
@@ -136,6 +139,17 @@ func (s *Security) routes(m *http.ServeMux) {
 	}
 	m.HandleFunc("GET /repos/{owner}/{repo}/code-scanning/alerts/{number}/instances", authed(s.listInstances))
 	m.HandleFunc("GET /repos/{owner}/{repo}/secret-scanning/alerts/{number}/locations", authed(s.listLocations))
+}
+
+func created(r map[string]any) time.Time {
+	switch at := r["created_at"].(type) {
+	case time.Time:
+		return at
+	case string:
+		parsed, _ := time.Parse(time.RFC3339, at)
+		return parsed
+	}
+	return time.Time{}
 }
 
 // shown is r as a request answers it: without the secret where hide_secret
@@ -161,7 +175,12 @@ func (s *Security) list(w http.ResponseWriter, r *http.Request, class AlertClass
 	}
 	fails := s.fails
 	s.mu.Unlock()
-	slices.SortFunc(rows, func(a, b map[string]any) int { return cmp.Compare(number(b), number(a)) })
+	// Every alert list answers newest created first, each list's default sort
+	// and direction (docs: List code scanning, Dependabot and secret scanning
+	// alerts for a repository).
+	slices.SortFunc(rows, func(a, b map[string]any) int {
+		return cmp.Or(created(b).Compare(created(a)), cmp.Compare(number(b), number(a)))
+	})
 	page := 1
 	if class == AlertDependabot {
 		page = s.afterPage(q.Get("after"))
@@ -181,11 +200,10 @@ func (s *Security) list(w http.ResponseWriter, r *http.Request, class AlertClass
 		size = defaultPerPage
 	}
 	size = min(size, maxPerPage)
-	start := min((page-1)*size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	if end < len(rows) {
 		q.Set("after", base64.StdEncoding.EncodeToString([]byte("cursor:"+strconv.Itoa(page+1))))
-		w.Header().Set("Link", `<`+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+		w.Header().Set("Link", seam.NextLink(r, q))
 	}
 	send(w, append([]map[string]any{}, rows[start:end]...))
 }

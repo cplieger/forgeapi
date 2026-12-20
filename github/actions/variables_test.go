@@ -271,7 +271,6 @@ func TestDeleteVariableSendsOneDeleteAndReadsAGoneVariableAsDeleted(t *testing.T
 
 func TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole(t *testing.T) {
 	client, f := dotCom(t)
-	f.AddRepo(&githubtest.Repo{ID: 1296269, Name: "Hello-World", Owner: forgeapi.Owner{Login: "octocat", Kind: forgeapi.OwnerUser, ForgeID: 1}})
 	f.Actions.SetVariable("octo-org", &githubtest.Variable{Name: "USERNAME", Value: "octocat", Visibility: "selected"})
 	if err := actions.SetVariableRepos(t.Context(), client, orgVars, "USERNAME", []int64{1296269}); err != nil {
 		t.Fatalf("SetVariableRepos = %v", err)

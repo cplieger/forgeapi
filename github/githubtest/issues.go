@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Label is one label as GitHub's issue routes answer it
@@ -111,7 +113,7 @@ func (s *Issues) Labels(repo string) []Label {
 	return slices.Clone(s.labels[repo])
 }
 
-func (s *Issues) routes(m *http.ServeMux) {
+func (s *Issues) routes(m *seam.Mux) {
 	const issue = "/repos/{owner}/{repo}/issues/{issue_number}"
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues", authed(s.list))
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(s.create))
@@ -535,22 +537,24 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 }
 
 // issueSearch answers the IssueMine document: the issues across the
-// fake's repositories its query's qualifiers select, of type:issue,
+// repositories the caller may read that its query's qualifiers select, of type:issue,
 // author:@me or user:<owner>, and state:open or state:closed
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
 func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
-	login := f.login()
+	login, readable := f.login(), f.readable(v.caller)
 	s := f.Issues
 	s.mu.Lock()
 	repos := make([]string, 0, len(s.held))
 	for repo := range s.held {
-		repos = append(repos, repo)
+		if _, ok := readable[repo]; ok {
+			repos = append(repos, repo)
+		}
 	}
 	slices.Sort(repos)
 	var nodes []map[string]any
 	for _, repo := range repos {
 		for i := range s.held[repo] {
-			if is := &s.held[repo][i]; searchMatches(v.Query, login, repo, is) {
+			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, pr: is.PullRequest}) {
 				nodes = append(nodes, issueNode(f.web, repo, is))
 			}
 		}
@@ -563,19 +567,30 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
-// searchMatches reports whether is, of repo, holds every qualifier of q.
-func searchMatches(q, login, repo string, is *Issue) bool {
+type searchRow struct {
+	viewer       string
+	repo, author string
+	// state is lower case.
+	state     string
+	requested []string
+	pr        bool
+}
+
+const valueMe = "@me"
+
+func searchMatches(q string, row *searchRow) bool {
 	for _, term := range commaSeparated(spacesToCommas(q)) {
-		if !qualifies(term, login, repo, is) {
+		if !qualifies(term, row) {
 			return false
 		}
 	}
 	return true
 }
 
-// qualifies reports whether is, of repo, holds one qualifier, an empty
-// term holding.
-func qualifies(term, login, repo string, is *Issue) bool {
+// qualifies reports whether row holds one qualifier, an empty term
+// holding; a login in a qualifier is read in any case, as GitHub reads
+// account names.
+func qualifies(term string, row *searchRow) bool {
 	key, value := term, ""
 	for i := range len(term) {
 		if term[i] == ':' {
@@ -583,17 +598,34 @@ func qualifies(term, login, repo string, is *Issue) bool {
 			break
 		}
 	}
+	value = seam.FoldASCII(value)
+	account := value
+	if value == valueMe {
+		account = seam.FoldASCII(row.viewer)
+	}
 	switch key {
 	case "type":
-		return value == "issue" && !is.PullRequest || value == "pr" && is.PullRequest
+		return value == "issue" && !row.pr || value == "pr" && row.pr
 	case keyAuthor:
-		return value == valueMe && is.Author == login || value == is.Author
+		return account == seam.FoldASCII(row.author)
 	case keyUser:
-		return len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
+		return len(row.repo) > len(account) && row.repo[len(account)] == '/' && seam.FoldASCII(row.repo[:len(account)]) == account
+	case "user-review-requested":
+		return slices.ContainsFunc(row.requested, func(l string) bool { return seam.FoldASCII(l) == account })
 	case keyState:
-		return is.State == value
+		return value == searchState(row)
 	}
 	return term == ""
+}
+
+// searchState is row's state as state: reads it, open or closed, a merged
+// pull request closed
+// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-open-or-closed-state).
+func searchState(row *searchRow) string {
+	if row.state == valueOpen {
+		return valueOpen
+	}
+	return valueClosed
 }
 
 func spacesToCommas(s string) string {
@@ -609,8 +641,9 @@ func spacesToCommas(s string) string {
 // issueNode is is as the IssueMine document's Issue answers it, its enums
 // in GraphQL's spelling.
 func issueNode(web, repo string, is *Issue) map[string]any {
-	labels := make([]map[string]any, 0, len(is.Labels))
-	for _, l := range is.Labels {
+	held := seam.First(is.Labels, labelsWindow)
+	labels := make([]map[string]any, 0, len(held))
+	for _, l := range held {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	var issueType any

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Job is one job of a pipeline a [Fake] serves.
@@ -47,7 +49,7 @@ func (s *Pipelines) Job(projectID, id int64) (Job, bool) {
 	return s.jobs[projectID][i], true
 }
 
-func (s *Pipelines) jobRoutes(m *http.ServeMux) {
+func (s *Pipelines) jobRoutes(m *seam.Mux) {
 	const one = "/projects/{id}/pipelines/{pipeline_id}"
 	m.HandleFunc("GET "+one+"/jobs", s.f.inProject(s.withPipeline(s.listJobs(false))))
 	m.HandleFunc("GET "+one+"/bridges", s.f.inProject(s.withPipeline(s.listJobs(true))))

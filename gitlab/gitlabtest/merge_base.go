@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // mergeRecord is mr of project id at path as the merge request's single
@@ -30,7 +32,7 @@ func (s *MergeRequests) mergeRecord(id int64, path string, mr *MergeRequest) map
 }
 
 // mergeRoutes routes the merge and the auto-merge cancels.
-func (s *MergeRequests) mergeRoutes(m *http.ServeMux) {
+func (s *MergeRequests) mergeRoutes(m *seam.Mux) {
 	const one = "/projects/{id}/merge_requests/{iid}"
 	m.HandleFunc("PUT "+one+"/merge", s.f.writing(s.trained(s.merge)))
 	m.HandleFunc("POST "+one+"/cancel_auto_merge", s.f.writing(s.trained(s.cancel)))

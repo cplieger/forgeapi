@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +65,14 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
 	})
-	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main", "example-feature"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{
+		SHA: sha, Title: "Example commit.", Message: "Example commit.\n\nThe example body.", Author: "Example User", Branches: []string{"main", "example-feature"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]gitlabtest.File{"docs/a.txt": {Content: []byte("hello")}},
+	})
 	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
 		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		PipelineID: 101, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC),
@@ -135,11 +144,34 @@ var (
 )
 
 type fixtureRoute struct {
-	Method  string          `json:"method"`
-	Path    string          `json:"path"`
-	Body    json.RawMessage `json:"body"`
-	Status  int             `json:"status"`
-	GraphQL bool            `json:"graphql"`
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
+	// Query is the keys the recorded request carried, each at its value, or
+	// absent where it names null; Text is an answer that is not JSON,
+	// compared byte for byte.
+	Query   map[string]*string `json:"query"`
+	Text    *string            `json:"text"`
+	Status  int                `json:"status"`
+	GraphQL bool               `json:"graphql"`
+}
+
+// sentQuery is query with the recorded route's keys set as pins names them,
+// so a route replays the request the client sent.
+func sentQuery(t *testing.T, query string, pins map[string]*string) string {
+	t.Helper()
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for key, want := range pins {
+		if want == nil {
+			v.Del(key)
+			continue
+		}
+		v.Set(key, *want)
+	}
+	return v.Encode()
 }
 
 // TestFakesAnswerAsRecorded holds every route of the GitLab conformance
@@ -191,16 +223,15 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 			t.Fatalf("Setup: no document request for %s", file)
 		}
 		method, target, body = http.MethodPost, f.WebURL()+"/api/graphql", doc
-	case w.Method == http.MethodGet:
-		if q, ok := readQueries[key]; ok {
-			target += "?" + q
-		}
-	default:
+	case w.Method != http.MethodGet:
 		req, ok := writeRequests[key]
 		if !ok {
 			t.Fatalf("Setup: no request for %s", key)
 		}
 		body = req
+	}
+	if q := sentQuery(t, readQueries[key], w.Query); q != "" {
+		target += "?" + q
 	}
 	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	if err != nil {
@@ -218,18 +249,52 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	if want == 0 {
 		want = http.StatusOK
 	}
+	if resp.Header.Get("X-Gitlab-Meta") == "" {
+		t.Errorf("%s answered no X-Gitlab-Meta, the witness every GitLab answer carries", key)
+	}
 	if resp.StatusCode != want {
 		t.Fatalf("%s = %d %s, want %d", key, resp.StatusCode, got, want)
 	}
-	if resp.Header.Get("X-Gitlab-Meta") == "" {
-		t.Errorf("%s answered no X-Gitlab-Meta, the witness every GitLab answer carries", key)
+	if w.Text != nil {
+		if string(got) != *w.Text {
+			t.Errorf("%s = %q, want %q", key, got, *w.Text)
+		}
+		return
 	}
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return
 	}
-	for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+	recordedBody, servedBody := decode(t, w.Body), decode(t, got)
+	for _, d := range shapeDiff("", recordedBody, servedBody) {
 		t.Errorf("%s: %s", key, d)
 	}
+	if _, rest, ok := strings.Cut(w.Path, "/repository/commits"); ok && w.Method == http.MethodGet && (rest == "" || len(rest) > 1 && rest[0] == '/' && !strings.Contains(rest[1:], "/")) {
+		recorded, served := commitWebURLs(t, key, recordedBody), commitWebURLs(t, key, servedBody)
+		for i := range recorded {
+			recorded[i] = strings.Replace(recorded[i], "https://forge.example", f.WebURL(), 1)
+		}
+		if !slices.Equal(recorded, served) {
+			t.Errorf("%s answered the commits' web_url %q, want %q as recorded", key, served, recorded)
+		}
+	}
+}
+
+func commitWebURLs(t *testing.T, key string, v any) []string {
+	t.Helper()
+	rows, ok := v.([]any)
+	if !ok {
+		rows = []any{v}
+	}
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		m, _ := row.(map[string]any)
+		u, ok := m["web_url"].(string)
+		if !ok {
+			t.Errorf("%s: commit row %d holds no web_url string", key, i)
+		}
+		out[i] = u
+	}
+	return out
 }
 
 func decode(t *testing.T, b []byte) any {

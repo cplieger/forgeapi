@@ -75,7 +75,7 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	walk, err := runWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Run]{}, err
 	}

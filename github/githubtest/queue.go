@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // QueueEntry is a pull request's merge queue entry
@@ -109,7 +111,7 @@ func (m *Merge) MoveAfter(from, to string, after int) {
 	if m.moves == nil {
 		m.moves = map[string]move{}
 	}
-	m.moves[from] = move{to: to, after: after}
+	m.moves[seam.FoldASCII(from)] = move{to: to, after: after}
 }
 
 // ReplaceAfter makes every github/merge document addressed to repository
@@ -121,7 +123,7 @@ func (m *Merge) ReplaceAfter(repo string, id int64, after int) {
 	if m.moves == nil {
 		m.moves = map[string]move{}
 	}
-	m.moves[repo] = move{to: repo, id: id, after: after}
+	m.moves[seam.FoldASCII(repo)] = move{to: repo, id: id, after: after}
 }
 
 // FailAlias makes pull request number of repo answer null with an error of
@@ -146,21 +148,22 @@ func (m *Merge) HideInStack(repo string, number int) {
 	m.hidden[repo+"#"+strconv.Itoa(number)] = true
 }
 
-// addressed is the repository a document addressed to owner/name answers,
-// false where the fake holds none, counting the document answered.
-func (m *Merge) addressed(v *docVariables) (string, Repo, bool) {
+// addressed is the repository a document addressed to owner/name in any
+// case answers, and its key ([Fake.docRepo]), false where the fake holds
+// none the caller may read, counting the document answered.
+func (m *Merge) addressed(v *docVariables) (Repo, string, bool) {
 	m.mu.Lock()
-	repo, id := v.Owner+"/"+v.Name, int64(0)
-	if mv, ok := m.moves[repo]; ok && m.answered >= mv.after {
-		repo, id = mv.to, mv.id
+	full, id := v.Owner+"/"+v.Name, int64(0)
+	if mv, ok := m.moves[seam.FoldASCII(full)]; ok && m.answered >= mv.after {
+		full, id = mv.to, mv.id
 	}
 	m.answered++
 	m.mu.Unlock()
-	r, ok := m.f.docRepo(repo)
+	r, repo, ok := m.f.docRepo(v, full)
 	if id != 0 {
 		r.ID = id
 	}
-	return repo, r, ok
+	return r, repo, ok
 }
 
 // document answers github/merge's document name, false for another.
@@ -231,8 +234,7 @@ func (s *Pulls) stackMembers(repo string, pr *PullRequest) []*PullRequest {
 // first, s.mu held.
 func (s *Pulls) stackPage(repo string, pr *PullRequest, start, first int) map[string]any {
 	members := s.stackMembers(repo, pr)
-	start = min(max(start, 0), len(members))
-	end := min(start+first, len(members))
+	start, end := seam.Span{Skip: start, Take: first}.In(len(members))
 	nodes := make([]any, 0, end-start)
 	for _, member := range members[start:end] {
 		var node any
@@ -302,9 +304,9 @@ func (s *Pulls) queueTargetFirst(repo string, pr *PullRequest, stack bool, first
 // either edition: each named pull request, null with a NOT_FOUND where the
 // repository holds no such number, or with the error FailAlias set.
 func (m *Merge) queueTargets(w http.ResponseWriter, v *docVariables, single bool) {
-	repo, r, ok := m.addressed(v)
+	r, repo, ok := m.addressed(v)
 	if !ok {
-		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		m.f.unresolved(w, 1, v)
 		return
 	}
 	numbers, alias := v.aliases, func(i int) string { return "pr" + strconv.Itoa(i) }
@@ -337,9 +339,9 @@ func (m *Merge) queueTargets(w http.ResponseWriter, v *docVariables, single bool
 // stackPageDocument answers the QueueStackPage document: a page of 100 of
 // the pull request's stack entries after the cursor, an offset.
 func (m *Merge) stackPageDocument(w http.ResponseWriter, v *docVariables) {
-	repo, r, ok := m.addressed(v)
+	r, repo, ok := m.addressed(v)
 	if !ok {
-		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		m.f.unresolved(w, 1, v)
 		return
 	}
 	start := 0
@@ -364,9 +366,9 @@ func (m *Merge) stackPageDocument(w http.ResponseWriter, v *docVariables) {
 // queueConfig answers the QueueConfig document: the branch's merge queue,
 // the default branch's where none is named, null where it has none.
 func (m *Merge) queueConfig(w http.ResponseWriter, v *docVariables) {
-	repo, r, ok := m.addressed(v)
+	r, repo, ok := m.addressed(v)
 	if !ok {
-		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		m.f.unresolved(w, 1, v)
 		return
 	}
 	branch := r.DefaultBranch
@@ -399,9 +401,9 @@ func (m *Merge) queueConfig(w http.ResponseWriter, v *docVariables) {
 // documents select it, with its merge state and its stack's first 100
 // entries.
 func (m *Merge) queueAction(w http.ResponseWriter, v *docVariables) {
-	repo, r, ok := m.addressed(v)
+	r, repo, ok := m.addressed(v)
 	if !ok {
-		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		m.f.unresolved(w, 1, v)
 		return
 	}
 	s := m.f.Pulls
@@ -427,9 +429,9 @@ func (m *Merge) queueAction(w http.ResponseWriter, v *docVariables) {
 // base, queue entry, its stack's trunk on github.com and whether an
 // auto-merge is set.
 func (m *Merge) queueState(w http.ResponseWriter, v *docVariables) {
-	repo, r, ok := m.addressed(v)
+	r, repo, ok := m.addressed(v)
 	if !ok {
-		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		m.f.unresolved(w, 1, v)
 		return
 	}
 	s := m.f.Pulls

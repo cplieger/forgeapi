@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Actions is a [Fake]'s GitHub Actions state: workflow runs, their jobs,
@@ -203,7 +205,7 @@ func (a *Actions) runnerAt(scope string, id int64) int {
 	return slices.IndexFunc(a.runners[scope], func(r Runner) bool { return r.ID == id })
 }
 
-func (a *Actions) routes(m *http.ServeMux) {
+func (a *Actions) routes(m *seam.Mux) {
 	a.groupRoutes(m)
 	a.policyRoutes(m)
 	a.variableRoutes(m)

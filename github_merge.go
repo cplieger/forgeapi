@@ -429,7 +429,7 @@ type githubTicket struct {
 // ticketCall is the call a ticket's digest names: this connection, bound's
 // repository id and pull request.
 func (c *githubClient) ticketCall(bound githubBinding) transport.PageCall {
-	return c.core.PageCall("MergeTicket", strconv.FormatInt(bound.forgeID, 10)+"#"+strconv.Itoa(bound.pr.Number), &transport.ListSettings{})
+	return c.core.PageCall(transport.CallName{Op: "MergeTicket", Scope: strconv.FormatInt(bound.forgeID, 10) + "#" + strconv.Itoa(bound.pr.Number)}, &transport.ListSettings{})
 }
 
 // mintTicket is the ticket for a pending merge's handle, bound to this

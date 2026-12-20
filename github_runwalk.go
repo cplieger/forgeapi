@@ -25,6 +25,10 @@ const githubSincePrefix = "w"
 
 const githubSinceFixed = 8
 
+// githubLastSecond is 9999-12-31T23:59:59Z, the last second a created filter's
+// four-digit year spells.
+const githubLastSecond int64 = 253402300799
+
 // The created filters a run walk pages through. Each value is written into a
 // continuation, so the order is part of its encoding.
 const (
@@ -52,18 +56,17 @@ type githubSinceWalk struct {
 	omitted int
 }
 
-// githubSinceWalkAt reads where a run walk stands from its continuation, the empty one being
-// the first page of the open range. It refuses, before any request, a continuation of
-// another encoding or call and one whose numbers break a relation every continuation
-// the walk mints keeps between them.
 func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (githubSinceWalk, error) {
 	since := set.Since.Unix()
 	if set.After == "" {
 		return githubSinceWalk{call: call, since: since, page: 1, window: 1}, nil
 	}
+	if len(set.After) > githubSinceSplitBytes {
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is longer than a run walk's 512-byte budget")
+	}
 	count := strings.Count(string(set.After), ".") - 1
 	if count < githubSinceFixed {
-		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation is not in this list's encoding")
 	}
 	p, err := call.ResumeWide(set.After, githubSincePrefix, count)
 	if err != nil {
@@ -71,35 +74,32 @@ func githubSinceWalkAt(call transport.PageCall, set *transport.ListSettings) (gi
 	}
 	w, ok := githubSinceWalkFrom(call, p, since)
 	perPage := min(set.PageBound, githubRestPerPageMax)
-	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) {
-		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation names no position a run walk under this bound reaches")
+	if !ok || !w.ranged() || w.window > githubWindowPages(perPage) || !w.counted(perPage) || !w.roomy(perPage) || !w.held(perPage) {
+		return githubSinceWalk{}, transport.Local(CodeCursorInvalid, "continuation's position fields break the run walk's rules under this bound")
 	}
 	return w, nil
 }
 
 func githubSinceWalkFrom(call transport.PageCall, p []int64, since int64) (githubSinceWalk, bool) {
-	page, window, fetched, omitted, n := p[0], p[1], p[4], p[6], p[7]
+	page, window, upper, fetched, seen, omitted, n := p[0], p[1], p[3], p[4], p[5], p[6], p[7]
 	ids, ok := githubIDsFrom(p[githubSinceFixed:])
-	if !ok || n != int64(len(ids)) || min(page, window, fetched, omitted) < 0 ||
+	if !ok || n != int64(len(ids)) || min(page, window, fetched, omitted) < 0 || max(upper, seen) > githubLastSecond ||
 		page > math.MaxInt || window > math.MaxInt || fetched > math.MaxInt || omitted > math.MaxInt {
 		return githubSinceWalk{}, false
 	}
 	return githubSinceWalk{
-		call: call, ids: ids, kind: p[2], upper: p[3], seen: p[5], since: since,
+		call: call, ids: ids, kind: p[2], upper: upper, seen: seen, since: since,
 		page: int(page), window: int(window), fetched: int(fetched), omitted: int(omitted),
 	}, true
 }
 
-// ranged reports whether w's range stands where mint puts one: the open range on every
-// page before the walk's first narrower range, with no second behind it, and a range's
-// ids naming a second in it that one of its earlier pages served.
 func (w *githubSinceWalk) ranged() bool {
 	if w.page < 1 || w.window < 1 || w.omitted < 0 || w.omitted > 0 && w.kind == githubOpenRange {
 		return false
 	}
 	switch w.kind {
 	case githubOpenRange:
-		return w.window == w.page && w.upper == 0 && w.servedSeen(math.MaxInt64)
+		return w.window == w.page && w.upper == 0 && w.servedSeen(githubLastSecond)
 	case githubBoundRange:
 		return w.window < w.page && w.upper >= w.since && w.servedSeen(w.upper)
 	case githubSecondRange:
@@ -117,8 +117,6 @@ func (w *githubSinceWalk) servedSeen(upper int64) bool {
 	return w.seen >= w.since && w.seen <= upper
 }
 
-// counted reports whether the runs w's walk answered fit the pages before w's, each
-// answering at most perPage, and include its ids.
 func (w *githubSinceWalk) counted(perPage int) bool {
 	before := w.page - 1
 	return w.fetched >= len(w.ids) && (w.fetched == 0 || (w.fetched-1)/perPage < before)
@@ -159,32 +157,74 @@ func (w *githubSinceWalk) mint() Cursor {
 	return Cursor(w.call.MintWide(githubSincePrefix, position...))
 }
 
-// fits reports whether w's continuation stays inside the cursor's byte cap, and so
-// does the longest one a range of seen alone, carrying w's ids, mints: that range
-// serves at most one window and starts on the page after w's at the latest.
+// githubSinceSplitBytes is the longest continuation a run walk mints: past it, the
+// walk reads a busy second on its own range. It is apart from the cursor cap, so
+// the walk's listings do not move with that cap.
+const githubSinceSplitBytes = 512
+
+// fits reports whether w's continuation stays inside the walk's split budget, and
+// so does the longest one a range of seen alone, carrying w's ids, mints: that
+// range serves at most one window and starts on the page after w's at the latest.
 func (w *githubSinceWalk) fits(perPage int) bool {
 	longest := githubSinceWalk{
 		call: w.call, ids: w.ids, kind: githubSecondRange, seen: w.seen,
 		page: w.page + githubRunWindow + 1, window: githubRunWindow, fetched: w.fetched + githubRunWindow + 2*perPage, omitted: w.omitted,
 	}
-	return ValidateCursor(w.mint()) == nil && ValidateCursor(longest.mint()) == nil
+	return len(w.mint()) <= githubSinceSplitBytes && len(longest.mint()) <= githubSinceSplitBytes
 }
 
-// query is the request for the page w stands at. created takes the search syntax
-// at whole seconds, ">=" for the open range and an inclusive range after it:
+// held reports whether every continuation the walk mints from w on stays inside the
+// split budget, as it does from each position the walk mints: an open or bound range
+// [githubSinceWalk.fits], and a second's own range at the window's last page, the
+// furthest its pages of at most perPage runs take it.
+func (w *githubSinceWalk) held(perPage int) bool {
+	if w.kind != githubSecondRange {
+		return w.fits(perPage)
+	}
+	last, left := *w, githubWindowPages(perPage)-w.window
+	last.page += left
+	last.window += left
+	last.fetched += left * perPage
+	return len(last.mint()) <= githubSinceSplitBytes
+}
+
+// githubSpan is a created range in whole seconds, lo to hi, or from lo on where
+// open: one value builds a run page's created filter and checks the runs the
+// page answers, so the request and the check never differ.
+type githubSpan struct {
+	lo, hi int64
+	open   bool
+}
+
+// created is s in the created filter's search syntax, ">=" for an open range and
+// an inclusive range otherwise:
 // https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates
-func (w *githubSinceWalk) query(set *transport.ListSettings) url.Values {
-	created := ">=" + set.Since.Format("2006-01-02T15:04:05") + "+00:00"
+func (s githubSpan) created() string {
+	if s.open {
+		return ">=" + time.Unix(s.lo, 0).UTC().Format("2006-01-02T15:04:05") + "+00:00"
+	}
+	return githubStampOf(s.lo) + ".." + githubStampOf(s.hi)
+}
+
+func (s githubSpan) holds(t time.Time) bool {
+	return t.Unix() >= s.lo && (s.open || t.Unix() <= s.hi)
+}
+
+func (w *githubSinceWalk) span() githubSpan {
 	switch w.kind {
 	case githubBoundRange:
-		created = githubStampOf(w.since) + ".." + githubStampOf(w.upper)
+		return githubSpan{lo: w.since, hi: w.upper}
 	case githubSecondRange:
-		created = githubStampOf(w.seen) + ".." + githubStampOf(w.seen)
+		return githubSpan{lo: w.seen, hi: w.seen}
 	}
+	return githubSpan{lo: w.since, open: true}
+}
+
+func (w *githubSinceWalk) query(set *transport.ListSettings) url.Values {
 	return url.Values{
 		githubKeyPage:    {strconv.Itoa(w.window)},
 		githubKeyPerPage: {strconv.Itoa(set.PageBound)},
-		"created":        {created},
+		"created":        {w.span().created()},
 	}
 }
 
@@ -246,26 +286,28 @@ func (w *githubSinceWalk) below(rows []githubwire.WorkflowRun, served, total int
 	return rows, w.boundTo(w.seen-1, len(rows)), false
 }
 
-// advance answers rows and goes on to the next page of w's range, unless the ids of
-// their oldest second would not fit a continuation: that second is then held back for
-// a range of its own.
+// advance answers rows and goes on to the next page of w's range, unless the
+// continuation carrying the ids of the oldest second served so far would not fit:
+// that second is then held back for a range of its own.
 func (w *githubSinceWalk) advance(rows []githubwire.WorkflowRun, perPage int) ([]githubwire.WorkflowRun, *githubSinceWalk, bool) {
 	after := *w
 	after.page++
 	after.window++
 	after.fetched += len(rows)
-	if w.kind == githubSecondRange || len(rows) == 0 {
+	if w.kind == githubSecondRange {
 		return rows, &after, false
 	}
-	oldest := githubOldestSecond(rows)
-	after.seen, after.ids = oldest, githubIDsAt(rows, oldest)
-	if oldest == w.seen {
-		after.ids = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(w.ids), after.ids...))))
+	if len(rows) > 0 {
+		oldest := githubOldestSecond(rows)
+		after.seen, after.ids = oldest, githubIDsAt(rows, oldest)
+		if oldest == w.seen {
+			after.ids = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(w.ids), after.ids...))))
+		}
 	}
 	if after.fits(perPage) {
 		return rows, &after, false
 	}
-	return w.alone(rows, oldest)
+	return w.alone(rows, after.seen)
 }
 
 // narrow is the walk after a page that ends w's range short of its total. The page

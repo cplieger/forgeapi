@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -617,47 +618,252 @@ func TestABoundedRunRangeEndingShortOfItsTotalBelowTheWindowFails(t *testing.T) 
 	}
 }
 
-// A page whose oldest second's runs fill its continuation to within 5 bytes of the
-// cap holds that second back for its own range: that range runs to a later page
-// and more answers, whose longer numbers would leave a continuation carrying the
-// same runs over the cap.
-func TestABoundedRunPageFillingItsContinuationHoldsItsOldestSecondBack(t *testing.T) {
+// The walk holds a page's oldest second back for that second's own range where the
+// longest continuation the range mints, carrying the second's ids, would pass the
+// walk's 512-byte budget: the range serves at most one window, from the page after.
+// After page 9 of the open range, 89 ids from 200000000000000 make that one 512 bytes
+// and 90 from 20000000000 make it 513, each spaced by 1,000.
+func TestABoundedRunPageHoldsItsOldestSecondBackPastTheSplitBudget(t *testing.T) {
 	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	opts := []ListOption{WithPageBound(100), WithSince(bound)}
-	h := githubNewHarness(t, nil, WithListPages(40))
+	for name, c := range map[string]struct {
+		runs     int
+		first    int64
+		heldBack bool
+	}{"at_the_budget": {89, 200000000000000, false}, "a_byte_past_it": {90, 20000000000, true}} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, nil, WithListPages(40))
+			h.instance.answerHeaders(githubRunsRoute, nextLink)
+			ids := make([]int64, c.runs)
+			for i := range ids {
+				ids[i] = c.first + int64(i)*1000
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, `{"total_count":5000,"workflow_runs":[{"id":1,"created_at":%q}`, second.Add(time.Second).Format(time.RFC3339))
+			for _, id := range ids {
+				fmt.Fprintf(&b, `,{"id":%d,"created_at":%q}`, id, second.Format(time.RFC3339))
+			}
+			b.WriteString("]}")
+			h.instance.serve(githubRunsRoute, b.String())
+			after := runCursor(t, h.client, githubSinceWalk{page: 9, window: 9, fetched: 800}, opts...)
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
+			want, created := append([]int64{1}, ids...), ">=2026-01-01T00:00:00+00:00"
+			if c.heldBack {
+				want, created = []int64{1}, "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"
+			}
+			if err != nil || page.Next == "" || len(page.Next) > githubSinceSplitBytes {
+				t.Fatalf("ListRuns(page 9, then %d runs of one second) = Next of %d bytes, error %v, want a continuation of 512 bytes at most", len(ids), len(page.Next), err)
+			}
+			got := make([]int64, len(page.Items))
+			for i, run := range page.Items {
+				got[i] = run.Ref.ID
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("ListRuns(page 9, then %d runs of one second) answered runs %v, want %v", len(ids), got, want)
+			}
+			empty := `{"total_count":0,"workflow_runs":[]}`
+			h.instance.serve(githubRunsRoute, empty)
+			if c.heldBack {
+				h.instance.serve(githubRunsRoute, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":%d,"created_at":%q}]}`, ids[0], second.Format(time.RFC3339)))
+			}
+			h.instance.answerHeaders(githubRunsRoute, nil)
+			last, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...)
+			if err != nil || (last.Next != "") != c.heldBack {
+				t.Fatalf("ListRuns(WithAfter(Next)) = Next %q, %v, want the page, with a continuation below the second only where it was held back", last.Next, err)
+			}
+			if got := h.instance.query(githubRunsRoute, "created"); got != created {
+				t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, created)
+			}
+			if !c.heldBack {
+				return
+			}
+			if at := h.instance.query(githubRunsRoute, githubKeyPage); at != "1" || len(last.Items) != 1 || last.Items[0].Ref.ID != ids[0] {
+				t.Errorf("ListRuns(WithAfter(Next)) at page %q answered %+v, want the held second's run %d from page 1", at, last.Items, ids[0])
+			}
+			h.instance.serve(githubRunsRoute, empty)
+			if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(last.Next))...); err != nil {
+				t.Errorf("ListRuns(WithAfter(the held second's Next)) = %v, want the page", err)
+			}
+			below, at := h.instance.query(githubRunsRoute, "created"), h.instance.query(githubRunsRoute, githubKeyPage)
+			if below != "2026-01-01T00:00:00Z..2026-01-01T23:59:59Z" || at != "1" {
+				t.Errorf("ListRuns(WithAfter(the held second's Next)) sent created %q at page %q, want the bound to the second below the held one at page 1", below, at)
+			}
+		})
+	}
+}
+
+// A linked page serving no row goes on in its range only while the continuation fits
+// the walk's budget: a bound range's carries its upper bound, so the page and window
+// numbers gaining a digit hold the previous page's oldest second back for its own range.
+func TestABoundedRunPageServingNoRowPastTheSplitBudgetHoldsItsSecondBack(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	opts := []ListOption{WithPageBound(100), WithSince(bound)}
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":5000,"workflow_runs":[]}`}, WithListPages(40))
 	h.instance.answerHeaders(githubRunsRoute, nextLink)
 	call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
-	for m := 1; m < 100; m++ {
-		ids := make([]int64, m)
-		for i := range ids {
-			ids[i] = 1_000_000 + int64(i)*1000
-		}
-		candidate := githubSinceWalk{call: call, page: 10, window: 10, fetched: 900, seen: second.Unix(), ids: ids}
-		if n := len(candidate.mint()); n < 508 || n > 512 {
-			continue
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, `{"total_count":5000,"workflow_runs":[{"id":1,"created_at":%q}`, second.Add(time.Second).Format(time.RFC3339))
-		for _, id := range ids {
-			fmt.Fprintf(&b, `,{"id":%d,"created_at":%q}`, id, second.Format(time.RFC3339))
-		}
-		b.WriteString("]}")
-		h.instance.serve(githubRunsRoute, b.String())
-		after := runCursor(t, h.client, githubSinceWalk{page: 9, window: 9, fetched: 800}, opts...)
-		page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
-		if err != nil || len(page.Items) != 1 || page.Items[0].Ref.ID != 1 || page.Next == "" {
-			t.Fatalf("ListRuns(page 9, then %d runs of one second filling its continuation) = %+v, error %v, want run 1 alone and a continuation", m, page, err)
-		}
-		if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...); err != nil {
-			t.Fatalf("ListRuns(WithAfter(Next)) = %v, want the page", err)
-		}
-		if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"; got != want {
-			t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, want)
-		}
-		return
+	state := func(ids []int64) githubSinceWalk {
+		return githubSinceWalk{call: call, kind: githubBoundRange, upper: second.Add(time.Hour).Unix(), seen: second.Unix(), ids: ids, page: 99, window: 9, fetched: 1000}
 	}
-	t.Fatal("Setup: no run count fills the continuation to within 5 bytes of its cap")
+	at := state(idsMinting(t, githubSinceSplitBytes, state))
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
+	if err != nil || len(page.Items) != 0 || page.Next == "" || len(page.Next) > githubSinceSplitBytes {
+		t.Fatalf("ListRuns(page 99 of a walk, 512 bytes, serving no row) = %+v, Next of %d bytes, error %v, want no row and a continuation of 512 bytes at most", page, len(page.Next), err)
+	}
+	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(page.Next))...); err != nil {
+		t.Errorf("ListRuns(WithAfter(Next)) = %v, want the page", err)
+	}
+	if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-02T00:00:00Z..2026-01-02T00:00:00Z"; got != want {
+		t.Errorf("ListRuns(WithAfter(Next)) sent created %q, want %q", got, want)
+	}
+}
+
+// At a page bound of 50 a second's own range keeps its page and window widths to the
+// window's last page, so only the answered runs, past 1,000, gain a digit there.
+func TestABoundedRunStateLeadingPastTheSplitBudgetIsRefused(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		pageBound int
+		walk      githubSinceWalk
+	}{
+		"open_range":        {100, githubSinceWalk{seen: second.Unix(), page: 9, window: 9, fetched: 800}},
+		"second_range":      {100, githubSinceWalk{kind: githubSecondRange, seen: second.Unix(), page: 9, window: 8, fetched: 799}},
+		"second_range_runs": {50, githubSinceWalk{kind: githubSecondRange, seen: second.Unix(), page: 20, window: 10, fetched: 900}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts, walk := []ListOption{WithPageBound(c.pageBound), WithSince(bound)}, c.walk
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":5000,"workflow_runs":[]}`}, WithListPages(40))
+			h.instance.answerHeaders(githubRunsRoute, nextLink)
+			call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
+			state := func(ids []int64) githubSinceWalk {
+				w := walk
+				w.call, w.ids = call, ids
+				return w
+			}
+			at := state(idsMinting(t, githubSinceSplitBytes, state))
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
+			var fe *Error
+			if !githubAsError(err, &fe) || fe.Code != CodeCursorInvalid || h.instance.count() != 0 {
+				t.Errorf("ListRuns(a %s's 512-byte state) = Next of %d bytes, %v after %d request(s), want code %q before any request", name, len(page.Next), err, h.instance.count(), CodeCursorInvalid)
+			}
+		})
+	}
+}
+
+// The walk mints no continuation past its budget, so a longer one is refused before
+// any request and one at the budget is read. Each is a second's own range at the
+// window's last page, from which the walk mints none longer.
+func TestABoundedRunContinuationPastTheSplitBudgetIsRefused(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	opts := []ListOption{WithPageBound(100), WithSince(bound)}
+	for name, c := range map[string]struct {
+		bytes   int
+		refused bool
+	}{"at_the_budget": {512, false}, "a_byte_past_it": {513, true}} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":0,"workflow_runs":[]}`}, WithListPages(40))
+			call := listCall(t, h.client, "ListRuns", githubTestRef(), opts...)
+			state := func(ids []int64) githubSinceWalk {
+				return githubSinceWalk{call: call, kind: githubSecondRange, seen: second.Unix(), ids: ids, page: 20, window: 10, fetched: 1900}
+			}
+			at := state(idsMinting(t, c.bytes, state))
+			_, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(at.mint()))...)
+			var fe *Error
+			switch {
+			case c.refused && (!githubAsError(err, &fe) || fe.Code != CodeCursorInvalid || h.instance.count() != 0):
+				t.Errorf("ListRuns(a continuation of %d bytes) = %v after %d request(s), want code %q before any request", c.bytes, err, h.instance.count(), CodeCursorInvalid)
+			case !c.refused && (err != nil || h.instance.count() == 0):
+				t.Errorf("ListRuns(a continuation of %d bytes) = %v after %d request(s), want the page", c.bytes, err, h.instance.count())
+			}
+		})
+	}
+}
+
+// A page breaking a fact the walk mints its state from is refused, on the walk's first
+// page or after it narrowed: the narrowed cases answer one run of total 2 at bound 1, so
+// the walk goes on under the range from the bound to that run's second.
+func TestABoundedRunAnswerBreakingTheWalksStateIsRefused(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	run := func(id int64, created time.Time) string {
+		return fmt.Sprintf(`{"id":%d,"created_at":%q}`, id, created.Format(time.RFC3339))
+	}
+	listed := func(total int, runs ...string) string {
+		return fmt.Sprintf(`{"total_count":%d,"workflow_runs":[%s]}`, total, strings.Join(runs, ","))
+	}
+	type answer struct {
+		body string
+		next bool
+	}
+	narrowed := answer{body: listed(2, run(1, second))}
+	for name, c := range map[string]struct {
+		code      string
+		pages     []answer
+		pageBound int
+	}{
+		"more_runs_than_the_page_size":   {CodeAnswerMismatch, []answer{{boundedRunsPage(3, 5000), true}}, 2},
+		"more_runs_than_githubs_maximum": {CodeAnswerMismatch, []answer{{boundedRunsPage(101, 5000), true}}, 200},
+		"one_run_twice":                  {CodeAnswerMismatch, []answer{{listed(5000, run(2, second), run(2, second)), true}}, 2},
+		"a_run_before_the_bound":         {CodeAnswerMismatch, []answer{{listed(5000, run(2, second), run(1, bound.Add(-time.Second))), true}}, 2},
+		"a_run_past_the_bound_range":     {CodeAnswerMismatch, []answer{narrowed, {listed(2, run(2, second.Add(time.Second))), true}}, 1},
+		"a_run_outside_its_seconds_range": {CodeAnswerMismatch, []answer{
+			narrowed, {body: listed(2, run(3, second))}, {body: listed(1, run(4, second.Add(-time.Second)))},
+		}, 1},
+		"a_total_below_zero":                         {CodeValidation, []answer{{body: listed(-1)}}, 2},
+		"an_undated_run_after_one_outside_the_range": {CodeRunUndated, []answer{{listed(5000, run(2, bound.Add(-time.Second)), `{"id":3}`), true}}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, nil, WithListPages(40))
+			opts := []ListOption{WithPageBound(c.pageBound), WithSince(bound)}
+			var after Cursor
+			for i, a := range c.pages {
+				h.instance.serve(githubRunsRoute, a.body)
+				var link http.Header
+				if a.next {
+					link = nextLink
+				}
+				h.instance.answerHeaders(githubRunsRoute, link)
+				call := opts
+				if after != "" {
+					call = append(slices.Clone(opts), WithAfter(after))
+				}
+				page, err := h.client.ListRuns(t.Context(), githubTestRef(), call...)
+				if i < len(c.pages)-1 {
+					if err != nil || page.Next == "" {
+						t.Fatalf("ListRuns(page %d) = Next %q, %v, want a continuation", i+1, page.Next, err)
+					}
+					after = page.Next
+					continue
+				}
+				var fe *Error
+				if !githubAsError(err, &fe) || fe.Code != c.code || fe.Kind != KindUpstream || page.Items != nil {
+					t.Errorf("ListRuns(page %d, %s) = %d run(s), %v, want code %q of kind %v", i+1, name, len(page.Items), err, c.code, KindUpstream)
+				}
+			}
+		})
+	}
+}
+
+// idsMinting is ids, spaced as a busy second's runs are, that make the continuation
+// state(ids) mints exactly n bytes long: each digit of the first adds one.
+func idsMinting(t *testing.T, n int, state func(ids []int64) githubSinceWalk) []int64 {
+	t.Helper()
+	for m := 1; m < 100; m++ {
+		for first := int64(2); first < 1e15; first *= 10 {
+			ids := make([]int64, m)
+			for i := range ids {
+				ids[i] = first + int64(i)*1000
+			}
+			if w := state(ids); len(w.mint()) == n {
+				return ids
+			}
+		}
+	}
+	t.Fatalf("Setup: no ids make a continuation of %d bytes", n)
+	return nil
 }
 
 // The page cap counts the walk's pages, so a narrowed range's first page is the walk's
@@ -677,6 +883,34 @@ func TestTheListPageCapCountsABoundedRunWalkAcrossItsRanges(t *testing.T) {
 	first, err := unpaged.client.ListRuns(t.Context(), githubTestRef(), opts...)
 	if want := runCursor(t, unpaged.client, githubSinceWalk{page: 1, window: 1}, opts...); err != nil || first.Next != want || unpaged.instance.count() != 0 {
 		t.Errorf("ListRuns(cap 0 under a bound) = Next %q, error %v after %d request(s), want %q and none", first.Next, err, unpaged.instance.count(), want)
+	}
+}
+
+// A page read from no answer states no count.
+func TestAZeroPageBudgetRunListCarriesNoTotal(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":7,"workflow_runs":[]}`}, WithListPages(0))
+	page, err := h.client.ListRuns(t.Context(), githubTestRef())
+	if err != nil || page.Total != nil || h.instance.count() != 0 {
+		t.Errorf("ListRuns(cap 0) = Total %v, error %v after %d request(s), want no total and no request", page.Total, err, h.instance.count())
+	}
+	h = githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":7,"workflow_runs":[]}`})
+	if page, err := h.client.ListRuns(t.Context(), githubTestRef()); err != nil || page.Total == nil || *page.Total != 7 {
+		t.Errorf("ListRuns = Total %v, error %v, want the stated 7", page.Total, err)
+	}
+}
+
+// A bound range's filter comes from the walk's kind, never from its upper second's
+// value, so the last second a created filter spells still sends a closed range.
+func TestABoundRangeSendsItsClosedRangeWhateverItsUpper(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":0,"workflow_runs":[]}`})
+	opts := []ListOption{WithPageBound(100), WithSince(bound)}
+	after := runCursor(t, h.client, githubSinceWalk{page: 4, window: 1, kind: githubBoundRange, upper: githubLastSecond, fetched: 300}, opts...)
+	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...); err != nil {
+		t.Errorf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) = %v, want the page", err)
+	}
+	if got, want := h.instance.query(githubRunsRoute, "created"), "2026-01-01T00:00:00Z..9999-12-31T23:59:59Z"; got != want {
+		t.Errorf("ListRuns(a bound range up to 9999-12-31T23:59:59Z) sent created %q, want %q", got, want)
 	}
 }
 
@@ -718,10 +952,12 @@ func TestABoundedRunContinuationNamingNoWalkIsRefused(t *testing.T) {
 		"bound_range_on_the_walks_first_page": {1, 1, 1, upper, 0, 0, 0, 0},
 		"bound_range_window_at_its_page":      {2, 2, 1, upper, 0, 0, 0, 0},
 		"range_before_the_bound":              {2, 1, 1, since - 1, 0, 0, 0, 0},
+		"range_past_the_last_second":          {2, 1, 1, githubLastSecond + 1, 0, 0, 0, 0},
 		"upper_on_the_open_range":             {2, 2, 0, upper, 0, 0, 0, 0},
 		"second_range_on_the_walks_page":      {2, 2, 2, 0, 0, upper, 0, 0},
 		"second_range_naming_an_upper":        {3, 1, 2, upper, 0, upper, 0, 0},
 		"second_range_before_the_bound":       {3, 1, 2, 0, 0, since - 1, 0, 0},
+		"second_range_past_the_last_second":   {3, 1, 2, 0, 0, githubLastSecond + 1, 0, 0},
 		"answers_on_the_first_page":           {1, 1, 0, 0, 1, 0, 0, 0},
 		"answers_past_the_pages_before":       {3, 3, 0, 0, 201, 0, 0, 0},
 		"negative_fetched":                    {2, 2, 0, 0, -1, 0, 0, 0},
@@ -730,6 +966,7 @@ func TestABoundedRunContinuationNamingNoWalkIsRefused(t *testing.T) {
 		"ids_without_a_second":                {2, 2, 0, 0, 1, 0, 0, 1, 5},
 		"ids_on_a_ranges_first_page":          {3, 1, 1, upper, 10, upper, 0, 1, 5},
 		"second_before_the_bound":             {2, 2, 0, 0, 1, since - 1, 0, 1, 5},
+		"second_past_the_last_second":         {2, 2, 0, 0, 1, githubLastSecond + 1, 0, 1, 5},
 		"second_above_the_range":              {3, 2, 1, upper, 1, upper + 1, 0, 1, 5},
 		"id_count_short":                      {2, 2, 0, 0, 2, upper, 0, 2, 5},
 		"id_count_negative":                   {2, 2, 0, 0, 1, upper, 0, -1, 5},
@@ -821,7 +1058,7 @@ func listCall(t *testing.T, client *Client, op string, repo RepoRef, opts ...Lis
 	if err != nil {
 		t.Fatalf("Setup: resolving the options: %v", err)
 	}
-	return client.d.(*githubClient).core.PageCall(op, repo.Encode(), &set)
+	return client.d.(*githubClient).core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set)
 }
 
 // restCursor is a page-numbered continuation of op on client naming page.
@@ -842,4 +1079,78 @@ func (in *githubInstance) query(route, key string) string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return in.queries[route].Get(key)
+}
+
+// A total_count below zero is no count: the run list refuses it on the paths
+// without a since bound too.
+func TestARunPageStatingATotalBelowZeroIsRefused(t *testing.T) {
+	for name, opts := range map[string][]ListOption{
+		"unbounded":      {WithPageBound(30)},
+		"three_statuses": {WithPageBound(30), WithRunState(RunQueued)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(30, -1)})
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), opts...)
+			if fe := asError(t, err); fe.Code != CodeValidation || fe.Kind != KindUpstream || page.Items != nil {
+				t.Errorf("ListRuns(%s) stating total_count -1 = (%d rows, %v), want %s of kind %v and no page", name, len(page.Items), err, CodeValidation, KindUpstream)
+			}
+		})
+	}
+}
+
+// A run-list continuation is the caller's to hand back, so one naming a page
+// whose start an int cannot hold is past the result window, not short of it.
+func TestARunPageFarPastTheResultWindowMarksNoWindow(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(0, 5)})
+	opts := []ListOption{WithPageBound(2), WithRunState(RunCompleted)}
+	far := math.MaxInt/2 + 2
+	after := githubRestWalk{call: listCall(t, h.client, "ListRuns", githubTestRef(), opts...), page: far}.here()
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
+	if err != nil || page.Partial != nil || page.Next != "" {
+		t.Errorf("ListRuns at page %d of a window of 5 = (Partial %+v, Next %q, %v), want no marker and the walk ended", far, page.Partial, page.Next, err)
+	}
+	if got := h.instance.query(githubRunsRoute, "page"); got != strconv.Itoa(far) {
+		t.Errorf("ListRuns sent page %q, want %d", got, far)
+	}
+}
+
+// A run state GitHub spells several ways walks each status and counts the runs each
+// total states past what it served, so totals at the largest count mark the page at
+// that count rather than wrapping past it.
+func TestAStagedRunListCountsHugeStatedTotalsAtTheLargestCount(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: `{"total_count":` + strconv.Itoa(math.MaxInt) + `,"workflow_runs":[]}`})
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithRunState(RunQueued))
+	if err != nil || page.Partial == nil || page.Partial.Reason != PartialResultWindow || page.Partial.OmittedAtLeast != math.MaxInt {
+		t.Errorf("ListRuns(queued, each status stating %d runs) = Partial %+v, %v, want the result window omitting at least %d", math.MaxInt, page.Partial, err, math.MaxInt)
+	}
+}
+
+func TestAStagedRunListRefusesARunCreatedBeforeItsBound(t *testing.T) {
+	bound := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	early := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":1,"created_at":%q}]}`, bound.Add(-time.Second).Format(time.RFC3339))
+	h := githubNewHarness(t, map[string]string{githubRunsRoute: early})
+	page, err := h.client.ListRuns(t.Context(), githubTestRef(), WithRunState(RunQueued), WithSince(bound))
+	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || !reflect.DeepEqual(page, Page[Run]{}) {
+		t.Errorf("ListRuns(queued, since %s) served a run a second before it = (%+v, %v), want %s of kind %v and the zero page", bound, page, err, CodeAnswerMismatch, KindUpstream)
+	}
+	if got := h.instance.query(githubRunsRoute, "created"); got != ">=2026-01-01T00:00:00+00:00" {
+		t.Errorf("ListRuns(queued, since %s) sent created %q, want >=2026-01-01T00:00:00+00:00", bound, got)
+	}
+}
+
+func TestARunPageWhoseLinkFieldIsUnreadIsRefused(t *testing.T) {
+	unread := http.Header{"Link": []string{`<https://forge.example/runs?page=next>; rel="next"; title="open`}}
+	for name, opts := range map[string][]ListOption{
+		"unbounded": {WithPageBound(30)},
+		"since":     {WithPageBound(30), WithSince(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(30, 30)})
+			h.instance.answerHeaders(githubRunsRoute, unread)
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), opts...)
+			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || page.Items != nil {
+				t.Errorf("ListRuns(%s) under an unread link field = (%d rows, %v), want %s and no page", name, len(page.Items), err, CodeAnswerMismatch)
+			}
+		})
+	}
 }

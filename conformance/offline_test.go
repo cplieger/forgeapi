@@ -92,18 +92,35 @@ func (r *recorder) requests() []string {
 	return out
 }
 
-// take reserves the first route that answers this request and has uses left.
-func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) {
+// selection is how a fixture meets one request: a route answered it, a
+// route declares its method and path but cannot answer it (its uses spent,
+// or a match field such as its accept refusing it), or no route declares it.
+type selection int
+
+const (
+	answered selection = iota
+	declared
+	undeclared
+)
+
+// take reserves the first route that answers this request and has uses left,
+// and otherwise tells a declared request from an undeclared one: only an
+// undeclared request may be the witness's.
+func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, selection) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, w := range f.Routes {
-		limit := max(w.Repeat, 1)
-		if r.spent[i] < limit && f.Routes[i].matches(req, body) {
+	how := undeclared
+	for i := range f.Routes {
+		w := &f.Routes[i]
+		if w.matches(req, body) && r.spent[i] < max(w.Repeat, 1) {
 			r.spent[i]++
-			return w, true
+			return *w, answered
+		}
+		if w.declares(req, body) {
+			how = declared
 		}
 	}
-	return wire{}, false
+	return wire{}, how
 }
 
 // newFixtureServer serves one case's fixture and records what arrived. A request
@@ -129,11 +146,11 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		witness(w.Header(), p)
-		route, ok := rec.take(f, r, body)
-		if !ok && answerWitness(w, r, p) {
+		route, how := rec.take(f, r, body)
+		if how == undeclared && answerWitness(w, r, p) {
 			return
 		}
-		if !ok {
+		if how != answered {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
@@ -283,7 +300,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 			s.preludeSent = rec.count() - sent
 		}
 		before, first = rec.count(), attempts.len()
-		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+		got, callErr = guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	}
 	spent := rec.count() - before
 	checkAttempts(t, e, ownAttempts(e.Product, attempts.since(first)))
@@ -562,7 +579,7 @@ func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Clie
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) })
+	got, err := guard(func() (any, error) { return pre.call(t.Context(), client, s) })
 	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
@@ -704,23 +721,27 @@ func checkRoute(t *testing.T, e spec.Entry, f fixture, arrived []sent) {
 		checkDocument(t, e, first)
 		return
 	}
-	named := tablePaths(&e)
+	named, reached := routeVerdict(&e, f, first)
 	if len(named) == 0 {
 		// A row that names no route at all: a capability read answered from a
 		// header that rode traffic already sent, or a governor read answered from
 		// a signal that did.
 		return
 	}
+	if !reached {
+		t.Errorf("%s on %s reached %q first, want one of the routes the table names in %q: %v",
+			e.Method, e.Product, first, e.Exercises, named)
+	}
+}
+
+func routeVerdict(e *spec.Entry, f fixture, first sent) (named []string, reached bool) {
+	named = tablePaths(e)
 	for _, w := range f.Routes {
-		if first.method != w.Method {
-			continue
-		}
-		if slices.ContainsFunc(named, func(p string) bool { return pathMatches(p, first.path) }) {
-			return
+		if first.method == w.Method && slices.ContainsFunc(named, func(p string) bool { return pathMatches(p, first.path) }) {
+			return named, true
 		}
 	}
-	t.Errorf("%s on %s reached %q first, want one of the routes the table names in %q: %v",
-		e.Method, e.Product, first, e.Exercises, named)
+	return named, false
 }
 
 // checkDocument holds one document request to the document the table names.
@@ -978,7 +999,7 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Setup: %s client: %v", p, err)
 				}
-				answer, err := guard(func() (any, error) { return op.invoke(t.Context(), client, canonicalSubject(p)) })
+				answer, err := guard(func() (any, error) { return op.call(t.Context(), client, canonicalSubject(p)) })
 				if err != nil {
 					t.Fatalf("%s on %s = error %v, want the repository record's affordances", op.method, p, err)
 				}

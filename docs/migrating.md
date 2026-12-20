@@ -19,6 +19,23 @@ forgeapi now takes `github.com/cplieger/go/httpclient/v2` `v2.0.0-dev.21`, whose
 
 1. For an answer whose status line net/http cannot parse, expect `transport failure` where the reason read `malformed HTTP response`: `cannot reach the forge: transport failure` with `CodeUnreachable`, or `lost the answer from the forge: transport failure` with `CodeOutcomeUnknown` for a write that was sent. The `forgeapi request` log line's `error` attribute reads the same. Match `Code` and `Kind`, never the text. Every other reason reads as before.
 
+## Continuations of label-filtered lists start again
+
+A continuation of a list filtered by at least one label now names those labels as the call resolves them, so one an earlier version stored is refused with `CodeCursorInvalid`.
+
+### Edits, in order
+
+1. Discard every stored continuation of a list called with at least one label in `WithLabels`, and walk that list again from its first page.
+
+## A continuation can be up to 4,096 bytes
+
+A `Cursor` and a `RotationCursor` can now be up to 4,096 bytes long, so GitLab's `ListDir` can page a directory of long paths. A selector, a ref and a path keep their 512-byte bound. `ValidateCursor` passes a continuation of up to 4,096 bytes of the library's alphabet without reading the position it names, which the call it resumes checks. `Page.Next` can be longer than 512 bytes. A forge position longer than a continuation can carry is still refused with `CodeAnswerMismatch` on the page that names it. The workflow-run walk under `WithSince` keeps its continuations within 512 bytes.
+
+### Edits, in order
+
+1. Where you store a cursor, size the field for 4,096 bytes.
+2. Where a cursor rides in a URL, leave room for its 4,096 bytes beside the rest of the request target under any length limit on the way, such as a proxy's.
+
 ## A pinned Gitea family names its product by Forgejo's version route
 
 On a connection that names the Gitea family, `Open` no longer reads the API document, `/swagger.v1.json`. Where neither a `+gitea-` mark in the version nor an `X-Forgejo-Version` or `X-Gitea-Version` header names the product, as on every Gitea and on a Forgejo built with a version of its own, it reads Forgejo's version route beside the API base instead, `/api/forgejo/v1/version` where the base ends in `/api/v1`: a release there is Forgejo, and a 404 read whole is Gitea, whoever answers it, a proxy in front of the forge included. A 404 cut short is a failed read. A base that does not end in `/api/v1` does not show where that route is, so such a connection is refused with `CodeConnectionInvalid`, where before it opened on the document's title.

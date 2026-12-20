@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // PendingDeployment is one environment a run's deployment waits on in an
@@ -55,7 +56,7 @@ func (a *Actions) Reviews() []DeploymentReview {
 	return slices.Clone(a.reviews)
 }
 
-func (a *Actions) runWriteRoutes(m *http.ServeMux) {
+func (a *Actions) runWriteRoutes(m *seam.Mux) {
 	run := "/repos/{owner}/{repo}/actions/runs/{run_id}"
 	m.HandleFunc("POST "+run+"/rerun", a.f.writing(a.withRun(a.rerun)))
 	m.HandleFunc("POST "+run+"/approve", a.f.writing(a.withRun(a.approve)))

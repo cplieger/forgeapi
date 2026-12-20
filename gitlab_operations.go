@@ -100,7 +100,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 // no group, the user's personal namespace. The group route answers 404 for a user, so
 // only a first page spends the second request, and the continuation names the route.
 func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transport.ListSettings) (Page[Repository], error) {
-	walk, err := gitlabOwnedWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), set), Cursor(set.After))
+	walk, err := gitlabOwnedWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: RepoRef{}.Encode()}, set), Cursor(set.After))
 	if err != nil {
 		return Page[Repository]{}, err
 	}

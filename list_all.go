@@ -8,32 +8,16 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// ListAll walks list from its first page to its last and answers every row,
-// or no rows and an error, for a caller that applies a list whole or not at
-// all. key is the row's own identity, such as a repository's forge id. list
-// is a list method value or a closure over one; opts are handed to every
-// page, with the walk's own [WithAfter] last.
-//
-// A [WithAfter] continuation in opts is refused with [CodeRequestInvalid]
-// before any request, since a walk begun past the first page answers only
-// the rest of the list. A page that answers an error ends the walk with that
-// error, and a context ended between pages with the context's error. Every
-// other way the walk cannot answer the whole list ends it with no rows:
-//   - a page partial for any reason but [PartialPaginationCap], or a page
-//     whose continuation is one the walk already asked or is empty on a
-//     capped page, [WithListPages] of 0 among them: [CodeListIncomplete];
-//     [PartialReserveHeld] answers [CodeReserveHeld], as a held call does;
-//   - a page whose repository moved: [CodeRepoRefStale], [KindMoved], with
-//     the page's [Move];
-//   - one key met twice, pages stating different totals, or a count other
-//     than the stated total: [CodeListChanged].
-//
-// Equal counts and unique keys do not prove a list whole: a row that left
-// and another that joined between two pages show neither, so a caller that
-// retires a stored row the walk lacks confirms its absence by an addressed
-// read first.
+// ListAll walks list from its first page and answers the rows its pages
+// returned, or no rows and an error. list, a list method or a closure over one,
+// gets opts with the walk's [WithAfter] last: a nonempty one in opts is
+// [CodeCursorInvalid] if [ValidateCursor] refuses it, else [CodeRequestInvalid].
+// key answers each row's unique identity. The walk reads ctx before each page
+// call and ends on its error or a page's, [CodeRepoRefStale] on a moved
+// repository, [CodeReserveHeld] on a held page, and as [CodeListIncomplete] and
+// [CodeListChanged] say.
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
-	set, err := resolveList(opts...)
+	set, err := resolveListing(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +97,7 @@ func (w *walk[T, K]) take(page *Page[T]) (Cursor, error) {
 // page the walk reads on from.
 func pageVerdict[T any](page *Page[T]) error {
 	if page.Moved != nil {
-		fe := transport.Local(CodeRepoRefStale, "the listed repository moved, so the walk read part of it at each address; re-address the list and walk it again")
+		fe := transport.Local(CodeRepoRefStale, "the listed repository has moved; re-address the list and walk it again")
 		fe.Kind = codes.KindMoved
 		var to *Repository
 		if page.Moved.To != nil {

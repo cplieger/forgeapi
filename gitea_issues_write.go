@@ -126,12 +126,8 @@ func (c *giteaClient) repoLabels(ctx context.Context, op string, addr *giteaAddr
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/labels", addr, "/labels", query, &page); err != nil {
 		return nil, nil, err
 	}
-	moved, err := c.listMoved(ctx, op, addr)
-	switch {
-	case err != nil:
+	if err := c.movedAt(ctx, op, addr); err != nil {
 		return nil, nil, err
-	case moved != nil:
-		return nil, nil, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
 	}
 	byName := make(map[string]int64, len(page))
 	for _, row := range page {

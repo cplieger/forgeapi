@@ -63,7 +63,7 @@ func answeredOn(t *testing.T, p spec.Product, method string, status int, header 
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", p, err)
 	}
-	_, err = guard(func() (any, error) { return op.invoke(t.Context(), client, canonicalSubject(p)) })
+	_, err = guard(func() (any, error) { return op.call(t.Context(), client, canonicalSubject(p)) })
 	return client, err
 }
 
@@ -385,7 +385,7 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 			if !ok {
 				t.Fatalf("Setup: the contract declares no case for %s", refusal.method)
 			}
-			_, refusedErr := guard(func() (any, error) { return refused.invoke(t.Context(), client, s) })
+			_, refusedErr := guard(func() (any, error) { return refused.call(t.Context(), client, s) })
 			if fe := forgeErrorOf(t, refusal.method, refusedErr); fe.Code != "scope_insufficient" {
 				t.Errorf("%s on GitLab = code %q, want %q", refusal.method, fe.Code, "scope_insufficient")
 			}

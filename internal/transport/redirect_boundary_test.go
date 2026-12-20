@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,21 +79,30 @@ func checkRefusedHop(t *testing.T, h *hopServer, err error, code string) {
 // mount, the web base outside the root and every path the one comparison finds
 // ambiguous are refused.
 func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
+	const (
+		offRoot   = "redirect hop leaves the request's endpoint root"
+		separator = "redirect hop's path carries an encoded separator"
+		nested    = "redirect hop's path carries a nested escape"
+		dots      = "redirect hop's path carries an empty, dot or dot-dot segment"
+	)
 	for _, test := range []struct {
 		name, from, location string
+		why                  string
 		absolute             bool
 		followed             bool
 	}{
 		{name: "under_the_api_root", from: "/a/api/v1/user", location: "/a/api/v1/elsewhere", followed: true},
-		{name: "a_sibling_mount", from: "/a/api/v1/user", location: "/b/api/v1/elsewhere"},
-		{name: "the_web_base_outside_the_api_root", from: "/a/api/v1/user", location: "/a/elsewhere"},
-		{name: "an_encoded_dot_segment", from: "/a/api/v1/user", location: "/a/api/v1/%2e%2e/elsewhere"},
-		{name: "an_encoded_slash", from: "/a/api/v1/user", location: "/a/api/v1/x%2Felsewhere"},
-		{name: "an_encoded_backslash", from: "/a/api/v1/user", location: "/a/api/v1/x%5Celsewhere"},
-		{name: "a_nested_escape", from: "/a/api/v1/user", location: "/a/api/v1/x%252Felsewhere"},
-		{name: "an_empty_segment", from: "/a/api/v1/user", location: "/a/api/v1//elsewhere"},
+		{name: "a_sibling_mount", from: "/a/api/v1/user", location: "/b/api/v1/elsewhere", why: offRoot},
+		{name: "the_web_base_outside_the_api_root", from: "/a/api/v1/user", location: "/a/elsewhere", why: offRoot},
+		{name: "an_encoded_dot_segment", from: "/a/api/v1/user", location: "/a/api/v1/%2e%2e/elsewhere", why: dots},
+		{name: "an_encoded_slash", from: "/a/api/v1/user", location: "/a/api/v1/x%2Felsewhere", why: separator},
+		{name: "an_encoded_backslash", from: "/a/api/v1/user", location: "/a/api/v1/x%5Celsewhere", why: separator},
+		{name: "a_nested_escape", from: "/a/api/v1/user", location: "/a/api/v1/x%252Felsewhere", why: nested},
+		{name: "a_nested_escape_of_escaped_digits", from: "/a/api/v1/user", location: "/a/api/v1/x%25%32%46elsewhere", why: nested},
+		{name: "a_nested_dot_segment", from: "/a/api/v1/user", location: "/a/api/v1/%25%32e%25%32e/elsewhere", why: nested},
+		{name: "an_empty_segment", from: "/a/api/v1/user", location: "/a/api/v1//elsewhere", why: dots},
 		{name: "under_a_document_endpoint", from: "/a/api/graphql", location: "/a/api/graphql/next", absolute: true, followed: true},
-		{name: "off_a_document_endpoint_under_the_api_root", from: "/a/api/graphql", location: "/a/api/v1/user", absolute: true},
+		{name: "off_a_document_endpoint_under_the_api_root", from: "/a/api/graphql", location: "/a/api/v1/user", absolute: true, why: offRoot},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHopServer(t, test.from, http.StatusFound, at(test.location))
@@ -104,6 +114,9 @@ func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
 			_, err := c.Do(t.Context(), req)
 			if !test.followed {
 				checkRefusedHop(t, h, err, codes.RedirectRefused)
+				if fe, ok := errors.AsType[*Failure](err); ok && fe.Message.String() != test.why {
+					t.Errorf("the hop's reason = %q, want %q", fe.Message, test.why)
+				}
 				return
 			}
 			uris, _ := h.seen()
@@ -111,6 +124,68 @@ func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
 				t.Errorf("the hop = %v after %v, want it followed to %s", err, uris, test.location)
 			}
 		})
+	}
+}
+
+func TestAHopKeepsOnlyTheEncodedSlashesItsRequestWrote(t *testing.T) {
+	built, err := BuildPath(Literal("/repos/o/r/commits/"), Ref("feature/x"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	for _, test := range []struct {
+		name, location string
+		followed       bool
+	}{
+		{name: "the_tail_under_a_new_head", location: "/a/api/v1/repositories/7/commits/feature%2Fx", followed: true},
+		{name: "the_same_path_under_a_new_repository", location: "/a/api/v1/repos/o/r2/commits/feature%2Fx", followed: true},
+		{name: "a_slash_the_request_did_not_write", location: "/a/api/v1/repositories/7%2Fx/commits/feature%2Fx"},
+		{name: "a_changed_ref_segment", location: "/a/api/v1/repositories/7/commits/other%2Fx"},
+		{name: "the_ref_in_another_segment", location: "/a/api/v1/repositories/7/feature%2Fx/commits"},
+		{name: "a_rewritten_escape", location: "/a/api/v1/repositories/7/commits/feature%2fx"},
+		{name: "the_tail_off_the_root", location: "/b/api/v1/repositories/7/commits/feature%2Fx"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHopServer(t, "/a/api/v1/repos/o/r/commits/feature%2Fx", http.StatusMovedPermanently, at(test.location))
+			c := openTestConn(t, Config{WebBaseURL: h.srv.URL + "/a"})
+			_, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built})
+			if !test.followed {
+				checkRefusedHop(t, h, err, codes.RedirectRefused)
+				return
+			}
+			if uris, _ := h.seen(); err != nil || len(uris) != 2 || uris[1] != test.location {
+				t.Errorf("the hop = %v after %v, want it followed to %s", err, uris, test.location)
+			}
+		})
+	}
+	project, err := BuildPath(Literal("/projects/"), ProjectPath("ns/p"), Literal("/repository/commits/main"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	for location, followed := range map[string]bool{
+		"/a/api/v1/projects/9/repository/commits/main":      true,
+		"/a/api/v1/projects/ab%2Fp/repository/commits/main": false,
+	} {
+		h := newHopServer(t, "/a/api/v1/projects/ns%2Fp/repository/commits/main", http.StatusMovedPermanently, at(location))
+		c := openTestConn(t, Config{WebBaseURL: h.srv.URL + "/a"})
+		_, err := c.Do(t.Context(), &Request{Op: "ResolveRef", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: project})
+		if !followed {
+			checkRefusedHop(t, h, err, codes.RedirectRefused)
+			continue
+		}
+		if uris, _ := h.seen(); err != nil || len(uris) != 2 || uris[1] != location {
+			t.Errorf("the hop = %v after %v, want it followed to %s", err, uris, location)
+		}
+	}
+	label, err := BuildPath(Literal("/repos/o/r/labels/"), Name("50%/done"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	const moved = "/a/api/v1/repositories/7/labels/50%25%2Fdone"
+	h := newHopServer(t, "/a/api/v1/repos/o/r/labels/50%25%2Fdone", http.StatusMovedPermanently, at(moved))
+	c := openTestConn(t, Config{WebBaseURL: h.srv.URL + "/a"})
+	_, err = c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: label})
+	if uris, _ := h.seen(); err != nil || len(uris) != 2 || uris[1] != moved {
+		t.Errorf("a label holding a %% and a slash = %v after %v, want it followed to %s", err, uris, moved)
 	}
 }
 

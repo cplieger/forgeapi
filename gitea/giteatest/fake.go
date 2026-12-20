@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/go/masked"
 )
 
@@ -38,10 +38,12 @@ const (
 
 // The page sizes both products' lists take: 30 by default, 50 at most,
 // max_response_items (gitea-src modules/setting/api.go:25-26,
-// forgejo-src modules/setting/api.go:24-25).
+// forgejo-src modules/setting/api.go:24-25); and a git tree's pages, 1000
+// by default and at most, default_git_trees_per_page.
 const (
 	defaultLimit     = 30
 	maxResponseItems = 50
+	gitTreesPerPage  = 1000
 )
 
 // The members the products' records share.
@@ -75,6 +77,7 @@ const (
 	keyArchived    = "archived"
 	keyTopics      = "topics"
 	keyLimit       = "limit"
+	keyTotalCount  = "total_count"
 	stateOpen      = "open"
 	stateClosed    = "closed"
 	keyDismissed   = "dismissed"
@@ -188,8 +191,13 @@ type Fake struct {
 	// Pulls is the repositories' pull requests and their reviews.
 	Pulls *Pulls
 
-	srv       *httptest.Server
-	mux       *http.ServeMux
+	srv *httptest.Server
+	// mux is the route table, and handler serves it behind the repository
+	// gate, [Fake.inRepository].
+	//
+	//deadset:ignore DS1301 -- gate_test.go walks every repository route through it
+	mux       *seam.Mux
+	handler   http.Handler
 	overrides map[string]reply
 	user      *User
 	mount     string
@@ -432,19 +440,16 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	in := r.Clone(r.Context())
-	escaped := route[len(r.Method)+1:]
-	decoded, err := url.PathUnescape(escaped)
-	if err != nil {
+	in, ok := seam.Routed(r, route[len(r.Method)+1:])
+	if !ok {
 		notFound(w)
 		return
 	}
-	in.URL.Path, in.URL.RawPath = decoded, escaped
-	f.mux.ServeHTTP(w, in)
+	f.handler.ServeHTTP(w, in)
 }
 
 func (f *Fake) routes() {
-	m := http.NewServeMux()
+	m := new(seam.Mux)
 	m.HandleFunc(swaggerKey, f.swagger)
 	m.HandleFunc("GET /version", f.versionRead)
 	m.HandleFunc(forgejoVersionKey, f.forgejoVersion)
@@ -466,8 +471,45 @@ func (f *Fake) routes() {
 	f.Pulls.routes(m)
 	f.Pulls.writeRoutes(m)
 	f.Pulls.reviewRoutes(m)
-	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
-	f.mux = m
+	m.Miss(func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
+	gate := f.inRepository(m)
+	served := http.NewServeMux()
+	served.Handle(repoRoot, gate)
+	served.Handle(repoRoot+"/", gate)
+	served.Handle("GET /repos/issues/search", m)
+	served.Handle("/", m)
+	f.mux, f.handler = m, served
+}
+
+// repoRoot is the path every repository route starts with.
+const repoRoot = "/repos/{owner}/{repo}"
+
+// repoKey is the request context key under which [Fake.inRepository]
+// hands a route its repository's owner/name.
+type repoKey struct{}
+
+// inRepository serves next every request on a repository, the repository
+// itself and every route below it, and answers 404 where the fake holds
+// none of that name or the caller may not read it, before any token check,
+// as both products assign the repository before a route's own checks
+// (gitea-src routers/api/v1/api.go, the repository group's
+// repoAssignment); next reads the repository's name through
+// [inRepo].
+func (f *Fake) inRepository(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		i := f.repoAt(r.PathValue("owner"), r.PathValue("repo"))
+		var full string
+		if i >= 0 && readable(r, &f.repos[i]) {
+			full = f.repos[i].Owner + "/" + f.repos[i].Name
+		}
+		f.mu.Unlock()
+		if full == "" {
+			notFound(w)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), repoKey{}, full)))
+	})
 }
 
 // authed answers a request carrying no token 401, as the products answer a
@@ -498,10 +540,14 @@ func sendAt(w http.ResponseWriter, status int, v any) {
 
 func send(w http.ResponseWriter, v any) { sendAt(w, http.StatusOK, v) }
 
-// apiError is both products' error body, a message and the API document's
+// errorBody is both products' error body, a message and the API document's
 // address (gitea-src services/context/api.go:69-74, :149-166).
+func errorBody(message string) map[string]any {
+	return map[string]any{keyMessage: message, keyURL: "/api/swagger"}
+}
+
 func apiError(w http.ResponseWriter, status int, message string) {
-	sendAt(w, status, map[string]any{keyMessage: message, keyURL: "/api/swagger"})
+	sendAt(w, status, errorBody(message))
 }
 
 // notFound is the products' 404 (gitea-src services/context/api.go:141-147).
@@ -523,12 +569,11 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultLimit
 	}
 	size = min(size, maxResponseItems)
-	start := min((page-1)*size, len(rows))
-	end := min(start+size, len(rows))
+	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(rows)))
 	if end < len(rows) {
 		q.Set("page", strconv.Itoa(page+1))
-		w.Header().Set("Link", `<`+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+		w.Header().Set("Link", seam.NextLink(r, q))
 	}
 	return append([]T{}, rows[start:end]...)
 }
@@ -673,7 +718,7 @@ func (f *Fake) forgejoVersion(w http.ResponseWriter, r *http.Request) {
 // settings answers the API settings, max_response_items among them
 // (gitea-src routers/api/v1/settings/settings.go, modules/setting/api.go:25-26).
 func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
-	send(w, map[string]any{"max_response_items": maxResponseItems, "default_paging_num": defaultLimit, "default_git_trees_per_page": 1000, "default_max_blob_size": 10485760})
+	send(w, map[string]any{"max_response_items": maxResponseItems, "default_paging_num": defaultLimit, "default_git_trees_per_page": gitTreesPerPage, "default_max_blob_size": 10485760})
 }
 
 // swagger answers the API document's title, version, the run routes the

@@ -1,18 +1,22 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -102,6 +106,8 @@ type subject struct {
 	issueInvalid error
 	product      spec.Product
 	ref          string
+	file         string
+	dir          string
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -130,6 +136,8 @@ type subject struct {
 	forgeID int64
 	// ticket is the merge ticket a prelude's merge answered.
 	ticket forgeapi.MergeTicket
+	// live is whether the live lane's environment names the subject.
+	live bool
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -137,6 +145,8 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product:  p,
 		ref:      headSHA,
+		file:     filePath,
+		dir:      dirPath,
 		owner:    owner,
 		label:    labelName,
 		tag:      releaseTag,
@@ -163,6 +173,7 @@ func liveSubject(p spec.Product) subject {
 		s.owner = s.repo.Selector[:i]
 	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
+	s.live = true
 	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s
@@ -289,23 +300,29 @@ type fixture struct {
 
 // wire is one recorded response, matched by method and path, or by being a GraphQL
 // request at all where the table names a DOCUMENT rather than a route.
-//
-// Paths carries the alternatives for an entry whose table row names two routes a
-// call may reach in either order, which is the re-run's resolving read beside its
-// verb and the connection read's version sources; a row naming ONE route is served
-// at one path, because a fixture answering a route the row does not name lets a
-// family send the wrong one and be answered anyway. A path segment spelled {}
-// matches any one segment, which is how a route carrying an upstream id nothing
-// published pins is expressed.
 type wire struct {
 	Headers map[string]string `json:"headers"`
-	Method  string            `json:"method"`
-	Path    string            `json:"path"`
-	Paths   []string          `json:"paths"`
-	Body    json.RawMessage   `json:"body"`
-	Status  int               `json:"status"`
-	Repeat  int               `json:"repeat"`
-	GraphQL bool              `json:"graphql"`
+	// Query holds a request to each key it names at that one value, or to
+	// the key's absence where it names null, so a read whose pin rides its
+	// query is answered only where the request carries it.
+	Query map[string]*string `json:"query"`
+	// Text is an answer that is not JSON, served byte for byte where Body is
+	// absent: GitHub's commit id under its sha media type.
+	Text   *string `json:"text"`
+	Method string  `json:"method"`
+	Path   string  `json:"path"`
+	// Accept is the media type a request must name to be answered, where the
+	// route answers another representation under it.
+	Accept string `json:"accept"`
+	// Paths are a table row's routes where it names two a call may reach in
+	// either order; a row naming one is served at that path alone, so a family
+	// sending the wrong one is not answered anyway. A segment spelled {}
+	// matches any one: a route carrying an upstream id nothing published pins.
+	Paths   []string        `json:"paths"`
+	Body    json.RawMessage `json:"body"`
+	Status  int             `json:"status"`
+	Repeat  int             `json:"repeat"`
+	GraphQL bool            `json:"graphql"`
 }
 
 // loadFixture reads one case's fixture and holds it to the provenance rule: a
@@ -318,18 +335,64 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("reading fixture: %w", err)
 	}
+	f, err := decodeFixture(path, b)
+	if err != nil {
+		return fixture{}, err
+	}
+	f.detection = method == connectionRead
+	return f, nil
+}
+
+// decodeFixture is the fixture b holds, refusing a key the harness does not
+// read, so a misspelled match field cannot leave a route matching more than
+// its author declared.
+func decodeFixture(path string, b []byte) (fixture, error) {
 	var f fixture
-	if err := json.Unmarshal(b, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
 		return fixture{}, fmt.Errorf("decoding %s: %w", path, err)
 	}
-	f.path, f.detection = path, method == connectionRead
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return fixture{}, fmt.Errorf("%s holds more than one JSON value", path)
+	}
+	f.path = path
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
 	}
-	if len(f.Routes) == 0 {
-		return fixture{}, fmt.Errorf("%s declares no route", path)
+	if err := f.checkRoutes(); err != nil {
+		return fixture{}, err
 	}
 	return f, nil
+}
+
+// checkRoutes refuses a fixture declaring no route, or a route declaring what
+// the server would ignore or cannot match: a text beside a JSON body, an
+// empty text, a text or a body other than null on a 204, a negative repeat,
+// an accept, a text, a method or a path on a document, or a REST route
+// naming no method or no path.
+func (f fixture) checkRoutes() error {
+	if len(f.Routes) == 0 {
+		return fmt.Errorf("%s declares no route", f.path)
+	}
+	for i := range f.Routes {
+		w := &f.Routes[i]
+		switch {
+		case w.Text != nil && len(w.Body) > 0:
+			return fmt.Errorf("%s route %d answers both a text and a JSON body", f.path, i)
+		case w.Text != nil && *w.Text == "":
+			return fmt.Errorf("%s route %d answers an empty text, which no route answers", f.path, i)
+		case w.Status == http.StatusNoContent && (w.Text != nil || len(w.Body) > 0 && string(w.Body) != "null"):
+			return fmt.Errorf("%s route %d answers a text or a body on a 204, which carries none", f.path, i)
+		case w.Repeat < 0:
+			return fmt.Errorf("%s route %d repeats %d times", f.path, i, w.Repeat)
+		case w.GraphQL && (w.Accept != "" || w.Text != nil || w.Method != "" || w.Path != "" || len(w.Paths) > 0 || w.Query != nil):
+			return fmt.Errorf("%s route %d is a document and names an accept, a text, a method, a path or a query, which a document answer never matches on", f.path, i)
+		case !w.GraphQL && (w.Method == "" || w.Path == "" && len(w.Paths) == 0):
+			return fmt.Errorf("%s route %d names no method or no path, which no request matches", f.path, i)
+		}
+	}
+	return nil
 }
 
 // checkProvenance holds the header comment to what it is for: naming the recording
@@ -353,32 +416,72 @@ func (f fixture) checkProvenance() error {
 	return nil
 }
 
-// matches reports whether one recorded response answers this request.
 // payload is the body a server writes for this route: none on a 204, whose status
-// allows none, which the fixture spells as null to stay valid JSON.
+// allows none, which the fixture spells as null to stay valid JSON, and the text
+// where the route answers one.
 func (w *wire) payload() []byte {
-	if w.Status == http.StatusNoContent {
+	switch {
+	case w.Status == http.StatusNoContent:
 		return nil
+	case w.Text != nil:
+		return []byte(*w.Text)
 	}
 	return w.Body
 }
 
-func (w *wire) matches(r *http.Request, body []byte) bool {
+// declares reports whether the route names this request's form, whatever
+// its accept and its uses left say: a document route any GraphQL document,
+// a REST route its method and one of its paths.
+func (w *wire) declares(r *http.Request, body []byte) bool {
 	if w.GraphQL {
 		return r.Method == http.MethodPost && isGraphQL(body)
 	}
-	if r.Method != w.Method {
+	got := r.URL.EscapedPath()
+	return r.Method == w.Method && (w.Path != "" && pathMatches(w.Path, got) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, got) }))
+}
+
+// matches reports whether one recorded response answers this request: a
+// request it declares, under its accept and its query where it names them.
+func (w *wire) matches(r *http.Request, body []byte) bool {
+	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept) && w.queryHolds(r.URL.RawQuery)
+}
+
+// queryHolds reports whether a raw query holds the route's pins; one that
+// does not parse holds none, since a parse drops the pairs it cannot read.
+func (w *wire) queryHolds(raw string) bool {
+	got, err := url.ParseQuery(raw)
+	if err != nil {
 		return false
 	}
-	if w.Path != "" && pathMatches(w.Path, r.URL.EscapedPath()) {
-		return true
-	}
-	for _, p := range w.Paths {
-		if pathMatches(p, r.URL.EscapedPath()) {
-			return true
+	for key, want := range w.Query {
+		values, present := got[key]
+		switch {
+		case want == nil && present, want != nil && !slices.Equal(values, []string{*want}):
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+func TestAQueryPinHoldsOnlyAWellFormedRequest(t *testing.T) {
+	ref := "abc"
+	w := wire{Method: http.MethodGet, Path: "/x", Query: map[string]*string{"ref": &ref, "path": nil}}
+	for raw, want := range map[string]bool{
+		"ref=abc":            true,
+		"ref=abc&per_page=2": true,
+		"":                   false,
+		"ref=other":          false,
+		"ref=abc&ref=abc":    false,
+		"ref=abc&path=docs":  false,
+		"ref=abc&path=":      false,
+		"ref=abc&path=%zz":   false,
+		"ref=abc&ref=%zz":    false,
+	} {
+		r := &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/x", RawQuery: raw}}
+		if got := w.matches(r, nil); got != want {
+			t.Errorf("matches(GET /x?%s) = %v, want %v", raw, got, want)
+		}
+	}
 }
 
 // pathMatches compares a route against an arriving path, segment by segment, with

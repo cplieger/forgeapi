@@ -278,19 +278,25 @@ type PullRequest struct { //nolint:govet // fieldalignment: field order is the r
 	Partial *Partial
 }
 
-// ReadOption configures one single read. Like [Option] it cannot be
+// ReadOption configures one single read: [WithReviews] for [Client.ReadPR],
+// [WithMaxBytes] for [Client.ReadFile]. A read refuses the other's option
+// with [CodeRequestInvalid] before any request. Like [Option] it cannot be
 // implemented outside this package, and last one wins.
 type ReadOption interface {
 	applyReadOption(*readSettings)
 }
 
-// readSettings is one single read's options, resolved.
+// readSettings is one single read's options, each with whether it was
+// given, so a read refuses one it does not honour.
 type readSettings struct {
+	maxBytes    int64
 	skipReviews bool
+	reviewsSet  bool
+	maxBytesSet bool
 }
 
-// resolveRead applies every read option in order.
-func resolveRead(opts []ReadOption) readSettings {
+// applyRead applies every read option in order.
+func applyRead(opts []ReadOption) readSettings {
 	var s readSettings
 	for _, o := range opts {
 		if o != nil {
@@ -298,6 +304,14 @@ func resolveRead(opts []ReadOption) readSettings {
 		}
 	}
 	return s
+}
+
+func prReadOptions(opts []ReadOption) (readSettings, error) {
+	s := applyRead(opts)
+	if s.maxBytesSet {
+		return readSettings{}, localError(CodeRequestInvalid, "ReadPR reads no file and takes no WithMaxBytes")
+	}
+	return s, nil
 }
 
 // ReviewsOption is an option a pull request list and [Client.ReadPR] both
@@ -314,7 +328,9 @@ func (r reviewsOption) applyListOption(s *transport.ListSettings) {
 	s.SkipReviews, s.ReviewsSet = !bool(r), true
 }
 
-func (r reviewsOption) applyReadOption(s *readSettings) { s.skipReviews = !bool(r) }
+func (r reviewsOption) applyReadOption(s *readSettings) {
+	s.skipReviews, s.reviewsSet = !bool(r), true
+}
 
 // WithReviews sets whether [Client.ListPRs] and [Client.ReadPR] read
 // [ActionState.Approvals] and [ActionState.ChangesRequested]. False sends no
@@ -448,8 +464,8 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //
 // Per forge:
 //
-//	GitHub   the PRList document (PRListEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 0 to 3 requests per page
-//	GitLab   the PRList document, project(fullPath).mergeRequests by state, sort UPDATED_DESC, at most 100 rows a page, each row's head pipeline status, approvals, reviewers with their review states, the requested ones those not yet reviewed, beside the query's currentUser, and labels; Page.RepoForgeID from project.id, a gid://gitlab/Project/ id, any other form refused validation, and each row's projectId held to it; a project whose fullPath differs from the path sent answers answer_mismatch; then GET /api/v4/projects/{project_id} once, whose merge_trains_enabled true makes each row's DirectMerge no with queue_required; a read that fails leaves each row's DirectMerge and DirectCancel unknown, 0 to 2 requests per page
+//	GitHub   the PRList document (PRListEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; the continuation records no page bound, so a walk resumes under any; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 0 to 3 requests per page
+//	GitLab   the PRList document, project(fullPath).mergeRequests by state, sort UPDATED_DESC, at most 100 rows a page, each row's head pipeline status, approvals, reviewers with their review states, the requested ones those not yet reviewed, beside the query's currentUser, and labels; Page.RepoForgeID from project.id, a gid://gitlab/Project/ id, any other form refused validation, and each row's projectId held to it; a project whose fullPath differs from the path sent answers answer_mismatch; the continuation records no page bound, so a walk resumes under any; then GET /api/v4/projects/{project_id} once, whose merge_trains_enabled true makes each row's DirectMerge no with queue_required; a read that fails leaves each row's DirectMerge and DirectCancel unknown, 0 to 2 requests per page
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
 //
@@ -583,8 +599,8 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 // Per forge:
 //
-//	GitHub   the PRMine search document (PRMineEnterprise on GHES, without the stack selection no GHES schema defines), search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
-//	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue; an empty first page of a user's projects is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
+//	GitHub   the PRMine search document (PRMineEnterprise on GHES, without the stack selection no GHES schema defines), search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; the continuation records no page bound, so a walk resumes under any, 0 to 1 request per page
+//	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue, its continuation recording the page bound though these sizes are fixed; an empty first page of a user's projects is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
 //	Gitea    GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
 //	Forgejo  GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
 //

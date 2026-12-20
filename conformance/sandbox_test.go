@@ -40,11 +40,11 @@ func creationInstance(t *testing.T, p spec.Product, sandbox string) *recorder {
 			body = nil
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
-		route, ok := rec.take(f, r, body)
-		if !ok && answerWitness(w, r, p) {
+		route, how := rec.take(f, r, body)
+		if how == undeclared && answerWitness(w, r, p) {
 			return
 		}
-		if !ok {
+		if how != answered {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -269,6 +269,7 @@ func labelLaneFixture(t *testing.T, p spec.Product, method string, readBack json
 			}
 		}
 	}
+	liveVersionTwice(&f)
 	read, err := loadFixture(p, "Client.ReadIssue")
 	if err != nil {
 		t.Fatalf("Setup: %v", err)

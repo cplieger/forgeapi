@@ -55,10 +55,9 @@ func stackOf(pr *PullRequest) any {
 // methods, and the pull request's node id, state, head, base, merge state,
 // queue and stack entry, null where the repository holds no such number.
 func (s *Pulls) target(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, 1, v)
 		return
 	}
 	s.mu.Lock()
@@ -208,10 +207,9 @@ func mergeResult(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 // commit, merging account and armed auto-merge, null where the repository
 // holds no such number.
 func (s *Pulls) state(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, 1, v)
 		return
 	}
 	s.mu.Lock()

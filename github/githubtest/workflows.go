@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Workflow is one workflow of a repository an [Actions] serves
@@ -73,7 +74,7 @@ func (a *Actions) Dispatches() []Dispatch {
 	return slices.Clone(a.dispatches)
 }
 
-func (a *Actions) workflowRoutes(m *http.ServeMux) {
+func (a *Actions) workflowRoutes(m *seam.Mux) {
 	route := "/repos/{owner}/{repo}/actions/workflows"
 	one := route + "/{workflow_id}"
 	m.HandleFunc("GET "+route, authed(a.listWorkflows))

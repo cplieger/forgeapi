@@ -38,6 +38,7 @@ const (
 	runsFile    = "runs.go"
 	releaseFile = "releases.go"
 	reposFile   = "repos_write.go"
+	readsFile   = "repo_reads.go"
 	pullsFile   = "pulls.go"
 	pullWrites  = "pulls_write.go"
 	mergeFile   = "merge.go"
@@ -54,7 +55,7 @@ const (
 
 // methodFiles are the root's files whose doc comments carry a generated span.
 // An extension package's are every production file of its directory.
-var methodFiles = []string{clientFile, openFile, issuesFile, writesFile, labelsFile, checksFile, runsFile, releaseFile, reposFile, pullsFile, pullWrites, mergeFile}
+var methodFiles = []string{clientFile, openFile, issuesFile, writesFile, labelsFile, checksFile, runsFile, releaseFile, readsFile, reposFile, pullsFile, pullWrites, mergeFile}
 
 // opsFile is the file of an extension package that declares its operations.
 const opsFile = "zz_ops.go"

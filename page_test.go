@@ -15,7 +15,7 @@ func TestValidateCursor_accepts_a_cursor_in_this_librarys_encoding(t *testing.T)
 		"digit_bounds":    "09",
 		"punctuation":     "-_.=:",
 		"mixed":           "v1:Zm9v.YmFy_baz-2=",
-		"at_the_byte_cap": forgeapi.Cursor(strings.Repeat("a", 512)),
+		"at_the_byte_cap": forgeapi.Cursor(strings.Repeat("a", 4096)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := forgeapi.ValidateCursor(cursor); err != nil {
@@ -37,7 +37,7 @@ func TestValidateCursor_refuses_a_byte_outside_this_librarys_encoding(t *testing
 		"space":          "a b",
 		"nul":            "a\x00b",
 		"high_byte":      "a\xffb",
-		"over_the_cap":   forgeapi.Cursor(strings.Repeat("a", 513)),
+		"over_the_cap":   forgeapi.Cursor(strings.Repeat("a", 4097)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if problem := localRefusal(forgeapi.ValidateCursor(cursor), forgeapi.CodeCursorInvalid); problem != nil {

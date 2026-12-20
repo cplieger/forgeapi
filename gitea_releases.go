@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaReleaseTakes is the release inputs each product's creation takes:
+// releaseTakes is the release inputs each product's creation takes:
 // Gitea's tag_message, Forgejo's hide_archive_links
 // (modules/structs/release.go at v1.27.3 and v17.0.3).
 func (c *giteaClient) releaseTakes() releaseTakes {
@@ -38,7 +38,7 @@ func (c *giteaClient) listReleases(ctx context.Context, repo RepoRef, opts ...Li
 	if err != nil {
 		return Page[Release]{}, err
 	}
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Release]{}, err
 	}
@@ -101,12 +101,8 @@ func (c *giteaClient) releaseAt(ctx context.Context, op string, addr *giteaAddre
 	if failed != nil {
 		return Release{}, failed
 	}
-	if addr.successor != nil {
-		moved, err := c.listMoved(ctx, op, addr)
-		if err != nil {
-			return Release{}, err
-		}
-		return Release{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	if err := c.movedAt(ctx, op, addr); err != nil {
+		return Release{}, err
 	}
 	return c.normalizeRelease(record), nil
 }
@@ -185,7 +181,7 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[Tag]{}, err
 	}
 	ctx = call(ctx, c.core, op, tagVariant(&set))
-	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	walk, err := giteaPageWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
 	if err != nil {
 		return Page[Tag]{}, err
 	}

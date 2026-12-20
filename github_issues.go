@@ -120,24 +120,21 @@ func (c *githubClient) readIssue(ctx context.Context, repo RepoRef, issue IssueR
 // by name where a renamed repository's hop is addressed by its id.
 func (c *githubClient) issueHome(ctx context.Context, op string, repo RepoRef, resp *transport.Response, err error) (RepoRef, error) {
 	if resp != nil && resp.Redirected && transport.ContextSentinel(err) == nil {
-		if to := c.issueTransferredTo(resp.Ended); to != nil {
+		if to := c.issueTransferredTo(resp); to != nil {
 			return *to, err
 		}
 	}
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return RepoRef{}, stale
-	}
-	if moved.read {
-		return RepoRef{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return RepoRef{}, refused
 	}
 	return repo, nil
 }
 
-// issueTransferredTo is the repository a hop's address names an issue in,
-// /repos/{owner}/{repo}/issues/{number}, nil for any other address.
-func (c *githubClient) issueTransferredTo(address string) *RepoRef {
-	rest, ok := c.core.UnderAPI(address)
+// issueTransferredTo is the repository of the issue route resp's last request
+// went to, /repos/{owner}/{repo}/issues/{number}, nil for any other address.
+func (c *githubClient) issueTransferredTo(resp *transport.Response) *RepoRef {
+	rest, ok := c.core.EndedUnderAPI(resp)
 	if !ok {
 		return nil
 	}

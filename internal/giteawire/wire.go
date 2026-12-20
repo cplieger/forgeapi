@@ -95,9 +95,11 @@ type (
 	}
 
 	// Settings is the part of the instance's API settings the driver reads: the
-	// most rows one page of a list serves.
+	// most rows one page of a list serves, and the most entries one page of a
+	// tree read serves.
 	Settings struct {
-		MaxResponseItems int `json:"max_response_items"`
+		MaxResponseItems       int `json:"max_response_items"`
+		DefaultGitTreesPerPage int `json:"default_git_trees_per_page"`
 	}
 
 	// SwaggerDoc is the part of the instance's swagger document the driver

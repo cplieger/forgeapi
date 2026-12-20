@@ -150,7 +150,7 @@ func gitlabListing(opts []ListOption) (transport.ListSettings, error) {
 // mint the continuation for the next page. repo is the repository the call
 // addresses, the zero reference on a list no repository addresses.
 func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSettings) (url.Values, gitlabRestWalk, error) {
-	walk, err := gitlabRestWalkAt(c.core.PageCall(op, repo.Encode(), set), Cursor(set.After))
+	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), Cursor(set.After))
 	if err != nil {
 		return nil, gitlabRestWalk{}, err
 	}
@@ -168,7 +168,7 @@ func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSet
 // answers [gitlabClient.unpagedList]'s continuation and marker with nothing
 // sent.
 func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
-	walk, err := gitlabRestWalkAt(c.core.PageCall(req.Op, scope, set), Cursor(set.After))
+	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
 		return "", nil, err
 	}
@@ -209,9 +209,6 @@ func (w gitlabRestWalk) encoding() string {
 	return w.prefix
 }
 
-// gitlabRestWalkAt reads where a REST list call stands from its continuation, the empty one
-// being the first page, refusing one this library did not mint and one another call
-// minted rather than resuming from garbage or at a row of another walk.
 func gitlabRestWalkAt(call transport.PageCall, c Cursor) (gitlabRestWalk, error) {
 	if c == "" {
 		return gitlabRestWalk{call: call, page: 1}, nil
@@ -221,7 +218,7 @@ func gitlabRestWalkAt(call transport.PageCall, c Cursor) (gitlabRestWalk, error)
 	}
 	if strings.HasPrefix(string(c), gitlabDocumentPrefix) {
 		return gitlabRestWalk{}, transport.Local(CodeCursorInvalid,
-			"continuation was minted by this connection's list document and this call reads REST, so it names no position here")
+			"continuation has the prefix of this family's list documents and this call reads REST")
 	}
 	position, err := call.Resume(transport.Cursor(c), gitlabCursorPrefix, 1)
 	if err != nil {

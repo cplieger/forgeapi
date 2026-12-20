@@ -59,8 +59,8 @@ func movedInstance(t *testing.T, f fixture, from, to string, resolved []byte) (*
 			asked = r.Clone(r.Context())
 			asked.URL.Path, asked.URL.RawPath = from+rest, ""
 		}
-		route, ok := rec.take(f, asked, body)
-		if !ok {
+		route, how := rec.take(f, asked, body)
+		if how != answered {
 			rec.miss(r.Method, path)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -110,7 +110,7 @@ func callOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder) ren
 		runPrelude(t, e, prelude, client, s)
 	}
 	before := rec.count()
-	got, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+	got, err := guard(func() (any, error) { return op.call(t.Context(), client, s) })
 	return renamedCall{got: got, err: err, sent: rec.since(before), misses: rec.misses()}
 }
 

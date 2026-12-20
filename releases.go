@@ -419,11 +419,9 @@ func tagSegments(under, name string) []transport.Part {
 }
 
 // WithTagPrefix holds a tag list to the tags whose name starts with prefix,
-// compared as the bytes it holds. A prefix outside the form a tag route
-// carries ([CodeRefInvalid]: the bytes A-Z, a-z, 0-9 and "-_./+~", no empty
-// or dot component) is refused before any request, its one trailing "/"
-// aside, as is the option on another list; a continuation names its prefix
-// ([WithAfter]).
+// compared byte for byte. A nonempty prefix must pass [ValidateRef] once one
+// trailing "/" is dropped, else it is refused with [CodeRefInvalid]; every
+// other list refuses a nonempty prefix with [CodeRequestInvalid].
 //
 // Default: every tag, which an empty prefix also sets.
 func WithTagPrefix(prefix string) ListOption {
@@ -758,7 +756,7 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/tags with the page bound as its page size; under WithTagPrefix GET /repos/{owner}/{repo}/git/matching-refs/tags/{prefix}, the prefix without its one trailing /, which answers every tag under it in one page whatever the page bound, the rows whose name lacks the whole prefix dropped; its one continuation records the page bound as a page-numbered list's does; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
 //	GitLab   GET /api/v4/projects/{id}/repository/tags with the page bound as its page size; under WithTagPrefix search=^ and the prefix without its one trailing /, the rows whose name lacks the whole prefix dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 1 to 2 requests per page
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/tags at the smaller of the page bound and the instance's max_response_items; under WithTagPrefix the same pages, the route taking no filter, the rows whose name lacks the prefix dropped, so a page can hold fewer rows than its bound; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total, 1 to 3 requests per page
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/tags at the smaller of the page bound and the instance's max_response_items; under WithTagPrefix the same pages, the route taking no filter, the rows whose name lacks the prefix dropped, so a page can hold fewer rows than its bound; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total, 1 to 3 requests per page
@@ -775,7 +773,7 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 //	Items[].Message                      cannot supply     empty: the tag row carries no message (REST tag: commit, name, node_id, tarball_url, zipball_url)
 //	Total                                cannot supply     nil: the route states no total
 //	Items[].Commit, under WithTagPrefix  differs in shape  empty for an annotated tag, whose ref names its tag object rather than a commit (REST git-ref object.type tag), where the list without a prefix names the commit
-//	Next, under WithTagPrefix            differs in shape  empty: the matching-refs route takes no page and answers every matching tag at once, whatever the page bound
+//	Next, under WithTagPrefix            differs in shape  empty after the matching-refs read, which takes no page and answers every matching tag at once, whatever the page bound; only a zero page budget, which sends no read, hands back the continuation
 //
 // GitLab departs from the normalized contract:
 //
@@ -885,7 +883,7 @@ func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) er
 //
 // Per forge:
 //
-//	GitHub   where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} for the commit it names, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 5 requests
+//	GitHub   where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type for the id of the commit it names, the ref sent as one argument, an answer over 128 bytes refused response_too_large and one naming no full commit id answer_mismatch, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 5 requests
 //	GitLab   POST /api/v4/projects/{id}/repository/tags with tag_name, ref and message (lib/api/tags.rb:127-129), after GET /api/v4/projects/{id} for the default branch where the target is empty, ref being required; a name the project carries answers 400; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 to 2 requests
 //	Gitea    POST /api/v1/repos/{owner}/{repo}/tags with tag_name, message and target, which the instance resolves, the default branch where empty; a name the repository carries answers 409; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
 //	Forgejo  POST /api/v1/repos/{owner}/{repo}/tags with tag_name, message and target, which the instance resolves, the default branch where empty; a name the repository carries answers 409; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request

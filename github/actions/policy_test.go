@@ -62,8 +62,8 @@ func TestSetSelfHostedPolicySendsTheSetting(t *testing.T) {
 func TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved(t *testing.T) {
 	c, f := dotCom(t, forgeapi.WithMutationInterval(0))
 	octocat := forgeapi.Owner{ForgeID: 1, Login: "octocat", Kind: forgeapi.OwnerUser}
-	for i, name := range []string{"Hello-World", "Spoon-Knife", "linguist"} {
-		f.AddRepo(&githubtest.Repo{ID: int64(1296269 + i), Name: name, Owner: octocat})
+	for i, name := range []string{"Spoon-Knife", "linguist"} {
+		f.AddRepo(&githubtest.Repo{ID: int64(1296270 + i), Name: name, Owner: octocat})
 	}
 	f.Actions.SetSelfHostedPolicy("octo-org", "selected", 1296269)
 	if err := actions.SetSelfHostedRepos(t.Context(), c, "octo-org", []int64{1296269, 1296270}); err != nil {
