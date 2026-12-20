@@ -535,12 +535,11 @@ func WithOwner(owner string) ListOption {
 }
 
 // WithVisibility holds [Client.ListRepos] to the rows whose
-// [Repository.Visibility] is v, a known member. Rows the forge's own filter
-// cannot hold to v are dropped after the read, so a page can hold fewer rows
-// than its bound, none included, with a [Page.Next] to follow and no
-// [Page.Total]. Any other value, or the option on another list, is refused
-// with [CodeRequestInvalid] before any request; a continuation names its
-// filter, and a call with another refuses it with [CodeCursorInvalid].
+// [Repository.Visibility] is v, a known member. Rows the forge cannot filter
+// to v are dropped after the read, so a page can hold fewer rows than its
+// bound, none included, with a [Page.Next] and no [Page.Total]. Any other v,
+// or the option on another list, is refused with [CodeRequestInvalid] before
+// any request, and a continuation of another filter with [CodeCursorInvalid].
 //
 // Default: every visibility.
 func WithVisibility(v Visibility) ListOption {

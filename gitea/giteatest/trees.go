@@ -19,8 +19,7 @@ func (s *Checks) treeRoutes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/raw/{filepath...}", s.f.inRepo(s.readRaw))
 }
 
-// inTrees is the first of found's answers over repo's commits; it takes
-// s.mu, so a caller holding it deadlocks.
+// inTrees takes s.mu, so a caller holding it deadlocks.
 func inTrees[T any](s *Checks, repo string, found func(*Commit) (T, bool)) (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -377,6 +377,10 @@ const (
 	RedirectNone   Redirect = "none"
 )
 
+// resumesUnderAnyBound is the clause of a list that continues from the
+// forge's own position or from an offset into an answer it read.
+const resumesUnderAnyBound = "the continuation records no page bound, so a walk resumes under any"
+
 // The pool names the table's variants spell, each a constant of its product.
 const (
 	PoolCore       = "core"
@@ -811,7 +815,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 2, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way, and under an owner scope " + resumesUnderAnyBound + "; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 0, Max: 2, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{

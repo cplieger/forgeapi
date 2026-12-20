@@ -69,6 +69,12 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 
 `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`, the host and path joined by `/`. `Owner` and `Name` split the path at its last `/`. `WebOrigin` is the origin an `http` or `https` remote carries, with its port, and is empty for an ssh or scp remote. It answers false for a local path, a remote past 2,048 bytes, git's `<transport>::<address>` helper form, a URL with a query, a fragment or an escaped `/` in its path, a host outside ASCII (name an internationalized host by its punycode form, such as `xn--bcher-kva.example`), and a remote it cannot name canonically. It reads only the string, so it cannot tell which family serves the host. To learn that, pass the instance's web origin to `Open` as `Connection.WebBaseURL`.
 
+## Repository reads
+
+`ReadFile` and `ListDir` read a repository at the commit a ref resolves to, as `ResolveRef` names it, and walk a path one directory at a time from that commit's root tree. A tree that holds an entry git would not write, such as a zero or short id, a mode that is not octal digits, a name that is not one path component, or two entries of one name, refuses every read through it with `CodeAnswerMismatch`, so no read hands out an unsafe path or an ambiguous entry. An old or imported repository can hold such a tree, and every read through that directory then fails, with no wrong data. A mode in octal digits that git would not write, such as `040755`, lists as an unknown kind.
+
+GitHub answers each tree in one answer, which the check reads whole. GitLab, Gitea and Forgejo answer a tree in pages, and the check reads one page at a time, so a name repeated across two pages is not refused.
+
 ## Options
 
 `Option` configures a client, `ListOption` a single list call, `ReadOption` a single read and `GrantOption` a single `GrantCaps` read. `WithReviews` is both a `ListOption` and a `ReadOption`. Every option takes a parameter, and none is signalled by its presence alone. Leaving an option out gives its documented default, which `DefaultBudget` publishes.

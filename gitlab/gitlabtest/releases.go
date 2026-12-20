@@ -238,7 +238,7 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, p project) {
 			return
 		}
 		var ok bool
-		if t, ok = s.makeTag(p, tagRequest{name: body.TagName, ref: body.Ref, message: body.TagMessage}, now); !ok {
+		if t, ok = s.makeTag(p, s.f.Pipelines.revisions(p, tagIndex(s.tags[p.id])), tagRequest{name: body.TagName, ref: body.Ref, message: body.TagMessage}, now); !ok {
 			apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 			return
 		}
@@ -368,9 +368,8 @@ type tagRequest struct {
 // makeTag runs with s.mu held. A tag's ref may name a commit, another tag
 // or a branch (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag
 // from a commit SHA, another tag name, or branch name").
-func (s *Releases) makeTag(p project, req tagRequest, now time.Time) (Tag, bool) {
-	tags := tagIndex(s.tags[p.id])
-	c, ok := s.f.Pipelines.revisions(p, tags).Revision(req.ref)
+func (s *Releases) makeTag(p project, revs seam.Revisions[Commit], req tagRequest, now time.Time) (Tag, bool) {
+	c, ok := revs.Revision(req.ref)
 	if !ok {
 		return Tag{}, false
 	}
@@ -390,17 +389,17 @@ func (s *Releases) makeTag(p project, req tagRequest, now time.Time) (Tag, bool)
 // doc/api/tags.md "search").
 func (s *Releases) listTags(w http.ResponseWriter, r *http.Request, p project) {
 	prefix, anchored := strings.CutPrefix(r.URL.Query().Get("search"), "^")
-	send(w, paged(w, r, s.tagRows(p, s.f.Pipelines.revisions(p, nil), func(name string) bool {
+	send(w, paged(w, r, s.tagRows(p, func(name string) bool {
 		return anchored && strings.HasPrefix(name, prefix) || !anchored && strings.Contains(name, prefix)
 	})))
 }
 
 // tagRows is the record of each of the project's tags whose name keep
-// admits, each commit read from revs, taken before s.mu so that no
-// Pipelines lock is held under it.
-func (s *Releases) tagRows(p project, revs seam.Revisions[Commit], keep func(string) bool) []map[string]any {
+// admits.
+func (s *Releases) tagRows(p project, keep func(string) bool) []map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	revs := s.f.Pipelines.revisions(p, nil)
 	var rows []map[string]any
 	for i := range s.tags[p.id] {
 		if t := &s.tags[p.id][i]; keep(t.Name) {
@@ -410,8 +409,7 @@ func (s *Releases) tagRows(p project, revs seam.Revisions[Commit], keep func(str
 	return rows
 }
 
-// tagRecord is t with its release and its commit as revs holds it; s.mu
-// is held.
+// tagRecord runs with s.mu held.
 func (s *Releases) tagRecord(p project, t *Tag, revs seam.Revisions[Commit]) map[string]any {
 	var release any
 	if i := slices.IndexFunc(s.releases[p.id], func(rel Release) bool { return rel.TagName == t.Name }); i >= 0 {
@@ -447,12 +445,13 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, p project) 
 		apiError(w, http.StatusBadRequest, "Tag "+body.TagName+" already exists")
 		return
 	}
-	t, ok := s.makeTag(p, tagRequest{name: body.TagName, ref: body.Ref, message: body.Message}, now)
+	revs := s.f.Pipelines.revisions(p, tagIndex(s.tags[p.id]))
+	t, ok := s.makeTag(p, revs, tagRequest{name: body.TagName, ref: body.Ref, message: body.Message}, now)
 	if !ok {
 		apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 		return
 	}
-	sendAt(w, http.StatusCreated, s.tagRecord(p, &t, s.f.Pipelines.revisions(p, nil)))
+	sendAt(w, http.StatusCreated, s.tagRecord(p, &t, revs))
 }
 
 // deleteTag removes the tag and answers 204, 404 "Tag Not Found" where the

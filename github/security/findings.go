@@ -57,14 +57,14 @@ var errAnswered = errors.New("security: the page answered a refusal")
 // ListFindings is one page, at most 100, of repo's findings of class under
 // filter, open ones for a nil or zero [Filter], the filter held in its
 // continuation; only a walk such as [forgeapi.ListAll] reaching a page with no
-// continuation is the whole set. ClassUnknown is [forgeapi.CodeRequestInvalid],
-// and a filter member below its GHES floor [forgeapi.CodeCapabilityUnsupported],
-// before any request. A 403 or 404 that is not a limit answers as the package
-// doc says.
+// continuation and no partial marker is the whole set. ClassUnknown is
+// [forgeapi.CodeRequestInvalid], and a filter member below its GHES floor
+// [forgeapi.CodeCapabilityUnsupported], before any request. A 403 or 404 that
+// is not a limit answers as the package doc says.
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, with the filter's state, open by default, and its other filters; on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, with the filter's state, open by default, and its other filters; on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role; the Dependabot list pages by GitHub's after cursor, so its continuation records no page bound and resumes under any, where the other two record theirs; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused

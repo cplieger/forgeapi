@@ -202,10 +202,8 @@ func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, ru
 
 // revisions is the repository's commits, with tags, as its routes resolve
 // a ref, each through git's object lookup (modules/git/repo_commit_nogogit.go
-// ConvertToGitID). It copies the commit slice alone: each commit's branch
-// and parent slices and its tree are shared, since a commit is never edited
-// once added. It takes s.mu for the copy alone, so no walk of it holds the
-// lock.
+// ConvertToGitID). The copy shares each commit's slices and tree, which
+// nothing edits once the commit is added.
 func (s *Checks) revisions(repo string, refs heads) seam.Revisions[Commit] {
 	s.mu.Lock()
 	defer s.mu.Unlock()

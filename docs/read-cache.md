@@ -14,7 +14,7 @@ A REST read whose earlier answer the cache holds carries that answer's validator
 
 A held copy keeps the answer's body and only the few headers the library reads from an answer: `Link`, and the paging, total and product headers (`x-next-page`, `X-Total-Count`, `X-Gitlab-Meta`, `X-Gitea-Version`, `X-Forgejo-Version`). Every other header of a served answer, the rate headers and any cookie included, is the `304`'s own. A held header the `304` repeats takes the `304`'s value. Where the `304` leaves out a held paging, total or product header, the held copy is not served and the read is sent once more without a validator. `Link` keeps its held value where the `304` leaves it out, and the validator may not vouch for `Link`. GitHub's `304` carries no `Link` and no `X-OAuth-Scopes`, and its `ETag` covers the body alone:
 
-- A revalidated GitHub list page that is full continues to the next page, whose own read answers whether rows lie beyond it. A page that is not full ends the list, since a row added after it would change its body.
+- A revalidated GitHub list page read by page number continues to the next page where its held `Link` names one or the page is full, and the next page's own read answers whether rows lie beyond it. A page that is neither ends the list, since a row added after it would change its body.
 - The GitHub identity read, `Whoami`, is never revalidated, because its scopes ride that header and are never held.
 - GitLab's `304` repeats its paging and total headers, measured, so its lists read them as current.
 

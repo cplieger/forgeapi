@@ -204,8 +204,8 @@ type Run struct { //nolint:govet // fieldalignment: field order is the reading o
 // WithRunState holds a run list to the runs in state s. A state outside
 // [RunQueued], [RunInProgress], [RunWaiting] and [RunCompleted], or the
 // option on a list of something other than runs, is refused with
-// [CodeRequestInvalid] before any request; a continuation names its state,
-// and a call in another refuses it with [CodeCursorInvalid].
+// [CodeRequestInvalid] before any request. Where [Client.ListRuns] takes a
+// continuation, one made in another state is refused with [CodeCursorInvalid].
 //
 // Default: every state.
 func WithRunState(s RunState) ListOption {
@@ -215,12 +215,12 @@ func WithRunState(s RunState) ListOption {
 	})
 }
 
-// WithSince holds a run list to the runs created at or after t, read at whole
-// seconds, the precision every product stamps a run's creation at, so a run
-// created in t's own second is answered. The zero time, or the option on a
-// list of something other than runs, is refused with [CodeListSinceInvalid]
-// before any request; a continuation names its bound, and a call with another
-// refuses it with [CodeCursorInvalid].
+// WithSince holds a run list to the runs created at or after t, read from the
+// start of its second, so a run created in t's own second is answered. The
+// zero time, or the option on a list of something other than runs, is refused
+// with [CodeListSinceInvalid] before any request. Where [Client.ListRuns]
+// takes a continuation, one made under another bound is refused with
+// [CodeCursorInvalid].
 //
 // Default: no bound.
 func WithSince(t time.Time) ListOption {
@@ -364,7 +364,7 @@ func (w *runWalk) after(rows int) Cursor {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (queued, requested and pending; waiting and action_required) one walk per value, each to its end, the union answered as one page, which takes no continuation, a nonempty one refused request_invalid; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (queued, requested and pending; waiting and action_required) one walk per value, each to its end, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page marked budget where the list page budget cut one of its walks, else result_window where GitHub's 1,000-run window left runs of one unserved, OmittedAtLeast their sum; under one status value and no WithSince, a walk whose last page leaves total_count unserved marked result_window, OmittedAtLeast the rest; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
 //	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, while x-next-page names a page, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
@@ -379,7 +379,7 @@ func (w *runWalk) after(rows int) Cursor {
 //	Items[].FinishedAt         cannot supply     zero: the run record carries no finish time
 //	Items[].Duration           cannot supply     zero: the run record carries no duration, which the run's timing route holds
 //	Items[].QueuedDuration     cannot supply     zero: the run record carries no queue time
-//	Next, under a since bound  differs in shape  the route serves a created-filtered listing through the first whole page that reaches its 1,000th run (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository), so a walk goes on below the oldest second that page served; where runs of a second remain that neither the walk nor that second's own range served, the walk's last page carries result_window counting them
+//	Next, under a since bound  differs in shape  the route serves a created-filtered listing through the first whole page that reaches its 1,000th run (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository), so a walk goes on below the oldest second that page served; where runs of a second remain that neither the walk nor that second's own range served, the walk's last page carries result_window, its OmittedAtLeast summing those runs over every such second
 //
 // GitLab departs from the normalized contract:
 //

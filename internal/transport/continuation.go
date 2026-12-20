@@ -31,10 +31,9 @@ type PageCall struct {
 	bound  int
 }
 
-// CallName names the call a continuation belongs to. Scope is the scope it
-// addresses, encoded; a list that addresses no repository encodes the zero
-// RepoRef. Ref and Path are a repository read's, byte for byte, and empty on
-// any other call.
+// CallName names the call a continuation belongs to. Scope is the caller's
+// encoding of what the call addresses, and Ref and Path a repository read's;
+// each is compared byte for byte, and Ref and Path are empty on other calls.
 type CallName struct {
 	Op, Scope, Ref, Path string
 }
@@ -253,8 +252,8 @@ type UpstreamPosition struct {
 }
 
 // MintUpstream is [PageCall.MintPosition] for at, the position the answer to
-// exchange ex named. It carries the token base64url, so no byte of the
-// forge's spelling is the field separator. A token whose continuation
+// exchange ex named. It carries the token base64url, which keeps the encoded
+// token free of the field separator. A token whose continuation
 // exceeds [MaxCursorBytes] is refused [codes.AnswerMismatch] with
 // [codes.KindUpstream] on that answer.
 func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, at UpstreamPosition) (Cursor, error) {

@@ -269,9 +269,8 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 }
 
 // revisions is the project's commits, with tags, as its routes resolve a
-// ref. It copies the commit slice alone: each commit's branch and parent
-// slices and its tree are shared, since a commit is never edited once
-// added. It takes s.mu for the copy alone, so no walk of it holds the lock.
+// ref. The copy shares each commit's slices and tree, which nothing edits
+// once the commit is added.
 func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
 	s.mu.Lock()
 	defer s.mu.Unlock()

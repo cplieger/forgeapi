@@ -78,14 +78,14 @@ func TestTheFakeListsACommitHistoryToTheClient(t *testing.T) {
 	}
 }
 
-// Commits added while the client resolves a seeded one leave each read
-// whole: revisions copies the commits under the lock (the race detector
-// sees a read that does not). The client resolves once before the adds
-// start, so no lock its first reads take orders the adds before the reads.
+// ResolveRef answers a seeded commit while commits are added; under -race,
+// a revisions copy taken without its lock fails the test.
 func TestTheFakeResolvesACommitWhileCommitsAreAdded(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGHES)
 	c := f.Client(t, "ghp_example")
 	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	// A client's first call takes locks that could order the adds before the
+	// reads, so it resolves once before they start.
 	if _, err := c.ResolveRef(t.Context(), ref, sha); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}

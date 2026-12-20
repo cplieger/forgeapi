@@ -244,7 +244,7 @@ func relationType(s string) bool {
 // Cursor is an opaque forward continuation. It is the library's own encoding and
 // a consumer never interprets it: it is handed back to the next call unchanged,
 // and a consumer that puts it in a URL validates it as opaque rather than
-// parsing it. The empty Cursor means the list is complete.
+// parsing it. An empty Cursor ends a walk, cut short or not ([Page.Partial]).
 //
 // A cursor names a position and grants nothing: the call it resumes reads with
 // the client's own credential, so a consumer that takes cursors from its own
@@ -287,15 +287,15 @@ const (
 	// failed outright.
 	PartialGraphQLPartial
 	// PartialPaginationCap means a page bound was reached. On [Page.Partial] it is
-	// the list's page cap and always arrives with a [Cursor]: ask for the next page.
-	// On an item or a single read a collection inside it stopped short, with no
-	// cursor.
+	// the list's page cap: ask again from [Page.Next], which is empty only where a
+	// zero [WithListPages] stopped a walk before its first page. On an item or a
+	// single read a collection inside it stopped short, with no cursor.
 	PartialPaginationCap
 	// PartialResultWindow means the route stopped serving rows while its stated
 	// total says more, or it cut the list stating no exact total, and no
 	// continuation reaches them: [Client.ListDir] on a tree GitHub marks
 	// truncated. It arrives with no [Cursor], on the page where the walk ends.
-	// [Partial.Fetched] counts the rows served over the whole walk and
+	// [Partial.Fetched] counts the rows the walk read and
 	// [Partial.OmittedAtLeast] bounds the rest from below, at least 1 where no
 	// total was stated. A consumer renders it as a list holding more rows than
 	// the route serves; each list that answers it says so in its documentation.
@@ -353,8 +353,8 @@ type Partial struct {
 	// Reason is why the result stopped short.
 	Reason PartialReason
 	// Fetched is how many items were actually read. On [PartialResultWindow]
-	// it counts every row the route served over the whole walk, one the list
-	// dropped or met twice included, rather than one page.
+	// it counts the rows the walk read over all its pages rather than one
+	// page, a row the list dropped included.
 	Fetched int
 	// OmittedAtLeast is a lower bound on what was left, because upstream
 	// rarely says how much remains.
@@ -371,7 +371,8 @@ type Partial struct {
 type Page[T any] struct { //nolint:govet // fieldalignment: the items come first because that is the reading order this type documents
 	// Items are the rows read, in the order upstream returned them.
 	Items []T
-	// Next is the continuation, empty when the list is complete.
+	// Next is the continuation, empty where the walk ends; [Page.Partial]
+	// tells a complete list from one cut short.
 	Next Cursor
 	// Partial is nil when the page is everything that was asked for.
 	Partial *Partial
