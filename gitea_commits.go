@@ -162,7 +162,7 @@ func (c *giteaClient) slice(pages transport.PageCall, walk giteaCommitWalk, serv
 // before 16 serve that whole range, Forgejo 16 cuts it (CommitsByFileAndRange
 // at Gitea v1.27.3 and v28.0.0, Forgejo v15.0.9 and v16.0.0). A first page
 // within the limit and short of the count is either; the last page a stride
-// of its rows leaves tells them apart, both reads in one pagination state.
+// of its rows leaves tells them apart.
 // After a cut no continuation reaches the rows each range left out.
 func (c *giteaClient) windowCut(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk, served giteaCommitPage) (bool, error) {
 	rows := len(served.rows)

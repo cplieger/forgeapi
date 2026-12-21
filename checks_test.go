@@ -315,25 +315,29 @@ func TestGiteaCommitStatusReadsEveryLaterPageAtTheCommitTheFirstAnswered(t *test
 
 // Gitea writes the commit's sha on every combined status answer
 // (services/convert/status.go ToCombinedStatus, v1.26.0 and v1.27.3), so a
-// first page that says more follow and names none cannot say where the
-// later pages are, and the read stops there.
+// page at a branch that names none is no Gitea answer, whether or not it
+// says more follow, and the read stops there.
 func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
-	h := giteaNewHarness(t, nil)
-	var paths []string
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.EscapedPath())
-		rows := make([]string, giteaTestMaxItems)
-		for i := range rows {
-			rows[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
-		_, _ = w.Write([]byte(`{"sha":"","statuses":[` + strings.Join(rows, ",") + `]}`))
-	})
-	_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
-	var fe *Error
-	if !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(paths) != 1 {
-		t.Errorf("CommitStatus whose first page names no commit = %v after %d request(s), want answer_mismatch after one", err, len(paths))
+	for name, rows := range map[string]int{"more_follow": giteaTestMaxItems, "the_last": 1} {
+		t.Run(name, func(t *testing.T) {
+			h := giteaNewHarness(t, nil)
+			var paths []string
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.EscapedPath())
+				served := make([]string, rows)
+				for i := range served {
+					served[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
+				_, _ = w.Write([]byte(`{"sha":"","statuses":[` + strings.Join(served, ",") + `]}`))
+			})
+			_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
+			var fe *Error
+			if !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(paths) != 1 {
+				t.Errorf("CommitStatus whose first page names no commit = %v after %d request(s), want answer_mismatch after one", err, len(paths))
+			}
+		})
 	}
 }
 

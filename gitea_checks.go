@@ -95,10 +95,10 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 // statusPage reads one page of ref's latest statuses into out, every page
 // after the first at the commit the first answered, so that a push between
 // two pages cannot change the commit the fold reads, reporting whether a
-// further page holds more: a full page short of X-Total-Count. A first page
-// that says more follow and names no commit is refused, as is a page naming
-// another commit than a full commit id ref names, such as a pull request's
-// head.
+// further page holds more: a full page short of X-Total-Count. Gitea states
+// the commit on every answer, so a page naming none is refused, as is one
+// naming another commit than a full commit id ref names, such as a pull
+// request's head.
 func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
 	if page > 1 {
 		ref = out.Ref
@@ -109,10 +109,9 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 		return false, err
 	}
 	switch {
-	case body.SHA == "" && page == 1 && !fullCommitID(ref):
 	case body.SHA == "":
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
-			"the statuses named no commit where the read asked a full commit id or the first page's")
+			"the statuses named no commit")
 	case !fullCommitID(body.SHA):
 		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
 	case (page > 1 || fullCommitID(ref)) && body.SHA != ref:
@@ -129,12 +128,7 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
 			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
 	}
-	more := len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total)
-	if more && body.SHA == "" {
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
-			"the first page of the statuses says more follow and names no commit to read them at")
-	}
-	return more, nil
+	return len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total), nil
 }
 
 func (c *giteaClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {

@@ -84,12 +84,10 @@ func githubStopOf(a, b PartialReason) PartialReason {
 }
 
 // githubPlace sorts errs against the node at prefix, a row index following
-// it where rows is set. An error stops a row's fold where it can reach the
-// row's statusCheckRollup: at or under it, or on the way to it
-// ([githubOnTheWay]). One naming no path, or the node, its rows' list or an
-// ancestor, can reach every row's. A fold stops forbidden where each such
-// error is a FORBIDDEN, which GitHub answers a fine-grained token without
-// the Checks permission, else graphql partial.
+// it where rows is set: an error at or under a row's statusCheckRollup, or
+// on the way to it ([githubOnTheWay]), stops that row's fold; one naming no
+// path, the node, its rows' list or an ancestor stops every fold. A fold
+// stops forbidden where each such error is a FORBIDDEN, else graphql partial.
 func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubPlacement {
 	var out githubPlacement
 	for i := range errs {
