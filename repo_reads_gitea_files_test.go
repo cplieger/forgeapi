@@ -18,14 +18,15 @@ import (
 // tree.go GetTree, file.go GetRawFile): a tree page answers its id, its
 // entries by name with mode, type, size and id, its page and the whole
 // tree's total_count, paged at per_page up to the instance's
-// default_git_trees_per_page; a commit's id reads as its root tree; the raw
-// route answers the bytes stored at a path at ref. The blob ids are git
-// hash-object's, as the GitHub file tests write them.
+// default_git_trees_per_page; a commit answer names its root tree, which
+// [TestGiteaRepositoryReadsWalkFromTheRootTreeTheCommitNames] reads per
+// product; the raw route answers the bytes stored at a path at ref. The blob
+// ids are git hash-object's, as the GitHub file tests write them.
 
 const (
 	gtAt      = "GET /api/v1/repos/" + giteaTestSelector + "/"
 	gtResolve = gtAt + "git/commits/main?files=false&stat=false&verification=false"
-	gtRoot    = gtAt + "git/trees/" + filesCommit + "?page=1&per_page=1000"
+	gtRoot    = gtAt + "git/trees/" + filesRoot + "?page=1&per_page=1000"
 	gtDocs    = gtAt + "git/trees/" + filesDocs + "?page=1&per_page=1000"
 	gtDocsDir = gtAt + "git/trees/" + filesDocs + "?page=1&per_page=100"
 	gtRaw     = gtAt + "raw/docs/a.txt?ref=" + filesCommit
@@ -88,8 +89,8 @@ func gtTree(sha string, at gtTreePage, entries ...string) giteaReply {
 
 func giteaFiles() map[string]giteaReply {
 	return map[string]giteaReply{
-		gtResolve: {body: `{"sha":"` + filesCommit + `","parents":[]}`},
-		gtRoot: gtTree(filesCommit, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}),
+		gtResolve: {body: `{"sha":"` + filesCommit + `","commit":{"tree":{"sha":"` + filesRoot + `"}},"parents":[]}`},
+		gtRoot: gtTree(filesRoot, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}),
 			gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}), gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0})),
 		gtDocs: gtTree(filesDocs, gtTreePage{page: 1, total: 3}, gtEntry(gtRow{id: filesBlob, name: "a.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesScript, name: "run.sh", mode: "100755", size: 0}),
 			gtEntry(gtRow{id: filesImages, name: "img", mode: "040000", size: 0})),
@@ -118,6 +119,132 @@ func TestGiteaReadFileReadsTheBlobItsPathNames(t *testing.T) {
 			}
 			if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
 				t.Errorf("readFile(%s) sent %v, want %v: the resolve, one tree per component from the commit, the raw read at the commit", test.path, sent, test.walk)
+			}
+		})
+	}
+}
+
+// The products name a commit's root tree two ways (gitea-src v28.0.0 and
+// v1.27.3, forgejo-src v17.0.3: services/convert/git_commit.go ToCommit,
+// services/repository/files/tree.go GetTreeBySHA): Gitea from 28 names the
+// tree's own id and answers a commit's id with it, where Forgejo and earlier
+// Gitea name the commit's id, which their tree route echoes.
+func TestGiteaRepositoryReadsWalkFromTheRootTreeTheCommitNames(t *testing.T) {
+	rows := []string{
+		gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}),
+		gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}), gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0}),
+	}
+	want := []DirEntry{
+		{Name: "top.txt", Path: "top.txt", SHA: filesBlob, Kind: EntryFile, Size: 5},
+		{Name: "docs", Path: "docs", SHA: filesDocs, Kind: EntryDir, Size: CountUnknown},
+		{Name: "link", Path: "link", SHA: filesLink, Kind: EntrySymlink, Size: 6},
+		{Name: "sub", Path: "sub", SHA: filesPinned, Kind: EntrySubmodule, Size: CountUnknown},
+	}
+	for _, test := range []struct{ name, root string }{{"gitea_28_and_later", filesRoot}, {"forgejo_and_earlier_gitea", filesCommit}} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := giteaFiles()
+			replies[gtResolve] = giteaReply{body: `{"sha":"` + filesCommit + `","commit":{"tree":{"sha":"` + test.root + `"}},"parents":[]}`}
+			for _, size := range []string{"1000", "100"} {
+				for _, asked := range []string{filesCommit, test.root} {
+					replies[gtAt+"git/trees/"+asked+"?page=1&per_page="+size] = gtTree(test.root, gtTreePage{page: 1, total: 4}, rows...)
+				}
+			}
+			h := giteaTargetHarness(t, replies)
+			t.Run("read_file", func(t *testing.T) {
+				before := len(h.instance.arrived())
+				got, err := h.client.ReadFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
+				if err != nil || string(got.Content) != "hello" || got.SHA != filesBlob {
+					t.Errorf("ReadFile(docs/a.txt) = (%+v, %v), want hello, blob %s", got, err, filesBlob)
+				}
+				walk := gtAt + "git/trees/" + test.root + "?page=1&per_page=1000"
+				if sent, want := h.instance.arrived()[before:], []string{gtResolve, walk, gtDocs, gtRaw}; !slices.Equal(sent, want) {
+					t.Errorf("ReadFile sent %v, want %v", sent, want)
+				}
+			})
+			t.Run("list_root", func(t *testing.T) {
+				before := len(h.instance.arrived())
+				page, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"})
+				if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Total == nil || *page.Total != 4 {
+					t.Errorf("ListDir(the root) = (%+v, %v), want %+v, total 4", page, err, want)
+				}
+				listing := gtAt + "git/trees/" + test.root + "?page=1&per_page=100"
+				if sent, want := h.instance.arrived()[before:], []string{gtResolve, listing}; !slices.Equal(sent, want) {
+					t.Errorf("ListDir(the root) sent %v, want %v", sent, want)
+				}
+			})
+		})
+	}
+}
+
+// A root continuation minted while an instance named a commit's id as its
+// root tree, resumed once it names the tree's own id, as an upgrade to Gitea
+// 28 does; a resumed page naming no full id of the continuation's width is a
+// bad answer still.
+func TestGiteaListDirRestartsAContinuationWhoseTreeTheForgeRenamed(t *testing.T) {
+	second := gtAt + "git/trees/" + filesCommit + "?page=2&per_page=2"
+	rows := gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}) + "," + gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0})
+	for _, test := range []struct{ name, id, code string }{
+		{"renamed", `"sha":"` + filesRoot + `",`, CodeCursorInvalid},
+		{"no_tree_id", ``, CodeAnswerMismatch},
+		{"short_tree_id", `"sha":"1b2c3d4",`, CodeAnswerMismatch},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := giteaFiles()
+			replies[second] = giteaReply{body: `{` + test.id + `"tree":[` + rows + `],"truncated":false,"page":2,"total_count":4}`}
+			h := giteaTargetHarness(t, replies)
+			call := h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: giteaTestRef().Encode(), Ref: "main"}, &transport.ListSettings{PageBound: 2})
+			pinned := Cursor(call.MintPosition("t.", filesCommit, "2", "2", "4", "2"))
+			_, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"}, WithPageBound(2), WithAfter(pinned))
+			if fe := asError(t, err); fe.Code != test.code {
+				t.Errorf("ListDir(the root) resumed under the commit's id = %v, want %s", err, test.code)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, []string{second}) {
+				t.Errorf("ListDir(the root) resumed sent %v, want the pinned page alone", sent)
+			}
+		})
+	}
+}
+
+func TestGiteaRepositoryReadsRefuseACommitNamingNoRootTreeOfItsWidth(t *testing.T) {
+	reads := []struct {
+		name string
+		read func(t *testing.T, h *giteaHarness) error
+	}{
+		{"read_file", func(t *testing.T, h *giteaHarness) error {
+			_, err := h.client.ReadFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
+			return err
+		}},
+		{"list_path", func(t *testing.T, h *giteaHarness) error {
+			_, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"})
+			return err
+		}},
+		{"list_root", func(t *testing.T, h *giteaHarness) error {
+			_, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"})
+			return err
+		}},
+	}
+	for _, test := range []struct{ name, tree string }{
+		{"no_tree", ``},
+		{"no_tree_id", `,"commit":{"tree":{}}`},
+		{"short_tree_id", `,"commit":{"tree":{"sha":"1b2c3d4"}}`},
+		{"upper_case_tree_id", `,"commit":{"tree":{"sha":"` + strings.ToUpper(filesRoot) + `"}}`},
+		{"all_zero_tree_id", `,"commit":{"tree":{"sha":"` + strings.Repeat("0", 40) + `"}}`},
+		{"tree_id_of_the_other_width", `,"commit":{"tree":{"sha":"` + sha256Root + `"}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, read := range reads {
+				t.Run(read.name, func(t *testing.T) {
+					replies := giteaFiles()
+					replies[gtResolve] = giteaReply{body: `{"sha":"` + filesCommit + `"` + test.tree + `,"parents":[]}`}
+					h := giteaTargetHarness(t, replies)
+					err := read.read(t, h)
+					if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || !strings.Contains(fe.Message, "naming no root tree of its own id width") {
+						t.Errorf("%s = %v, want %s, %v, naming the commit's root tree", read.name, err, CodeAnswerMismatch, KindUpstream)
+					}
+					if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve}) {
+						t.Errorf("%s sent %v, want the resolve alone", read.name, sent)
+					}
+				})
 			}
 		})
 	}
@@ -202,7 +329,7 @@ func pagedGiteaDocs() map[string]giteaReply {
 			replies[strings.Replace(at, "per_page=1000", "per_page=2", 1)] = reply
 		}
 	}
-	replies[gtAt+"git/trees/"+filesCommit+"?page=1&per_page=2"] = gtTree(filesCommit, gtTreePage{page: 1, total: 2}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
+	replies[gtAt+"git/trees/"+filesRoot+"?page=1&per_page=2"] = gtTree(filesRoot, gtTreePage{page: 1, total: 2}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
 	replies[gtAt+"git/trees/"+filesDocs+"?page=1&per_page=2"] = gtTree(filesDocs, gtTreePage{page: 1, total: 3}, gtEntry(gtRow{id: filesScript, name: "run.sh", mode: "100755", size: 0}), gtEntry(gtRow{id: filesImages, name: "img", mode: "040000", size: 0}))
 	last := gtTree(filesDocs, gtTreePage{page: 2, total: 3}, gtEntry(gtRow{id: filesBlob, name: "a.txt", mode: "100644", size: 5}))
 	last.body = strings.Replace(last.body, `"truncated":false`, `"truncated":true`, 1)
@@ -211,7 +338,7 @@ func pagedGiteaDocs() map[string]giteaReply {
 }
 
 func TestGiteaReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
-	root, docs, docsTwo := gtAt+"git/trees/"+filesCommit+"?page=1&per_page=2", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=2", gtAt+"git/trees/"+filesDocs+"?page=2&per_page=2"
+	root, docs, docsTwo := gtAt+"git/trees/"+filesRoot+"?page=1&per_page=2", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=2", gtAt+"git/trees/"+filesDocs+"?page=2&per_page=2"
 	h := giteaTargetHarness(t, pagedGiteaDocs())
 	h.driver.named(true)
 	h.driver.treesPerPage = 2
@@ -465,11 +592,11 @@ func TestGiteaListDirListsADirectorysEntries(t *testing.T) {
 }
 
 func TestGiteaListDirListsTheRootForTheEmptyPath(t *testing.T) {
-	first := gtAt + "git/trees/" + filesCommit + "?page=1&per_page=2"
-	second := gtAt + "git/trees/" + filesCommit + "?page=2&per_page=2"
+	first := gtAt + "git/trees/" + filesRoot + "?page=1&per_page=2"
+	second := gtAt + "git/trees/" + filesRoot + "?page=2&per_page=2"
 	replies := giteaFiles()
-	replies[first] = gtTree(filesCommit, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
-	replies[second] = gtTree(filesCommit, gtTreePage{page: 2, total: 4}, gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}), gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0}))
+	replies[first] = gtTree(filesRoot, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
+	replies[second] = gtTree(filesRoot, gtTreePage{page: 2, total: 4}, gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}), gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0}))
 	replies[gtDocsAt(1)] = gtTree(filesDocs, gtTreePage{page: 1, total: 3}, gtEntry(gtRow{id: filesBlob, name: "a.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesScript, name: "run.sh", mode: "100755", size: 0}))
 	h := giteaTargetHarness(t, replies)
 	root := TreePath{Ref: "main"}
@@ -510,7 +637,7 @@ func TestGiteaListDirListsTheRootForTheEmptyPath(t *testing.T) {
 
 func pagedGiteaDir() map[string]giteaReply {
 	replies := giteaFiles()
-	replies[gtAt+"git/trees/"+filesCommit+"?page=1&per_page=2"] = gtTree(filesCommit, gtTreePage{page: 1, total: 2}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
+	replies[gtAt+"git/trees/"+filesRoot+"?page=1&per_page=2"] = gtTree(filesRoot, gtTreePage{page: 1, total: 2}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
 	replies[gtDocsAt(1)] = gtTree(filesDocs, gtTreePage{page: 1, total: 7}, gtEntry(gtRow{id: filesBlob, name: "a.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesScript, name: "run.sh", mode: "100755", size: 0}))
 	replies[gtDocsAt(2)] = gtTree(filesDocs, gtTreePage{page: 2, total: 7}, gtEntry(gtRow{id: filesImages, name: "img", mode: "040000", size: 0}), gtEntry(gtRow{id: filesBlob, name: "b.txt", mode: "100644", size: 5}))
 	replies[gtDocsAt(3)] = gtTree(filesDocs, gtTreePage{page: 3, total: 7}, gtEntry(gtRow{id: filesScript, name: "c.txt", mode: "100644", size: 0}), gtEntry(gtRow{id: filesBlob, name: "d.txt", mode: "100644", size: 5}))
@@ -525,7 +652,7 @@ func gtDocsAt(n int) string {
 }
 
 func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
-	root := gtAt + "git/trees/" + filesCommit + "?page=1&per_page=2"
+	root := gtAt + "git/trees/" + filesRoot + "?page=1&per_page=2"
 	replies := pagedGiteaDir()
 	replies[gtAt+"git/trees/"+filesImages+"?page=2&per_page=2"] = gtTree(filesImages, gtTreePage{page: 2, total: 4}, gtEntry(gtRow{id: filesBlob, name: "a.png", mode: "100644", size: 5}), gtEntry(gtRow{id: filesScript, name: "b.png", mode: "100644", size: 0}))
 	h := giteaTargetHarness(t, replies)
@@ -689,11 +816,11 @@ func TestGiteaListDirMarksThePageBudget(t *testing.T) {
 // the settings, so a ref the repository lacks costs no settings read.
 func TestGiteaListDirReadsTheSettingsAfterTheResolve(t *testing.T) {
 	settings := "GET /api/v1/settings/api"
-	root, docs := gtAt+"git/trees/"+filesCommit+"?page=1&per_page=3", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=3"
+	root, docs := gtAt+"git/trees/"+filesRoot+"?page=1&per_page=3", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=3"
 	gone := gtAt + "git/commits/gone?files=false&stat=false&verification=false"
 	replies := giteaFiles()
 	replies[settings] = giteaReply{body: `{"max_response_items":50,"default_git_trees_per_page":3}`}
-	replies[root] = gtTree(filesCommit, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}), gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}))
+	replies[root] = gtTree(filesRoot, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}), gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}))
 	replies[docs] = replies[gtDocs]
 	replies[gone] = giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}
 	h := giteaTargetHarness(t, replies)
@@ -716,7 +843,7 @@ func TestGiteaListDirReadsTheSettingsAfterTheResolve(t *testing.T) {
 
 func TestGiteaRepositoryReadsTakeTheTreePageSizeTheSettingsState(t *testing.T) {
 	settings := "GET /api/v1/settings/api"
-	root, docs := gtAt+"git/trees/"+filesCommit+"?page=1&per_page=3", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=3"
+	root, docs := gtAt+"git/trees/"+filesRoot+"?page=1&per_page=3", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=3"
 	for _, test := range []struct {
 		name, body string
 		ok         bool
@@ -727,7 +854,7 @@ func TestGiteaRepositoryReadsTakeTheTreePageSizeTheSettingsState(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			replies := giteaFiles()
 			replies[settings] = giteaReply{body: test.body}
-			replies[root] = gtTree(filesCommit, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}), gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}))
+			replies[root] = gtTree(filesRoot, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}), gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}))
 			replies[docs] = replies[gtDocs]
 			h := giteaTargetHarness(t, replies)
 			h.driver.treesPerPage = 0
@@ -760,10 +887,10 @@ func TestGiteaRepositoryReadsTakeTheTreePageSizeTheSettingsState(t *testing.T) {
 
 func TestGiteaRepositoryReadsWalkASHA256Repository(t *testing.T) {
 	replies := map[string]giteaReply{
-		gtResolve: {body: `{"sha":"` + sha256Commit + `","parents":[]}`},
-		gtAt + "git/trees/" + sha256Commit + "?page=1&per_page=1000": gtTree(sha256Commit, gtTreePage{page: 1, total: 1}, gtEntry(gtRow{id: sha256Docs, name: "docs", mode: "040000", size: 0})),
-		gtAt + "git/trees/" + sha256Docs + "?page=1&per_page=1000":   gtTree(sha256Docs, gtTreePage{page: 1, total: 1}, gtEntry(gtRow{id: sha256Blob, name: "hello.txt", mode: "100644", size: 5})),
-		gtAt + "raw/docs/hello.txt?ref=" + sha256Commit:              {body: "hello"},
+		gtResolve: {body: `{"sha":"` + sha256Commit + `","commit":{"tree":{"sha":"` + sha256Root + `"}},"parents":[]}`},
+		gtAt + "git/trees/" + sha256Root + "?page=1&per_page=1000": gtTree(sha256Root, gtTreePage{page: 1, total: 1}, gtEntry(gtRow{id: sha256Docs, name: "docs", mode: "040000", size: 0})),
+		gtAt + "git/trees/" + sha256Docs + "?page=1&per_page=1000": gtTree(sha256Docs, gtTreePage{page: 1, total: 1}, gtEntry(gtRow{id: sha256Blob, name: "hello.txt", mode: "100644", size: 5})),
+		gtAt + "raw/docs/hello.txt?ref=" + sha256Commit:            {body: "hello"},
 	}
 	h := giteaTargetHarness(t, replies)
 	if got, err := h.driver.readFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/hello.txt"}); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {

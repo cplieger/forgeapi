@@ -262,13 +262,27 @@ func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
 	for i, p := range c.Parents {
 		parents[i] = map[string]any{keySHA: p, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + p}
 	}
+	tree := rootNamed(s.f.gitea28(), c)
 	return map[string]any{
 		keySHA: c.SHA, keyWebURL: s.f.WebURL() + "/" + repo + "/commit/" + c.SHA, "parents": parents,
 		keyCommit: map[string]any{
 			keyMessage: c.Message, "author": map[string]any{keyName: c.Author, "date": stamp(c.AuthoredAt)},
 			"committer": map[string]any{"date": stamp(c.CommittedAt)},
+			"tree":      map[string]any{keySHA: tree, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/trees/" + tree, keyCreated: stamp(c.CommittedAt)},
 		},
 	}
+}
+
+// rootNamed is the id c's answer names as its root tree, which the tree route
+// also answers for c's own id: the tree's own id from Gitea 28, c's id on
+// Forgejo and earlier Gitea (gitea-src v28.0.0 and v1.27.3, forgejo-src
+// v17.0.3: services/convert/git_commit.go ToCommit,
+// services/repository/files/tree.go GetTreeBySHA).
+func rootNamed(gitea28 bool, c *Commit) string {
+	if gitea28 {
+		return c.tree.Root
+	}
+	return seam.GitID(c.SHA)
 }
 
 // listCommits answers the commit list as each product pages it: the history

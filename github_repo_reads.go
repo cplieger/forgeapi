@@ -204,9 +204,8 @@ func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 	if err != nil {
 		return DirEntry{}, err
 	}
-	if len(record.Tree.SHA) != len(sha) || !objectID(record.Tree.SHA) {
-		return DirEntry{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the forge answered a commit naming no root tree of its own id width")
+	if !namesRoot(sha, treeID(record.Tree.SHA)) {
+		return DirEntry{}, rootMismatch(ctx, c.core, op, resp)
 	}
 	entry := DirEntry{SHA: record.Tree.SHA, Kind: EntryDir}
 	for i, name := range names {

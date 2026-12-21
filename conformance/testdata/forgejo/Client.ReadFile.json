@@ -1,5 +1,5 @@
 {
-  "//": "cut from the git commit, git tree and raw file shapes Forgejo v17.0.0 serves, its Commit, GitTreeResponse and GitEntry API structs and its raw route at that tag, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ResolveRef.json's, the settings answer stating the shipped default_git_trees_per_page; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it",
+  "//": "cut from the git commit, git tree and raw file shapes Forgejo v17.0.0 serves, its Commit, GitTreeResponse and GitEntry API structs and its raw route at that tag, read 2026-12-17, with the root tree its commit answer names, the commit's own id, which its tree route reads as that tree and echoes, as ToCommit and GetTreeBySHA do at v17.0.3, read 2026-12-21; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ResolveRef.json's, the settings answer stating the shipped default_git_trees_per_page; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it",
   "routes": [
     {
       "method": "GET",
@@ -19,6 +19,9 @@
           },
           "committer": {
             "date": "2026-01-02T00:00:00Z"
+          },
+          "tree": {
+            "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
           }
         },
         "parents": [

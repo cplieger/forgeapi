@@ -33,24 +33,33 @@ func inTrees[T any](s *Checks, repo string, found func(*Commit) (T, bool)) (T, b
 }
 
 // readTree answers a page of the tree a whole id names, a commit's id read
-// as its root tree, under the id in lower case, as GetTreeBySHA pages it:
-// total_count in X-Total-Count too, truncated by the product's rule (Gitea:
-// the page ends before the tree; Forgejo: the tree outgrows a page), no
-// entry list past the end, a submodule's url empty, and 400 where the
-// repository holds no tree of that id (gitea-src 1.27.3 and forgejo-src
-// 17.0.3 services/repository/files/tree.go, routers/api/v1/repo/tree.go).
+// as its root tree and answered under the id [rootNamed] gives, any other
+// under the id in lower case, as GetTreeBySHA pages it: total_count in
+// X-Total-Count too, truncated by the product's rule (Gitea: the page ends
+// before the tree; Forgejo: the tree outgrows a page), no entry list past the
+// end, a submodule's url empty, and 400 where the repository holds no tree of
+// that id (gitea-src 1.27.3 and forgejo-src 17.0.3
+// services/repository/files/tree.go, routers/api/v1/repo/tree.go).
 func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	sha := r.PathValue(keySHA)
-	entries, found := inTrees(s, repo, func(c *Commit) ([]seam.Entry, bool) {
+	type held struct {
+		id      string
+		entries []seam.Entry
+	}
+	gitea28 := s.f.gitea28()
+	tree, found := inTrees(s, repo, func(c *Commit) (held, bool) {
 		if strings.EqualFold(c.SHA, sha) {
-			return c.tree.Entries(c.tree.Root)
+			entries, ok := c.tree.Entries(c.tree.Root)
+			return held{rootNamed(gitea28, c), entries}, ok
 		}
-		return c.tree.Entries(sha)
+		entries, ok := c.tree.Entries(sha)
+		return held{seam.GitID(sha), entries}, ok
 	})
 	if !found {
 		apiError(w, http.StatusBadRequest, "sha not found ["+sha+"]")
 		return
 	}
+	entries := tree.entries
 	q := r.URL.Query()
 	page, err := strconv.Atoi(q.Get("page"))
 	if err != nil || page < 1 {
@@ -60,7 +69,7 @@ func (s *Checks) readTree(w http.ResponseWriter, r *http.Request, repo string) {
 	if err != nil || size < 1 || size > gitTreesPerPage {
 		size = gitTreesPerPage
 	}
-	id, at := seam.GitID(sha), s.f.APIURL()+"/repos/"+repo+"/git/"
+	id, at := tree.id, s.f.APIURL()+"/repos/"+repo+"/git/"
 	answer := map[string]any{keySHA: id, keyURL: at + "trees/" + id, "tree": nil, "truncated": false, "page": page, keyTotalCount: len(entries)}
 	if start, end := (seam.Page{Number: page, Size: size}).In(len(entries)); start < end {
 		answer["tree"], answer["truncated"] = treeRows(entries[start:end], at), end < len(entries)

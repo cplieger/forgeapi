@@ -316,8 +316,9 @@ func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
 // version route too, which a Gitea fake answers 404. The API document and the
 // routes follow v's release: Gitea's issue lock from 1.24, its run listing
 // from 1.25, its run re-runs from 1.26, Forgejo's lock and re-run from 17;
-// Gitea's run cancels and approval are routes only, served from 28. A dev
-// build of a release's .0 reads as the release before.
+// Gitea's run cancels and approval are routes only, served from 28, as is a
+// commit naming its root tree's own id. A dev build of a release's .0 reads
+// as the release before.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
