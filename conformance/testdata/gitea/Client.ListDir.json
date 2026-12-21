@@ -1,5 +1,5 @@
 {
-  "//": "cut from the git commit, git tree and raw file shapes Gitea v1.26.0 serves, its Commit, GitTreeResponse and GitEntry API structs and its raw route at that tag, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ResolveRef.json's, the settings answer stating the shipped default_git_trees_per_page; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it; the root tree is served at the lookup page size a path's walk reads it at and at the listing page size a root listing reads it at",
+  "//": "cut from the git commit, git tree and raw file shapes Gitea v1.26.0 serves, its Commit, GitTreeResponse and GitEntry API structs and its raw route at that tag, read 2026-12-17, and from the root tree Gitea v28.0.0's commit answer names, the tree's own id, which its tree route answers, as its ToCommit and GetTreeBySHA do, read 2026-12-21; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ResolveRef.json's, the version and the document's version stating 28.0.0, the settings answer stating the shipped default_git_trees_per_page; tree and blob ids, the root tree's included, are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it; the root tree is served at the lookup page size a path's walk reads it at and at the listing page size a root listing reads it at",
   "routes": [
     {
       "method": "GET",
@@ -19,6 +19,9 @@
           },
           "committer": {
             "date": "2026-01-02T00:00:00Z"
+          },
+          "tree": {
+            "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2"
           }
         },
         "parents": [
@@ -30,13 +33,13 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/repos/example/example/git/trees/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "path": "/api/v1/repos/example/example/git/trees/004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"
       },
       "body": {
-        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
         "tree": [
           {
             "path": "docs",
@@ -57,13 +60,13 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/repos/example/example/git/trees/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "path": "/api/v1/repos/example/example/git/trees/004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"
       },
       "body": {
-        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
         "tree": [
           {
             "path": "docs",
@@ -117,7 +120,7 @@
         "Content-Type": "application/json"
       },
       "body": {
-        "version": "1.27.0"
+        "version": "28.0.0"
       }
     },
     {
@@ -132,7 +135,7 @@
         "basePath": "/api/v1",
         "info": {
           "title": "Gitea API",
-          "version": "1.27.0"
+          "version": "28.0.0"
         },
         "paths": {
           "/repos/{owner}/{repo}/actions/runs": {

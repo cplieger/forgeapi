@@ -3,21 +3,24 @@ package giteawire
 import "time"
 
 // The repository read routes' wire shapes: the commit record of the
-// git commits route (modules/structs/repo_commit.go, Commit and RepoCommit).
+// git commits route (modules/structs/repo_commit.go, Commit, RepoCommit and
+// CommitMeta).
 type (
 	// Commit is a repository commit.
 	Commit struct {
-		SHA     string         `json:"sha"`
-		WebURL  string         `json:"html_url"`
-		Commit  RepoCommit     `json:"commit"`
-		Parents []CommitParent `json:"parents"`
+		SHA     string      `json:"sha"`
+		WebURL  string      `json:"html_url"`
+		Commit  RepoCommit  `json:"commit"`
+		Parents []ObjectRef `json:"parents"`
 	}
 
-	// RepoCommit is a commit's git part: its message and signatures.
+	// RepoCommit is a commit's git part: its message, signatures and root
+	// tree.
 	RepoCommit struct {
 		Message   string       `json:"message"`
 		Author    CommitPerson `json:"author"`
 		Committer CommitPerson `json:"committer"`
+		Tree      ObjectRef    `json:"tree"`
 	}
 
 	// CommitPerson is a commit's author or committer.
@@ -26,8 +29,9 @@ type (
 		Name string    `json:"name"`
 	}
 
-	// CommitParent names one parent commit.
-	CommitParent struct {
+	// ObjectRef names a git object by its id: a parent commit, or a commit's
+	// root tree.
+	ObjectRef struct {
 		SHA string `json:"sha"`
 	}
 

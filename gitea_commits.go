@@ -102,7 +102,7 @@ func (c *giteaClient) listCommits(ctx context.Context, repo RepoRef, ref string,
 
 func (c *giteaClient) pinAndLimit(ctx context.Context, op string, addr *giteaAddress, ref string, bound int, walk *giteaCommitWalk) error {
 	if walk.pin == "" {
-		resolved, err := c.commitAt(ctx, op, addr, ref)
+		resolved, _, err := c.commitAt(ctx, op, addr, ref)
 		if err != nil {
 			return err
 		}

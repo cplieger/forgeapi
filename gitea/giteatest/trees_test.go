@@ -16,9 +16,18 @@ import (
 )
 
 func TestTheFakeServesACommitsFilesToTheClient(t *testing.T) {
-	for dir, p := range products {
-		t.Run(dir, func(t *testing.T) {
-			c := seeded(t, p).Client(t, "example-token")
+	for _, test := range []struct {
+		name, version string
+		p             forgeapi.Product
+	}{
+		{"gitea", "", forgeapi.ProductGitea}, {"gitea_28", "28.0.0", forgeapi.ProductGitea}, {"forgejo", "", forgeapi.ProductForgejo},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := seeded(t, test.p)
+			if test.version != "" {
+				f.SetVersion(test.version)
+			}
+			c := f.Client(t, "example-token")
 			file, err := c.ReadFile(t.Context(), exampleRef, forgeapi.TreePath{Ref: "example-feature", Path: "docs/a.txt"})
 			if err != nil || string(file.Content) != "hello" || file.Ref != "example-feature" || file.SHA != "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0" {
 				t.Errorf("ReadFile on a branch = (%+v, %v), want hello held to its blob id, under the ref as asked", file, err)
@@ -73,6 +82,63 @@ func readTreePage(t *testing.T, target string) (int, string, treePage, []treeEnt
 		}
 	}
 	return status, header.Get("X-Total-Count"), page, entries
+}
+
+// The expected ids are each product's ToCommit and GetTreeBySHA (gitea-src
+// v28.0.0 and v1.27.3, forgejo-src v17.0.3: services/convert/git_commit.go,
+// services/repository/files/tree.go); root is git's own id of the canonical
+// commit's root tree.
+func TestTheFakeNamesTheRootTreeAsEachProductDoes(t *testing.T) {
+	const root = "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2"
+	type tree struct {
+		SHA     string `json:"sha"`
+		URL     string `json:"url"`
+		Created string `json:"created"`
+	}
+	type named struct {
+		Commit struct {
+			Tree tree `json:"tree"`
+		} `json:"commit"`
+	}
+	for _, test := range []struct {
+		name, version, named string
+		p                    forgeapi.Product
+	}{
+		{"gitea_28", "28.0.0", root, forgeapi.ProductGitea},
+		{"gitea_1.27", "", sha, forgeapi.ProductGitea},
+		{"forgejo", "", sha, forgeapi.ProductForgejo},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := seeded(t, test.p)
+			if test.version != "" {
+				f.SetVersion(test.version)
+			}
+			at := f.APIURL() + "/repos/" + repo + "/git/"
+			want := tree{SHA: test.named, URL: at + "trees/" + test.named, Created: "2026-01-02T00:00:00Z"}
+			t.Run("commit", func(t *testing.T) {
+				status, _, body := fetch(t, at+"commits/"+sha)
+				var one named
+				if err := json.Unmarshal(body, &one); status != http.StatusOK || err != nil || one.Commit.Tree != want {
+					t.Errorf("the commit = %d %s (%v), want its tree %+v", status, body, err, want)
+				}
+			})
+			t.Run("commit_list", func(t *testing.T) {
+				status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?sha="+sha)
+				var rows []named
+				if err := json.Unmarshal(body, &rows); status != http.StatusOK || err != nil || len(rows) == 0 || rows[0].Commit.Tree != want {
+					t.Errorf("the commit list = %d %s (%v), want its first row's tree %+v", status, body, err, want)
+				}
+			})
+			t.Run("tree", func(t *testing.T) {
+				for asked, want := range map[string]string{sha: test.named, root: root} {
+					status, _, page, entries := readTreePage(t, at+"trees/"+asked)
+					if status != http.StatusOK || page.SHA != want || len(entries) != 1 || entries[0].Path != "docs" {
+						t.Errorf("the tree asked by %s = %d %+v %+v, want the docs directory under %s", asked, status, page, entries, want)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestTheFakePagesATreeAsEachProductDoes(t *testing.T) {
