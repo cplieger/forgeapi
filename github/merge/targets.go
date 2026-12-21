@@ -16,7 +16,6 @@ const (
 	rowTargetsEnterprise = "QueueTargetsEnterprise"
 	rowTarget            = "QueueTarget"
 	rowTargetEnterprise  = "QueueTargetEnterprise"
-	rowStackPage         = "QueueStackPage"
 )
 
 // perDocument is the most pull requests one targets document names, the
@@ -99,7 +98,7 @@ type wirePull struct {
 //
 // Per forge:
 //
-//	GitHub   the QueueTargets document (QueueTargetsEnterprise on GHES), one per 25 named pull requests, each an alias of the repository's pullRequest(number:); each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it; a databaseId other than the stored one refused moved, repo_ref_stale, with no rows; another nameWithOwner answers Moved and the later documents address the new home, one naming yet another repository refused moved; a NOT_FOUND alias answers no row, every other envelope error fails the call; on github.com a stack whose first 10 entries leave out a pull request below this one and go on is read again by the QueueStackPage document, sent to the repository the first document answered and compared with its id: this pull request's place, the trunk and the first 100 entries, used alone and never joined to the first document's, so a stack whose own entry lies past 100 is unreadable, one request per 25 named pull requests, and one per stack read again
+//	GitHub   the QueueTargets document (QueueTargetsEnterprise on GHES), one per 25 named pull requests, each an alias of the repository's pullRequest(number:); each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it; a databaseId other than the stored one refused moved, repo_ref_stale, with no rows; another nameWithOwner answers Moved and the later documents address the new home, one naming yet another repository refused moved; a NOT_FOUND alias answers no row, every other envelope error fails the call; on github.com the stack's first 100 entries in the same answer, so a stack whose own entry lies past them is unreadable, one request per 25 named pull requests
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -132,34 +131,13 @@ func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef,
 		if a.Moved != nil && a.Moved.To != nil {
 			page.Moved, at = a.Moved, a.Moved.To.Ref
 		}
-		rows, err := rowsOf(x, a, pulls, func(d *seam.Doc, into any) error {
-			d.Repo, d.RepoForgeID = at, repoForgeID
-			_, failed := x.Document(ctx, opListTargets, d, into)
-			return failed
-		})
-		if err != nil {
-			return forgeapi.Page[Target]{}, err
+		for _, w := range pulls {
+			if w != nil {
+				page.Items = append(page.Items, target(x, w))
+			}
 		}
-		page.Items = append(page.Items, rows...)
 	}
 	return page, nil
-}
-
-// rowsOf is each pull request the document answer a answered, skipping an
-// absent alias.
-func rowsOf(x *seam.Conn, a seam.Answer, pulls []*wirePull, page pager) ([]Target, error) {
-	out := make([]Target, 0, len(pulls))
-	for _, w := range pulls {
-		if w == nil {
-			continue
-		}
-		t, err := target(x, a, w, page)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, nil
 }
 
 // checkNumbers refuses a stored id or a pull request number that names no
@@ -187,7 +165,7 @@ func checkNumbers(repoForgeID int64, prs []int) error {
 //
 // Per forge:
 //
-//	GitHub   the QueueTarget document (QueueTargetEnterprise on GHES); each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it; another nameWithOwner refused moved, repo_ref_stale, with the new home; a NOT_FOUND pull request refused repo_or_pr_not_visible; on github.com a stack whose first 10 entries leave out a pull request below this one and go on is read again by the QueueStackPage document, sent to the repository the first document answered and compared with its id: this pull request's place, the trunk and the first 100 entries, used alone and never joined to the first document's, so a stack whose own entry lies past 100 is unreadable, 1 to 2 requests
+//	GitHub   the QueueTarget document (QueueTargetEnterprise on GHES); each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it; another nameWithOwner refused moved, repo_ref_stale, with the new home; a NOT_FOUND pull request refused repo_or_pr_not_visible; on github.com the stack's first 100 entries in the same answer, so a stack whose own entry lies past them is unreadable, 1 request
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -211,7 +189,6 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 	var out struct {
 		Repository struct {
 			PullRequest *wirePull `json:"pullRequest"`
-			DatabaseID  int64     `json:"databaseId"`
 		} `json:"repository"`
 	}
 	a, err := x.Document(ctx, opReadTarget, &seam.Doc{Row: row, Repo: repo, Vars: map[string]any{varNumber: pr}}, &out)
@@ -221,88 +198,36 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 	if out.Repository.PullRequest == nil {
 		return Target{}, a.Refuse(forgeapi.CodeRepoOrPRNotVisible, seam.Say("no pull request of this number is visible in this repository"))
 	}
-	return target(x, a, out.Repository.PullRequest, func(d *seam.Doc, into any) error {
-		d.Repo, d.RepoForgeID = repo, out.Repository.DatabaseID
-		_, err := x.Document(ctx, opReadTarget, d, into)
-		return err
-	})
+	return target(x, out.Repository.PullRequest), nil
 }
 
-// pager sends one stack page document to the repository the call's first
-// document answered, compared with its id.
-type pager func(d *seam.Doc, into any) error
-
-// target is w as a row of the document answer a, its stack read again
-// whole through page where a's entries leave out a member below it, or
-// only from a where page is nil.
-func target(x *seam.Conn, a seam.Answer, w *wirePull, page pager) (Target, error) {
+// target is w as a row, its stack the entries its own answer holds, so
+// every field comes from one read.
+func target(x *seam.Conn, w *wirePull) Target {
 	t := Target{
 		PR: w.Number, State: prState(x, w.State), HeadSHA: w.HeadRefOID, BaseRef: w.BaseRefName, Queue: w.Queue,
 		Entry: entry(x, w.Entry, w.BaseRefName),
 	}
 	if w.Stack == nil {
-		return t, nil
+		return t
 	}
-	own, stack := position(w.StackEntry), w.Stack
-	s := stackOf(stack.Entries.Nodes, own, w.Number)
-	if page != nil && !s.Readable {
-		var err error
-		if own, stack, err = reread(a, w, page); err != nil {
-			return Target{}, err
-		}
-		s = stackOf(stack.Entries.Nodes, own, w.Number)
+	own := 0
+	if w.StackEntry != nil {
+		own = w.StackEntry.Position
 	}
-	s.Trunk = stack.BaseRefName
+	s := stackOf(w.Stack.Entries.Nodes, own, w.Number)
+	s.Trunk = w.Stack.BaseRefName
 	if w.Arm != nil {
 		s.Armed, s.ArmedBy = true, w.Arm.PullRequest.Number
 	}
-	if q := bottomQueue(stack.Entries.Nodes); q != nil {
+	if q := bottomQueue(w.Stack.Entries.Nodes); q != nil {
 		t.Queue = *q
 	}
 	if t.Entry.State != EntryNone {
 		t.Entry.Branch = s.Trunk
 	}
 	t.Stack = &s
-	return t, nil
-}
-
-// reread is w's place in its stack and the stack, read again whole by one
-// stack page document where the first document a says the stack goes on
-// past the entries it holds. That read's own place, trunk and first 100
-// entries are used alone, never joined to a's, so a stack that changed
-// between the two reads is still read at one moment. Where a says the
-// stack ends, or the second read answers no stack, a's stays; a position
-// that states no verdict is refused ([seam.Answer.Next]).
-func reread(a seam.Answer, w *wirePull, send pager) (int, *wireStack, error) {
-	own := position(w.StackEntry)
-	next, err := a.Next(w.Stack.Entries.PageInfo)
-	if err != nil || next == "" {
-		return own, w.Stack, err
-	}
-	var page struct {
-		Repository struct {
-			PullRequest *struct {
-				StackEntry *wireStackEntry `json:"stackEntry"`
-				Stack      *wireStack      `json:"stack"`
-			} `json:"pullRequest"`
-		} `json:"repository"`
-	}
-	if err := send(&seam.Doc{Row: rowStackPage, Vars: map[string]any{varNumber: w.Number}}, &page); err != nil {
-		return 0, nil, err
-	}
-	pr := page.Repository.PullRequest
-	if pr == nil || pr.Stack == nil {
-		return own, w.Stack, nil
-	}
-	return position(pr.StackEntry), pr.Stack, nil
-}
-
-// position is a pull request's place in its stack, 0 where e is nil.
-func position(e *wireStackEntry) int {
-	if e == nil {
-		return 0
-	}
-	return e.Position
+	return t
 }
 
 // stackOf is the stack below position own, held by number: readable only

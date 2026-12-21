@@ -292,9 +292,9 @@ func stacked(t *testing.T, f *githubtest.Fake, repo string, size int, queue bool
 	}
 }
 
-// A stack whose first 10 entries leave out a pull request below the target
-// is read again whole, so the row carries every pull request below the
-// target, bottom first, and the bottom one's queue.
+// A stack's first 100 entries come in the target's own answer, so the row
+// carries every pull request below the target, bottom first, and the
+// bottom one's queue, from one document.
 func TestAStackOfElevenIsReadWhole(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom, false)
 	stacked(t, f, repoName, 11, true)
@@ -304,8 +304,8 @@ func TestAStackOfElevenIsReadWhole(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].Stack == nil {
 		t.Fatalf("ListTargets = (%+v, %v), want one stacked row", page.Items, err)
 	}
-	if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTargets", "QueueStackPage"}) {
-		t.Errorf("sent %v, want the targets document and one stack page", got)
+	if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTargets"}) {
+		t.Errorf("sent %v, want the targets document alone", got)
 	}
 	row := page.Items[0]
 	s := row.Stack
@@ -321,100 +321,69 @@ func TestAStackOfElevenIsReadWhole(t *testing.T) {
 	}
 }
 
-// stackRead is a QueueStackPage answer on main placing the target at
-// position own, members[i] at position i+1 with head "head-" and its
-// number, the bottom one queued; a nil members answers no stack.
-func stackRead(own int, members []int) string {
-	stack := `"stackEntry":null,"stack":null`
-	if members != nil {
-		nodes := make([]string, 0, len(members))
-		for i, n := range members {
-			nodes = append(nodes, `{"position":`+strconv.Itoa(i+1)+`,"pullRequest":{"number":`+strconv.Itoa(n)+`,"state":"OPEN","headRefOid":"head-`+strconv.Itoa(n)+`","isMergeQueueEnabled":`+strconv.FormatBool(i == 0)+`}}`)
-		}
-		stack = `"stackEntry":{"position":` + strconv.Itoa(own) + `},"stack":{"baseRefName":"main","entries":{"nodes":[` + strings.Join(nodes, ",") + `]}}`
+// rebased is a QueueTargets answer for pull request 11 at position 11 of
+// a stack rebased onto release: every head below it and its own carry the
+// suffix "-rebased", its queue entry waits on release.
+func rebased() string {
+	nodes := make([]string, 0, 11)
+	for p := 1; p <= 11; p++ {
+		nodes = append(nodes, `{"position":`+strconv.Itoa(p)+`,"pullRequest":{"number":`+strconv.Itoa(p)+`,"state":"OPEN","headRefOid":"head-`+strconv.Itoa(p)+`-rebased","isMergeQueueEnabled":`+strconv.FormatBool(p == 1)+`}}`)
 	}
-	return `{"data":{"repository":{"databaseId":` + strconv.Itoa(repoID) + `,"nameWithOwner":"` + repoName + `","pullRequest":{` + stack + `}}}}`
+	entry := `{"state":"QUEUED","position":1,"enqueuedAt":"2026-12-21T10:00:00Z","jump":false,"solo":false,"estimatedTimeToMerge":null,"enqueuer":{"__typename":"User","login":"octo-user"},"headCommit":{"oid":"head-11-rebased"},"baseCommit":null}`
+	return `{"data":{"repository":{"databaseId":` + strconv.Itoa(repoID) + `,"nameWithOwner":"` + repoName + `","pr0":{"id":"PR_11","number":11,"state":"OPEN","headRefOid":"head-11-rebased","baseRefName":"topic-10","isMergeQueueEnabled":false,` +
+		`"mergeQueueEntry":` + entry + `,"autoMergeRequest":null,"stackEntry":{"position":11},"stack":{"baseRefName":"release","entries":{"pageInfo":{"hasNextPage":false,"endCursor":"11"},"nodes":[` + strings.Join(nodes, ",") + `]}}}}}}`
 }
 
-// The stack read again is one read at one moment: its own entry, trunk
-// and members are used alone, never joined to the first document's 10, so
-// a member replaced between the two documents with every position and the
-// stack's length kept is the second read's, and a pull request gone from
-// its stack by then leaves the first read's members for display only.
-func TestAStackReadAgainIsReadAtOneMoment(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		members  []int
-		want     []int
-		readable bool
-	}{
-		{"a_member_replaced", []int{1, 2, 30, 4, 5, 6, 7, 8, 9, 10, 11}, []int{1, 2, 30, 4, 5, 6, 7, 8, 9, 10}, true},
-		{"no_longer_stacked", nil, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := estate(t, forgeapi.ProductGitHubCom, false)
-			stacked(t, f, repoName, 11, true)
-			f.AnswerDocument("QueueStackPage", http.StatusOK, stackRead(11, test.members))
-			c := f.Client(t, "ghp_example")
-			n := len(f.Requests())
-			page, err := merge.ListTargets(t.Context(), c, widgetRef, repoID, []int{11})
-			if err != nil || len(page.Items) != 1 || page.Items[0].Stack == nil {
-				t.Fatalf("ListTargets = (%+v, %v), want one stacked row", page.Items, err)
-			}
-			wantHeads := make([]string, 0, len(test.want))
-			for _, m := range test.want {
-				wantHeads = append(wantHeads, "head-"+strconv.Itoa(m))
-			}
-			if s := page.Items[0].Stack; s.Readable != test.readable || s.Trunk != "main" || !slices.Equal(s.MergesWith, test.want) || !slices.Equal(s.Heads, wantHeads) {
-				t.Errorf("stack = %+v, want readable %v on main with %v below", s, test.readable, test.want)
-			}
-			if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTargets", "QueueStackPage"}) {
-				t.Errorf("sent %v, want the targets document and one stack read", got)
-			}
-			for _, r := range f.Requests()[n:] {
-				if strings.Contains(r.Body, `"QueueStackPage"`) && (strings.Contains(r.Body, `"cursor"`) || !strings.Contains(r.Body, `"number":11`)) {
-					t.Errorf("stack read sent %s, want pull request 11 and no cursor", r.Body)
-				}
-			}
-		})
-	}
-}
-
-// A stack whose first 10 entries show every pull request below the target
-// is read from that document alone, though the stack goes on past them.
-func TestAStackWhoseFirstEntriesHoldWhatIsBelowIsReadOnce(t *testing.T) {
+// A target and its stack come from one answer: a stack rebased with every
+// number and position kept, the fake still holding the old heads and
+// trunk, answers the rebased heads, trunk and queue branch together.
+func TestATargetAndItsStackComeFromOneAnswer(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom, false)
 	stacked(t, f, repoName, 11, true)
+	f.AnswerDocument("QueueTargets", http.StatusOK, rebased())
 	c := f.Client(t, "ghp_example")
 	n := len(f.Requests())
-	page, err := merge.ListTargets(t.Context(), c, widgetRef, repoID, []int{5})
+	page, err := merge.ListTargets(t.Context(), c, widgetRef, repoID, []int{11})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Stack == nil {
 		t.Fatalf("ListTargets = (%+v, %v), want one stacked row", page.Items, err)
 	}
-	if s := page.Items[0].Stack; !s.Readable || !slices.Equal(s.MergesWith, []int{1, 2, 3, 4}) {
-		t.Errorf("stack = %+v, want readable with 1 to 4 below", s)
+	wantNumbers, wantHeads := []int{}, []string{}
+	for p := 1; p <= 10; p++ {
+		wantNumbers, wantHeads = append(wantNumbers, p), append(wantHeads, "head-"+strconv.Itoa(p)+"-rebased")
+	}
+	row := page.Items[0]
+	if s := row.Stack; !s.Readable || s.Trunk != "release" || !slices.Equal(s.MergesWith, wantNumbers) || !slices.Equal(s.Heads, wantHeads) {
+		t.Errorf("stack = %+v, want readable on release with the rebased heads below", s)
+	}
+	if row.HeadSHA != "head-11-rebased" || row.Entry.Branch != "release" || row.Entry.HeadCommit != "head-11-rebased" || !row.Queue {
+		t.Errorf("row = head %q, entry branch %q, entry head %q, queue %v; want the rebased answer's", row.HeadSHA, row.Entry.Branch, row.Entry.HeadCommit, row.Queue)
 	}
 	if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTargets"}) {
 		t.Errorf("sent %v, want the targets document alone", got)
 	}
 }
 
-// One read again holds a stack's first 100 entries, so a target past them
-// is display only, as a write's target read refuses it.
-func TestAStackWhoseOwnEntryLiesPastTheFirst100IsDisplayOnly(t *testing.T) {
-	f := estate(t, forgeapi.ProductGitHubCom, false)
-	stacked(t, f, repoName, 102, false)
-	c := f.Client(t, "ghp_example")
-	n := len(f.Requests())
-	target, err := merge.ReadTarget(t.Context(), c, widgetRef, 102)
-	if err != nil || target.Stack == nil {
-		t.Fatalf("ReadTarget = (%+v, %v), want a stacked target", target, err)
-	}
-	if s := target.Stack; s.Readable || len(s.MergesWith) != 100 {
-		t.Errorf("stack = readable %v with %d below, want display only with the 100 read", s.Readable, len(s.MergesWith))
-	}
-	if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTarget", "QueueStackPage"}) {
-		t.Errorf("sent %v, want the target document and one stack read", got)
+// One answer holds a stack's first 100 entries, so a target at position
+// 100 is readable and one past them is display only, as a write's target
+// read refuses it.
+func TestAStackIsReadableToPosition100(t *testing.T) {
+	for own, readable := range map[int]bool{100: true, 101: false} {
+		t.Run(strconv.Itoa(own), func(t *testing.T) {
+			f := estate(t, forgeapi.ProductGitHubCom, false)
+			stacked(t, f, repoName, 102, false)
+			c := f.Client(t, "ghp_example")
+			n := len(f.Requests())
+			target, err := merge.ReadTarget(t.Context(), c, widgetRef, own)
+			if err != nil || target.Stack == nil {
+				t.Fatalf("ReadTarget = (%+v, %v), want a stacked target", target, err)
+			}
+			if s := target.Stack; s.Readable != readable || len(s.MergesWith) != min(own-1, 100) {
+				t.Errorf("stack = readable %v with %d below, want readable %v with %d", s.Readable, len(s.MergesWith), readable, min(own-1, 100))
+			}
+			if got := documents(t, f, n); !slices.Equal(got, []string{"QueueTarget"}) {
+				t.Errorf("sent %v, want the target document alone", got)
+			}
+		})
 	}
 }
 

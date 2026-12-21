@@ -16,7 +16,7 @@ A list read through a GraphQL document, on GitHub or GitLab, reads its next page
 
 `forgeapi.ListAll(ctx, list, key, opts...)` walks a list from its first page and answers the rows its pages returned, or no rows and an error, for a caller that applies a list whole or not at all. `list` is a list method value, such as `client.ListRepos`, and `key` answers a row's own identity, such as a repository's `ForgeID`. Its documentation names each way a walk ends short of the whole list.
 
-Equal counts and unique keys do not prove a list whole: a row that left and another that joined between two pages show neither. Before you retire a stored row the walk lacks, read it by its address to confirm it is gone.
+A walk is not a snapshot. Its pages are read at different moments, so a row that moves, leaves or joins between two pages can be skipped or repeated with no error, and equal counts and unique keys do not show it. Before you retire a stored row the walk lacks, read it by its address to confirm it is gone.
 
 ## Continuations
 

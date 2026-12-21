@@ -179,7 +179,6 @@ func TestADocumentAnswersARepositoryNamedInAnyCaseAsTheFakeHoldsIt(t *testing.T)
 		{"MergeState", `"number":2`, map[string]any{"pullRequest.url": "https://github.com/example/private/pull/2"}},
 		{"QueueTargets", `"n0":2`, map[string]any{"pr0.number": 2.0}},
 		{"QueueTarget", `"number":2`, map[string]any{"pullRequest.number": 2.0}},
-		{"QueueStackPage", `"number":2`, map[string]any{"pullRequest.stack.entries.nodes.0.position": 1.0, "pullRequest.stack.entries.nodes.0.pullRequest.number": 2.0}},
 		{"QueueConfig", `"branch":"main"`, map[string]any{"mergeQueue.configuration.mergeMethod": "SQUASH"}},
 		{"QueueAction", `"number":2`, map[string]any{"pullRequest.number": 2.0, "pullRequest.headRefOid": gateSHA}},
 		{"QueueState", `"number":2`, map[string]any{"pullRequest.state": "OPEN", "pullRequest.stack.baseRefName": "main"}},

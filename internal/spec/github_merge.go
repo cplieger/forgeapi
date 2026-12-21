@@ -26,32 +26,21 @@ const targetMax = 25
 // queueEntry is the selection of a pull request's merge queue entry.
 const queueEntry = `mergeQueueEntry { state position enqueuedAt jump solo estimatedTimeToMerge enqueuer { __typename login } headCommit { oid } baseCommit { oid } }`
 
-// stackNodes is the selection of a stack's entries, and stackPage of one
-// page of them.
-const (
-	stackNodes = `nodes { position pullRequest { number state headRefOid isMergeQueueEnabled } }`
-	stackPage  = `pageInfo { hasNextPage endCursor } ` + stackNodes
-)
+// stackPage is the selection of a stack's first 100 entries, GitHub's
+// largest page: every read takes a target and its stack from one answer.
+const stackPage = `entries(first: 100) { pageInfo { hasNextPage endCursor } nodes { position pullRequest { number state headRefOid isMergeQueueEnabled } } }`
 
 // targetFields is a pull request's selection on a targets read: on
 // github.com with its stack and the auto-merge request covering it, on GHES
 // without the stack fields its schema lacks.
-func targetFields(hosted bool, first string) string {
+func targetFields(hosted bool) string {
 	fields := `id number state headRefOid baseRefName isMergeQueueEnabled ` + queueEntry
 	if !hosted {
 		return fields + ` autoMergeRequest { enabledAt pullRequest { number } }`
 	}
-	return fields + ` stackEntry { position } stack { baseRefName entries(first: ` + first + `) { ` + stackPage + ` } }` +
+	return fields + ` stackEntry { position } stack { baseRefName ` + stackPage + ` }` +
 		` autoMergeRequest(includeStack: true) { enabledAt pullRequest { number } }`
 }
-
-// The stack entries one targets alias reads, and one action target read:
-// GitHub's largest page, so a write never assembles a stack from pages
-// read at different moments.
-const (
-	stackFirstRead  = "10"
-	stackFirstWrite = "100"
-)
 
 // githubMergeEntries is github/merge's operations on every product.
 func githubMergeEntries() []Entry {
@@ -69,7 +58,7 @@ func githubMergeEntries() []Entry {
 {repeat}
   }
 }`, ScopeList)
-		row.Repeat = &Repeat{Parent: "repository", Block: "pr{i}: pullRequest(number: $n{i}) { " + targetFields(hosted, stackFirstRead) + " }", Var: "n", Max: targetMax}
+		row.Repeat = &Repeat{Parent: "repository", Block: "pr{i}: pullRequest(number: $n{i}) { " + targetFields(hosted) + " }", Var: "n", Max: targetMax}
 		row.Absent = []string{"repository.pr{i}"}
 		hostedOrFloored(&row, hosted)
 		return row
@@ -77,40 +66,35 @@ func githubMergeEntries() []Entry {
 	singleRow := func(name string, hosted bool) Row {
 		row := doc(name, `query `+name+`($owner: String!, $name: String!, $number: Int!) {
   rateLimit { cost }
-  `+repo+` pullRequest(number: $number) { `+targetFields(hosted, stackFirstRead)+` } }
+  `+repo+` pullRequest(number: $number) { `+targetFields(hosted)+` } }
 }`, ScopeSingle)
 		row.Absent = []string{absentPull}
 		hostedOrFloored(&row, hosted)
 		return row
 	}
-	page := doc("QueueStackPage", `query QueueStackPage($owner: String!, $name: String!, $number: Int!) {
-  rateLimit { cost }
-  `+repo+` pullRequest(number: $number) { stackEntry { position } stack { baseRefName entries(first: 100) { `+stackNodes+` } } } }
-}`, ScopeSingle)
-	page.HostedOnly = true
 	queue := doc("QueueConfig", `query QueueConfig($owner: String!, $name: String!, $branch: String) {
   rateLimit { cost }
   `+repo+` mergeQueue(branch: $branch) { url nextEntryEstimatedTimeToMerge configuration { checkResponseTimeout maximumEntriesToBuild maximumEntriesToMerge mergeMethod mergingStrategy minimumEntriesToMerge minimumEntriesToMergeWaitTime } } }
 }`, ScopeSingle)
 	queue.Floor = floorMergeQueue
 	const (
-		stackSays = "; on github.com a stack whose first 10 entries leave out a pull request below this one and go on is read again by the QueueStackPage document, sent to the repository the first document answered and compared with its id: this pull request's place, the trunk and the first 100 entries, used alone and never joined to the first document's, so a stack whose own entry lies past 100 is unreadable"
+		stackSays = "; on github.com the stack's first 100 entries in the same answer, so a stack whose own entry lies past them is unreadable"
 		rowSays   = "; each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it"
 	)
 	ops := []extensionOp{
 		{"merge.ListTargets", Entry{
 			Variants: one("merge.ListTargets", "QueueTargetsEnterprise"),
-			Rows:     []Row{list("QueueTargets", true), list("QueueTargetsEnterprise", false), page},
+			Rows:     []Row{list("QueueTargets", true), list("QueueTargetsEnterprise", false)},
 			Exercises: "the QueueTargets document (QueueTargetsEnterprise on GHES), one per 25 named pull requests, each an alias of the repository's pullRequest(number:)" + rowSays +
 				"; a databaseId other than the stored one refused moved, repo_ref_stale, with no rows; another nameWithOwner answers Moved and the later documents address the new home, one naming yet another repository refused moved; a NOT_FOUND alias answers no row, every other envelope error fails the call" + stackSays,
-			Requests: Requests{PerName: 1, Named: "25 named pull requests, and one per stack read again"},
+			Requests: Requests{PerName: 1, Named: "25 named pull requests"},
 		}},
 		{"merge.ReadTarget", Entry{
 			Variants: one("merge.ReadTarget", "QueueTargetEnterprise"),
-			Rows:     []Row{singleRow("QueueTarget", true), singleRow("QueueTargetEnterprise", false), page},
+			Rows:     []Row{singleRow("QueueTarget", true), singleRow("QueueTargetEnterprise", false)},
 			Exercises: "the QueueTarget document (QueueTargetEnterprise on GHES)" + rowSays +
 				"; another nameWithOwner refused moved, repo_ref_stale, with the new home; a NOT_FOUND pull request refused repo_or_pr_not_visible" + stackSays,
-			Requests: Requests{Min: 1, Max: 2},
+			Requests: Requests{Min: 1, Max: 1},
 		}},
 		{"merge.ReadQueue", Entry{
 			Variants:  one("merge.ReadQueue", "QueueConfig"),
@@ -133,7 +117,7 @@ func githubMergeWriteEntries(doc func(name, text string, scope Scope) Row) []Ent
 	action := func(name string, hosted bool) Row {
 		row := doc(name, `query `+name+`($owner: String!, $name: String!, $number: Int!) {
   rateLimit { cost }
-  `+repo+` mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: $number) { mergeStateStatus `+targetFields(hosted, stackFirstWrite)+` } }
+  `+repo+` mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: $number) { mergeStateStatus `+targetFields(hosted)+` } }
 }`, ScopeSingle)
 		row.Exchange, row.Absent = ExchangePreflight, []string{absentPull}
 		hostedOrFloored(&row, hosted)
