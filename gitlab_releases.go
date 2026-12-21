@@ -94,10 +94,17 @@ func (c *gitlabClient) latestRelease(ctx context.Context, repo RepoRef) (Release
 	if moved != nil {
 		return Release{}, c.movedRead(ctx, op, resp, moved)
 	}
-	if len(rows) == 0 {
-		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindNotFound, "the project has no release")
+	if len(rows) != 0 {
+		return c.normalizeRelease(&rows[0]), nil
 	}
-	return c.normalizeRelease(&rows[0]), nil
+	more, err := c.statesNext(ctx, op, resp, 1)
+	switch {
+	case err != nil:
+		return Release{}, err
+	case more:
+		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, "the forge answered an empty first page of releases that names a page after it")
+	}
+	return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindNotFound, "the project has no release")
 }
 
 func (c *gitlabClient) releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error) {

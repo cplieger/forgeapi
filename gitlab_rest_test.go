@@ -45,6 +45,11 @@ func TestGitLabStatesNextReadsTheOffsetWritersVerdict(t *testing.T) {
 		{name: "the_header_not_a_number", next: []string{"four"}},
 		{name: "a_keyset_link", link: []string{`<https://gitlab.example/api/v4/projects/7/repository/tags?cursor=v1.2.0&pagination=keyset>; rel="next", ` + first}},
 		{name: "a_link_naming_the_page_twice", link: []string{`<https://gitlab.example/api/v4/projects/7/issues?page=4&page=4>; rel="next"`}},
+		{name: "a_link_with_a_page_token", next: []string{"4"}, link: []string{`<https://gitlab.example/api/v4/projects/7/repository/tree?page=4&page_token=abc>; rel="next", ` + first}},
+		{name: "a_link_with_a_keyset_cursor", next: []string{"4"}, link: []string{`<https://gitlab.example/api/v4/projects/7/repository/tags?page=4&cursor=v1.2.0>; rel="next", ` + first}},
+		{name: "a_link_with_keyset_pagination", next: []string{"4"}, link: []string{`<https://gitlab.example/api/v4/projects/7/issues?page=4&pagination=keyset>; rel="next", ` + first}},
+		{name: "zero_padded_numbers", next: []string{"04"}, link: []string{`<https://gitlab.example/api/v4/projects/7/issues?page=004&per_page=20>; rel="next", ` + first}, more: true, ok: true},
+		{name: "a_signed_number", next: []string{"+4"}},
 		{name: "a_link_field_that_does_not_parse", next: []string{"4"}, link: []string{`<https://gitlab.example/x?page=4; rel="next"`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

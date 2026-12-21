@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## GitLab and GraphQL lists refuse an answer that cannot say where they go on
 
-Every GitLab list that pages by page number, an extension's included, now reads its next page as `docs/pagination.md` says. It used to read `X-Next-Page` alone. It ended the list where that field was missing or named no number, with no error and no marker, even where the `Link` header named the next page. It also followed any page number the field named. A `Link` header that names the next page by its number now continues the walk. An answer whose fields disagree, repeat, name another page or say nothing about the next page now refuses the page with `CodeAnswerMismatch`.
+Every GitLab list that pages by page number, an extension's included, now reads its next page as `docs/pagination.md` says. It used to read `X-Next-Page` alone. It ended the list where that field was missing or named no number, with no error and no marker, even where the `Link` header named the next page. It also followed any page number the field named. A `Link` header that names the next page by its number now continues the walk. A page number in either field may carry leading zeros. An answer whose fields disagree, repeat, name another page, name a keyset position beside the page number or say nothing about the next page now refuses the page with `CodeAnswerMismatch`.
 
 Every list read through a GraphQL document, on GitHub and on GitLab, now reads its next page from the connection's `pageInfo` as `docs/pagination.md` says. So do the walks a call makes on its own: a commit's checks, a pull request's checks, a merge queue stack and GitLab's security findings. A page whose `hasNextPage` is missing, or is true with no cursor, an empty one or one already asked after, now refuses the page with `CodeAnswerMismatch`. Such a page used to end the list or the walk with no error, and a check fold read from it counted as whole.
 
@@ -20,6 +20,8 @@ A few answers now read as unfinished where they read as whole before:
 - A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
 - A GitLab merge request whose labels or reviewers do not say they end is marked `PartialPaginationCap`, and its changes-requested count is `CountUnknown`.
 - A finding whose links do not say they end has `MoreLinks` set.
+- A GitLab user's `ListRepos` whose empty first page names a next page returns that page with its `Next` and no `PartialProfileHidden`; so does an empty filtered first page whose unfiltered check names a next page.
+- GitLab `LatestRelease` answering an empty first page that names a next page refuses the read with `CodeAnswerMismatch`, where it answered `KindNotFound`.
 
 ### Edits, in order
 

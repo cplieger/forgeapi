@@ -244,13 +244,15 @@ func TestWithVisibilityIsSentAsTheForgesFilterWhereItHasOne(t *testing.T) {
 // GitLab answers a private profile's projects as an empty list, and its
 // visibility parameter holds the list to one level ("List a user's
 // projects", doc/api/projects.md), so an empty first page is hidden only
-// where no filter was sent or the user's projects at every level are empty
-// too; a page the private filter emptied on the client is not.
+// where it states the list ends and no filter was sent or the user's
+// projects at every level are empty too; a page the private filter emptied
+// on the client is not.
 func TestGitLabAUserNamespacesEmptyFirstPageIsProfileHidden(t *testing.T) {
 	const (
 		userRoute = "GET /api/v4/users/example/projects"
 		probe     = userRoute + "?page=1&per_page=1"
 	)
+	nextPage2 := http.Header{"X-Next-Page": {"2"}}
 	for _, test := range []struct {
 		answers map[string]repoListAnswer
 		name    string
@@ -270,6 +272,11 @@ func TestGitLabAUserNamespacesEmptyFirstPageIsProfileHidden(t *testing.T) {
 		{
 			name: "a_list_the_private_filter_emptied", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 1,
 			answers: map[string]repoListAnswer{userRoute: {body: repoRows(gitlabListRow(3, "public"))}},
+		},
+		{name: "an_empty_first_page_naming_the_next", answers: map[string]repoListAnswer{userRoute: {body: repoRows(), header: nextPage2}}, sent: 1},
+		{
+			name: "a_filtered_empty_list_whose_probe_names_the_next", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 2,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows(), header: nextPage2}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

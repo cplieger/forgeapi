@@ -78,7 +78,7 @@ const (
 // Per forge:
 //
 //	GitHub   no route: this product carries no such verb, so the call is refused
-//	GitLab   GET /projects/{id}/pipelines/{pipeline_id}/jobs and GET /projects/{id}/pipelines/{pipeline_id}/bridges, each scope=manual in 100-row pages until a short one, then POST /projects/{id}/jobs/{job_id}/play for each job whose allow_failure is false, a page per 100 manual jobs of each list, 2 to 40 requests plus one per row
+//	GitLab   GET /projects/{id}/pipelines/{pipeline_id}/jobs and GET /projects/{id}/pipelines/{pipeline_id}/bridges, each scope=manual in 100-row pages to its end, at most 20 pages, the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch, then POST /projects/{id}/jobs/{job_id}/play for each job whose allow_failure is false, a page per 100 manual jobs of each list, 2 to 40 requests plus one per row
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
@@ -139,8 +139,8 @@ func blocking(ctx context.Context, x *seam.Conn, repo forgeapi.RepoRef, pipeline
 	return held, nil
 }
 
-// manual is every row of the pipeline's list row in status manual, read to
-// the page whose answer states no page after it.
+// manual is every row of the pipeline's list row in status manual, read
+// page by page to its end ([seam.Answer.StatesNext]).
 func manual(ctx context.Context, x *seam.Conn, repo forgeapi.RepoRef, pipeline, row string) ([]wireJob, error) {
 	var out []wireJob
 	for page := 1; page <= pageCeiling; page++ {

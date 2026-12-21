@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -161,10 +162,10 @@ func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSet
 
 // restList sends req as one page of an extension's REST list declared as
 // row, its page keys set's, its continuations naming scope and set's
-// options, and the answer handed to decode; the continuation is read from
-// the next-page header of a page decode accepted. A bound admitting no page
-// answers [gitlabClient.unpagedList]'s continuation and marker with nothing
-// sent.
+// options, and the answer handed to decode; a page decode accepted is
+// continued where it states a next ([gitlabClient.statesNext]). A bound
+// admitting no page answers [gitlabClient.unpagedList]'s continuation and
+// marker with nothing sent.
 func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
 	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
@@ -286,28 +287,44 @@ const gitlabUnstatedNext = "the forge answered a list page whose next-page heade
 // from one value (lib/gitlab/pagination/offset_header_builder.rb): X-Next-Page,
 // blank on the last page, and a link field naming first, with next where a
 // page follows. Either alone states it, the link field only beside first,
-// prev or last; each names page+1 by number, since a walk resumes on its
-// pinned route. A keyset token, neither field, or two that disagree read none.
+// prev or last; each names page+1 by one decimal number, since a walk resumes
+// on its pinned route. A keyset link, neither field, or two that disagree read none.
 func gitlabStatesNext(header http.Header, page int) (more, ok bool) {
-	after := strconv.FormatUint(uint64(page)+1, 10) //nolint:gosec // G115: a list page is never below 1
 	stated := header.Values(gitlabHeaderNextPage)
 	linked, paged, err := parseNextLink(header)
-	if len(stated) > 1 || err != nil || (linked != nil && linkToken(linked, gitlabKeyPage) != after) {
+	if len(stated) > 1 || err != nil || (linked != nil && !gitlabOffsetLink(linked, page+1)) {
 		return false, false
 	}
 	hasLink := len(header.Values(headerLink)) > 0
 	if len(stated) == 0 {
 		return linked != nil, linked != nil || paged
 	}
-	switch strings.Trim(stated[0], " \t") {
-	case "":
+	switch value := strings.Trim(stated[0], " \t"); {
+	case value == "":
 		return false, linked == nil
-	case after:
-		if linked != nil || !hasLink {
-			return true, true
-		}
+	case gitlabPageIs(value, page+1) && (linked != nil || !hasLink):
+		return true, true
 	}
 	return false, false
+}
+
+// gitlabOffsetLink reports whether next, a next link, names page want once
+// and no keyset position: no page_token, cursor or pagination=keyset
+// (lib/gitlab/pagination/gitaly_keyset_pager.rb, keyset/pager.rb).
+func gitlabOffsetLink(next *url.URL, want int) bool {
+	query, err := url.ParseQuery(next.RawQuery)
+	if err != nil || query.Has(gitlabKeyPageToken) || query.Has("cursor") || slices.Contains(query["pagination"], "keyset") {
+		return false
+	}
+	pages := query[gitlabKeyPage]
+	return len(pages) == 1 && gitlabPageIs(pages[0], want)
+}
+
+// gitlabPageIs reports whether value is page want as decimal digits alone,
+// leading zeros allowed.
+func gitlabPageIs(value string, want int) bool {
+	n, err := strconv.ParseUint(value, 10, 63)
+	return err == nil && n == uint64(want) //nolint:gosec // G115: want is a page after a positive one
 }
 
 // pagePartial is the response-level marker for a list that reached its page cap.
