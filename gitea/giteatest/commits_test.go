@@ -68,9 +68,7 @@ func pagesSent(f *giteatest.Fake, from int) []string {
 }
 
 func TestListCommitsServesTheHistoryInSlicesOfThePageBound(t *testing.T) {
-	// serverPagesRead names each page a call read: where a resumed page's rows
-	// fit the walk's width and another, page 1 follows it, and under a path
-	// the call leaving page 1 reads the last page a stride of its rows leaves.
+	// serverPagesRead names each server page the walk read, in order.
 	type c struct {
 		product         forgeapi.Product
 		commits, size   int
@@ -80,7 +78,6 @@ func TestListCommitsServesTheHistoryInSlicesOfThePageBound(t *testing.T) {
 		serverPagesRead []string
 	}
 	for name, tc := range map[string]c{
-		// Under a path both products page at the range size, which caps the limit.
 		"gitea_path_two_full_server_pages": {product: forgeapi.ProductGitea, commits: 6, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}, {5}}, serverPagesRead: []string{"1", "1", "2", "2", "2"}},
 		"gitea_path_short_last_page":       {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}}, serverPagesRead: []string{"1", "1", "2", "2", "1"}},
 		"gitea_path_one_full_server_page":  {product: forgeapi.ProductGitea, commits: 3, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}}, serverPagesRead: []string{"1", "1"}},
@@ -157,10 +154,8 @@ func TestListCommitsRefusesAResumeTheServerNowPagesAtAnotherWidth(t *testing.T) 
 	}
 }
 
-// The list page budget counts the pages a walk returns, each slice of a
-// server page one, and never a read of page 1 that confirms a width or of
-// the last page that tells a path's range: under WithListPages(n) the n-th
-// slice is the first capped.
+// Under WithListPages(n) the n-th slice a walk returns is the first capped;
+// a read that only confirms a width or a range is not counted.
 func TestListCommitsCountsTheListPageBudgetInPagesReturned(t *testing.T) {
 	for name, c := range map[string]struct {
 		commits, budget int
@@ -411,14 +406,11 @@ func TestResolveRefReadsACommitWhileCommitsAreAdded(t *testing.T) {
 	<-added
 }
 
-// Every release strides a path's history by its range size; Gitea and
-// Forgejo before 16 serve the whole range and Forgejo from 16 cuts it to the
-// limit (modules/git/repo_commit.go CommitsByFileAndRange at Gitea v1.27.3
-// and v28.0.0, Forgejo v15.0.9, v16.0.0 and v17.0.3). Under the default
-// range of 50, which max_response_items covers, a walk at a bound of 10 reads
-// every commit once, in order. A range of 60 is served whole where the
-// release serves whole ranges; Forgejo from 16 cuts it to 50 and the walk
-// ends on row 49, marked result_window.
+// Each release strides a path's history as [forgejoRangeCut] records. Under
+// the default range of 50, which max_response_items covers, a walk at a bound
+// of 10 reads every commit once, in order. A range of 60 is served whole
+// where the release serves whole ranges; Forgejo from 16 cuts it to 50 and
+// the walk ends on row 49, marked result_window.
 func TestListCommitsWalksAPathHistoryAsEachReleaseStridesIt(t *testing.T) {
 	for _, test := range []struct {
 		name, version string
@@ -466,8 +458,7 @@ func TestListCommitsWalksAPathHistoryAsEachReleaseStridesIt(t *testing.T) {
 // Read off the route, with the client's limit of 50 over a range of 60:
 // under a path page 2 starts at row 60 on every release, the whole range on
 // Gitea and Forgejo before 16 and its first 50 rows from Forgejo 16; without
-// a path page 2 is rows 50 to 99 (modules/git/repo_commit.go
-// CommitsByFileAndRange at Gitea v1.27.3, Forgejo v15.0.9 and v16.0.0).
+// a path page 2 is rows 50 to 99 ([forgejoRangeCut]).
 func TestTheFakeStridesAPathHistoryAsEachReleaseDoes(t *testing.T) {
 	for _, test := range []struct {
 		name, version string

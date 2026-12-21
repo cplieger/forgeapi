@@ -239,7 +239,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the search answered an issueCount below zero, which counts nothing")
 	}
-	items, err := c.searchedPulls(ctx, op, &result, search.Nodes, &set)
+	items, beside, err := c.searchedPulls(ctx, op, &result, search.Nodes, &set)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
@@ -250,7 +250,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 	}
 	page := Page[PullRequest]{Items: items, Next: next, Indexed: true}
 	switch {
-	case result.Partial:
+	case beside:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	case page.Next == "" && search.IssueCount > served:
 		page.Partial = c.partial(PartialResultWindow, served)
@@ -261,26 +261,30 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 
 // searchedPulls is a search page's pull request rows, each at the
 // repository it names and folded as [githubClient.listPRs] folds its own,
-// or the refusal of a row naming no repository with no error to say why.
-func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, error) {
+// and whether the page lost a row or carries an error no published row
+// does ([githubPlacement.beside]); or the refusal of a row naming no
+// repository with no error to say why.
+func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, bool, error) {
 	at := githubPlace(result.Errors, githubSearchPullsPath, true)
 	items := make([]PullRequest, 0, len(nodes))
+	dropped := map[int]bool{}
 	for i, node := range nodes {
 		if node == nil || node.Typename != "PullRequest" || node.Repository == nil || node.Repository.DatabaseID <= 0 {
 			if !result.Partial {
-				return nil, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+				return nil, false, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
 					"the search answered a row that is no pull request of a named repository with no error beside it to say why")
 			}
+			dropped[i] = true
 			continue
 		}
 		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
 		var fold githubCheckFold
-		if err := c.addHead(ctx, op, result.Answer, &fold, &node.DocPull, at.checks[i]); err != nil {
-			return nil, err
+		if err := c.addHead(ctx, op, result.Answer, &fold, &node.DocPull, at.stop(i)); err != nil {
+			return nil, false, err
 		}
-		applyChecks(&item, c.settled(&fold, at.checks[i]))
+		c.applyChecks(&item, settled(&fold, at.stop(i)), false)
 		unread(&item, set)
 		items = append(items, item)
 	}
-	return items, nil
+	return items, len(dropped) > 0 || at.beside(func(row int) bool { return row < len(nodes) && !dropped[row] }), nil
 }

@@ -17,10 +17,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// Each Gitea case below resolves main to filesCommit and lists its history
-// at a limit of the page bound, or under WithPath of the maximum of 50 the
-// connection holds.
-
 // gtList is one commit list request: its page, its limit, and its path, ""
 // for none.
 type gtList struct {
@@ -589,10 +585,9 @@ func TestGitLabListCommitsContinuesByTheStatedNextPage(t *testing.T) {
 // Each case reads a path history of 120 or 121 commits at a bound of 50
 // whose first server page held 40 rows, under the limit of 50 the client
 // sent, as an instance capping its pages at 40 serves them. A stride of 40
-// leaves server page 1 + (count - 1) / 40 the rest; Forgejo from 16 strides
-// by its range size and cuts each range to the cap, so a range of 50 leaves
-// page 3 of 120 rows 100 to 119 and page 4 of 121 none
-// (modules/git/repo_commit.go CommitsByFileAndRange at v16.0.0).
+// leaves server page 1 + (count - 1) / 40 the rest; under Forgejo 16's cut
+// ([giteaClient.windowCut]) a range of 50 leaves page 3 of 120 rows 100 to
+// 119 and page 4 of 121 none.
 func TestGiteaListCommitsTellsAPathsRangeBeforeLeavingItsFirstPage(t *testing.T) {
 	notFound := giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}
 	for _, test := range []struct {

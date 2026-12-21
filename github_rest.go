@@ -483,15 +483,26 @@ func (c *githubClient) listPartial(resp *transport.Response, rows int, next Curs
 	return c.pagePartial(rows, next, pages)
 }
 
-// partial mints one partial marker and counts it, which is the one place this family
-// reports an incomplete result: the counter is what separates a partial the governor
-// chose from one upstream imposed, and a marker minted without it is a partial no
-// consumer's metrics can see.
+// partial mints one partial marker and counts it.
 func (c *githubClient) partial(reason PartialReason, fetched int) *Partial {
-	if counters := c.core.Counters(); counters.PartialResult != nil {
-		counters.PartialResult(transport.ProductGitHub, transport.Partial(reason))
-	}
+	return c.counted(githubMark(reason, fetched))
+}
+
+// githubMark is a marker not yet counted, for a result that decides its one
+// marker among several causes before [githubClient.counted] publishes it.
+func githubMark(reason PartialReason, fetched int) *Partial {
 	return &Partial{Reason: reason, Fetched: fetched, OmittedAtLeast: 1}
+}
+
+// counted counts p and answers it, nil staying nil. It is the one place this
+// family reports an incomplete result: the counter is what separates a
+// partial the governor chose from one upstream imposed, and a marker
+// published without it is a partial no consumer's metrics can see.
+func (c *githubClient) counted(p *Partial) *Partial {
+	if counters := c.core.Counters(); p != nil && counters.PartialResult != nil {
+		counters.PartialResult(transport.ProductGitHub, transport.Partial(p.Reason))
+	}
+	return p
 }
 
 // githubAsForgeError reports whether err is this library's own error type, which is one of

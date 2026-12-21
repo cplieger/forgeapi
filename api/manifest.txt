@@ -822,7 +822,7 @@ Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubPlace
-PartialGraphQLPartial: forgeapi.githubClient.listLabels
+PartialGraphQLPartial: forgeapi.githubClient.applyChecks
 PartialLabelsNotApplied: forgeapi.githubClient.createPR
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
@@ -850,7 +850,7 @@ ProductGitLab: forgeapi.armPinsHead
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
-PullRequest.Action: forgeapi.applyChecks
+PullRequest.Action: forgeapi.giteaClient.applyReviews
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull

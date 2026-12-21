@@ -96,8 +96,9 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 // after the first at the commit the first answered, so that a push between
 // two pages cannot change the commit the fold reads, reporting whether a
 // further page holds more: a full page short of X-Total-Count. A first page
-// that says more follow and names no commit is refused, as is a later page
-// naming another.
+// that says more follow and names no commit is refused, as is a page naming
+// another commit than a full commit id ref names, such as a pull request's
+// head.
 func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
 	if page > 1 {
 		ref = out.Ref
@@ -111,9 +112,9 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	case body.SHA == "":
 	case !fullCommitID(body.SHA):
 		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
-	case page > 1 && body.SHA != ref:
+	case (page > 1 || fullCommitID(ref)) && body.SHA != ref:
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
-			"a later page of the statuses answered another commit than the first")
+			"the statuses answered another commit than the one asked or the first page's")
 	default:
 		out.Ref = body.SHA
 	}

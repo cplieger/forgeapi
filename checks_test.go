@@ -337,6 +337,29 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 	}
 }
 
+// A pull request's checks are read at its head, a full commit id, so a
+// first page naming another commit is refused before its statuses fold.
+func TestGiteaCommitStatusRefusesAFirstPageNamingAnotherCommitThanAsked(t *testing.T) {
+	const other = "9d3c5e7a1f2b4068ce91d0a7b3f5e2c4a6b8d0f1"
+	for name, served := range map[string]string{"the_one_asked": githubTestSHA, "another": other} {
+		t.Run(name, func(t *testing.T) {
+			h := giteaNewHarness(t, nil)
+			var paths []string
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.EscapedPath())
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Total-Count", "1")
+				_, _ = w.Write([]byte(`{"sha":"` + served + `","statuses":[{"context":"c","status":"success"}]}`))
+			})
+			got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), githubTestSHA)
+			var fe *Error
+			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (served == other) || len(paths) != 1 || served != other && (err != nil || got.State != CheckPassing) {
+				t.Errorf("CommitStatus at %s answered %s = (%v, %v) after %d request(s), want answer_mismatch %t", githubTestSHA, served, got.State, err, len(paths), served == other)
+			}
+		})
+	}
+}
+
 func TestSetCommitStatusSendsEachForgesStateOrRefusesIt(t *testing.T) {
 	takes := map[string]map[StatusState]string{
 		"github": {StatusError: "error", StatusFailure: "failure", StatusPending: "pending", StatusSuccess: "success"},

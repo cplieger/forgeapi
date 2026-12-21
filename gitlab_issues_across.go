@@ -170,7 +170,9 @@ func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *
 // gitlabUserAt is where a user namespace walk stands: its page of projects,
 // counted for the page bound, and the projects of id project and below,
 // newest id first, the first at item page where it is that project, which
-// is zero at the walk's start.
+// is zero at the walk's start. A project deleted or moved away before the
+// walk resumes inside it is out of the walk's scope, so the walk goes on at
+// the next project below it from item page 1, as the next walk would.
 type gitlabUserAt struct {
 	project int64
 	window  int
