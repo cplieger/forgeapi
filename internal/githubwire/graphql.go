@@ -82,8 +82,8 @@ type DocError struct {
 	Path    json.RawMessage `json:"path"`
 }
 
-// NotFoundType is the discriminator GitHub sends for a node no one holds.
-const NotFoundType = "NOT_FOUND"
+// notFoundType is the discriminator GitHub sends for a node no one holds.
+const notFoundType = "NOT_FOUND"
 
 // ForbiddenType is the discriminator GitHub sends for a node the credential
 // may not read.
@@ -106,7 +106,7 @@ func (d *Document) AbsenceOf(errs []DocError) (onlyNotFound bool, failure *DocEr
 	}
 	onlyNotFound = true
 	for i := range errs {
-		absent := errs[i].Type == NotFoundType && errs[i].on(d.Absence)
+		absent := errs[i].Type == notFoundType && errs[i].on(d.Absence)
 		onlyNotFound = onlyNotFound && absent
 		if failure == nil && !absent && errs[i].on(d.Absence) {
 			failure = &errs[i]

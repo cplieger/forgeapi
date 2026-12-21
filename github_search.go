@@ -265,12 +265,12 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 // does ([githubPlacement.beside]); or the refusal of a row naming no
 // repository with no error to say why.
 func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, bool, error) {
-	at := githubPlace(result.Errors, githubSearchPullsPath, true, githubHeadPath)
+	at := githubPlace(result.Errors, githubSearchPullsPath, true)
 	items := make([]PullRequest, 0, len(nodes))
 	dropped := map[int]bool{}
 	for i, node := range nodes {
 		if node == nil || node.Typename != "PullRequest" || node.Repository == nil || node.Repository.DatabaseID <= 0 {
-			if !githubLost(result.Errors, "search", "nodes", float64(i)) {
+			if !result.Partial {
 				return nil, false, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
 					"the search answered a row that is no pull request of a named repository with no error beside it to say why")
 			}

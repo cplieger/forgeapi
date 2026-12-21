@@ -201,11 +201,10 @@ type (
 		DatabaseID    int64        `json:"databaseId"`
 	}
 
-	// DocPullPage is one page of a repository's pull requests; a row an
-	// error nulled is nil.
+	// DocPullPage is one page of a repository's pull requests.
 	DocPullPage struct {
 		PageInfo   relay.PageInfo `json:"pageInfo"`
-		Nodes      []*DocPull     `json:"nodes"`
+		Nodes      []DocPull      `json:"nodes"`
 		TotalCount int            `json:"totalCount"`
 	}
 
@@ -294,11 +293,10 @@ type (
 	}
 
 	// DocReviews is a pull request's latest opinionated review per
-	// reviewer, nil where the document left it out; a review an error
-	// nulled is nil.
+	// reviewer, nil where the document left it out.
 	DocReviews struct {
-		Nodes      []*DocReview `json:"nodes"`
-		TotalCount int          `json:"totalCount"`
+		Nodes      []DocReview `json:"nodes"`
+		TotalCount int         `json:"totalCount"`
 	}
 
 	// DocReview is one review's state.

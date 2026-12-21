@@ -202,7 +202,7 @@ type (
 
 	// DocReviewers is a merge request's reviewers with their review state.
 	DocReviewers struct {
-		Nodes    []*DocReviewer `json:"nodes"`
+		Nodes    []DocReviewer  `json:"nodes"`
 		PageInfo relay.PageInfo `json:"pageInfo"`
 	}
 

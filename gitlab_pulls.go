@@ -316,7 +316,7 @@ func gitlabReviewRequested(in *gitlabwire.DocReviewers, viewer *gitlabwire.DocID
 		return false
 	}
 	for _, r := range in.Nodes {
-		if r != nil && r.ID == viewer.ID && r.Interaction != nil && gitlabAwaiting[r.Interaction.ReviewState] {
+		if r.ID == viewer.ID && r.Interaction != nil && gitlabAwaiting[r.Interaction.ReviewState] {
 			return true
 		}
 	}
@@ -346,19 +346,15 @@ func (c *gitlabClient) pullTimes(ctx context.Context, op string, item *PullReque
 }
 
 // gitlabChangesRequested is how many reviewers' review state requests
-// changes, [CountUnknown] where the row carries no reviewers, they do not
-// end at the page read, or a reviewer or its interaction came back null,
-// which a partial answer's error leaves.
+// changes, [CountUnknown] where the row carries no reviewers or they do not
+// end at the page read.
 func gitlabChangesRequested(in *gitlabwire.DocReviewers) int {
 	if in == nil || !in.PageInfo.Ends() {
 		return CountUnknown
 	}
 	n := 0
 	for _, r := range in.Nodes {
-		if r == nil || r.Interaction == nil {
-			return CountUnknown
-		}
-		if r.Interaction.ReviewState == "REQUESTED_CHANGES" {
+		if r.Interaction != nil && r.Interaction.ReviewState == "REQUESTED_CHANGES" {
 			n++
 		}
 	}

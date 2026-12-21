@@ -50,7 +50,7 @@ var githubStatusSent = statusSpelling{
 }
 
 // githubRollupRoot is the node the CommitRollup document answers its commit
-// at, which an envelope error's path names; the fold reads that node itself.
+// at, which an envelope error's path names.
 var githubRollupRoot = []string{githubwire.RepositoryRoot, "object"}
 
 // checkState maps one raw state through table, counting a value outside it.
@@ -152,23 +152,25 @@ func (c *githubClient) rollupAfter(ctx context.Context, op string, repo RepoRef,
 // rollupPage is one page of the rollup document, its answer, and the
 // reason an answer that carried errors beside its data stops the fold,
 // PartialUnknown where it carried none; head is the commit a later page
-// must answer, nil on the first. A later page whose commit an error left
-// null ([githubLost]) stops the fold graphql partial, the contexts read so
-// far kept.
+// must answer, nil on the first. A later page whose commit an error that
+// can reach it left null stops the fold, the contexts read so far kept.
 func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, head *githubwire.DocCommitObject) (*githubwire.DocCommitRepo, *transport.Response, PartialReason, error) {
 	var payload githubwire.DocCommitPayload
 	result, err := c.execute(ctx, op, githubwire.CommitRollup, vars, &payload)
 	if err != nil {
 		return nil, nil, PartialUnknown, err
 	}
-	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head)
+	var at githubPlacement
+	if result.Partial {
+		at = githubPlace(result.Errors, githubRollupRoot, false)
+	}
+	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head, at.every != PartialUnknown)
 	switch {
 	case lost:
-		return r, result.Answer, PartialGraphQLPartial, nil
+		return r, result.Answer, at.every, nil
 	case err != nil || !result.Partial:
 		return r, result.Answer, PartialUnknown, err
 	}
-	at := githubPlace(result.Errors, githubRollupRoot, false, nil)
 	if at.other {
 		return r, result.Answer, PartialGraphQLPartial, nil
 	}
@@ -205,12 +207,12 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 }
 
 // rollupCommit is the commit the rollup document answered, and on a later
-// page whether an error left its commit null ([githubLost]); or the refusal
-// of an answer naming no repository or one without its name or its id; on
-// a later page, of another commit than head or a null one no error
-// explains; on the first, of a null commit an error explains (an upstream
-// failure) or of no commit at the ref.
-func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject) (*githubwire.DocCommitRepo, bool, error) {
+// page whether its commit came back null beside an error that can reach it
+// (reached); or the refusal of an answer naming no repository, one without
+// its name or its id, on a later page another commit than head or a null
+// one no such error explains, or no commit at the ref: an upstream failure
+// where reached.
+func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, reached bool) (*githubwire.DocCommitRepo, bool, error) {
 	ex := transport.Document(http.MethodPost)
 	switch {
 	case r == nil && result.RootFailed:
@@ -221,15 +223,12 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the CommitRollup document answered a repository without its name or its id")
-	}
-	lost := r.Object == nil && githubLost(result.Errors, githubwire.RepositoryRoot, "object")
-	switch {
-	case head != nil && r.Object == nil && lost:
+	case head != nil && r.Object == nil && reached:
 		return r, true, nil
 	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered no commit, or another than the first")
-	case r.Object == nil && lost:
+	case r.Object == nil && reached:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
 	case r.Object == nil:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
