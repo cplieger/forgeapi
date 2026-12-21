@@ -318,23 +318,86 @@ func TestGiteaCommitStatusReadsEveryLaterPageAtTheCommitTheFirstAnswered(t *test
 	}
 }
 
-// Gitea writes the commit's sha on every combined status answer
-// (services/convert/status.go ToCombinedStatus, v1.26.0 and v1.27.3), so a
-// page at a branch that names none is no Gitea answer, whether or not it
-// says more follow, and the read stops there.
+// giteaZeroStatus is the combined status Forgejo and Gitea before 1.25
+// answer for a page holding no status, every field zero, with no
+// X-Total-Count (routers/api/v1/repo/status.go GetCombinedCommitStatusByRef
+// at Forgejo v15.0.9, v16.0.7 and v17.0.1 and Gitea v1.24.0).
+const giteaZeroStatus = `{"state":"","sha":"","total_count":0,"statuses":null,"repository":null,"commit_url":"","url":""}`
+
+// A commit with no status reads as no check at a branch, a tag and a full
+// commit id alike, its Ref as asked, in one request.
+func TestGiteaCommitStatusReadsTheZeroAnswerAsNoCheck(t *testing.T) {
+	for _, ref := range []string{"feature/x", "v1.0.0", githubTestSHA} {
+		t.Run(ref, func(t *testing.T) {
+			h := giteaNewHarness(t, nil)
+			var paths giteaPaths
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths.add(r.URL.EscapedPath())
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(giteaZeroStatus))
+			})
+			got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), ref)
+			if err != nil || got.Ref != ref || got.State != CheckUnknown || got.Total != 0 || got.Partial != nil || len(paths.all()) != 1 {
+				t.Errorf("CommitStatus(%s) answered the zero status = (%+v, %v) after %d request(s), want no check at %s after one", ref, got, err, len(paths.all()), ref)
+			}
+		})
+	}
+}
+
+// Forgejo answers every page holding no status with the zero answer, so a
+// later page answering it ends the fold at the first page's commit with the
+// statuses read so far.
+func TestGiteaCommitStatusEndsTheFoldAtALaterZeroAnswer(t *testing.T) {
+	h := giteaNewHarness(t, nil)
+	var paths giteaPaths
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if paths.add(r.URL.EscapedPath()) > 1 {
+			_, _ = w.Write([]byte(giteaZeroStatus))
+			return
+		}
+		rows := make([]string, giteaTestMaxItems)
+		for i := range rows {
+			rows[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
+		_, _ = w.Write([]byte(`{"sha":"` + githubTestSHA + `","statuses":[` + strings.Join(rows, ",") + `]}`))
+	})
+	got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
+	if err != nil || got.Ref != githubTestSHA || got.Passing != giteaTestMaxItems || got.State != CheckPassing || got.Partial != nil {
+		t.Errorf("CommitStatus whose second page is the zero answer = (%+v, %v), want the first page's %d passing checks at %s", got, err, giteaTestMaxItems, githubTestSHA)
+	}
+	if got, want := paths.all(), "/api/v1/repos/example/example/commits/"+githubTestSHA+"/status"; len(got) != 2 || got[1] != want {
+		t.Errorf("CommitStatus asked %v, want the second page at %s", got, want)
+	}
+}
+
+// A combined status naming no commit is the zero answer only where it holds
+// no status and states no X-Total-Count; one carrying statuses or a count is
+// no release's answer (routers/api/v1/repo/status.go at Forgejo v17.0.1 and
+// Gitea v1.24.0, v1.25.0 and v1.27.3), whether or not it says more follow,
+// and the read stops there.
 func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
-	for name, rows := range map[string]int{"more_follow": giteaTestMaxItems, "the_last": 1} {
+	for name, page := range map[string]struct {
+		rows  int
+		count string
+	}{
+		"more_follow":     {giteaTestMaxItems, strconv.Itoa(giteaTestMaxItems + 1)},
+		"the_last":        {1, strconv.Itoa(giteaTestMaxItems + 1)},
+		"a_count_of_none": {0, "0"},
+		"a_count_of_some": {0, "3"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
 			var paths giteaPaths
 			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				paths.add(r.URL.EscapedPath())
-				served := make([]string, rows)
+				served := make([]string, page.rows)
 				for i := range served {
 					served[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
 				}
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
+				w.Header().Set("X-Total-Count", page.count)
 				_, _ = w.Write([]byte(`{"sha":"","statuses":[` + strings.Join(served, ",") + `]}`))
 			})
 			_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")

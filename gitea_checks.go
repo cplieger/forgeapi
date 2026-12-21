@@ -92,13 +92,14 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 	return out, nil
 }
 
-// statusPage reads one page of ref's latest statuses into out, every page
-// after the first at the commit the first answered, so that a push between
-// two pages cannot change the commit the fold reads, reporting whether a
-// further page holds more: a full page short of X-Total-Count. Gitea states
-// the commit on every answer, so a page naming none is refused, as is one
-// naming another commit than a full commit id ref names, such as a pull
-// request's head.
+// statusPage reads one page of ref's latest statuses into out, reporting
+// whether a further page holds more: a full page short of X-Total-Count.
+// Pages after the first ask for the commit the first answered, so that a
+// push between two pages cannot change the commit the fold reads. Forgejo
+// and Gitea before 1.25 answer a page holding no status with every field
+// zero and no X-Total-Count (routers/api/v1/repo/status.go at Forgejo
+// v17.0.1 and Gitea v1.24.0), which folds nothing; every other answer names
+// a full commit id, the one a full commit id ref or the first page names.
 func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
 	if page > 1 {
 		ref = out.Ref
@@ -108,7 +109,14 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	if err := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/commits/{ref}/status", addr, "/commits/", ref, "/status", query, &body); err != nil {
 		return false, err
 	}
+	total, ok := statedTotal(addr.answer.Header, "X-Total-Count")
+	if !ok {
+		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
+			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
+	}
 	switch {
+	case body.SHA == "" && len(body.Statuses) == 0 && total == nil:
+		return false, nil
 	case body.SHA == "":
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
 			"the statuses named no commit")
@@ -122,11 +130,6 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	}
 	for i := range body.Statuses {
 		out.Contexts = append(out.Contexts, c.giteaCheck(&body.Statuses[i]))
-	}
-	total, ok := statedTotal(addr.answer.Header, "X-Total-Count")
-	if !ok {
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
-			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
 	}
 	return len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total), nil
 }

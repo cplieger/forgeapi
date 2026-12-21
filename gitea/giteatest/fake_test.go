@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -781,6 +782,82 @@ func TestGitea28AnswersATagMessageAsGitStoresIt(t *testing.T) {
 			}
 			if status != http.StatusOK || json.Unmarshal(got, &rows) != nil || len(rows) != 1 || rows[0].Message != c.want {
 				t.Errorf("GET tags = %d %s, want one tag with message %q", status, got, c.want)
+			}
+		})
+	}
+}
+
+// Each release answers a commit's combined status as its route does
+// (routers/api/v1/repo/status.go GetCombinedCommitStatusByRef at Forgejo
+// v15.0.9 and v17.0.1, Gitea v1.24.0, v1.25.0 and v1.26.0): Forgejo and
+// Gitea before 1.25 answer a page holding no status with every field zero
+// and no X-Total-Count, Gitea from 1.25 names the commit and the count on
+// every page, and Gitea from 1.26 alone links the next page. The client
+// reads a commit and a pull request head with no status as no check.
+func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
+	const bare = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d" // the seeded root, which holds no status
+	for _, test := range []struct {
+		name, version string
+		p             forgeapi.Product
+		named, linked bool
+	}{
+		{"forgejo_15", "15.0.9+gitea-1.22.0", forgeapi.ProductForgejo, false, false},
+		{"forgejo_17", "17.0.3+gitea-1.22.0", forgeapi.ProductForgejo, false, false},
+		{"gitea_1.24", "1.24.0", forgeapi.ProductGitea, false, false},
+		{"gitea_1.25", "1.25.0", forgeapi.ProductGitea, true, false},
+		{"gitea_1.26", "1.26.0", forgeapi.ProductGitea, true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := seeded(t, test.p)
+			f.SetVersion(test.version)
+			for i := range 50 {
+				f.Checks.AddStatus(repo, sha, &giteatest.Status{ID: int64(100 + i), State: "success", Context: "example/c" + strconv.Itoa(i), CreatedAt: day, UpdatedAt: day})
+			}
+			for _, read := range []struct {
+				name, at          string
+				page, rows, count int
+			}{
+				{"no_status", bare, 1, 0, 0},
+				{"past_the_last", sha, 3, 0, 51},
+				{"more_follow", sha, 1, 50, 51},
+			} {
+				status, header, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits/"+read.at+"/status?limit=50&page="+strconv.Itoa(read.page))
+				var got struct {
+					SHA      string            `json:"sha"`
+					Statuses []json.RawMessage `json:"statuses"`
+				}
+				if status != http.StatusOK || json.Unmarshal(body, &got) != nil {
+					t.Fatalf("%s: GET = %d %s, want a combined status", read.name, status, body)
+				}
+				wantSHA, wantCount := read.at, strconv.Itoa(read.count)
+				if read.rows == 0 && !test.named {
+					wantSHA, wantCount = "", ""
+				}
+				if got.SHA != wantSHA || len(got.Statuses) != read.rows || header.Get("X-Total-Count") != wantCount {
+					t.Errorf("%s: sha %q, %d statuses, X-Total-Count %q, want %q, %d, %q", read.name, got.SHA, len(got.Statuses), header.Get("X-Total-Count"), wantSHA, read.rows, wantCount)
+				}
+				if linked := header.Get("Link") != ""; linked != (test.linked && read.rows == 50) {
+					t.Errorf("%s: Link %q, want one %v", read.name, header.Get("Link"), test.linked && read.rows == 50)
+				}
+			}
+			f.Pulls.Add(repo, &giteatest.PullRequest{
+				Number: 2, Title: "Bare head", State: "open", Author: "example-user", HeadRef: "example-bare", HeadSHA: bare, BaseRef: "main",
+				Mergeable: true, CreatedAt: day, UpdatedAt: day,
+			})
+			c := f.Client(t, "example-token")
+			if checks, err := c.CommitStatus(t.Context(), exampleRef, bare); err != nil || checks.Ref != bare || checks.State != forgeapi.CheckUnknown || checks.Total != 0 || checks.Partial != nil {
+				t.Errorf("CommitStatus(%s) = (%+v, %v), want no check at the commit asked", bare, checks, err)
+			}
+			if checks, err := c.CommitStatus(t.Context(), exampleRef, sha); err != nil || checks.Ref != sha || checks.Passing != 51 || checks.Partial != nil {
+				t.Errorf("CommitStatus(%s) = (%d passing, %+v, %v), want 51 over two pages", sha, checks.Passing, checks.Partial, err)
+			}
+			page, err := c.ListPRs(t.Context(), exampleRef)
+			at := slices.IndexFunc(page.Items, func(pr forgeapi.PullRequest) bool { return pr.Ref.Number == 2 })
+			if err != nil || len(page.Items) != 2 || at < 0 || page.Items[at].Action.Checks != forgeapi.CheckUnknown || page.Items[at].Action.ChecksTotal != 0 || page.Items[at].Partial != nil {
+				t.Errorf("ListPRs = (%+v, %v), want both rows, the bare head's checks unknown and unmarked", page.Items, err)
+			}
+			if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); err != nil || got.Action.Checks != forgeapi.CheckUnknown || got.Action.ChecksTotal != 0 || got.Partial != nil {
+				t.Errorf("ReadPR(2) = (%+v, %v), want its checks unknown and unmarked", got.Action, err)
 			}
 		})
 	}
