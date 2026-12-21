@@ -1,7 +1,6 @@
 // Package livetap records the requests a client's own wire is handed, for
 // this module's live and containment tests: the method, the escaped path and
-// the answered status of each, and nothing else. Being internal, only this
-// module's tests can import it.
+// the answered status of each, and nothing else.
 package livetap
 
 import (

@@ -113,6 +113,9 @@ type subject struct {
 	// historyMore is whether older ones follow.
 	history     []string
 	historyMore bool
+	// blob is the file's blob id at ref, a default project's, empty where the
+	// lane names its own file.
+	blob string
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -232,28 +235,32 @@ func liveVar(p spec.Product, name string) string {
 // defaultSubjects are one stable public project per product, its vendor's own,
 // read where the environment names none, so an instance URL alone runs the
 // lane; the URL keeps no default, since it is what opts a run into the
-// network. Each pinned commit, path and history was read from its instance on
-// 2026-12-20, and each directory on the paths fits one listing page.
+// network. Each pinned commit, path, blob and history was read from its
+// instance on 2026-12-20, and each directory on the paths fits one listing page.
 var defaultSubjects = map[spec.Product]defaultSubject{
 	spec.GitHub: {
 		repo: "github/gitignore", ref: "main",
 		at: "fe629aa746a67d72ea3e0f7170a4f3e5cae95a5f", file: "Global/Linux.gitignore", dir: "Global",
-		history: [2]string{"9fccd00c6cddfbe267d4c755476c6cf8d13777e6", "71558441e9df93c271ff3b07ea98ec064b775a06"},
+		blob:    "bf62b878c1f32bef9cb6ff4d4fe2dbaab65b30f1",
+		history: [3]string{"9fccd00c6cddfbe267d4c755476c6cf8d13777e6", "71558441e9df93c271ff3b07ea98ec064b775a06", "6c54172ecccf3acc74ad81fe0864a0f87b18329a"},
 	},
 	spec.GitLab: {
 		repo: "gitlab-org/editor-extensions/gitlab-jetbrains-plugin", ref: "main",
 		at: "fc236e1c58654fcf84f502be3a256bbf248c5a17", file: "src/main/resources/messages/GitLabBundle.properties", dir: "src/main/resources",
-		history: [2]string{"8ec028f7130f2617654240133b496d0d86ffc986", "f7a0ada4d960cddb055d27df90ead299f9e869bc"},
+		blob:    "2da8ba8c3f9d92781943c447f81393211b2bd6a7",
+		history: [3]string{"8ec028f7130f2617654240133b496d0d86ffc986", "f7a0ada4d960cddb055d27df90ead299f9e869bc", "48f2b183f420bbe59e03750cba4c11712b86cd3b"},
 	},
 	spec.Gitea: {
 		repo: "gitea/runner", ref: "main",
 		at: "38238b0168ff30b513b253bad8cb6037e37a7905", file: "docs/host-mode.md", dir: "docs",
-		history: [2]string{"fdd383b5c59a5c72c5c05ec61304797791c7f2ce", "645b17de721f20d2c9da75d02312962de6c5050d"},
+		blob:    "a57886257e03209e2dfc72a15cb852a14bc3130b",
+		history: [3]string{"fdd383b5c59a5c72c5c05ec61304797791c7f2ce", "645b17de721f20d2c9da75d02312962de6c5050d", "dcba546cb362b58571ded0a6de65c52dd018871f"},
 	},
 	spec.Forgejo: {
 		repo: "forgejo/forgejo", ref: "forgejo",
 		at: "6a127ba8f1d8fd91524c1576d66f4dea9cfccaf2", file: "docker/README.md", dir: "docker",
-		history: [2]string{"743d1e34ac562a8a1c177f5d50c975df1495dd39", "476b9d1589248b7bca6fb0f01825bd6955318cb3"},
+		blob:    "709623e29013e56a744d353ac50d73352e770205",
+		history: [3]string{"743d1e34ac562a8a1c177f5d50c975df1495dd39", "476b9d1589248b7bca6fb0f01825bd6955318cb3", "f220286c007badb86ee3e7e81d70149ae3c23c4c"},
 	},
 }
 
@@ -269,10 +276,14 @@ type defaultSubject struct {
 	// and not the merge, as git log's default walk and the fakes do.
 	at   string
 	file string
-	dir  string
-	// history is the two newest commits the file's history lists at at;
-	// older ones follow.
-	history [2]string
+	// blob is the file's blob id at at.
+	blob string
+	// dir is a directory on the file's path.
+	dir string
+	// history is the three newest commits the file's history lists at at;
+	// older ones follow. GitLab's third is a merge whose file differs from
+	// both parents, which the history lists, as the fake's walk does.
+	history [3]string
 }
 
 // placeholderToken is the offline token, a placeholder rather than a secret.

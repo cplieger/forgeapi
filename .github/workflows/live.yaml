@@ -193,7 +193,9 @@ jobs:
           fi
           # The findings and train cases need a Premium or Ultimate project, which
           # the lane does not hold; they skip as pending and docs/testing.md says why.
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./gitlab/security/ ./gitlab/merge/
+          # One package at a time: the pace that keeps gitlab.com above the client's
+          # reserve is one process's.
+          go test -p 1 -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./gitlab/security/ ./gitlab/merge/
 
   # The GitLab cases through a fine-grained token granted Project: Read and Merge
   # Request: Read on the sandbox and nothing else. The classic token sets each case up;
@@ -233,7 +235,7 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITLAB_TOKEN or FORGEAPI_LIVE_GITLAB_FG_TOKEN in the live environment, so no fine-grained GitLab case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLiveAFineGrained|TestLiveFindingsForAFineGrained' ./conformance/ ./gitlab/security/
+          go test -p 1 -count=1 -v -timeout 25m -run 'TestLiveAFineGrained|TestLiveFindingsForAFineGrained' ./conformance/ ./gitlab/security/
 
   # The organisation sandbox whose main a ruleset's merge queue guards, reached as the
   # GitHub App installed there. Until the App and its key are in the live environment
@@ -390,23 +392,31 @@ jobs:
               exit 1
               ;;
           esac
+          # The file's two commits, newest first, as its writes answer them, are the
+          # history the path history case holds the reads to: a record kept outside
+          # the reads it checks. full_id prints the field at $1 only where it is a
+          # full object id as a JSON string, and need_id stops the step on anything else.
+          full_id() {
+            jq -r "$1"' | if type == "string" and test("\\A([0-9a-f]{40}|[0-9a-f]{64})\\z") and (test("\\A0+\\z") | not) then . else "" end'
+          }
+          need_id() {
+            [ -n "$1" ] && return
+            .github/scripts/workflow-command.sh error "live lane" "a write of the path reads' file answered no full $2 id"
+            exit 1
+          }
           content=$(printf 'A file the path reads read.\n' | base64 -w0)
-          # Its two commits, newest first, are the history the path history case reads.
-          read -r blob created < <(curl -fsS -K "${conf}" -H 'Content-Type: application/json' \
+          create=$(curl -fsS -K "${conf}" -H 'Content-Type: application/json' \
             -d "{\"branch\":\"main\",\"content\":\"${content}\",\"message\":\"Add the path reads' file\"}" \
-            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | jq -r '.content.sha + " " + .commit.sha')
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt")
+          blob=$(full_id '.content.sha' <<< "${create}")
+          created=$(full_id '.commit.sha' <<< "${create}")
+          need_id "${blob}" blob
+          need_id "${created}" commit
           content=$(printf 'A file the path reads read, changed once.\n' | base64 -w0)
           updated=$(curl -fsS -K "${conf}" -H 'Content-Type: application/json' -X PUT \
             -d "{\"branch\":\"main\",\"sha\":\"${blob}\",\"content\":\"${content}\",\"message\":\"Change the path reads' file\"}" \
-            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | jq -r '.commit.sha')
-          for id in "${blob}" "${created}" "${updated}"; do
-            case "${id}" in
-              '' | null)
-                echo "::error title=live lane::a write of the path reads' file answered no id"
-                exit 1
-                ;;
-            esac
-          done
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | full_id '.commit.sha')
+          need_id "${updated}" commit
           content=$(printf 'The branch the seed pull request is opened from.\n' | base64 -w0)
           api -d "{\"branch\":\"main\",\"new_branch\":\"seed\",\"content\":\"${content}\",\"message\":\"Seed the second branch\"}" \
             "${FORGE_URL}/api/v1/repos/${repo}/contents/seed.md"

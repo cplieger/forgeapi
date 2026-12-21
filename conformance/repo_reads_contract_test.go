@@ -132,67 +132,93 @@ func commitWebURL(p spec.Product) string {
 }
 
 // livePaths points a live path read at the file and directory the FILE and
-// DIR variables name on the live subject, with the file's whole history where
-// HISTORY lists it, or, where both are unset, at the product's default project
-// at its pinned commit. A lane naming one without the other, or a history that
-// is not two full ids or more, misnames its subject: an error, not a skip.
+// DIR variables name on the live subject, with the file's history where
+// HISTORY names it, or, where none of the three is set, at the product's
+// default project at its pinned commit. Any other setting misnames the
+// subject: an error naming the variables at fault, not a skip.
 func livePaths(s *subject) error {
 	file, dir := env(s.product, "FILE", ""), env(s.product, "DIR", "")
 	switch {
 	case file != "" && dir != "":
 		s.file, s.dir = file, dir
 		return liveHistory(s)
-	case file == "" && dir == "":
-		d := defaultSubjects[s.product]
-		s.repo, s.ref, s.file, s.dir = liveRepo(s.product, d.repo), d.at, d.file, d.dir
-		s.history, s.historyMore = d.history[:], true
-		return nil
+	case file != "" || dir != "":
+		return fmt.Errorf("%s = %q and %s = %q, want both set, naming a file and a directory on the live subject, or neither",
+			liveVar(s.product, "FILE"), file, liveVar(s.product, "DIR"), dir)
+	case env(s.product, "HISTORY", "") != "":
+		return fmt.Errorf("%s is set with neither %s nor %s, want it beside them, since it names their file's history",
+			liveVar(s.product, "HISTORY"), liveVar(s.product, "FILE"), liveVar(s.product, "DIR"))
 	}
-	return fmt.Errorf("%s = %q and %s = %q, want both set, naming a file and a directory on the live subject, or neither",
-		liveVar(s.product, "FILE"), file, liveVar(s.product, "DIR"), dir)
+	d := defaultSubjects[s.product]
+	s.repo, s.ref, s.file, s.dir, s.blob = liveRepo(s.product, d.repo), d.at, d.file, d.dir, d.blob
+	s.history, s.historyMore = d.history[:], true
+	return nil
 }
 
 // liveHistory reads the HISTORY variable onto s: the configured file's whole
-// history at the ref, newest first, its full commit ids comma-separated.
+// history at the ref, newest first, as two full lowercase commit ids or more,
+// of one width and each once, comma-separated.
 func liveHistory(s *subject) error {
-	raw := env(s.product, "HISTORY", "")
+	name, raw := liveVar(s.product, "HISTORY"), env(s.product, "HISTORY", "")
 	if raw == "" {
 		return nil
 	}
 	ids := strings.Split(raw, ",")
-	if len(ids) < 2 || slices.ContainsFunc(ids, func(id string) bool { return !objectID(id) }) {
-		return fmt.Errorf("%s = %q, want the file's whole history at the ref, two full commit ids or more, newest first", liveVar(s.product, "HISTORY"), raw)
+	if len(ids) < 2 {
+		return fmt.Errorf("%s names one commit, want the file's whole history at the ref, two commits or more", name)
+	}
+	for i, id := range ids {
+		switch {
+		case !objectID(id):
+			return fmt.Errorf("%s entry %d is no full lowercase commit id", name, i+1)
+		case len(id) != len(ids[0]):
+			return fmt.Errorf("%s entry %d is %d digits long after a first of %d, want one width throughout", name, i+1, len(id), len(ids[0]))
+		case slices.Contains(ids[:i], id):
+			return fmt.Errorf("%s entry %d repeats an earlier one, want each commit once", name, i+1)
+		}
 	}
 	s.history = ids
 	return nil
 }
 
 // fileHolds is what a live file read must hold of the file it read: the
-// path and ref it was asked for, a full blob id, and a size that counts its
-// bytes.
+// path and ref it was asked for, a full blob id, the one the subject records
+// where it records one, and a size that counts its bytes.
 func fileHolds(_ *spec.Entry, s subject, got any) []string {
 	g := got.(forgeapi.File)
-	if g.Path == s.file && g.Ref == s.ref && objectID(g.SHA) && g.Size == int64(len(g.Content)) {
+	if g.Path == s.file && g.Ref == s.ref && objectID(g.SHA) && (s.blob == "" || g.SHA == s.blob) && g.Size == int64(len(g.Content)) {
 		return nil
 	}
-	return []string{fmt.Sprintf("ReadFile(%s at %s) = Path %q, Ref %q, SHA %q, Size %d for %d bytes, want that path and ref, a full blob id and the size of its bytes",
-		s.file, s.ref, g.Path, g.Ref, g.SHA, g.Size, len(g.Content))}
+	return []string{fmt.Sprintf("ReadFile(%s at %s) = Path %q, Ref %q, SHA %q, Size %d for %d bytes, want that path and ref, a full blob id (%q where recorded) and the size of its bytes",
+		s.file, s.ref, g.Path, g.Ref, g.SHA, g.Size, len(g.Content), s.blob)}
 }
 
 // dirHolds is what a live directory page must hold of the directory it read:
-// a row at least, since git keeps no empty tree, each one path component
-// under the directory with a full object id, and, where the table does not
-// say the product cannot state one, a Total: more than the first page's rows
-// with a next page, exactly them without.
+// a row at least, since a lane's directory must hold an entry, each one path
+// component under the directory with a full object id; on a subject that
+// records its file's blob, the entry on the file's path, the file with that
+// blob where the directory is its parent; and, where the table does not say
+// the product cannot state one, a Total: more than the first page's rows with
+// a next page, exactly them without.
 func dirHolds(e *spec.Entry, s subject, got any) []string {
 	g := got.(forgeapi.Page[forgeapi.DirEntry])
 	if len(g.Items) == 0 {
-		return []string{fmt.Sprintf("ListDir(%s at %s) answered no row, want its entries: git keeps no empty tree", s.dir, s.ref)}
+		return []string{fmt.Sprintf("ListDir(%s at %s) answered no row, want its entries", s.dir, s.ref)}
 	}
 	var out []string
 	for _, row := range g.Items {
 		if row.Name == "" || strings.Contains(row.Name, "/") || row.Path != s.dir+"/"+row.Name || !objectID(row.SHA) {
 			out = append(out, fmt.Sprintf("ListDir(%s at %s) row %+v, want one path component under %s and a full object id", s.dir, s.ref, row, s.dir))
+		}
+	}
+	if s.blob != "" {
+		name, below, _ := strings.Cut(strings.TrimPrefix(s.file, s.dir+"/"), "/")
+		i := slices.IndexFunc(g.Items, func(row forgeapi.DirEntry) bool { return row.Name == name })
+		switch {
+		case i < 0:
+			out = append(out, fmt.Sprintf("ListDir(%s at %s) lists no %s, want the entry on the path to %s", s.dir, s.ref, name, s.file))
+		case below == "" && (g.Items[i].Kind != forgeapi.EntryFile || g.Items[i].SHA != s.blob), below != "" && g.Items[i].Kind != forgeapi.EntryDir:
+			out = append(out, fmt.Sprintf("ListDir(%s at %s) lists %+v on the path to %s, want the file with blob %s where the directory is its parent, else a directory", s.dir, s.ref, g.Items[i], s.file, s.blob))
 		}
 	}
 	if d, departs := departureFor(e, "Total"); departs && d.Kind == spec.CannotSupply {
@@ -209,15 +235,22 @@ func dirHolds(e *spec.Entry, s subject, got any) []string {
 
 // historyHolds is what a live history page must hold: a row at least, since
 // the commit that made the file at the ref touched it, each a commit with full
-// ids.
+// ids, and the history the subject names in order as far as both go: where
+// the subject names the whole, no row past it, and all of it on a last page.
 func historyHolds(_ *spec.Entry, s subject, got any) []string {
 	g := got.(forgeapi.Page[forgeapi.Commit])
 	if len(g.Items) == 0 {
 		return []string{fmt.Sprintf("ListCommits(%s, WithPath(%s)) answered no row, want the file's history", s.ref, s.file)}
 	}
 	var out []string
+	ids := make([]string, 0, len(g.Items))
 	for i := range g.Items {
 		out = append(out, commitHolds("ListCommits' row", g.Items[i])...)
+		ids = append(ids, g.Items[i].SHA)
+	}
+	n, whole := min(len(ids), len(s.history)), s.history != nil && !s.historyMore
+	if !slices.Equal(ids[:n], s.history[:n]) || whole && (len(ids) > len(s.history) || g.Next == "" && len(ids) != len(s.history)) {
+		out = append(out, fmt.Sprintf("ListCommits(%s, WithPath(%s)) listed %q with Next %q, want the history the subject names, %q (older ones following: %t)", s.ref, s.file, ids, g.Next, s.history, s.historyMore))
 	}
 	return out
 }
@@ -232,9 +265,10 @@ func commitHolds(what string, c forgeapi.Commit) []string {
 }
 
 // objectID reports whether id is a full git object id, SHA-1's or SHA-256's,
-// in the lowercase hex every product answers.
+// in the lowercase hex every product answers, and not git's null id, which
+// names no object.
 func objectID(id string) bool {
-	return (len(id) == 40 || len(id) == 64) && strings.Trim(id, "0123456789abcdef") == ""
+	return (len(id) == 40 || len(id) == 64) && strings.Trim(id, "0123456789abcdef") == "" && strings.Trim(id, "0") != ""
 }
 
 // A root listing reads at the listing's page size, which the family's ListDir

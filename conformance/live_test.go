@@ -30,7 +30,7 @@ import (
 //
 // A URL with no token runs the read cases the client serves an anonymous
 // connection alone ([servedAnonymously]), so the harness runs against a public
-// instance, as the fixtures' recordings were taken.
+// instance.
 func liveURLVar(p spec.Product) string { return liveVar(p, "URL") }
 
 func liveTokenVar(p spec.Product) string { return liveVar(p, "TOKEN") }

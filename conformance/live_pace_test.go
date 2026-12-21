@@ -14,14 +14,17 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // gitlabDotcomPace spaces every request the live lane and its clients send
-// to gitlab.com at 90 a minute, under the 100 authenticated API requests a
-// minute its Free tier allows one user
-// (https://docs.gitlab.com/user/gitlab_com/rate_limits/).
-var gitlabDotcomPace = &pacer{gap: time.Minute / 90}
+// to gitlab.com, so a minute of them leaves the 100 authenticated API requests
+// a minute its Free tier allows one user
+// (https://docs.gitlab.com/user/gitlab_com/rate_limits/) ten above the reserve
+// a client keeps by default, for what one read estimates: a read the reserve
+// holds back is deferred, and its case fails.
+var gitlabDotcomPace = &pacer{gap: time.Minute / (100 - forgeapi.DefaultMutationReserve - 10)}
 
 // paced is the pacer a request to host waits on: gitlabDotcomPace for
 // gitlab.com, nil for every other host.
@@ -91,6 +94,14 @@ func TestThePacerSpacesRequestsByItsGap(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A minute of gitlab.com's paced requests leaves its Free tier's 100 ten
+// above the reserve a client keeps by default.
+func TestGitLabDotcomsPaceLeavesTheDefaultReserveItsPool(t *testing.T) {
+	if n := int(time.Minute / gitlabDotcomPace.gap); 100-n < forgeapi.DefaultMutationReserve+10 {
+		t.Errorf("gitlab.com is paced at %d requests a minute, which leaves %d of 100, want at least %d", n, 100-n, forgeapi.DefaultMutationReserve+10)
+	}
 }
 
 // Only gitlab.com's requests are paced.

@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -46,9 +47,9 @@ func liveReadClient(t *testing.T, p spec.Product, base, token string) *forgeapi.
 }
 
 // A path's history read one commit a page lists the commits the subject's
-// history names, newest first, each later page read from the commit the first
-// resolved. On GitHub and GitLab a default project's pinned commit is a merge,
-// which the history leaves out, as the fakes' walk does.
+// history names, newest first, each page by the cursor of the page before,
+// which keeps the commit the first resolved. A default names three, so a first
+// page's cursor and a resumed page's are both followed.
 func TestLiveAPathHistoryReadsInOrderAcrossPages(t *testing.T) {
 	for _, p := range spec.Products {
 		t.Run(string(p), func(t *testing.T) {
@@ -79,7 +80,8 @@ func TestLiveAPathHistoryReadsInOrderAcrossPages(t *testing.T) {
 
 // A history resumed after a push to its branch reads on from the commit its
 // first page resolved. The resume waits until a fresh read starts at the
-// pushed commit, so a client reading the branch afresh would show it.
+// pushed commit, so the push is visible: a client that resolved the branch
+// afresh would then answer the formerly newest commit, not the older one.
 func TestLiveAHistoryResumedAfterAPushReadsOnFromItsFirstCommit(t *testing.T) {
 	for _, p := range spec.Products {
 		t.Run(string(p), func(t *testing.T) {
@@ -181,27 +183,33 @@ func firstPageAt(t *testing.T, c *forgeapi.Client, repo forgeapi.RepoRef, branch
 	}
 }
 
-// The path reads take the FILE and DIR variables together, on the live
-// subject, with the HISTORY variable's whole history where it names one, or
-// neither, which reads the default project's pinned commit; one without the
-// other, or a history short of two full ids, misnames the subject.
+// The path reads' variables pick their subject, and a setting that misnames
+// it is refused, naming each variable at fault.
 func TestTheLivePathReadsTakeBothVariablesOrTheDefaultProject(t *testing.T) {
 	p := spec.GitHub
 	d := defaultSubjects[p]
+	pair, sha256ID, sha256Parent := []string{"FILE", "DIR"}, strings.Repeat("e", 64), strings.Repeat("d", 64)
 	for _, test := range []struct {
-		name, file, dir, hist  string
-		repo, ref, wFile, wDir string
-		wantErr                string
-		history                []string
-		more                   bool
+		name, file, dir, hist        string
+		repo, ref, wFile, wDir, blob string
+		wantNames                    []string
+		history                      []string
+		entry                        int
+		more                         bool
 	}{
-		{name: "neither", repo: d.repo, ref: d.at, wFile: d.file, wDir: d.dir, history: d.history[:], more: true},
+		{name: "none", repo: d.repo, ref: d.at, wFile: d.file, wDir: d.dir, blob: d.blob, history: d.history[:], more: true},
 		{name: "both", file: "a/b.txt", dir: "a", repo: "example/sandbox", ref: "main", wFile: "a/b.txt", wDir: "a"},
 		{name: "both_with_a_history", file: "a/b.txt", dir: "a", hist: headSHA + "," + parentSHA, repo: "example/sandbox", ref: "main", wFile: "a/b.txt", wDir: "a", history: []string{headSHA, parentSHA}},
-		{name: "file_alone", file: "a/b.txt", wantErr: "FILE"},
-		{name: "dir_alone", dir: "a", wantErr: "DIR"},
-		{name: "a_history_of_one", file: "a/b.txt", dir: "a", hist: headSHA, wantErr: "HISTORY"},
-		{name: "a_history_naming_a_short_id", file: "a/b.txt", dir: "a", hist: headSHA + ",9e8d7c6", wantErr: "HISTORY"},
+		{name: "file_alone", file: "a/b.txt", wantNames: pair},
+		{name: "dir_alone", dir: "a", wantNames: pair},
+		{name: "a_history_alone", hist: headSHA + "," + parentSHA, wantNames: []string{"HISTORY", "FILE", "DIR"}},
+		{name: "a_sha256_history", file: "a/b.txt", dir: "a", hist: sha256ID + "," + sha256Parent, repo: "example/sandbox", ref: "main", wFile: "a/b.txt", wDir: "a", history: []string{sha256ID, sha256Parent}},
+		{name: "a_history_of_one", file: "a/b.txt", dir: "a", hist: headSHA, wantNames: []string{"HISTORY"}},
+		{name: "a_history_naming_a_short_id", file: "a/b.txt", dir: "a", hist: headSHA + ",9e8d7c6", wantNames: []string{"HISTORY"}, entry: 2},
+		{name: "a_history_naming_an_uppercase_id", file: "a/b.txt", dir: "a", hist: headSHA + "," + strings.ToUpper(parentSHA), wantNames: []string{"HISTORY"}, entry: 2},
+		{name: "a_history_naming_the_null_id", file: "a/b.txt", dir: "a", hist: headSHA + "," + strings.Repeat("0", 40), wantNames: []string{"HISTORY"}, entry: 2},
+		{name: "a_history_naming_a_commit_twice", file: "a/b.txt", dir: "a", hist: headSHA + "," + parentSHA + "," + headSHA, wantNames: []string{"HISTORY"}, entry: 3},
+		{name: "a_history_of_two_widths", file: "a/b.txt", dir: "a", hist: headSHA + "," + sha256ID, wantNames: []string{"HISTORY"}, entry: 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv(liveVar(p, "REPO"), "example/sandbox")
@@ -211,17 +219,38 @@ func TestTheLivePathReadsTakeBothVariablesOrTheDefaultProject(t *testing.T) {
 			t.Setenv(liveVar(p, "HISTORY"), test.hist)
 			s := liveSubject(p)
 			err := livePaths(&s)
-			if test.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), liveVar(p, test.wantErr)) {
-					t.Errorf("livePaths with FILE %q, DIR %q and HISTORY %q = %v, want an error naming %s", test.file, test.dir, test.hist, err, liveVar(p, test.wantErr))
+			if test.wantNames != nil {
+				want := make([]string, 0, len(test.wantNames)+1)
+				for _, name := range test.wantNames {
+					want = append(want, liveVar(p, name))
+				}
+				if test.entry > 0 {
+					want = append(want, fmt.Sprintf("entry %d ", test.entry))
+				}
+				for _, w := range want {
+					if err == nil || !strings.Contains(err.Error(), w) {
+						t.Errorf("livePaths with FILE %q, DIR %q and HISTORY %q = %v, want an error naming %q", test.file, test.dir, test.hist, err, w)
+					}
 				}
 				return
 			}
-			if err != nil || s.repo.Selector != test.repo || s.ref != test.ref || s.file != test.wFile || s.dir != test.wDir || !slices.Equal(s.history, test.history) || s.historyMore != test.more {
-				t.Errorf("livePaths = %v: %s at %s, %s and %s, history %q (more %t); want %s at %s, %s and %s, history %q (more %t)",
-					err, s.repo.Selector, s.ref, s.file, s.dir, s.history, s.historyMore, test.repo, test.ref, test.wFile, test.wDir, test.history, test.more)
+			if err != nil || s.repo.Selector != test.repo || s.ref != test.ref || s.file != test.wFile || s.dir != test.wDir || s.blob != test.blob || !slices.Equal(s.history, test.history) || s.historyMore != test.more {
+				t.Errorf("livePaths = %v: %s at %s, %s and %s, blob %q, history %q (more %t); want %s at %s, %s and %s, blob %q, history %q (more %t)",
+					err, s.repo.Selector, s.ref, s.file, s.dir, s.blob, s.history, s.historyMore, test.repo, test.ref, test.wFile, test.wDir, test.blob, test.history, test.more)
 			}
 		})
+	}
+}
+
+// Every default records its file: a full blob id, a pinned commit, three
+// distinct commits of the file's history, and the file below its directory.
+func TestEveryDefaultSubjectRecordsItsFile(t *testing.T) {
+	for p, d := range defaultSubjects {
+		ids := d.history[:]
+		if !objectID(d.blob) || !objectID(d.at) || slices.ContainsFunc(ids, func(id string) bool { return !objectID(id) }) ||
+			len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) || !strings.HasPrefix(d.file, d.dir+"/") {
+			t.Errorf("the %s default records blob %q at %q, history %q, file %s in %s; want full ids, three distinct commits and the file below its directory", p, d.blob, d.at, ids, d.file, d.dir)
+		}
 	}
 }
 
@@ -294,6 +323,69 @@ func TestTheLiveRepoReadsHoldTheirAnswersToTheirSubject(t *testing.T) {
 			e := requireEntry(t, test.p, test.method)
 			if failures := op.holds(&e, s, test.got); (len(failures) == 0) != test.passing {
 				t.Errorf("%s's holds on %s over %+v = %q, want passing %t", test.method, test.p, test.got, failures, test.passing)
+			}
+		})
+	}
+}
+
+// A live repository read of a subject that records its file holds the
+// answer to that record.
+func TestTheLiveRepoReadsHoldARecordedSubjectToItsRecord(t *testing.T) {
+	s := canonicalSubject(spec.GitHub)
+	s.ref, s.blob = targetBranch, fileBlobSHA
+	s.history, s.historyMore = []string{headSHA, parentSHA}, true
+	whole, deep := s, s
+	whole.historyMore = false
+	deep.file = dirPath + "/sub/b.txt"
+	file := forgeapi.File{Path: s.file, Ref: s.ref, SHA: fileBlobSHA, Size: int64(len(fileContent)), Content: []byte(fileContent)}
+	otherBlob := file
+	otherBlob.SHA = dirTreeSHA
+	row := forgeapi.DirEntry{Name: "a.txt", Path: filePath, SHA: fileBlobSHA, Kind: forgeapi.EntryFile}
+	sub := forgeapi.DirEntry{Name: "sub", Path: dirPath + "/sub", SHA: dirTreeSHA, Kind: forgeapi.EntryDir}
+	otherRow, rowAsDir, subFile := row, row, sub
+	otherRow.SHA, rowAsDir.Kind, subFile.Kind = dirTreeSHA, forgeapi.EntryDir, forgeapi.EntryFile
+	dir := func(rows ...forgeapi.DirEntry) forgeapi.Page[forgeapi.DirEntry] {
+		return forgeapi.Page[forgeapi.DirEntry]{Items: rows}
+	}
+	history := func(next forgeapi.Cursor, ids ...string) forgeapi.Page[forgeapi.Commit] {
+		page := forgeapi.Page[forgeapi.Commit]{Next: next}
+		for _, id := range ids {
+			page.Items = append(page.Items, forgeapi.Commit{SHA: id})
+		}
+		return page
+	}
+	older := strings.Repeat("c", 40)
+	for _, test := range []struct {
+		name    string
+		s       subject
+		method  string
+		got     any
+		passing bool
+	}{
+		{"its_blob", s, "Client.ReadFile", file, true},
+		{"another_blob", s, "Client.ReadFile", otherBlob, false},
+		{"its_file_row", s, "Client.ListDir", dir(sub, row), true},
+		{"its_file_under_another_blob", s, "Client.ListDir", dir(otherRow), false},
+		{"its_file_listed_as_a_directory", s, "Client.ListDir", dir(rowAsDir), false},
+		{"no_row_for_its_file", s, "Client.ListDir", dir(sub), false},
+		{"the_directory_on_its_path", deep, "Client.ListDir", dir(row, sub), true},
+		{"a_file_where_its_path_has_a_directory", deep, "Client.ListDir", dir(subFile), false},
+		{"its_history_and_older_ones", s, "Client.ListCommits", history("", headSHA, parentSHA, older), true},
+		{"a_history_starting_off_its_record", s, "Client.ListCommits", history("", parentSHA, headSHA), false},
+		{"a_history_leaving_its_record_second", s, "Client.ListCommits", history("", headSHA, older), false},
+		{"its_whole_history", whole, "Client.ListCommits", history("", headSHA, parentSHA), true},
+		{"a_last_page_short_of_its_whole_history", whole, "Client.ListCommits", history("", headSHA), false},
+		{"a_page_of_its_whole_history_with_more", whole, "Client.ListCommits", history("next", headSHA), true},
+		{"a_page_past_its_whole_history_with_more", whole, "Client.ListCommits", history("next", headSHA, parentSHA, older), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			op, ok := operationFor(test.method)
+			if !ok || op.holds == nil {
+				t.Fatalf("Setup: %s declares no live holds", test.method)
+			}
+			e := requireEntry(t, spec.GitHub, test.method)
+			if failures := op.holds(&e, test.s, test.got); (len(failures) == 0) != test.passing {
+				t.Errorf("%s's holds on %s, %s over %+v = %q, want passing %t", test.method, test.s.file, test.s.dir, test.got, failures, test.passing)
 			}
 		})
 	}
