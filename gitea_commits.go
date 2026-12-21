@@ -156,16 +156,14 @@ func (c *giteaClient) slice(pages transport.PageCall, walk giteaCommitWalk, serv
 	return page, nil
 }
 
-// windowCut reports whether a path's instance cuts each range to the limit.
-// Under a path both products start page N at row (N-1) times
-// COMMITS_RANGE_SIZE, which no API states: Gitea and Forgejo before 16 serve
-// that whole range, Forgejo from 16 cuts it to the limit
-// (modules/git/repo_commit.go CommitsByFileAndRange at Gitea v1.27.3 and
-// v28.0.0, Forgejo v15.0.9 and v16.0.0). The cut is read before a call hands
-// out the walk's first continuation into server page 2. A first page holding no more rows than the limit sent, and fewer than the
-// count, is a whole range or a cut one; the last page a stride of its rows
-// leaves the history tells them apart, both reads taken to see one pagination
-// state. After a cut no continuation reaches the rows each range left out.
+// windowCut reports whether a path's instance cuts each range to the limit,
+// read before the walk's first continuation into server page 2. Under a path
+// page N starts at row (N-1) times COMMITS_RANGE_SIZE: Gitea and Forgejo
+// before 16 serve that whole range, Forgejo 16 cuts it (CommitsByFileAndRange
+// at Gitea v1.27.3 and v28.0.0, Forgejo v15.0.9 and v16.0.0). A first page
+// within the limit and short of the count is either; the last page a stride
+// of its rows leaves tells them apart, both reads in one pagination state.
+// After a cut no continuation reaches the rows each range left out.
 func (c *giteaClient) windowCut(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk, served giteaCommitPage) (bool, error) {
 	rows := len(served.rows)
 	if !walk.path || walk.page > 1 || rows > walk.limit || rows >= walk.total || rows-walk.offset > set.PageBound {

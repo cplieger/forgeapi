@@ -341,7 +341,7 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 // first page naming another commit is refused before its statuses fold.
 func TestGiteaCommitStatusRefusesAFirstPageNamingAnotherCommitThanAsked(t *testing.T) {
 	const other = "9d3c5e7a1f2b4068ce91d0a7b3f5e2c4a6b8d0f1"
-	for name, served := range map[string]string{"the_one_asked": githubTestSHA, "another": other} {
+	for name, served := range map[string]string{"the_one_asked": githubTestSHA, "another": other, "none": ""} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
 			var paths []string
@@ -353,8 +353,8 @@ func TestGiteaCommitStatusRefusesAFirstPageNamingAnotherCommitThanAsked(t *testi
 			})
 			got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), githubTestSHA)
 			var fe *Error
-			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (served == other) || len(paths) != 1 || served != other && (err != nil || got.State != CheckPassing) {
-				t.Errorf("CommitStatus at %s answered %s = (%v, %v) after %d request(s), want answer_mismatch %t", githubTestSHA, served, got.State, err, len(paths), served == other)
+			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (served != githubTestSHA) || len(paths) != 1 || !refused && (err != nil || got.State != CheckPassing) {
+				t.Errorf("CommitStatus at %s answered %q = (%v, %v) after %d request(s), want answer_mismatch %t", githubTestSHA, served, got.State, err, len(paths), served != githubTestSHA)
 			}
 		})
 	}

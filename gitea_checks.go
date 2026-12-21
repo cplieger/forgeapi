@@ -109,7 +109,10 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 		return false, err
 	}
 	switch {
+	case body.SHA == "" && page == 1 && !fullCommitID(ref):
 	case body.SHA == "":
+		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the statuses named no commit where the read asked a full commit id or the first page's")
 	case !fullCommitID(body.SHA):
 		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
 	case (page > 1 || fullCommitID(ref)) && body.SHA != ref:
@@ -127,7 +130,7 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
 	}
 	more := len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total)
-	if more && page == 1 && body.SHA == "" && !fullCommitID(ref) {
+	if more && body.SHA == "" {
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
 			"the first page of the statuses says more follow and names no commit to read them at")
 	}
