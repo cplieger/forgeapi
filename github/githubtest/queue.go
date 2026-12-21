@@ -336,17 +336,14 @@ func (m *Merge) queueTargets(w http.ResponseWriter, v *docVariables, single bool
 	m.f.sendDocumentErrors(w, len(numbers), map[string]any{keyRepository: data}, errs)
 }
 
-// stackPageDocument answers the QueueStackPage document: a page of 100 of
-// the pull request's stack entries after the cursor, an offset.
+// stackPageDocument answers the QueueStackPage document: the pull
+// request's place in its stack, the trunk and the stack's first 100
+// entries.
 func (m *Merge) stackPageDocument(w http.ResponseWriter, v *docVariables) {
 	r, repo, ok := m.addressed(v)
 	if !ok {
 		m.f.unresolved(w, 1, v)
 		return
-	}
-	start := 0
-	if v.Cursor != nil {
-		start, _ = strconv.Atoi(*v.Cursor)
 	}
 	s := m.f.Pulls
 	s.mu.Lock()
@@ -355,9 +352,11 @@ func (m *Merge) stackPageDocument(w http.ResponseWriter, v *docVariables) {
 		pr := &s.held[repo][j]
 		var stack any
 		if pr.StackPosition > 0 {
-			stack = map[string]any{"entries": s.stackPage(repo, pr, start, 100)}
+			entries := s.stackPage(repo, pr, 0, 100)
+			delete(entries, keyPageInfo)
+			stack = map[string]any{keyBaseRefName: s.stackMembers(repo, pr)[0].BaseRef, "entries": entries}
 		}
-		data[keyPullRequest] = map[string]any{"stack": stack}
+		data[keyPullRequest] = map[string]any{"stackEntry": stackOf(pr), "stack": stack}
 	}
 	s.mu.Unlock()
 	m.f.sendDocument(w, 1, map[string]any{keyRepository: data})

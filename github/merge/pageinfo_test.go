@@ -11,7 +11,9 @@ import (
 
 // Expected values come from the Relay cursor connections specification's
 // PageInfo (hasNextPage: Boolean!) as GitHub's schema declares it: a stack
-// page that says more entries follow names the cursor to read them after.
+// whose first entries leave out a pull request below this one is read again
+// only where its page says more entries follow, so a page that cannot say
+// so is refused.
 func TestAStackPageThatCannotSayWhereTheStackGoesOnIsRefused(t *testing.T) {
 	for name, info := range map[string]string{
 		"no_has_next_page": `"pageInfo":{"endCursor":"20"}`,
@@ -20,17 +22,17 @@ func TestAStackPageThatCannotSayWhereTheStackGoesOnIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := estate(t, forgeapi.ProductGitHubCom, false)
-			stacked(t, f, repoName, 11, true)
-			f.AnswerDocument("QueueStackPage", http.StatusOK, `{"data":{"repository":{"databaseId":`+strconv.Itoa(repoID)+`,"nameWithOwner":"`+repoName+`","pullRequest":{"stack":{"baseRefName":"main","entries":{`+info+
-				`,"nodes":[{"position":11,"pullRequest":{"number":11,"state":"OPEN","headRefOid":"head-11","isMergeQueueEnabled":false}}]}}}}}}`)
+			member := `{"number":2,"state":"OPEN","headRefOid":"head-2","isMergeQueueEnabled":false}`
+			f.AnswerDocument("QueueTargets", http.StatusOK, `{"data":{"repository":{"databaseId":`+strconv.Itoa(repoID)+`,"nameWithOwner":"`+repoName+`","pr0":{"id":"PR_2","number":2,"state":"OPEN","headRefOid":"head-2","baseRefName":"topic-1","isMergeQueueEnabled":false,"mergeQueueEntry":null,"autoMergeRequest":null,`+
+				`"stackEntry":{"position":2},"stack":{"baseRefName":"main","entries":{`+info+`,"nodes":[{"position":2,"pullRequest":`+member+`}]}}}}}}`)
 			c := f.Client(t, "ghp_example")
 			n := len(f.Requests())
-			page, err := merge.ListTargets(t.Context(), c, widgetRef, repoID, []int{11})
+			page, err := merge.ListTargets(t.Context(), c, widgetRef, repoID, []int{2})
 			if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || len(page.Items) != 0 {
-				t.Errorf("ListTargets whose stack page answers %s = (%d rows, %v), want %s", info, len(page.Items), e, forgeapi.CodeAnswerMismatch)
+				t.Errorf("ListTargets whose stack answers %s = (%d rows, %v), want %s", info, len(page.Items), e, forgeapi.CodeAnswerMismatch)
 			}
-			if got := documents(t, f, n); len(got) != 2 {
-				t.Errorf("sent %v, want the targets document and the one stack page", got)
+			if got := documents(t, f, n); len(got) != 1 {
+				t.Errorf("sent %v, want the targets document alone", got)
 			}
 		})
 	}

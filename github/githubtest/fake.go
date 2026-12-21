@@ -1113,7 +1113,6 @@ type docRequest struct {
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
 	After   *string  `json:"after"`
-	Cursor  *string  `json:"cursor"`
 	Branch  *string  `json:"branch"`
 	Privacy *string  `json:"privacy"`
 	Owner   string   `json:"owner"`

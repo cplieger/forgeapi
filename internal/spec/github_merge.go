@@ -26,8 +26,12 @@ const targetMax = 25
 // queueEntry is the selection of a pull request's merge queue entry.
 const queueEntry = `mergeQueueEntry { state position enqueuedAt jump solo estimatedTimeToMerge enqueuer { __typename login } headCommit { oid } baseCommit { oid } }`
 
-// stackPage is the selection of one page of a stack's entries.
-const stackPage = `pageInfo { hasNextPage endCursor } nodes { position pullRequest { number state headRefOid isMergeQueueEnabled } }`
+// stackNodes is the selection of a stack's entries, and stackPage of one
+// page of them.
+const (
+	stackNodes = `nodes { position pullRequest { number state headRefOid isMergeQueueEnabled } }`
+	stackPage  = `pageInfo { hasNextPage endCursor } ` + stackNodes
+)
 
 // targetFields is a pull request's selection on a targets read: on
 // github.com with its stack and the auto-merge request covering it, on GHES
@@ -79,9 +83,9 @@ func githubMergeEntries() []Entry {
 		hostedOrFloored(&row, hosted)
 		return row
 	}
-	page := doc("QueueStackPage", `query QueueStackPage($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
+	page := doc("QueueStackPage", `query QueueStackPage($owner: String!, $name: String!, $number: Int!) {
   rateLimit { cost }
-  `+repo+` pullRequest(number: $number) { stack { entries(first: 100, after: $cursor) { `+stackPage+` } } } }
+  `+repo+` pullRequest(number: $number) { stackEntry { position } stack { baseRefName entries(first: 100) { `+stackNodes+` } } } }
 }`, ScopeSingle)
 	page.HostedOnly = true
 	queue := doc("QueueConfig", `query QueueConfig($owner: String!, $name: String!, $branch: String) {
@@ -90,7 +94,7 @@ func githubMergeEntries() []Entry {
 }`, ScopeSingle)
 	queue.Floor = floorMergeQueue
 	const (
-		stackSays = "; on github.com a stack past its first 10 entries paged to the end by the QueueStackPage document, 100 entries a page, sent to the repository the first document answered and compared with its id"
+		stackSays = "; on github.com a stack whose first 10 entries leave out a pull request below this one and go on is read again by the QueueStackPage document, sent to the repository the first document answered and compared with its id: this pull request's place, the trunk and the first 100 entries, used alone and never joined to the first document's, so a stack whose own entry lies past 100 is unreadable"
 		rowSays   = "; each pull request's state, head, base, merge queue entry with who queued it, its estimate, jump, solo and the commits its checks run on, and on github.com its stack and the auto-merge request covering it"
 	)
 	ops := []extensionOp{
@@ -99,14 +103,14 @@ func githubMergeEntries() []Entry {
 			Rows:     []Row{list("QueueTargets", true), list("QueueTargetsEnterprise", false), page},
 			Exercises: "the QueueTargets document (QueueTargetsEnterprise on GHES), one per 25 named pull requests, each an alias of the repository's pullRequest(number:)" + rowSays +
 				"; a databaseId other than the stored one refused moved, repo_ref_stale, with no rows; another nameWithOwner answers Moved and the later documents address the new home, one naming yet another repository refused moved; a NOT_FOUND alias answers no row, every other envelope error fails the call" + stackSays,
-			Requests: Requests{PerName: 1, Named: "25 named pull requests, and one per further 100 entries of a stack past 10"},
+			Requests: Requests{PerName: 1, Named: "25 named pull requests, and one per stack read again"},
 		}},
 		{"merge.ReadTarget", Entry{
 			Variants: one("merge.ReadTarget", "QueueTargetEnterprise"),
 			Rows:     []Row{singleRow("QueueTarget", true), singleRow("QueueTargetEnterprise", false), page},
 			Exercises: "the QueueTarget document (QueueTargetEnterprise on GHES)" + rowSays +
 				"; another nameWithOwner refused moved, repo_ref_stale, with the new home; a NOT_FOUND pull request refused repo_or_pr_not_visible" + stackSays,
-			Requests: Requests{Min: 1, Max: 1, PerName: 1, Named: "further 100 entries of a stack past 10"},
+			Requests: Requests{Min: 1, Max: 2},
 		}},
 		{"merge.ReadQueue", Entry{
 			Variants:  one("merge.ReadQueue", "QueueConfig"),
