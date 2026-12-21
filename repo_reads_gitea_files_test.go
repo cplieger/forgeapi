@@ -178,27 +178,35 @@ func TestGiteaRepositoryReadsWalkFromTheRootTreeTheCommitNames(t *testing.T) {
 
 // A root continuation minted while an instance named a commit's id as its
 // root tree, resumed once it names the tree's own id, as an upgrade to Gitea
-// 28 does; a resumed page naming no full id of the continuation's width is a
-// bad answer still.
+// 28 does.
 func TestGiteaListDirRestartsAContinuationWhoseTreeTheForgeRenamed(t *testing.T) {
+	first := gtAt + "git/trees/" + filesCommit + "?page=1&per_page=2"
 	second := gtAt + "git/trees/" + filesCommit + "?page=2&per_page=2"
 	rows := gtEntry(gtRow{id: filesLink, name: "link", mode: "120000", size: 6}) + "," + gtEntry(gtRow{id: filesPinned, name: "sub", mode: "160000", size: 0})
 	for _, test := range []struct{ name, id, code string }{
 		{"renamed", `"sha":"` + filesRoot + `",`, CodeCursorInvalid},
 		{"no_tree_id", ``, CodeAnswerMismatch},
 		{"short_tree_id", `"sha":"1b2c3d4",`, CodeAnswerMismatch},
+		{"tree_id_of_the_other_width", `"sha":"` + sha256Root + `",`, CodeAnswerMismatch},
+		{"upper_case_tree_id", `"sha":"` + strings.ToUpper(filesRoot) + `",`, CodeAnswerMismatch},
+		{"all_zero_tree_id", `"sha":"` + strings.Repeat("0", 40) + `",`, CodeAnswerMismatch},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			replies := giteaFiles()
+			replies[gtResolve] = giteaReply{body: `{"sha":"` + filesCommit + `","commit":{"tree":{"sha":"` + filesCommit + `"}},"parents":[]}`}
+			replies[first] = gtTree(filesCommit, gtTreePage{page: 1, total: 4}, gtEntry(gtRow{id: filesBlob, name: "top.txt", mode: "100644", size: 5}), gtEntry(gtRow{id: filesDocs, name: "docs", mode: "040000", size: 0}))
 			replies[second] = giteaReply{body: `{` + test.id + `"tree":[` + rows + `],"truncated":false,"page":2,"total_count":4}`}
 			h := giteaTargetHarness(t, replies)
-			call := h.driver.core.PageCall(transport.CallName{Op: "ListDir", Scope: giteaTestRef().Encode(), Ref: "main"}, &transport.ListSettings{PageBound: 2})
-			pinned := Cursor(call.MintPosition("t.", filesCommit, "2", "2", "4", "2"))
-			_, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"}, WithPageBound(2), WithAfter(pinned))
-			if fe := asError(t, err); fe.Code != test.code {
-				t.Errorf("ListDir(the root) resumed under the commit's id = %v, want %s", err, test.code)
+			page, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"}, WithPageBound(2))
+			if err != nil || page.Next == "" {
+				t.Fatalf("Setup: the root's first page = (%+v, %v), want a continuation", page, err)
 			}
-			if sent := h.instance.arrived(); !slices.Equal(sent, []string{second}) {
+			before := len(h.instance.arrived())
+			_, err = h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main"}, WithPageBound(2), WithAfter(page.Next))
+			if fe := asError(t, err); fe.Code != test.code || fe.Op != "ListDir" || fe.Status != http.StatusOK {
+				t.Errorf("ListDir(the root) resumed under the commit's id = %v (op %q, status %d), want %s on the answered page", err, fe.Op, fe.Status, test.code)
+			}
+			if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{second}) {
 				t.Errorf("ListDir(the root) resumed sent %v, want the pinned page alone", sent)
 			}
 		})
@@ -511,7 +519,7 @@ func TestGiteaRepositoryReadsRefuseAMoveMetOnAnyRead(t *testing.T) {
 			_, err := h.driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"})
 			return err
 		}, []string{gtResolve, gtRoot}},
-		{"list_commits_under_a_path", gtCommitsAt(gtList{page: 1, limit: 2, path: "docs"}), func(h *giteaHarness) error {
+		{"list_commits_under_a_path", gtCommitsAt(gtList{page: 1, limit: 50, path: "docs"}), func(h *giteaHarness) error {
 			_, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs"))
 			return err
 		}, []string{gtResolve}},
@@ -519,7 +527,7 @@ func TestGiteaRepositoryReadsRefuseAMoveMetOnAnyRead(t *testing.T) {
 		for _, answered := range []bool{true, false} {
 			t.Run(test.name+"/answered_"+strconv.FormatBool(answered), func(t *testing.T) {
 				replies := giteaFiles()
-				replies[gtCommitsAt(gtList{page: 1, limit: 2, path: "docs"})] = gtCommitRows(gtSpan{total: 1, from: 0, to: 1})
+				replies[gtCommitsAt(gtList{page: 1, limit: 50, path: "docs"})] = gtCommitRows(gtSpan{total: 1, from: 0, to: 1})
 				moved := strings.Replace(test.at, "/repos/"+giteaTestSelector+"/", "/repos/"+giteaMovedSelector+"/", 1)
 				replies[moved], replies[test.at] = replies[test.at], giteaReply{location: strings.TrimPrefix(moved, "GET ")}
 				if !answered {

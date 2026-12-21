@@ -63,6 +63,7 @@ type treeEntry struct {
 type treePage struct {
 	Truncated  *bool           `json:"truncated"`
 	SHA        string          `json:"sha"`
+	URL        string          `json:"url"`
 	Tree       json.RawMessage `json:"tree"`
 	Page       int             `json:"page"`
 	TotalCount int             `json:"total_count"`
@@ -105,14 +106,12 @@ func TestTheFakeNamesTheRootTreeAsEachProductDoes(t *testing.T) {
 		p                    forgeapi.Product
 	}{
 		{"gitea_28", "28.0.0", root, forgeapi.ProductGitea},
-		{"gitea_1.27", "", sha, forgeapi.ProductGitea},
-		{"forgejo", "", sha, forgeapi.ProductForgejo},
+		{"gitea_1.27", "1.27.3", sha, forgeapi.ProductGitea},
+		{"forgejo_17", "17.0.3+gitea-1.22.0", sha, forgeapi.ProductForgejo},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := seeded(t, test.p)
-			if test.version != "" {
-				f.SetVersion(test.version)
-			}
+			f.SetVersion(test.version)
 			at := f.APIURL() + "/repos/" + repo + "/git/"
 			want := tree{SHA: test.named, URL: at + "trees/" + test.named, Created: "2026-01-02T00:00:00Z"}
 			t.Run("commit", func(t *testing.T) {
@@ -129,14 +128,14 @@ func TestTheFakeNamesTheRootTreeAsEachProductDoes(t *testing.T) {
 					t.Errorf("the commit list = %d %s (%v), want its first row's tree %+v", status, body, err, want)
 				}
 			})
-			t.Run("tree", func(t *testing.T) {
-				for asked, want := range map[string]string{sha: test.named, root: root} {
-					status, _, page, entries := readTreePage(t, at+"trees/"+asked)
-					if status != http.StatusOK || page.SHA != want || len(entries) != 1 || entries[0].Path != "docs" {
-						t.Errorf("the tree asked by %s = %d %+v %+v, want the docs directory under %s", asked, status, page, entries, want)
+			for _, read := range []struct{ name, asked, want string }{{"tree_by_commit", sha, test.named}, {"tree_by_id", root, root}} {
+				t.Run(read.name, func(t *testing.T) {
+					status, _, page, entries := readTreePage(t, at+"trees/"+read.asked)
+					if status != http.StatusOK || page.SHA != read.want || page.URL != at+"trees/"+read.want || len(entries) != 1 || entries[0].Path != "docs" {
+						t.Errorf("the tree asked by %s = %d %+v %+v, want the docs directory under %s", read.asked, status, page, entries, read.want)
 					}
-				}
-			})
+				})
+			}
 		})
 	}
 }
