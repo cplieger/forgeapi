@@ -50,7 +50,7 @@ var githubStatusSent = statusSpelling{
 }
 
 // githubRollupRoot is the node the CommitRollup document answers its commit
-// at, which an envelope error's path names.
+// at, which an envelope error's path names; the fold reads that node itself.
 var githubRollupRoot = []string{githubwire.RepositoryRoot, "object"}
 
 // checkState maps one raw state through table, counting a value outside it.
@@ -152,26 +152,23 @@ func (c *githubClient) rollupAfter(ctx context.Context, op string, repo RepoRef,
 // rollupPage is one page of the rollup document, its answer, and the
 // reason an answer that carried errors beside its data stops the fold,
 // PartialUnknown where it carried none; head is the commit a later page
-// must answer, nil on the first. A later page that lost its commit to an
-// error that can reach it stops the fold, the contexts read so far kept.
+// must answer, nil on the first. A later page whose commit an error left
+// null ([githubLost]) stops the fold graphql partial, the contexts read so
+// far kept.
 func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, head *githubwire.DocCommitObject) (*githubwire.DocCommitRepo, *transport.Response, PartialReason, error) {
 	var payload githubwire.DocCommitPayload
 	result, err := c.execute(ctx, op, githubwire.CommitRollup, vars, &payload)
 	if err != nil {
 		return nil, nil, PartialUnknown, err
 	}
-	var at githubPlacement
-	if result.Partial {
-		at = githubPlace(result.Errors, githubRollupRoot, false)
-	}
-	r := payload.Repository
-	if lost := at.every != PartialUnknown && r != nil && (r.Object == nil || r.Object.Typename != "Commit"); lost && head != nil {
-		return r, result.Answer, at.every, nil
-	}
-	r, err = c.rollupCommit(ctx, op, &result, r, head, at.every != PartialUnknown)
-	if err != nil || !result.Partial {
+	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head)
+	switch {
+	case lost:
+		return r, result.Answer, PartialGraphQLPartial, nil
+	case err != nil || !result.Partial:
 		return r, result.Answer, PartialUnknown, err
 	}
+	at := githubPlace(result.Errors, githubRollupRoot, false, nil)
 	if at.other {
 		return r, result.Answer, PartialGraphQLPartial, nil
 	}
@@ -207,36 +204,43 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 	return out.Total > 0
 }
 
-// rollupCommit is the commit the rollup document answered, or the refusal
-// of an answer naming no repository, one without its name or its id, on a
-// later page no commit or another than head, or no commit at the ref: an
-// upstream failure where lost reports an error that can reach the commit.
-func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, lost bool) (*githubwire.DocCommitRepo, error) {
+// rollupCommit is the commit the rollup document answered, and on a later
+// page whether an error left its commit null ([githubLost]); or the refusal
+// of an answer naming no repository or one without its name or its id; on
+// a later page, of another commit than head or a null one no error
+// explains; on the first, of a null commit an error explains (an upstream
+// failure) or of no commit at the ref.
+func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject) (*githubwire.DocCommitRepo, bool, error) {
 	ex := transport.Document(http.MethodPost)
 	switch {
 	case r == nil && result.RootFailed:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
 	case r == nil:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
 			"the instance resolves no repository of this name the credential can read")
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the CommitRollup document answered a repository without its name or its id")
+	}
+	lost := r.Object == nil && githubLost(result.Errors, githubwire.RepositoryRoot, "object")
+	switch {
+	case head != nil && r.Object == nil && lost:
+		return r, true, nil
 	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered no commit, or another than the first")
 	case r.Object == nil && lost:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
 	case r.Object == nil:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
 			"the repository holds no commit at that reference")
 	case r.Object.Typename != "Commit":
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
 			"the reference names an object that is not a commit")
 	case !fullCommitID(r.Object.OID):
-		return nil, commitMismatch(ctx, c.core, op, ex, result.Answer)
+		return nil, false, commitMismatch(ctx, c.core, op, ex, result.Answer)
 	}
-	return r, nil
+	return r, false, nil
 }
 
 func (c *githubClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {

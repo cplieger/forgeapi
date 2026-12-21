@@ -35,10 +35,12 @@ var githubMergeStates = map[string]MergeBlockReason{
 var githubMergeable = map[string]Support{"mergeable": SupportYes, "conflicting": SupportNo, nameUnknown: SupportUnknown}
 
 // The paths a pull request document answers its rows or its node at, which
-// an envelope error's path names.
+// an envelope error's path names, and the path inside a row to the head
+// commit its check fold reads (nil matches any row index).
 var (
 	githubPullsPath = []string{githubwire.RepositoryRoot, "pullRequests", "nodes"}
 	githubPullPath  = []string{githubwire.RepositoryRoot, "pullRequest"}
+	githubHeadPath  = []any{"commits", "nodes", nil, "commit"}
 )
 
 // githubPlacement is where a partial answer's envelope errors fell against
@@ -84,23 +86,28 @@ func githubStopOf(a, b PartialReason) PartialReason {
 }
 
 // githubPlace sorts errs against the node at prefix, a row index following
-// it where rows is set. An error stops a row's fold where it can reach the
-// row's statusCheckRollup: at or under it, or on the way to it
-// ([githubOnTheWay]). One naming no path, or the node, its rows' list or an
-// ancestor, can reach every row's. A fold stops forbidden where each such
-// error is a FORBIDDEN, which GitHub answers a fine-grained token without
-// the Checks permission, else graphql partial.
-func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubPlacement {
+// it where rows is set, and fold, the path inside a row to the commit its
+// check fold reads. An error stops a row's fold where its path inside the
+// row runs along fold ([githubAlong]): on the way to the commit, at it or
+// under it, which covers a non-null field whose failure nulled it. One
+// naming no path, or the node, its rows' list or an ancestor, can reach
+// every row's. A fold stops forbidden where each error that stops it is a
+// FORBIDDEN that can reach every row's or runs along the commit's
+// statusCheckRollup, which GitHub answers a fine-grained token without the
+// Checks permission, else graphql partial.
+func githubPlace(errs []githubwire.DocError, prefix []string, rows bool, fold []any) githubPlacement {
+	rollup := append(slices.Clip(fold), "statusCheckRollup")
 	var out githubPlacement
 	for i := range errs {
+		row, rest, reach := githubReach(errs[i].ErrorPath(), prefix, rows)
 		reason := PartialGraphQLPartial
-		if errs[i].Type == githubwire.ForbiddenType {
+		if errs[i].Type == githubwire.ForbiddenType && (reach == githubReachesEvery || githubAlong(rest, rollup)) {
 			reason = PartialForbidden
 		}
-		switch row, reach := githubReach(errs[i].ErrorPath(), prefix, rows); reach {
-		case githubReachesEvery:
+		switch {
+		case reach == githubReachesEvery:
 			out.every = githubStopOf(out.every, reason)
-		case githubReachesRow:
+		case reach == githubReachesRow && githubAlong(rest, fold):
 			if out.checks == nil {
 				out.checks = map[int]PartialReason{}
 			}
@@ -112,55 +119,63 @@ func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubP
 	return out
 }
 
-// The folds an envelope error can reach, as [githubReach] answers them.
+// Where an envelope error's path lies against the node at a prefix, as
+// [githubReach] answers it.
 const (
 	githubReachesNone = iota
 	githubReachesRow
 	githubReachesEvery
 )
 
-// githubReach is which folds of the node at prefix path can reach, and the
-// row where rows is set and it reaches one row's.
-func githubReach(path []any, prefix []string, rows bool) (row, reach int) {
+// githubReach is where path lies against the node at prefix: outside it,
+// inside one row (the node itself where rows is not set), with the row and
+// the steps inside it, or where it can reach every row.
+func githubReach(path []any, prefix []string, rows bool) (row int, rest []any, reach int) {
 	for i := range min(len(path), len(prefix)) {
 		if got, isString := path[i].(string); !isString || got != prefix[i] {
-			return 0, githubReachesNone
+			return 0, nil, githubReachesNone
 		}
 	}
 	if len(path) <= len(prefix) {
-		return 0, githubReachesEvery
+		return 0, nil, githubReachesEvery
 	}
-	rest := path[len(prefix):]
+	rest = path[len(prefix):]
 	if rows {
 		index, isNumber := rest[0].(float64)
 		if !isNumber || index < 0 || index != float64(int(index)) {
-			return 0, githubReachesEvery
+			return 0, nil, githubReachesEvery
 		}
 		row, rest = int(index), rest[1:]
 	}
-	if slices.Contains(rest, any("statusCheckRollup")) || githubOnTheWay(rest) {
-		return row, githubReachesRow
-	}
-	return 0, githubReachesNone
+	return row, rest, githubReachesRow
 }
 
-// githubOnTheWay reports a path inside a pull request node that ends on
-// the way to its head commit's rollup: at the node, its commits, a commit
-// row or that row's commit.
-func githubOnTheWay(rest []any) bool {
-	if len(rest) > 4 {
-		return false
-	}
-	for i, step := range rest {
-		if i == 2 {
-			if _, isNumber := step.(float64); !isNumber {
+// githubAlong reports whether path and node agree on every step both have:
+// path is on the way to node, at it or under it. A nil step of node matches
+// any row index.
+func githubAlong(path, node []any) bool {
+	for i := range min(len(path), len(node)) {
+		if node[i] == nil {
+			if _, isNumber := path[i].(float64); !isNumber {
 				return false
 			}
-		} else if got, isString := step.(string); !isString || got != [...]string{"commits", "nodes", "", "commit"}[i] {
+		} else if path[i] != node[i] {
 			return false
 		}
 	}
 	return true
+}
+
+// githubLost reports whether an envelope error explains why the node at
+// path came back null. GraphQL answers a failed non-null field by nulling
+// its nearest nullable parent while the error names the field, so an error
+// naming no path, or one along path ([githubAlong]), can be why. A
+// NOT_FOUND reports the node's absence, not its loss.
+func githubLost(errs []githubwire.DocError, path ...any) bool {
+	return slices.ContainsFunc(errs, func(e githubwire.DocError) bool {
+		at := e.ErrorPath()
+		return e.Type != githubwire.NotFoundType && (len(at) == 0 || githubAlong(at, path))
+	})
 }
 
 func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
@@ -213,19 +228,28 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 		home = githubRepoRef(r.NameWithOwner)
 	}
-	at := githubPlace(result.Errors, githubPullsPath, true)
+	at := githubPlace(result.Errors, githubPullsPath, true, githubHeadPath)
 	page.Items = make([]PullRequest, 0, len(r.Pulls.Nodes))
-	for i := range r.Pulls.Nodes {
-		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
+	dropped := map[int]bool{}
+	for i, n := range r.Pulls.Nodes {
+		if n == nil {
+			if !githubLost(result.Errors, githubwire.RepositoryRoot, "pullRequests", "nodes", float64(i)) {
+				return Page[PullRequest]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+					"the PRList document answered a null pull request with no error to say why")
+			}
+			dropped[i] = true
+			continue
+		}
+		item := c.normalizePull(n, home, r.DatabaseID)
 		var fold githubCheckFold
-		if err = c.addHead(ctx, op, result.Answer, &fold, &r.Pulls.Nodes[i], at.stop(i)); err != nil {
+		if err = c.addHead(ctx, op, result.Answer, &fold, n, at.stop(i)); err != nil {
 			return Page[PullRequest]{}, err
 		}
 		c.applyChecks(&item, settled(&fold, at.stop(i)), false)
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	if at.beside(func(row int) bool { return row < len(page.Items) }) {
+	if len(dropped) > 0 || at.beside(func(row int) bool { return row < len(r.Pulls.Nodes) && !dropped[row] }) {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
 	return page, nil
@@ -273,7 +297,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		return PullRequest{}, movedError(fe, r.DatabaseID, c.newHomeOf(ctx, op, r.DatabaseID))
 	}
 	item := c.normalizePull(r.Pull, repo, r.DatabaseID)
-	at := githubPlace(result.Errors, githubPullPath, false)
+	at := githubPlace(result.Errors, githubPullPath, false, githubHeadPath)
 	var fold githubCheckFold
 	stop := at.stop(0)
 	err = c.addHead(ctx, op, result.Answer, &fold, r.Pull, stop)
@@ -291,8 +315,8 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 }
 
 // pullPage is the single read's document answer: the repository with its
-// pull request, or the refusal of a repository not resolved or one holding
-// no such number.
+// pull request, or the refusal of a repository not resolved, a pull request
+// an error left null ([githubLost]), or one holding no such number.
 func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]any) (*githubwire.DocPullRepo, *githubDocResult, error) {
 	var payload githubwire.DocPullPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRRead, githubwire.PRReadEnterprise), vars, &payload)
@@ -309,6 +333,8 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the PRRead document answered a repository without its name or its id")
+	case r.Pull == nil && githubLost(result.Errors, githubwire.RepositoryRoot, "pullRequest"):
+		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRRead document could not resolve the pull request")
 	case r.Pull == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,
 			"the repository resolved and holds no pull request of that number")
@@ -396,7 +422,7 @@ func settled(f *githubCheckFold, stop PartialReason) CommitChecks {
 // applyChecks puts the fold cc on item and publishes the row's one marker,
 // counted once: graphql partial where other reports a document error beside
 // the fold, which covers more than the checks; else the fold's; else the
-// review requests' cap [githubClient.reviewRequested] left.
+// review requests' cap [reviewRequested] left.
 func (c *githubClient) applyChecks(item *PullRequest, cc CommitChecks, other bool) {
 	item.Action.setChecks(&cc)
 	switch {
@@ -474,9 +500,9 @@ func reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
 
 // githubReviewCounts is the approving and change-requesting reviewers among
 // a pull request's latest opinionated reviews, both [CountUnknown] where
-// the row carries none or fewer than its total.
+// the row carries none, fewer than its total, or a review an error nulled.
 func githubReviewCounts(r *githubwire.DocReviews) (approvals, changes int) {
-	if r == nil || r.TotalCount > len(r.Nodes) {
+	if r == nil || r.TotalCount > len(r.Nodes) || slices.Contains(r.Nodes, nil) {
 		return CountUnknown, CountUnknown
 	}
 	for _, n := range r.Nodes {
