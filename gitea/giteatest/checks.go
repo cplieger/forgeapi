@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -95,8 +94,8 @@ type Checks struct {
 const defaultRangeSize = 50
 
 // SetCommitsRangeSize sets the instance's git.COMMITS_RANGE_SIZE, which caps
-// a commit list page's limit and, on Gitea under a path, sizes every page; 0
-// is its default of 50. It panics on a negative n.
+// a commit list page's limit and, under a path, strides every page; 0 is its
+// default of 50. It panics on a negative n.
 func (s *Checks) SetCommitsRangeSize(n int) {
 	if n < 0 {
 		panic("giteatest: COMMITS_RANGE_SIZE " + strconv.Itoa(n) + " is below zero")
@@ -234,7 +233,7 @@ func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
 		notFound(w)
 		return
 	}
-	send(w, s.commitRecord(repo, &c))
+	send(w, s.commitRecord(repo, &c, s.f.gitea28()))
 }
 
 // giteaBareNoHistory is the first Gitea release whose commit list answers a
@@ -242,6 +241,11 @@ func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
 // v1.26.0 and Forgejo v17.0.3 name FileCommitsCount
 // (routers/api/v1/repo/commits.go GetAllCommits at v1.26.0 and v1.27.0).
 var giteaBareNoHistory = release{1, 27}
+
+// forgejoRangeCut is the first Forgejo release that cuts a path history's
+// page to its limit, where v15.0.9 and every Gitea serve the whole range
+// (modules/git/repo_commit.go CommitsByFileAndRange at v15.0.9 and v16.0.0).
+var forgejoRangeCut = release{16, 0}
 
 // commitPaging is the page and limit a commit list request asks for, the
 // limit capped at max_response_items and the range size.
@@ -257,12 +261,12 @@ func commitPaging(q url.Values, rangeSize int) (page, limit int) {
 	return page, min(limit, maxResponseItems, rangeSize)
 }
 
-func (s *Checks) commitRecord(repo string, c *Commit) map[string]any {
+func (s *Checks) commitRecord(repo string, c *Commit, gitea28 bool) map[string]any {
 	parents := make([]map[string]any, len(c.Parents))
 	for i, p := range c.Parents {
 		parents[i] = map[string]any{keySHA: p, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + p}
 	}
-	tree := rootNamed(s.f.gitea28(), c)
+	tree := rootNamed(gitea28, c)
 	return map[string]any{
 		keySHA: c.SHA, keyWebURL: s.f.WebURL() + "/" + repo + "/commit/" + c.SHA, "parents": parents,
 		keyCommit: map[string]any{
@@ -288,11 +292,11 @@ func rootNamed(gitea28 bool, c *Commit) string {
 // listCommits answers the commit list as each product pages it: the history
 // of the commit sha names, the default branch where none, under path where
 // one is named ([seam.Revisions.History]), in pages of the limit
-// [commitPaging] caps, or on Gitea under a path of the range size
-// [Checks.SetCommitsRangeSize] sets; X-Total-Count is the history's count,
-// and Link, X-PerPage, X-PageCount and X-HasMore count pages of the limit. A
-// repository marked Empty answers 409, a sha naming no commit 404, a path no
-// commit touched [Checks.noHistory], and a history missing a parent 500.
+// [commitPaging] caps, or under a path page N from row (N-1) times the range
+// size [Checks.SetCommitsRangeSize] sets, that whole range or from
+// [forgejoRangeCut] its first limit rows; X-Total-Count is the history's
+// count, and Link, X-PerPage, X-PageCount and X-HasMore count pages of the
+// limit.
 func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
 	q := r.URL.Query()
 	owner, name, _ := strings.Cut(repo, "/")
@@ -328,11 +332,13 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 		return
 	}
 	page, limit := commitPaging(q, rangeSize)
-	width := limit
-	if path != "" && s.f.product == forgeapi.ProductGitea {
-		width = rangeSize
+	start, end := seam.Page{Number: page, Size: limit}.In(len(history))
+	if path != "" {
+		start, end = seam.Page{Number: page, Size: rangeSize}.In(len(history))
+		if s.f.serves(never, forgejoRangeCut) {
+			end = min(end, start+limit)
+		}
 	}
-	start, end := seam.Page{Number: page, Size: width}.In(len(history))
 	pageCount := (len(history) + limit - 1) / limit
 	h := w.Header()
 	h.Set("X-Total-Count", strconv.Itoa(len(history)))
@@ -346,8 +352,9 @@ func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string
 		h.Set("Link", seam.NextLink(r, q))
 	}
 	rows := make([]map[string]any, 0, end-start)
+	gitea28 := s.f.gitea28()
 	for i := range history[start:end] {
-		rows = append(rows, s.commitRecord(repo, &history[start+i]))
+		rows = append(rows, s.commitRecord(repo, &history[start+i], gitea28))
 	}
 	send(w, rows)
 }

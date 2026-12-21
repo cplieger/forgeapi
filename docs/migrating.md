@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Continuations of Gitea and Forgejo path histories start again
+
+A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now carries its own encoding, so one an earlier version stored is refused with `CodeCursorInvalid`. Under a path, earlier versions could return Forgejo 16 and later history pages with commits missing and no error, wherever the page bound was below the instance's `COMMITS_RANGE_SIZE` (50 by default).
+
+### Edits, in order
+
+1. Discard every stored continuation of a Gitea or Forgejo `ListCommits` called with `WithPath`, and walk that history again from its first page.
+2. Read again any Forgejo 16 or later path history that an earlier version read at a page bound below the instance's `COMMITS_RANGE_SIZE`.
+3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` is on an instance whose `max_response_items` is below its `COMMITS_RANGE_SIZE`. The rest of each range stays out of the API's reach until the instance raises `max_response_items` to at least the range size. After it does, open a new client, since a client keeps the maximum it read, and walk the history again from its first page.
+
 ## A credential directory others can reach is opened with a warning
 
 forgeapi now takes `github.com/cplieger/go/filesafe` `v1.3.0-dev.16`, whose checks never refuse a directory for who else can reach it. `creds.OpenFileStore`, `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` open a credential directory that its group, other users or an access-control entry can reach, where they answered `creds.ErrDirNotPrivate`, and the reads and writes of an open store go on when the directory is widened later. `creds.ErrDirNotPrivate` now means a directory, or on Linux its lock file, that another user owns. Each open of such a directory logs one warning, `forgeapi credential directory reachable by others`, with a `reach` attribute such as `reachable by group bits` or `reachable by the owning group`, or `unproven` where it cannot be shown, followed by `; observed` and the classes seen where there are any, and no path: a writer through `creds.WithLogger`'s logger, and a reader, a floor and `creds.ResetFileStore` through `slog.Default()`. A reader that starts before the directory exists warns at the first `Snapshot` that finds it. The writer's warning names no family. Each warning is logged as the directory is opened, so an open that then fails, on a held lock file, a file that does not decode or a write not proved durable, has logged it too. On every platform but Linux and Windows the reach is unproven, so every open of a credential directory there warns; Windows still refuses the open. On Linux the reach can be unproven too, for example where the directory's access-control list cannot be read. On Linux a lock file others can read no longer refuses the writer's open, and it adds no warning of its own: it matters only where others can search the directory, which the directory's warning reports.

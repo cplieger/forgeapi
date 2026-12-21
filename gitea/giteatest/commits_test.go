@@ -69,7 +69,8 @@ func pagesSent(f *giteatest.Fake, from int) []string {
 
 func TestListCommitsServesTheHistoryInSlicesOfThePageBound(t *testing.T) {
 	// serverPagesRead names each page a call read: where a resumed page's rows
-	// fit the walk's width and another, page 1 follows it.
+	// fit the walk's width and another, page 1 follows it, and under a path
+	// the call leaving page 1 reads the last page a stride of its rows leaves.
 	type c struct {
 		product         forgeapi.Product
 		commits, size   int
@@ -79,14 +80,14 @@ func TestListCommitsServesTheHistoryInSlicesOfThePageBound(t *testing.T) {
 		serverPagesRead []string
 	}
 	for name, tc := range map[string]c{
-		// Gitea ignores the limit under a path and pages at its range size.
-		"gitea_path_two_full_server_pages": {product: forgeapi.ProductGitea, commits: 6, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}, {5}}, serverPagesRead: []string{"1", "1", "2", "2"}},
-		"gitea_path_short_last_page":       {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}}, serverPagesRead: []string{"1", "1", "2", "1"}},
+		// Under a path both products page at the range size, which caps the limit.
+		"gitea_path_two_full_server_pages": {product: forgeapi.ProductGitea, commits: 6, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}, {5}}, serverPagesRead: []string{"1", "1", "2", "2", "2"}},
+		"gitea_path_short_last_page":       {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}}, serverPagesRead: []string{"1", "1", "2", "2", "1"}},
 		"gitea_path_one_full_server_page":  {product: forgeapi.ProductGitea, commits: 3, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}}, serverPagesRead: []string{"1", "1"}},
 		"gitea_without_a_path":             {product: forgeapi.ProductGitea, commits: 5, size: 3, bound: 2, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
-		"forgejo_path_limit_held":          {product: forgeapi.ProductForgejo, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
+		"forgejo_path":                     {product: forgeapi.ProductForgejo, commits: 5, size: 3, bound: 2, path: true, want: [][]int{{0, 1}, {2}, {3, 4}}, serverPagesRead: []string{"1", "1", "2", "2", "1"}},
 		// A range below the bound gives short pages, each with a next one.
-		"forgejo_range_below_the_bound": {product: forgeapi.ProductForgejo, commits: 5, size: 2, bound: 3, path: true, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "2", "1", "3", "1"}},
+		"forgejo_range_below_the_bound": {product: forgeapi.ProductForgejo, commits: 5, size: 2, bound: 3, path: true, want: [][]int{{0, 1}, {2, 3}, {4}}, serverPagesRead: []string{"1", "3", "2", "1", "3", "1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, ids := chain(t, tc.product, tc.commits)
@@ -157,20 +158,21 @@ func TestListCommitsRefusesAResumeTheServerNowPagesAtAnotherWidth(t *testing.T) 
 }
 
 // The list page budget counts the pages a walk returns, each slice of a
-// server page one, and never a read of page 1 that confirms a width: under
-// WithListPages(n) the n-th slice is the first capped.
+// server page one, and never a read of page 1 that confirms a width or of
+// the last page that tells a path's range: under WithListPages(n) the n-th
+// slice is the first capped.
 func TestListCommitsCountsTheListPageBudgetInPagesReturned(t *testing.T) {
 	for name, c := range map[string]struct {
 		commits, budget int
 		capped          []bool
 		serverPagesRead []string
 	}{
-		"six_commits_budget_2": {commits: 6, budget: 2, capped: []bool{false, true, true, false}, serverPagesRead: []string{"1", "1", "2", "2"}},
-		"six_commits_budget_3": {commits: 6, budget: 3, capped: []bool{false, false, true, false}, serverPagesRead: []string{"1", "1", "2", "2"}},
+		"six_commits_budget_2": {commits: 6, budget: 2, capped: []bool{false, true, true, false}, serverPagesRead: []string{"1", "1", "2", "2", "2"}},
+		"six_commits_budget_3": {commits: 6, budget: 3, capped: []bool{false, false, true, false}, serverPagesRead: []string{"1", "1", "2", "2", "2"}},
 		// Server pages 2 and 3 each fit two widths, so every resume into one
 		// reads page 1 again.
 		"seven_commits_budget_4": {
-			commits: 7, budget: 4, capped: []bool{false, false, false, true, false}, serverPagesRead: []string{"1", "1", "2", "1", "2", "1", "3", "1"},
+			commits: 7, budget: 4, capped: []bool{false, false, false, true, false}, serverPagesRead: []string{"1", "1", "3", "2", "1", "2", "1", "3", "1"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -407,4 +409,91 @@ func TestResolveRefReadsACommitWhileCommitsAreAdded(t *testing.T) {
 		}
 	}
 	<-added
+}
+
+// Every release strides a path's history by its range size; Gitea and
+// Forgejo before 16 serve the whole range and Forgejo from 16 cuts it to the
+// limit (modules/git/repo_commit.go CommitsByFileAndRange at Gitea v1.27.3
+// and v28.0.0, Forgejo v15.0.9, v16.0.0 and v17.0.3). Under the default
+// range of 50, which max_response_items covers, a walk at a bound of 10 reads
+// every commit once, in order. A range of 60 is served whole where the
+// release serves whole ranges; Forgejo from 16 cuts it to 50 and the walk
+// ends on row 49, marked result_window.
+func TestListCommitsWalksAPathHistoryAsEachReleaseStridesIt(t *testing.T) {
+	for _, test := range []struct {
+		name, version string
+		p             forgeapi.Product
+		cut           bool
+	}{
+		{"gitea_1.27", "1.27.3", forgeapi.ProductGitea, false},
+		{"gitea_28", "28.0.0", forgeapi.ProductGitea, false},
+		{"forgejo_15", "15.0.9+gitea-1.22.0", forgeapi.ProductForgejo, false},
+		{"forgejo_16", "16.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true},
+		{"forgejo_17", "17.0.3+gitea-1.22.0", forgeapi.ProductForgejo, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, size := range []int{0, 60} {
+				t.Run(fmt.Sprint("range_", size), func(t *testing.T) {
+					f, ids := chain(t, test.p, 120)
+					f.SetVersion(test.version)
+					f.Checks.SetCommitsRangeSize(size)
+					c := f.Client(t, "example-token")
+					var got []string
+					var last forgeapi.Page[forgeapi.Commit]
+					for after := forgeapi.Cursor(""); ; after = last.Next {
+						page, err := c.ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPageBound(10), forgeapi.WithPath("docs/a.txt"), forgeapi.WithAfter(after))
+						if err != nil || page.Total == nil || *page.Total != 120 {
+							t.Fatalf("page after %d rows = (Total %v, %v), want Total 120", len(got), page.Total, err)
+						}
+						got, last = append(got, shas(page.Items)...), page
+						if page.Next == "" {
+							break
+						}
+					}
+					want, partial := ids, (*forgeapi.Partial)(nil)
+					if test.cut && size == 60 {
+						want, partial = ids[:50], &forgeapi.Partial{Reason: forgeapi.PartialResultWindow, Fetched: 50, OmittedAtLeast: 70}
+					}
+					if !slices.Equal(got, want) || !reflect.DeepEqual(last.Partial, partial) {
+						t.Errorf("the walk read %d commits ending %+v, want %d in order ending %+v", len(got), last.Partial, len(want), partial)
+					}
+				})
+			}
+		})
+	}
+}
+
+// Read off the route, with the client's limit of 50 over a range of 60:
+// under a path page 2 starts at row 60 on every release, the whole range on
+// Gitea and Forgejo before 16 and its first 50 rows from Forgejo 16; without
+// a path page 2 is rows 50 to 99 (modules/git/repo_commit.go
+// CommitsByFileAndRange at Gitea v1.27.3, Forgejo v15.0.9 and v16.0.0).
+func TestTheFakeStridesAPathHistoryAsEachReleaseDoes(t *testing.T) {
+	for _, test := range []struct {
+		name, version string
+		p             forgeapi.Product
+		rows          int
+	}{
+		{"gitea_1.27", "1.27.3", forgeapi.ProductGitea, 60},
+		{"forgejo_15", "15.0.9+gitea-1.22.0", forgeapi.ProductForgejo, 60},
+		{"forgejo_16", "16.0.0+gitea-1.22.0", forgeapi.ProductForgejo, 50},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f, ids := chain(t, test.p, 150)
+			f.SetVersion(test.version)
+			f.Checks.SetCommitsRangeSize(60)
+			for _, read := range []struct {
+				query      string
+				from, rows int
+			}{{"&path=docs/a.txt", 60, test.rows}, {"", 50, 50}} {
+				status, _, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits?sha="+ids[0]+"&limit=50&page=2"+read.query)
+				var rows []struct {
+					SHA string `json:"sha"`
+				}
+				if err := json.Unmarshal(body, &rows); status != http.StatusOK || err != nil || len(rows) != read.rows || len(rows) > 0 && rows[0].SHA != ids[read.from] {
+					t.Errorf("page 2%s = %d, %d rows (%v), want %d rows from row %d", read.query, status, len(rows), err, read.rows, read.from)
+				}
+			}
+		})
+	}
 }

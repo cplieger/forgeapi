@@ -14,8 +14,13 @@ import (
 
 const giteaTreePrefix = "t"
 
-// giteaCommitsPrefix opens a ListCommits continuation ([giteaCommitWalk]).
-const giteaCommitsPrefix = "c"
+// giteaCommitsPrefix opens a ListCommits continuation ([giteaCommitWalk]),
+// and giteaPathCommitsPrefix one under WithPath, whose pages are sent at
+// another limit ([giteaClient.pinAndLimit]).
+const (
+	giteaCommitsPrefix     = "c"
+	giteaPathCommitsPrefix = "h"
+)
 
 // The query keys the tree and raw routes take where the family's lists
 // take limit.
@@ -331,16 +336,15 @@ func (c *giteaClient) treePage(ctx context.Context, op string, addr *giteaAddres
 	return giteaTreePage{entries: entries, total: *stated, more: at.page < last}, nil
 }
 
-// sameTree refuses a tree page naming id where at's tree was asked for. A walk
-// a continuation named starts again when id is another full id of its width,
-// as Gitea from 28 answers a root tree an earlier release named by its
-// commit's id.
+// sameTree passes a tree page naming at's tree and refuses one naming another;
+// a continuation saved before its root's id changed ([giteaClient.entryAt])
+// starts again.
 func (c *giteaClient) sameTree(ctx context.Context, op string, addr *giteaAddress, at giteaTreeWalk, id string) error {
 	switch {
 	case id == string(at.tree):
 		return nil
 	case at.resumed && len(id) == len(at.tree) && objectID(id):
-		return transport.Local(CodeCursorInvalid,
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeCursorInvalid, codes.KindUnknown,
 			"the forge answers the continuation's tree under another id; the walk starts again from the first page")
 	}
 	return treeMismatch(ctx, c.core, op, addr.answer)
