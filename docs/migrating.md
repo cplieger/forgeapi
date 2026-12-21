@@ -38,7 +38,7 @@ A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now c
 
 1. Discard every stored continuation of a Gitea or Forgejo `ListCommits` called with `WithPath`, and walk that history again from its first page.
 2. Read again any Forgejo 16 or later path history that an earlier version read at a page bound below the instance's `COMMITS_RANGE_SIZE`.
-3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` is on an instance whose `max_response_items` is below its `COMMITS_RANGE_SIZE`. The rest of each range stays out of the API's reach until the instance raises `max_response_items` to at least the range size. After it does, open a new client, since a client keeps the maximum it read, and walk the history again from its first page.
+3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` was read by a client whose `max_response_items` is below the instance's `COMMITS_RANGE_SIZE`. A client keeps the maximum it read, so open a new client first and walk the history again from its first page. If it still ends so, the instance's own `max_response_items` is below its range size: the rest of each range stays out of the API's reach until the administrator raises it to at least the range size, after which a new client walks the whole history.
 
 ## A credential directory others can reach is opened with a warning
 
