@@ -277,23 +277,11 @@ func (c *githubClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return Page[Commit]{}, err
 	}
-	if more && !lastPage(walk.page) {
+	if more {
 		page.Next = githubCommitsWalk{pin: walk.pin, page: walk.page + 1}.mint(pages)
 	}
-	page.Partial = c.historyPartial(resp, len(rows), page.Next, walk.page, more)
+	page.Partial = c.listPartial(resp, len(rows), page.Next, walk.page)
 	return page, nil
-}
-
-// historyPartial is a history page's marker, the page's own first. At the
-// last page number no Next is minted, so a page after which rows may remain
-// ends the walk [PartialResultWindow].
-func (c *githubClient) historyPartial(resp *transport.Response, rows int, next Cursor, page int, more bool) *Partial {
-	if p := c.listPartial(resp, rows, next, page); p != nil || !more || !lastPage(page) {
-		return p
-	}
-	p := c.partial(PartialResultWindow, rows)
-	p.OmittedAtLeast = 0
-	return p
 }
 
 type githubCommitsWalk struct {

@@ -227,6 +227,26 @@ func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {
 	}
 }
 
+// A page-numbered position past MaxPosition is refused, plain or pinned, so
+// that no walk's next position can overflow; MaxPosition itself is read.
+func TestPageCall_refuses_a_number_past_the_largest_position(t *testing.T) {
+	call := newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListPRs", Scope: pageRepo("example/repo")}, pageSettings(t))
+	for _, n := range []int{MaxPosition, MaxPosition + 1} {
+		got, err := call.Resume(call.Mint("p", 1, n), "p", 2)
+		pin, pinned, pinErr := call.ResumePinned(call.MintPinned("p", "tree", n), "p", 1)
+		if n == MaxPosition {
+			if err != nil || !slices.Equal(got, []int{1, n}) || pinErr != nil || pin != "tree" || !slices.Equal(pinned, []int{n}) {
+				t.Errorf("Resume at %d = (%v, %v), pinned (%q, %v, %v), want the position", n, got, err, pin, pinned, pinErr)
+			}
+			continue
+		}
+		var fe, pinFe *Failure
+		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !errors.As(pinErr, &pinFe) || pinFe.Code != codes.CursorInvalid {
+			t.Errorf("Resume at %d = %v, pinned %v, want code %q", n, err, pinErr, codes.CursorInvalid)
+		}
+	}
+}
+
 // A position continuation names its call, so the same list on another repository
 // refuses it.
 func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {

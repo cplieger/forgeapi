@@ -286,10 +286,6 @@ func runInState(set *transport.ListSettings, run *Run) bool {
 // forge's pages newest id first.
 const runCursorPrefix = "r"
 
-// maxRunWalk bounds each number a run continuation is read with, far above
-// any walk this library mints, so a forged one cannot overflow the next.
-const maxRunWalk = 1 << 30
-
 // runWalk is where a run list walking its forge's pages newest id first
 // stands: the page it reads, the rows the pages before it were served, the
 // limit every page is sent at (zero where the forge takes the page bound as
@@ -321,7 +317,7 @@ func runWalkAt(call transport.PageCall, c Cursor, passEmpty bool) (runWalk, erro
 		return runWalk{}, err
 	}
 	page, served, limit, below := p[0], p[1], p[2], p[3]
-	invalid := page < 1 || page > maxRunWalk || served < 0 || served > maxRunWalk || limit < 0 || limit > math.MaxInt32 || below < 0
+	invalid := page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0
 	switch {
 	case page == 1:
 		invalid = invalid || served != 0 || below != 0

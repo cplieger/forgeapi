@@ -1112,19 +1112,18 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	After       *string  `json:"after"`
-	Cursor      *string  `json:"cursor"`
-	Branch      *string  `json:"branch"`
-	ChecksAfter *string  `json:"checksAfter"`
-	Privacy     *string  `json:"privacy"`
-	Owner       string   `json:"owner"`
-	Name        string   `json:"name"`
-	Ref         string   `json:"ref"`
-	Query       string   `json:"q"`
-	ID          string   `json:"id"`
-	Head        string   `json:"head"`
-	Method      string   `json:"method"`
-	States      []string `json:"states"`
+	After   *string  `json:"after"`
+	Cursor  *string  `json:"cursor"`
+	Branch  *string  `json:"branch"`
+	Privacy *string  `json:"privacy"`
+	Owner   string   `json:"owner"`
+	Name    string   `json:"name"`
+	Ref     string   `json:"ref"`
+	Query   string   `json:"q"`
+	ID      string   `json:"id"`
+	Head    string   `json:"head"`
+	Method  string   `json:"method"`
+	States  []string `json:"states"`
 	// aliases are a repeated document's n0, n1 and on, in order.
 	aliases []int
 	// caller is who the document's request acts as.

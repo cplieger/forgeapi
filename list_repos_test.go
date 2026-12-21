@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // repoListAnswer is one route's answer on a [repoListForge].
@@ -439,7 +440,7 @@ func TestAGiteaOwnerPageFarPastTheStatedCountEndsTheWalk(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(first.Next), giteaCursorPrefix+"2.2.") {
 		t.Fatalf("Setup: page 1 = (%+v, %v), want a continuation to page 2 at a limit of 2", first, err)
 	}
-	far := math.MaxInt/2 + 1
+	far := transport.MaxPosition
 	after := Cursor(giteaCursorPrefix + strconv.Itoa(far) + strings.TrimPrefix(string(first.Next), giteaCursorPrefix+"2"))
 	page, err := c.ListRepos(t.Context(), WithPageBound(2), WithOwner("example"), WithAfter(after))
 	if err != nil || page.Next != "" {

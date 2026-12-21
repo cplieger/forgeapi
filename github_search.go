@@ -274,7 +274,7 @@ func (c *githubClient) searchedPulls(ctx context.Context, op string, result *git
 			continue
 		}
 		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
-		var fold githubPullFold
+		var fold githubCheckFold
 		if err := c.add(ctx, op, result.Answer, &fold, node.Rollup()); err != nil {
 			return nil, err
 		}

@@ -8,6 +8,8 @@ Every GitLab list that pages by page number, an extension's included, now reads 
 
 Every list read through a GraphQL document, on GitHub and on GitLab, now reads its next page from the connection's `pageInfo` as `docs/pagination.md` says. So do the walks a call makes on its own: a commit's checks, a pull request's checks, a merge queue stack and GitLab's security findings. A page whose `hasNextPage` is missing, or is true with no cursor, an empty one or one already asked after, now refuses the page with `CodeAnswerMismatch`. Such a page used to end the list or the walk with no error, and a check fold read from it counted as whole.
 
+A commit's checks and a pull request's checks read past their first page now stay on the commit that page answered: every later page asks for that commit by its id, and a later page that answers another commit or no checks refuses the read with `CodeAnswerMismatch`. The later pages used to ask for the branch or the pull request again, so a push between two pages could fold two commits' checks into one answer, or end the fold as whole.
+
 A few answers now read as unfinished where they read as whole before:
 - A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
 - A GitLab merge request whose labels or reviewers do not say they end is marked `PartialPaginationCap`, and its changes-requested count is `CountUnknown`.

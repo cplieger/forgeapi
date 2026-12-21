@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -164,7 +163,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	page.Items = make([]PullRequest, 0, len(r.Pulls.Nodes))
 	for i := range r.Pulls.Nodes {
 		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
-		var fold githubPullFold
+		var fold githubCheckFold
 		if err = c.add(ctx, op, result.Answer, &fold, r.Pulls.Nodes[i].Rollup()); err != nil {
 			return Page[PullRequest]{}, err
 		}
@@ -210,8 +209,8 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		return PullRequest{}, err
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, "checksAfter": nil, varMergeState: true, varReviews: !set.skipReviews}
-	r, result, err := c.pullPage(ctx, op, vars, 0)
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews}
+	r, result, err := c.pullPage(ctx, op, vars)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -222,21 +221,19 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	}
 	item := c.normalizePull(r.Pull, repo, r.DatabaseID)
 	at := githubPlace(result.Errors, githubPullPath, false)
-	var fold githubPullFold
+	var fold githubCheckFold
 	if err = c.add(ctx, op, result.Answer, &fold, r.Pull.Rollup()); err != nil {
 		return PullRequest{}, err
 	}
-	for pages := 1; fold.next != "" && at.whole() && pages < c.core.Budget().StatusPages; pages++ {
-		next := maps.Clone(vars)
-		next["checksAfter"] = fold.next
-		fold.sent = append(fold.sent, fold.next)
-		var more *githubDocResult
-		if r, more, err = c.pullPage(ctx, op, next, item.RepoForgeID); err != nil {
+	if fold.next != "" && at.whole() {
+		refused, err := c.rollupAfter(ctx, op, repo, r.Pull.Head().OID, item.RepoForgeID, result.Answer, &fold)
+		switch {
+		case err != nil:
 			return PullRequest{}, err
-		}
-		at.add(githubPlace(more.Errors, githubPullPath, false))
-		if err = c.add(ctx, op, more.Answer, &fold, r.Pull.Rollup()); err != nil {
-			return PullRequest{}, err
+		case refused != nil && refused.Reason == PartialForbidden:
+			at.refused = map[int]bool{0: true}
+		case refused != nil:
+			at.rollup = true
 		}
 	}
 	checks := c.settled(&fold)
@@ -253,22 +250,10 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 // whole reports a placement of no error at all.
 func (p *githubPlacement) whole() bool { return len(p.refused) == 0 && !p.rollup && !p.other }
 
-// add folds a further page's placement into p.
-func (p *githubPlacement) add(q githubPlacement) {
-	for i := range q.refused {
-		if p.refused == nil {
-			p.refused = map[int]bool{}
-		}
-		p.refused[i] = true
-	}
-	p.rollup, p.other = p.rollup || q.rollup, p.other || q.other
-}
-
-// pullPage is one answer of the single read's document: the repository
-// with its pull request, or the refusal of a repository not resolved, one
-// holding no such number, or on a later page another repository than the
-// first page's forgeID.
-func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]any, forgeID int64) (*githubwire.DocPullRepo, *githubDocResult, error) {
+// pullPage is the single read's document answer: the repository with its
+// pull request, or the refusal of a repository not resolved or one holding
+// no such number.
+func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]any) (*githubwire.DocPullRepo, *githubDocResult, error) {
 	var payload githubwire.DocPullPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRRead, githubwire.PRReadEnterprise), vars, &payload)
 	if err != nil {
@@ -284,9 +269,6 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the PRRead document answered a repository without its name or its id")
-	case forgeID != 0 && r.DatabaseID != forgeID:
-		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
-			"a later page of the checks answered another repository than the first")
 	case r.Pull == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,
 			"the repository resolved and holds no pull request of that number")
@@ -294,12 +276,12 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	return r, &result, nil
 }
 
-// githubPullFold is one pull request's check fold as its pages arrive.
-// exact reports count arrays read off the first page, which describe the
-// whole collection, so later pages add names and never counts. next is the
-// cursor the contexts go on after, empty where they end; sent the cursors
-// the read has asked after.
-type githubPullFold struct {
+// githubCheckFold is one commit's check fold as its pages arrive. exact
+// reports count arrays read off the first page, which describe the whole
+// collection, so later pages add names and never counts. next is the cursor
+// the contexts go on after, empty where they end; sent the cursors the read
+// has asked after.
+type githubCheckFold struct {
 	next   string
 	sent   []string
 	checks CommitChecks
@@ -308,11 +290,16 @@ type githubPullFold struct {
 
 // add joins one page of the rollup r, from op's answer, onto f: a page
 // whose position states no verdict ([readPageInfo]) is refused before any
-// of its contexts joins.
-func (c *githubClient) add(ctx context.Context, op string, answer *transport.Response, f *githubPullFold, r *githubwire.DocRollup) error {
+// of its contexts joins, and so is a later page with no contexts, where
+// the page before said more follow.
+func (c *githubClient) add(ctx context.Context, op string, answer *transport.Response, f *githubCheckFold, r *githubwire.DocRollup) error {
 	f.next = ""
 	ctxs := githubRollupContexts(r)
-	if ctxs == nil {
+	switch {
+	case ctxs == nil && len(f.sent) > 0:
+		return c.core.Fail(ctx, op, transport.Document(http.MethodPost), answer, CodeAnswerMismatch, codes.KindUpstream,
+			"a later page of the checks answered no contexts, where the page before said more follow")
+	case ctxs == nil:
 		return nil
 	}
 	next, err := readPageInfo(ctx, c.core, op, answer, ctxs.PageInfo, f.sent...)
@@ -330,7 +317,7 @@ func (c *githubClient) add(ctx context.Context, op string, answer *transport.Res
 // settled is f's fold, on the terms of [CommitChecks.State]: marked
 // [PartialPaginationCap] where its contexts continue, the verdict exact
 // from the count arrays, else none where contexts were left unread.
-func (c *githubClient) settled(f *githubPullFold) CommitChecks {
+func (c *githubClient) settled(f *githubCheckFold) CommitChecks {
 	out := f.checks
 	if f.next != "" {
 		out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))

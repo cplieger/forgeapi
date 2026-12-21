@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -117,42 +116,35 @@ func TestGitHubListPRsNamesTheNewHomeOfARenamedRepository(t *testing.T) {
 }
 
 func TestGitHubReadPRFollowsItsChecksToTheBound(t *testing.T) {
+	const counts = `"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"FAILURE","count":300}]`
+	first := `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","pullRequest":` +
+		githubPullNode(counts, "c1", `{"__typename":"StatusContext","context":"ci/1","state":"FAILURE"}`) + `}}}`
+	pages := map[int]string{1: first}
+	for n := 2; n <= DefaultStatusPages; n++ {
+		pages[n] = githubRollupAnswer(counts, "c"+strconv.Itoa(n), `{"__typename":"StatusContext","context":"ci/`+strconv.Itoa(n)+`","state":"FAILURE"}`)
+	}
 	h := githubNewHarness(t, nil)
-	var afters []any
-	id := 7
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var sent struct {
-			Variables map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-			t.Errorf("Setup: decoding the document: %v", err)
-		}
-		afters = append(afters, sent.Variables["checksAfter"])
-		n := strconv.Itoa(len(afters))
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":` + strconv.Itoa(id) + `,"nameWithOwner":"example/example","pullRequest":` +
-			githubPullNode(`"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"FAILURE","count":300}]`, "c"+n, `{"__typename":"StatusContext","context":"ci/`+n+`","state":"FAILURE"}`) + `}}}`))
-	})
+	sent := githubChecksPager(t, h, func(n int) string { return pages[n] })
 	got, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
 	if err != nil {
 		t.Fatalf("ReadPR = %v, want the pull request", err)
 	}
-	if len(afters) != DefaultStatusPages || afters[0] != nil || afters[1] != "c1" || afters[2] != "c2" {
-		t.Errorf("ReadPR read the checks after %v, want %d pages, each after the last one's cursor", afters, DefaultStatusPages)
+	if len(*sent) != DefaultStatusPages || (*sent)[0].OperationName != "PRReadEnterprise" {
+		t.Fatalf("ReadPR sent %d document(s), the first %s, want %d, the pull request read first", len(*sent), (*sent)[0].OperationName, DefaultStatusPages)
+	}
+	for n, later := range (*sent)[1:] {
+		if later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c"+strconv.Itoa(n+1) {
+			t.Errorf("ReadPR page %d sent %s %v, want CommitRollup at the head commit after the last page's cursor", n+2, later.OperationName, later.Variables)
+		}
 	}
 	if got.Action.Checks != CheckFailing || got.Action.ChecksFailing != 300 || got.Partial == nil || got.Partial.Reason != PartialPaginationCap {
 		t.Errorf("ReadPR = %+v partial %+v, want failing over the whole collection and the names capped", got.Action, got.Partial)
 	}
-	afters, id = nil, 7
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		afters = append(afters, nil)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":` + strconv.Itoa(6+len(afters)) + `,"nameWithOwner":"example/example","pullRequest":` +
-			githubPullNode(githubNinePassing, "c") + `}}}`))
-	})
+	moved := map[int]string{1: first, 2: strings.Replace(pages[2], `"databaseId":7`, `"databaseId":8`, 1)}
+	sent = githubChecksPager(t, h, func(n int) string { return moved[n] })
 	var fe *Error
-	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(afters) != 2 {
-		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(afters), CodeAnswerMismatch)
+	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != 2 {
+		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(*sent), CodeAnswerMismatch)
 	}
 }
 

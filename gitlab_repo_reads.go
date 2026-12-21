@@ -187,11 +187,6 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 		return Page[Commit]{}, err
 	}
 	listed := Page[Commit]{Items: items}
-	if more && lastPage(page) {
-		listed.Partial = c.partial(PartialResultWindow, len(items))
-		listed.Partial.OmittedAtLeast = 0
-		return listed, nil
-	}
 	if more {
 		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), page+1))
 	}

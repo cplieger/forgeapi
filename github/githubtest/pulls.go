@@ -224,8 +224,8 @@ func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 }
 
 // read answers the PRRead document: the pull request of the number asked,
-// null where the repository holds none, its contexts paged from
-// checksAfter.
+// null where the repository holds none, with its head commit's first 100
+// contexts.
 func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
@@ -242,7 +242,7 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyPullRequest: nil}
 	if i >= 0 {
 		page := *v
-		page.First, page.After = 100, v.ChecksAfter
+		page.First, page.After = 100, nil
 		data["pullRequest"] = s.node(repo, &pr, &page)
 	}
 	s.f.sendDocument(w, 1, map[string]any{keyRepository: data})
