@@ -94,12 +94,10 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 
 // statusPage reads one page of ref's latest statuses into out, reporting
 // whether a further page holds more: a full page short of X-Total-Count.
-// Pages after the first ask for the commit the first answered, so that a
-// push between two pages cannot change the commit the fold reads. Forgejo
-// and Gitea before 1.25 answer a page holding no status with every field
-// zero and no X-Total-Count (routers/api/v1/repo/status.go at Forgejo
-// v17.0.1 and Gitea v1.24.0), which folds nothing; every other answer names
-// a full commit id, the one a full commit id ref or the first page names.
+// Later pages ask for the commit the first answered, so that a push between
+// two pages cannot change it. A page holding no status ([giteaNoStatus])
+// folds nothing; every other answer names a full commit id, the one a full
+// commit id ref or the first page names.
 func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
 	if page > 1 {
 		ref = out.Ref
@@ -115,7 +113,7 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
 	}
 	switch {
-	case body.SHA == "" && len(body.Statuses) == 0 && total == nil:
+	case giteaNoStatus(&body, addr.answer.Header):
 		return false, nil
 	case body.SHA == "":
 		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
@@ -132,6 +130,15 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 		out.Contexts = append(out.Contexts, c.giteaCheck(&body.Statuses[i]))
 	}
 	return len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total), nil
+}
+
+// giteaNoStatus reports whether a combined status answer is the one Forgejo
+// and Gitea before 1.25 send for a page holding no status: every field zero,
+// and no X-Total-Count or Link (routers/api/v1/repo/status.go at Forgejo
+// v17.0.1 and Gitea v1.24.0).
+func giteaNoStatus(body *giteawire.CombinedStatus, header http.Header) bool {
+	return body.SHA == "" && len(body.Statuses) == 0 && body.TotalCount == 0 &&
+		len(header.Values("X-Total-Count")) == 0 && len(header.Values(headerLink)) == 0
 }
 
 func (c *giteaClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {

@@ -90,16 +90,16 @@ func TestGitHubCommitStatusMarksWhatItsErrorsLeftOut(t *testing.T) {
 	answer := strings.TrimSuffix(githubRollupAnswer(`"checkRunCountsByState":[{"state":"SUCCESS","count":1}],"statusContextCountsByState":[]`, ""), "}")
 	for _, test := range []struct {
 		name, kind string
-		path       string
+		path, data string
 		want       PartialReason
 	}{
-		{name: "forbidden_at_the_rate_limit", kind: "FORBIDDEN", path: `["rateLimit"]`},
-		{name: "refused_checks", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialForbidden},
-		{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, want: PartialForbidden},
-		{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialGraphQLPartial},
+		{name: "forbidden_at_the_rate_limit", kind: "FORBIDDEN", path: `["rateLimit"]`, data: strings.Replace(answer, `"rateLimit":{"cost":1}`, `"rateLimit":null`, 1)},
+		{name: "refused_checks", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, data: answer, want: PartialForbidden},
+		{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, data: answer, want: PartialForbidden},
+		{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, data: answer, want: PartialGraphQLPartial},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer + `,"errors":[{"type":"` + test.kind + `","message":"Resource not accessible by personal access token","path":` + test.path + `}]}`})
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: test.data + `,"errors":[{"type":"` + test.kind + `","message":"Resource not accessible by personal access token","path":` + test.path + `}]}`})
 			got, err := h.client.CommitStatus(t.Context(), githubTestRef(), githubTestSHA)
 			if err != nil {
 				t.Fatalf("CommitStatus beside a %s error = %v, want the answer", test.kind, err)
@@ -372,20 +372,69 @@ func TestGiteaCommitStatusEndsTheFoldAtALaterZeroAnswer(t *testing.T) {
 	}
 }
 
-// A combined status naming no commit is the zero answer only where it holds
-// no status and states no X-Total-Count; one carrying statuses or a count is
-// no release's answer (routers/api/v1/repo/status.go at Forgejo v17.0.1 and
-// Gitea v1.24.0, v1.25.0 and v1.27.3), whether or not it says more follow,
-// and the read stops there.
+// A moved repository's later reads answer from its new home, so each page
+// of a check fold and each row's status read is judged by its own answer,
+// not by the one that named the move.
+func TestGiteaChecksOnAMovedRepositoryReadEachPageByItsOwnAnswer(t *testing.T) {
+	const (
+		old     = "/api/v1/repos/example/example"
+		renamed = "/api/v1/repos/example/renamed"
+	)
+	rows := make([]string, giteaTestMaxItems)
+	for i := range rows {
+		rows[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
+	}
+	pull := strings.NewReplacer(`"state":"closed"`, `"state":"open"`, `"example/example"`, `"example/renamed"`).Replace(giteaPullRow(1, 9, false))
+	h := giteaNewHarness(t, nil)
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch path := r.URL.EscapedPath(); {
+		case strings.HasPrefix(path, old+"/"):
+			http.Redirect(w, r, renamed+strings.TrimPrefix(path, old)+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
+		case path == renamed+"/commits/feature%2Fx/status":
+			w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
+			_, _ = w.Write([]byte(`{"sha":"` + githubTestSHA + `","statuses":[` + strings.Join(rows, ",") + `]}`))
+		case path == renamed+"/commits/"+githubTestSHA+"/status":
+			_, _ = w.Write([]byte(giteaZeroStatus))
+		case path == renamed+"/pulls":
+			w.Header().Set("X-Total-Count", "1")
+			_, _ = w.Write([]byte(`[` + pull + `]`))
+		case path == renamed:
+			_, _ = w.Write([]byte(`{"id":9,"full_name":"example/renamed","owner":{"id":7,"login":"example"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	checks, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
+	if err != nil || checks.Passing != giteaTestMaxItems || checks.Partial != nil || checks.Moved == nil {
+		t.Errorf("CommitStatus on a moved repository whose second page is the zero answer = (%+v, %v), want the first page's %d passing checks and the move", checks, err, giteaTestMaxItems)
+	}
+	page, err := h.client.ListPRs(t.Context(), giteaTestRef(), WithReviews(false), WithMergeState(false))
+	if err != nil || len(page.Items) != 1 || page.Items[0].Action.Checks != CheckUnknown || page.Items[0].Partial != nil || page.Moved == nil {
+		t.Errorf("ListPRs on a moved repository whose head has no status = (%+v, %v), want its one row with no check and the move", page, err)
+	}
+}
+
+// A combined status naming no commit is the zero answer only where every
+// field is zero and it carries no X-Total-Count or Link; one carrying
+// statuses, a count or a link is no release's answer
+// (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0,
+// v1.25.0 and v1.27.3), whether or not it says more follow, and the read
+// stops there.
 func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 	for name, page := range map[string]struct {
-		rows  int
-		count string
+		header     http.Header
+		rows       int
+		totalCount string
 	}{
-		"more_follow":     {giteaTestMaxItems, strconv.Itoa(giteaTestMaxItems + 1)},
-		"the_last":        {1, strconv.Itoa(giteaTestMaxItems + 1)},
-		"a_count_of_none": {0, "0"},
-		"a_count_of_some": {0, "3"},
+		"more_follow":         {header: http.Header{"X-Total-Count": {strconv.Itoa(giteaTestMaxItems + 1)}}, rows: giteaTestMaxItems},
+		"the_last":            {header: http.Header{"X-Total-Count": {strconv.Itoa(giteaTestMaxItems + 1)}}, rows: 1},
+		"rows_and_no_count":   {header: http.Header{}, rows: 1},
+		"a_count_of_none":     {header: http.Header{"X-Total-Count": {"0"}}},
+		"a_count_of_some":     {header: http.Header{"X-Total-Count": {"3"}}},
+		"a_blank_count":       {header: http.Header{"X-Total-Count": {""}}},
+		"a_next_link":         {header: http.Header{"Link": {`<https://forge.example/api/v1/repos/example/example/commits/feature%2Fx/status?page=2>; rel="next"`}}},
+		"a_total_in_the_body": {header: http.Header{}, totalCount: "3"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
@@ -396,9 +445,15 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 				for i := range served {
 					served[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
 				}
+				for key, values := range page.header {
+					w.Header()[key] = values
+				}
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("X-Total-Count", page.count)
-				_, _ = w.Write([]byte(`{"sha":"","statuses":[` + strings.Join(served, ",") + `]}`))
+				total := page.totalCount
+				if total == "" {
+					total = "0"
+				}
+				_, _ = w.Write([]byte(`{"sha":"","total_count":` + total + `,"statuses":[` + strings.Join(served, ",") + `]}`))
 			})
 			_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
 			var fe *Error

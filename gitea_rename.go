@@ -18,8 +18,8 @@ import (
 type giteaAddress struct {
 	// successor is the repository a followed hop named, nil while none has.
 	successor *RepoRef
-	// answer is the call's last answer read through this address, the one that
-	// named the successor where one has.
+	// answer is the last answer a read through this address got, which each
+	// reader judges its own read by.
 	answer *transport.Response
 	// named is the repository the caller passed, the zero reference on a list whose
 	// rows each name their own.
@@ -67,9 +67,7 @@ func (c *giteaClient) readRefAt(ctx context.Context, op, row string, a *giteaAdd
 // followAt is the verdict on one read of a's repository: the answer kept,
 // and a followed hop the successor or the moved refusal.
 func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, resp *transport.Response, err error) error {
-	if a.successor == nil {
-		a.answer = resp
-	}
+	a.answer = resp
 	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
 		return err
 	}
@@ -82,7 +80,7 @@ func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, 
 	case err != nil:
 		return c.stale(ctx, op, resp, nil, 0)
 	}
-	a.successor, a.answer = to, resp
+	a.successor = to
 	return nil
 }
 

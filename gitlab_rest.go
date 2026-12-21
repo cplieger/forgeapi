@@ -288,11 +288,12 @@ const gitlabUnstatedNext = "the forge answered a list page whose next-page heade
 // blank on the last page, and a link field naming first, with next where a
 // page follows. Either alone states it, the link field only beside first,
 // prev or last; each names page+1 by one decimal number, since a walk resumes
-// on its pinned route. A keyset link, neither field, or two that disagree read none.
+// on its pinned route. A keyset link, neither field, two that disagree, or a
+// last link naming a later page beside no next one read none.
 func gitlabStatesNext(header http.Header, page int) (more, ok bool) {
 	stated := header.Values(gitlabHeaderNextPage)
-	linked, paged, err := parseNextLink(header)
-	if len(stated) > 1 || err != nil || (linked != nil && !gitlabOffsetLink(linked, page+1)) {
+	linked, last, paged, err := parseNextLink(header)
+	if len(stated) > 1 || err != nil || (linked != nil && !gitlabOffsetLink(linked, page+1)) || (linked == nil && last != nil && gitlabPageAfter(last, page)) {
 		return false, false
 	}
 	hasLink := len(header.Values(headerLink)) > 0
@@ -318,6 +319,12 @@ func gitlabOffsetLink(next *url.URL, want int) bool {
 	}
 	pages := query[gitlabKeyPage]
 	return len(pages) == 1 && gitlabPageIs(pages[0], want)
+}
+
+// gitlabPageAfter reports whether link names, by number, a page after page.
+func gitlabPageAfter(link *url.URL, page int) bool {
+	n, err := strconv.ParseInt(linkToken(link, gitlabKeyPage), 10, 64)
+	return err == nil && n > int64(page)
 }
 
 // gitlabPageIs reports whether value is page want as decimal digits alone,

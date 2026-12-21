@@ -136,6 +136,13 @@ type githubSent struct {
 // handler appends under.
 func githubChecksPager(t *testing.T, h *githubHarness, page func(n int) string) func() []githubSent {
 	t.Helper()
+	return githubChecksPagerBy(t, h, func(n int, _ githubSent) string { return page(n) })
+}
+
+// githubChecksPagerBy is [githubChecksPager] answering from the request
+// too, so that a row can answer each operation in its own shape.
+func githubChecksPagerBy(t *testing.T, h *githubHarness, page func(n int, got githubSent) string) func() []githubSent {
+	t.Helper()
 	var (
 		mu   sync.Mutex
 		sent []githubSent
@@ -150,7 +157,7 @@ func githubChecksPager(t *testing.T, h *githubHarness, page func(n int) string) 
 		n := len(sent)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(page(n)))
+		_, _ = w.Write([]byte(page(n, got)))
 	})
 	return func() []githubSent {
 		mu.Lock()
@@ -208,10 +215,19 @@ func TestTheCheckWalksRefuseAPageThatCannotSayWhereTheyGoOn(t *testing.T) {
 	for _, walk := range githubCheckWalks(t) {
 		for name, info := range cases {
 			t.Run(walk.name+"/"+name, func(t *testing.T) {
-				first, after := withPageInfo(t, walk.first, pageInfoAfterC1), withPageInfo(t, githubRollupPage, `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`)
-				last := withPageInfo(t, githubRollupPage, info)
+				const c2 = `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`
+				first := withPageInfo(t, walk.first, pageInfoAfterC1)
+				ownAfter, ownLast := withPageInfo(t, walk.first, c2), withPageInfo(t, walk.first, info)
+				rollupAfter, rollupLast := withPageInfo(t, githubRollupPage, c2), withPageInfo(t, githubRollupPage, info)
 				h := githubNewHarness(t, nil)
-				sent := githubChecksPager(t, h, func(n int) string {
+				// A later page answers the operation asked in its own shape, the
+				// same position in both, so that a walk asking the pull request
+				// again reads the position under test.
+				sent := githubChecksPagerBy(t, h, func(n int, got githubSent) string {
+					after, last := ownAfter, ownLast
+					if got.OperationName == "CommitRollup" {
+						after, last = rollupAfter, rollupLast
+					}
 					switch {
 					case n == 1:
 						return first
@@ -378,7 +394,7 @@ func TestGitLabMergeRequestMarkersReadAnUnstatedEndAsMore(t *testing.T) {
 // An error beside the fold on a later page, at rateLimit, neither stops
 // the walk nor marks it: the page answers nothing else than the commit.
 func TestACheckPageWithAnErrorBesideTheFoldReadsOn(t *testing.T) {
-	later := strings.TrimSuffix(withPageInfo(t, githubRollupPage, `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`), "}")
+	later := strings.Replace(strings.TrimSuffix(withPageInfo(t, githubRollupPage, `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`), "}"), `"rateLimit":{"cost":1}`, `"rateLimit":null`, 1)
 	for _, walk := range githubCheckWalks(t) {
 		t.Run(walk.name, func(t *testing.T) {
 			first := withPageInfo(t, walk.first, pageInfoAfterC1)

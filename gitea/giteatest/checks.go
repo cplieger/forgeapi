@@ -427,7 +427,7 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	if len(page) == 0 && !s.f.serves(giteaStatusCommit, never) {
 		w.Header().Del("X-Total-Count")
-		send(w, map[string]any{keyState: "", keySHA: "", keyTotalCount: 0, "statuses": nil, "commit_url": "", keyURL: ""})
+		send(w, map[string]any{keyState: "", keySHA: "", keyTotalCount: 0, "statuses": nil, "repository": nil, "commit_url": "", keyURL: ""})
 		return
 	}
 	send(w, map[string]any{

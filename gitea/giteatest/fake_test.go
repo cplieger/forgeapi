@@ -836,8 +836,9 @@ func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
 				if got.SHA != wantSHA || len(got.Statuses) != read.rows || header.Get("X-Total-Count") != wantCount {
 					t.Errorf("%s: sha %q, %d statuses, X-Total-Count %q, want %q, %d, %q", read.name, got.SHA, len(got.Statuses), header.Get("X-Total-Count"), wantSHA, read.rows, wantCount)
 				}
-				if linked := header.Get("Link") != ""; linked != (test.linked && read.rows == 50) {
-					t.Errorf("%s: Link %q, want one %v", read.name, header.Get("Link"), test.linked && read.rows == 50)
+				link, want := header.Get("Link"), test.linked && read.rows == 50
+				if named := strings.Contains(link, "page=2") && strings.HasSuffix(link, `rel="next"`); (link != "") != want || want && !named {
+					t.Errorf("%s: Link %q, want a next link to page 2 %v", read.name, link, want)
 				}
 			}
 			f.Pulls.Add(repo, &giteatest.PullRequest{

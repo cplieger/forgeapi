@@ -14,6 +14,8 @@ func TestGitLabStatesNextReadsTheOffsetWritersVerdict(t *testing.T) {
 	const (
 		first = `<https://gitlab.example/api/v4/projects/7/issues?page=1&per_page=20>; rel="first"`
 		last  = `<https://gitlab.example/api/v4/projects/7/issues?page=5&per_page=20>; rel="last"`
+		last2 = `<https://gitlab.example/api/v4/projects/7/issues?page=2&per_page=20>; rel="last"`
+		last3 = `<https://gitlab.example/api/v4/projects/7/issues?page=3&per_page=20>; rel="last"`
 		prev  = `<https://gitlab.example/api/v4/projects/7/issues?page=2&per_page=20>; rel="prev"`
 		next4 = `<https://gitlab.example/api/v4/projects/7/issues?page=4&per_page=20>; rel="next"`
 		next5 = `<https://gitlab.example/api/v4/projects/7/issues?page=5&per_page=20>; rel="next"`
@@ -25,7 +27,9 @@ func TestGitLabStatesNextReadsTheOffsetWritersVerdict(t *testing.T) {
 		more, ok bool
 	}{
 		{name: "both_fields_name_the_next_page", next: []string{"4"}, link: []string{prev + ", " + next4 + ", " + first + ", " + last}, more: true, ok: true},
-		{name: "a_counted_last_page", next: []string{""}, link: []string{prev + ", " + first + ", " + last}, ok: true},
+		{name: "a_counted_last_page", next: []string{""}, link: []string{prev + ", " + first + ", " + last3}, ok: true},
+		{name: "a_page_past_the_counted_last", next: []string{""}, link: []string{prev + ", " + first + ", " + last2}, ok: true},
+		{name: "the_link_alone_ends_at_the_counted_last", link: []string{prev + ", " + first + ", " + last3}, ok: true},
 		{name: "an_uncounted_last_page", next: []string{""}, link: []string{prev + ", " + first}, ok: true},
 		{name: "the_link_lines_apart", next: []string{"4"}, link: []string{prev, next4, first}, more: true, ok: true},
 		{name: "the_header_alone_names_the_next_page", next: []string{"4"}, more: true, ok: true},
@@ -38,6 +42,8 @@ func TestGitLabStatesNextReadsTheOffsetWritersVerdict(t *testing.T) {
 		{name: "an_unrelated_link_alone", link: []string{`<https://gitlab.example/help>; rel="help"`}},
 		{name: "an_anchored_first_link_alone", link: []string{first + `; anchor="/elsewhere"`}},
 		{name: "a_blank_header_beside_a_next_link", next: []string{""}, link: []string{next4 + ", " + first}},
+		{name: "a_blank_header_beside_a_later_last_page", next: []string{""}, link: []string{prev + ", " + first + ", " + last}},
+		{name: "the_link_alone_names_a_later_last_page_and_no_next", link: []string{prev + ", " + first + ", " + last}},
 		{name: "the_header_names_a_later_page", next: []string{"5"}, link: []string{first}},
 		{name: "the_header_and_the_link_name_two_pages", next: []string{"4"}, link: []string{next5 + ", " + first}},
 		{name: "the_header_names_a_page_the_link_ends_at", next: []string{"4"}, link: []string{prev + ", " + first}},

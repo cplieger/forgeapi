@@ -214,7 +214,6 @@ func openDotCom(t *testing.T, f *fake) *seam.Conn {
 	return openDotComLogging(t, f, slog.DiscardHandler)
 }
 
-// openDotComLogging is openDotCom logging to h.
 func openDotComLogging(t *testing.T, f *fake, h slog.Handler) *seam.Conn {
 	t.Helper()
 	opts := []forgeapi.Option{

@@ -17,6 +17,7 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 		lines  []string
 		target string
 		query  string
+		last   string
 		linked bool
 		paged  bool
 		unread bool
@@ -29,10 +30,12 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 		{name: "an_unrelated_relation", lines: []string{`</x?page=1>; rel="alternate"`}},
 		{name: "a_later_rel_or_an_extension_parameter", lines: []string{`</x?after=a>; rel=prev; x-rel=next; rel=next`}, paged: true},
 		{name: "an_extension_relation", lines: []string{`</x?after=a>; rel="urn:example:next"`}},
-		{name: "canonical", lines: []string{`<https://x/t?page_token=a>; rel="next", <https://x/t?page_token=z>; rel="last"`}, target: "https://x/t?page_token=a", query: "page_token=a", linked: true, paged: true},
+		{name: "canonical", lines: []string{`<https://x/t?page_token=a>; rel="next", <https://x/t?page_token=z>; rel="last"`}, target: "https://x/t?page_token=a", query: "page_token=a", last: "https://x/t?page_token=z", linked: true, paged: true},
+		{name: "two_last_links", lines: []string{`</x?page=5>; rel=last, </x?page=6>; rel=last`}, last: "/x?page=5", paged: true},
+		{name: "an_anchored_last_then_another", lines: []string{`</x?page=5>; rel=last; anchor="/else", </x?page=6>; rel=last`}, last: "/x?page=6", paged: true},
 		{name: "a_token_relation_and_a_comma_in_the_target", lines: []string{`</x?after=b&label=a,b>; rel=next`}, target: "/x?after=b&label=a,b", query: "after=b&label=a,b", linked: true},
 		{name: "a_quoted_pair", lines: []string{`</x?after=b>; rel="ne\xt"`}, target: "/x?after=b", query: "after=b", linked: true},
-		{name: "several_lines_and_whitespace", lines: []string{`, </x?after=a>; rel=prev, `, "\t, </x?after=b> \t; \tREL\t = \t\"last Next\" ,"}, target: "/x?after=b", query: "after=b", linked: true, paged: true},
+		{name: "several_lines_and_whitespace", lines: []string{`, </x?after=a>; rel=prev, `, "\t, </x?after=b> \t; \tREL\t = \t\"last Next\" ,"}, target: "/x?after=b", query: "after=b", last: "/x?after=b", linked: true, paged: true},
 		{name: "a_decoy_in_a_quoted_value", lines: []string{`</x?after=a>; title="look \", </x?after=wrong>; rel=next"; rel=prev, </x?after=b>; rel=next`}, target: "/x?after=b", query: "after=b", linked: true, paged: true},
 		{name: "extension_parameters", lines: []string{`</x?after=b>; title="a, b"; type="text/plain"; flag; rel=next`}, target: "/x?after=b", query: "after=b", linked: true},
 		{name: "obs_text_and_a_later_bare_rel", lines: []string{"</x?after=b>; title=\"\xff\"; rel=next; rel"}, target: "/x?after=b", query: "after=b", linked: true},
@@ -80,13 +83,16 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 		{name: "a_target_that_does_not_parse", lines: []string{`<https://[::1/x?after=b>; rel=next`}, unread: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			next, paged, err := parseNextLink(http.Header{headerLink: test.lines})
-			got, query := "", ""
+			next, last, paged, err := parseNextLink(http.Header{headerLink: test.lines})
+			got, query, lastGot := "", "", ""
 			if next != nil {
 				got, query = next.String(), next.RawQuery
 			}
-			if errors.Is(err, errLinkUnread) != test.unread || (err != nil && !test.unread) || (next != nil) != test.linked || got != test.target || query != test.query || paged != test.paged {
-				t.Errorf("parseNextLink(%q) = (%q, query %q, linked %v, paged %v, %v), want %q, query %q, linked %v, paged %v, unread %v", test.lines, got, query, next != nil, paged, err, test.target, test.query, test.linked, test.paged, test.unread)
+			if last != nil {
+				lastGot = last.String()
+			}
+			if errors.Is(err, errLinkUnread) != test.unread || (err != nil && !test.unread) || (next != nil) != test.linked || got != test.target || query != test.query || lastGot != test.last || paged != test.paged {
+				t.Errorf("parseNextLink(%q) = (%q, query %q, last %q, linked %v, paged %v, %v), want %q, query %q, last %q, linked %v, paged %v, unread %v", test.lines, got, query, lastGot, next != nil, paged, err, test.target, test.query, test.last, test.linked, test.paged, test.unread)
 			}
 		})
 	}
