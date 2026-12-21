@@ -19,7 +19,7 @@ The GitLab fakes for merge trains and vulnerabilities are built from GitLab's ow
 | `escarcelle` | `escarcelle/forgeapi-sandbox`, whose `main` a ruleset merge queue guards | the GitHub App installed there | `github/merge`'s queue read, the base merge's refusal of a queued pull request, and a queue turned on after the merge's read |
 | `gitlab` | `forgeapi-live/nested/sandbox` on gitlab.com | classic token | the conformance cases, `gitlab/security` below Ultimate, `gitlab/merge` |
 | `gitlab-fine-grained` | the same sandbox | fine-grained token granted Project: Read and Merge Request: Read | the version read's refusal, the merge refused at its write, the vulnerability documents |
-| `instance` | Gitea 28.0.0, Forgejo 17.0.1, 16.0.5 and 15.0.9 in containers | a throwaway admin token | the conformance cases |
+| `instance` | Gitea 28.0.0, Forgejo 17.0.1, 16.0.7 and 15.0.9 in containers | a throwaway admin token | the conformance cases |
 
 ### Cases written and pending
 
