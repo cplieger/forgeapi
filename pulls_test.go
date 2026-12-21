@@ -169,10 +169,10 @@ func TestGitHubReadPRFollowsItsChecksToTheBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadPR = %v, want the pull request", err)
 	}
-	if len(*sent) != DefaultStatusPages || (*sent)[0].OperationName != "PRReadEnterprise" {
-		t.Fatalf("ReadPR sent %d document(s), the first %s, want %d, the pull request read first", len(*sent), (*sent)[0].OperationName, DefaultStatusPages)
+	if len(sent()) != DefaultStatusPages || sent()[0].OperationName != "PRReadEnterprise" {
+		t.Fatalf("ReadPR sent %d document(s), the first %s, want %d, the pull request read first", len(sent()), sent()[0].OperationName, DefaultStatusPages)
 	}
-	for n, later := range (*sent)[1:] {
+	for n, later := range sent()[1:] {
 		if later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c"+strconv.Itoa(n+1) {
 			t.Errorf("ReadPR page %d sent %s %v, want CommitRollup at the head commit after the last page's cursor", n+2, later.OperationName, later.Variables)
 		}
@@ -183,8 +183,8 @@ func TestGitHubReadPRFollowsItsChecksToTheBound(t *testing.T) {
 	moved := map[int]string{1: first, 2: strings.NewReplacer(`"databaseId":7`, `"databaseId":8`, githubTestCommitID, "C_8_"+githubTestSHA).Replace(pages[2])}
 	sent = githubChecksPager(t, h, func(n int) string { return moved[n] })
 	var fe *Error
-	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != 2 {
-		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(*sent), CodeAnswerMismatch)
+	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(sent()) != 2 {
+		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(sent()), CodeAnswerMismatch)
 	}
 }
 

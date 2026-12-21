@@ -113,8 +113,8 @@ func TestGitHubAnErrorThatCanReachTheChecksEndsTheirFold(t *testing.T) {
 			if err != nil || got.Partial == nil || got.Partial.Reason != PartialGraphQLPartial {
 				t.Fatalf("ReadPR with an error at %q = (%+v, %v), want graphql_partial", test.path, got.Partial, err)
 			}
-			if stopped := len(*sent) == 1 && got.Action.Checks == CheckUnknown && got.Action.ChecksTotal == 0; stopped != test.stops {
-				t.Errorf("ReadPR with an error at %q sent %d page(s) for checks %v total %d, want the fold stopped %t", test.path, len(*sent), got.Action.Checks, got.Action.ChecksTotal, test.stops)
+			if stopped := len(sent()) == 1 && got.Action.Checks == CheckUnknown && got.Action.ChecksTotal == 0; stopped != test.stops {
+				t.Errorf("ReadPR with an error at %q sent %d page(s) for checks %v total %d, want the fold stopped %t", test.path, len(sent()), got.Action.Checks, got.Action.ChecksTotal, test.stops)
 			}
 		})
 	}
@@ -172,8 +172,8 @@ func TestTheCheckWalksTellACommitLostToAnErrorFromNoCommit(t *testing.T) {
 				})
 				got, err := walk.read(h.client)
 				var fe *Error
-				if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != test.refused || len(*sent) != 2 {
-					t.Fatalf("a walk whose second page answers no commit (%s) = %v after %d page(s), want answer_mismatch %t", test.name, err, len(*sent), test.refused)
+				if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != test.refused || len(sent()) != 2 {
+					t.Fatalf("a walk whose second page answers no commit (%s) = %v after %d page(s), want answer_mismatch %t", test.name, err, len(sent()), test.refused)
 				}
 				if !test.refused && (got.partial == nil || got.partial.Reason != PartialGraphQLPartial || got.state != CheckUnknown || got.contexts > 1) {
 					t.Errorf("a walk whose second page lost its commit to an error = %+v, want graphql_partial, no verdict, the first page's context kept", got)

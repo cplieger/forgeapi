@@ -301,12 +301,27 @@ func (c *gitlabClient) pullLabels(out *PullRequest, n *gitlabwire.DocPull) {
 		}
 		if !n.Labels.PageInfo.Ends() {
 			out.Partial = c.partial(PartialPaginationCap, len(n.Labels.Nodes))
-			out.Partial.OmittedAtLeast = max(n.Labels.Count-len(n.Labels.Nodes), 1)
+			out.Partial.OmittedAtLeast = gitlabOmitted(n.Labels.Count, len(n.Labels.Nodes), n.Labels.PageInfo)
 		}
 	}
 	if out.Partial == nil && n.Reviewers != nil && !n.Reviewers.PageInfo.Ends() {
 		out.Partial = c.partial(PartialPaginationCap, len(n.Reviewers.Nodes))
+		out.Partial.OmittedAtLeast = gitlabOmitted(0, len(n.Reviewers.Nodes), n.Reviewers.PageInfo)
 	}
+}
+
+// gitlabOmitted is the lower bound on the rows a connection read for its
+// first page alone left out: its count past the rows read, else one where
+// it says more follow, else zero, since an end it did not state proves no
+// row left out.
+func gitlabOmitted(count, read int, info relay.PageInfo) int {
+	switch {
+	case count > read:
+		return count - read
+	case info.HasNextPage != nil && *info.HasNextPage:
+		return 1
+	}
+	return 0
 }
 
 // gitlabReviewRequested reports whether viewer is among in's reviewers whose

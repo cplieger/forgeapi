@@ -43,7 +43,7 @@ func (c *Conn) witnessed(ctx context.Context, req *Request, resp *Response, star
 	}
 	fe := c.answered(req.Op, codes.FamilyMismatch, codes.KindUnsupported, resp, own(c.mismatchText()))
 	fe.Retryable = false
-	c.log(ctx, req, exchange(req), resp.Status, fe.Code, fe.DiagID, fe.Kind, resp, started, fe.Message, false)
+	c.log(ctx, req, ExchangeOf(req), resp.Status, fe.Code, fe.DiagID, fe.Kind, resp, started, fe.Message, false)
 	return fe
 }
 

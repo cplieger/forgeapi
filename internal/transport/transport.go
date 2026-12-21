@@ -1394,9 +1394,9 @@ func REST(method string) Exchange { return Exchange{method: method, arm: "rest"}
 // one product answers from a document and nothing else.
 func Document(method string) Exchange { return Exchange{method: method, arm: "graphql"} }
 
-// exchange is what a request in flight is, for the record: its own method on the
-// arm it goes out over.
-func exchange(req *Request) Exchange {
+// ExchangeOf is what a request in flight is, for the record: its own method on
+// the arm it goes out over.
+func ExchangeOf(req *Request) Exchange {
 	if req.Document {
 		return Document(req.Method)
 	}
@@ -1508,7 +1508,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	if err != nil {
 		return out, dispatched(ctx, withRefusal(err, refusal))
 	}
-	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
+	c.log(ctx, req, ExchangeOf(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
 	return out, nil
 }
 
@@ -2442,7 +2442,7 @@ func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cau
 		outcomeUnknown(fe)
 	}
 	c.emit(ctx, req, &entry{
-		answer: resp, ex: exchange(req), code: fe.Code, diag: fe.DiagID,
+		answer: resp, ex: ExchangeOf(req), code: fe.Code, diag: fe.DiagID,
 		cause: decodeText(cause), sent: requestSlot(ctx).since(started),
 		status: fe.Status, kind: fe.Kind, failed: true, operation: true, undecoded: true,
 	})
@@ -2530,7 +2530,7 @@ func atByte(offset int64) string {
 // refusal records a failure this library produced instead of a request and returns it,
 // so the diagnostic id the caller sees names a line here too.
 func (c *Conn) refusal(ctx context.Context, req *Request, fe *Failure) *Failure {
-	c.log(ctx, req, exchange(req), fe.Status, fe.Code, fe.DiagID, fe.Kind, nil, time.Now(), fe.Message, true)
+	c.log(ctx, req, ExchangeOf(req), fe.Status, fe.Code, fe.DiagID, fe.Kind, nil, time.Now(), fe.Message, true)
 	return fe
 }
 
@@ -2765,7 +2765,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 			observe.Emit(ctx, func() { c.counters.RateLimited(c.family) })
 		}
 	}
-	c.log(ctx, req, exchange(req), resp.Status, code, fe.DiagID, kind, resp, started, said, false)
+	c.log(ctx, req, ExchangeOf(req), resp.Status, code, fe.DiagID, kind, resp, started, said, false)
 	return fe
 }
 

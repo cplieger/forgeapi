@@ -276,7 +276,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	stop := at.stop(0)
 	err = c.addHead(ctx, op, result.Answer, &fold, r.Pull, stop)
 	if err == nil && stop == PartialUnknown {
-		stop, err = c.rollupAfter(ctx, op, repo, r.Pull.Head(), result.Answer, &fold)
+		stop, err = c.rollupAfter(ctx, op, repo, r.Pull.Head(), r.DatabaseID, result.Answer, &fold)
 	}
 	if err != nil {
 		return PullRequest{}, err

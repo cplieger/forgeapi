@@ -70,19 +70,19 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 			fe := c.fail(req.Op, codes.OutcomeUnknown, codes.KindTransient, 0, own("the call ended after the request was sent: "+ctxErr.Error()))
 			outcomeUnknown(fe)
 			fe.Refusal = ctxErr
-			c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+			c.log(ctx, req, ExchangeOf(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 			return fe
 		}
 		if w := triesOf(ctx).watched(); w != nil && !wrote {
 			w.ended.Store(true)
 		}
-		c.log(ctx, req, exchange(req), 0, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
+		c.log(ctx, req, ExchangeOf(req), 0, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}
 	if refused, ok := errors.AsType[*refusedAttemptError](err); ok {
 		fe := c.fail(req.Op, codes.AttemptRefused, codes.KindUnknown, 0, own(textAttemptRefused))
 		fe.Refusal = refused.err
-		c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+		c.log(ctx, req, ExchangeOf(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 		return fe
 	}
 	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {
@@ -109,7 +109,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	if lost {
 		outcomeUnknown(fe)
 	}
-	c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
+	c.log(ctx, req, ExchangeOf(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
 }
 
@@ -263,7 +263,7 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 	if fe.Source {
 		status = 0
 	}
-	c.log(ctx, req, exchange(req), status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+	c.log(ctx, req, ExchangeOf(req), status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 	return fe
 }
 
@@ -277,13 +277,13 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
 		if !mayHaveActed(req, answer.Status) && req.Exchange != ExchangeMint {
-			c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
+			c.log(ctx, req, ExchangeOf(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 			return ctxErr
 		}
 		fe := c.answered(req.Op, codes.OutcomeUnknown, codes.KindTransient, answer, own("the call ended while the answer was read: "+ctxErr.Error()))
 		outcomeUnknown(fe)
 		fe.Refusal = ctxErr
-		c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+		c.log(ctx, req, ExchangeOf(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 		return fe
 	}
 	code, kind, cause := "", codes.KindTransient, "lost the answer from the forge: "+reasonOf(err)
@@ -299,6 +299,6 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	case code == codes.ResponseTooLarge:
 		fe.Retryable = false
 	}
-	c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
+	c.log(ctx, req, ExchangeOf(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
 }

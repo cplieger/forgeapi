@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -91,10 +93,10 @@ func TestGitHubCommitStatusMarksWhatItsErrorsLeftOut(t *testing.T) {
 		path       string
 		want       PartialReason
 	}{
+		{name: "forbidden_at_the_rate_limit", kind: "FORBIDDEN", path: `["rateLimit"]`},
 		{name: "refused_checks", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialForbidden},
 		{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, want: PartialForbidden},
 		{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialGraphQLPartial},
-		{name: "forbidden_outside_the_rollup", kind: "FORBIDDEN", path: `["repository","object","oid"]`, want: PartialGraphQLPartial},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer + `,"errors":[{"type":"` + test.kind + `","message":"Resource not accessible by personal access token","path":` + test.path + `}]}`})
@@ -102,7 +104,10 @@ func TestGitHubCommitStatusMarksWhatItsErrorsLeftOut(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CommitStatus beside a %s error = %v, want the answer", test.kind, err)
 			}
-			if got.Partial == nil || got.Partial.Reason != test.want || got.State != CheckUnknown || got.Total != 0 || got.Passing != 0 {
+			switch {
+			case test.want == PartialUnknown && (got.Partial != nil || got.State != CheckPassing || got.Total != 1):
+				t.Errorf("CommitStatus beside a %s error at %s = %+v, want the verdict whole", test.kind, test.path, got)
+			case test.want != PartialUnknown && (got.Partial == nil || got.Partial.Reason != test.want || got.State != CheckUnknown || got.Total != 0 || got.Passing != 0):
 				t.Errorf("CommitStatus beside a %s error = %+v, want %v with no verdict and no count", test.kind, got, test.want)
 			}
 		})
@@ -287,15 +292,15 @@ func TestGiteaCommitStatusReadsEveryLaterPageAtTheCommitTheFirstAnswered(t *test
 	for name, second := range map[string]string{"the_same_commit": githubTestSHA, "another_commit": pushed} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
-			var paths []string
+			var paths giteaPaths
 			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				paths = append(paths, r.URL.EscapedPath())
+				n := paths.add(r.URL.EscapedPath())
 				sha, rows := githubTestSHA, make([]string, giteaTestMaxItems)
-				if len(paths) > 1 {
+				if n > 1 {
 					sha, rows = second, rows[:1]
 				}
 				for i := range rows {
-					rows[i] = `{"context":"c` + strconv.Itoa(len(paths)*100+i) + `","status":"success"}`
+					rows[i] = `{"context":"c` + strconv.Itoa(n*100+i) + `","status":"success"}`
 				}
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
@@ -306,8 +311,8 @@ func TestGiteaCommitStatusReadsEveryLaterPageAtTheCommitTheFirstAnswered(t *test
 			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (second == pushed) || !refused && (err != nil || len(got.Contexts) != giteaTestMaxItems+1 || got.Ref != githubTestSHA) {
 				t.Errorf("CommitStatus whose second page answers %s = (%d contexts at %s, %v), want answer_mismatch %t", name, len(got.Contexts), got.Ref, err, second == pushed)
 			}
-			if want := "/api/v1/repos/example/example/commits/" + githubTestSHA + "/status"; len(paths) != 2 || paths[1] != want {
-				t.Errorf("CommitStatus asked %v, want the second page at %s", paths, want)
+			if got, want := paths.all(), "/api/v1/repos/example/example/commits/"+githubTestSHA+"/status"; len(got) != 2 || got[1] != want {
+				t.Errorf("CommitStatus asked %v, want the second page at %s", got, want)
 			}
 		})
 	}
@@ -321,9 +326,9 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 	for name, rows := range map[string]int{"more_follow": giteaTestMaxItems, "the_last": 1} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
-			var paths []string
+			var paths giteaPaths
 			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				paths = append(paths, r.URL.EscapedPath())
+				paths.add(r.URL.EscapedPath())
 				served := make([]string, rows)
 				for i := range served {
 					served[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
@@ -334,8 +339,8 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 			})
 			_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
 			var fe *Error
-			if !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(paths) != 1 {
-				t.Errorf("CommitStatus whose first page names no commit = %v after %d request(s), want answer_mismatch after one", err, len(paths))
+			if !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(paths.all()) != 1 {
+				t.Errorf("CommitStatus whose first page names no commit = %v after %d request(s), want answer_mismatch after one", err, len(paths.all()))
 			}
 		})
 	}
@@ -348,17 +353,17 @@ func TestGiteaCommitStatusRefusesAFirstPageNamingAnotherCommitThanAsked(t *testi
 	for name, served := range map[string]string{"the_one_asked": githubTestSHA, "another": other, "none": ""} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
-			var paths []string
+			var paths giteaPaths
 			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				paths = append(paths, r.URL.EscapedPath())
+				paths.add(r.URL.EscapedPath())
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("X-Total-Count", "1")
 				_, _ = w.Write([]byte(`{"sha":"` + served + `","statuses":[{"context":"c","status":"success"}]}`))
 			})
 			got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), githubTestSHA)
 			var fe *Error
-			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (served != githubTestSHA) || len(paths) != 1 || !refused && (err != nil || got.State != CheckPassing) {
-				t.Errorf("CommitStatus at %s answered %q = (%v, %v) after %d request(s), want answer_mismatch %t", githubTestSHA, served, got.State, err, len(paths), served != githubTestSHA)
+			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (served != githubTestSHA) || len(paths.all()) != 1 || !refused && (err != nil || got.State != CheckPassing) {
+				t.Errorf("CommitStatus at %s answered %q = (%v, %v) after %d request(s), want answer_mismatch %t", githubTestSHA, served, got.State, err, len(paths.all()), served != githubTestSHA)
 			}
 		})
 	}
@@ -437,4 +442,25 @@ func TestCommitStatusRefusesAStatedCommitIDThatIsNoFullID(t *testing.T) {
 		_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "main")
 		mismatch(t, err)
 	})
+}
+
+// giteaPaths records the paths a test server's handler was asked, read
+// under the lock the handler appends under.
+type giteaPaths struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+// add records path and answers how many paths were asked.
+func (p *giteaPaths) add(path string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.seen = append(p.seen, path)
+	return len(p.seen)
+}
+
+func (p *giteaPaths) all() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.seen)
 }

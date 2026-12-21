@@ -11,6 +11,7 @@ func TestTheCheckWalksJudgeALaterPageBeforeTheyReadItsCommitAsLost(t *testing.T)
 	nulled, _, _ := strings.Cut(githubRollupPage, `"object":{"__typename":"Commit"`)
 	nulled += `"object":null}}}`
 	unnamed := strings.Replace(nulled, `"nameWithOwner":"example/example"`, `"nameWithOwner":""`, 1)
+	replaced := strings.Replace(nulled, `"databaseId":7`, `"databaseId":8`, 1)
 	for _, walk := range githubCheckWalks(t) {
 		for _, test := range []struct {
 			name, page string
@@ -19,6 +20,7 @@ func TestTheCheckWalksJudgeALaterPageBeforeTheyReadItsCommitAsLost(t *testing.T)
 			{name: "a_null_commit_beside_an_error", page: githubWithErrors(nulled, githubDocErr("INTERNAL", ""))},
 			{name: "another_object_beside_an_error", page: githubWithErrors(tree, githubDocErr("INTERNAL", "")), code: CodeAnswerMismatch},
 			{name: "a_null_commit_in_a_repository_without_its_name", page: githubWithErrors(unnamed, githubDocErr("INTERNAL", "")), code: CodeValidation},
+			{name: "a_null_commit_in_another_repository", page: githubWithErrors(replaced, githubDocErr("INTERNAL", "")), code: CodeAnswerMismatch},
 		} {
 			t.Run(walk.name+"/"+test.name, func(t *testing.T) {
 				first := withPageInfo(t, walk.first, pageInfoAfterC1)
@@ -33,8 +35,8 @@ func TestTheCheckWalksJudgeALaterPageBeforeTheyReadItsCommitAsLost(t *testing.T)
 				var fe *Error
 				switch {
 				case test.code != "":
-					if !errors.As(err, &fe) || fe.Code != test.code || len(*sent) != 2 {
-						t.Fatalf("a second page with %s = %v after %d page(s), want code %q", test.name, err, len(*sent), test.code)
+					if !errors.As(err, &fe) || fe.Code != test.code || len(sent()) != 2 {
+						t.Fatalf("a second page with %s = %v after %d page(s), want code %q", test.name, err, len(sent()), test.code)
 					}
 				case err != nil:
 					t.Fatalf("a second page with %s = %v, want no error", test.name, err)

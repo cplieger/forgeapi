@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -130,20 +132,31 @@ type githubSent struct {
 }
 
 // githubChecksPager answers the nth document request page(n), counting from
-// 1, and records each request.
-func githubChecksPager(t *testing.T, h *githubHarness, page func(n int) string) *[]githubSent {
+// 1, and returns the requests sent so far, read under the lock the server's
+// handler appends under.
+func githubChecksPager(t *testing.T, h *githubHarness, page func(n int) string) func() []githubSent {
 	t.Helper()
-	sent := new([]githubSent)
+	var (
+		mu   sync.Mutex
+		sent []githubSent
+	)
 	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got githubSent
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Errorf("Setup: decoding the document: %v", err)
 		}
-		*sent = append(*sent, got)
+		mu.Lock()
+		sent = append(sent, got)
+		n := len(sent)
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(page(len(*sent))))
+		_, _ = w.Write([]byte(page(n)))
 	})
-	return sent
+	return func() []githubSent {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sent)
+	}
 }
 
 // githubWalkChecks is what a check walk answered: its verdict, its count,
@@ -212,8 +225,8 @@ func TestTheCheckWalksRefuseAPageThatCannotSayWhereTheyGoOn(t *testing.T) {
 					pages = 3
 				}
 				var fe *Error
-				if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != pages {
-					t.Errorf("a walk whose page %d answers %s = %v after %d page(s), want %s and no page after it", pages, info, err, len(*sent), CodeAnswerMismatch)
+				if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(sent()) != pages {
+					t.Errorf("a walk whose page %d answers %s = %v after %d page(s), want %s and no page after it", pages, info, err, len(sent()), CodeAnswerMismatch)
 				}
 			})
 		}
@@ -248,10 +261,10 @@ func TestTheCheckWalksReadEveryLaterPageAtTheCommitTheFirstAnswered(t *testing.T
 				if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != test.refused || !test.refused && err != nil {
 					t.Errorf("a walk whose second page answers %s = %v, want answer_mismatch %t", test.name, err, test.refused)
 				}
-				if len(*sent) != 2 {
-					t.Fatalf("the walk sent %d page(s), want two", len(*sent))
+				if len(sent()) != 2 {
+					t.Fatalf("the walk sent %d page(s), want two", len(sent()))
 				}
-				if later := (*sent)[1]; later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c1" {
+				if later := sent()[1]; later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c1" {
 					t.Errorf("the second page sent %s %v, want CommitRollup at the first page's commit %s after c1", later.OperationName, later.Variables, githubTestSHA)
 				}
 			})
@@ -266,8 +279,8 @@ func TestTheCheckWalksGoOnOnlyFromACommitTheFirstPageNames(t *testing.T) {
 			h := githubNewHarness(t, nil)
 			sent := githubChecksPager(t, h, func(int) string { return first })
 			var fe *Error
-			if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != 1 {
-				t.Errorf("a walk whose first page says more follow and names no commit id = %v after %d page(s), want %s and no second page", err, len(*sent), CodeAnswerMismatch)
+			if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(sent()) != 1 {
+				t.Errorf("a walk whose first page says more follow and names no commit id = %v after %d page(s), want %s and no second page", err, len(sent()), CodeAnswerMismatch)
 			}
 		})
 	}
@@ -283,7 +296,6 @@ func TestACheckPageCarryingErrorsEndsTheFoldWithNoVerdict(t *testing.T) {
 			{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, want: PartialForbidden},
 			{name: "refused_under_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes",0]`, want: PartialForbidden},
 			{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts"]`, want: PartialGraphQLPartial},
-			{name: "an_error_beside_the_rollup", kind: "FORBIDDEN", path: `["repository","nameWithOwner"]`, want: PartialGraphQLPartial},
 		} {
 			t.Run(walk.name+"/"+test.name, func(t *testing.T) {
 				first := withPageInfo(t, walk.first, pageInfoAfterC1)
@@ -299,8 +311,8 @@ func TestACheckPageCarryingErrorsEndsTheFoldWithNoVerdict(t *testing.T) {
 				if err != nil || got.partial == nil || got.partial.Reason != test.want || got.state != CheckUnknown || got.total != 0 {
 					t.Errorf("a walk whose second page carries a %s error at %s = (%+v, %v), want %v with no verdict and no count", test.kind, test.path, got, err, test.want)
 				}
-				if len(*sent) != 2 || got.contexts > 1 {
-					t.Errorf("the walk sent %d page(s) and holds %d context(s), want two pages and the first page's context alone", len(*sent), got.contexts)
+				if len(sent()) != 2 || got.contexts > 1 {
+					t.Errorf("the walk sent %d page(s) and holds %d context(s), want two pages and the first page's context alone", len(sent()), got.contexts)
 				}
 			})
 		}
@@ -323,15 +335,27 @@ func TestAListedPullRequestsChecksRefuseAPositionTheyCannotFollow(t *testing.T) 
 	}
 }
 
+// A marker's OmittedAtLeast claims a row left out only where the answer
+// shows one: a count past the rows read, or hasNextPage true.
 func TestGitLabMergeRequestMarkersReadAnUnstatedEndAsMore(t *testing.T) {
-	for _, field := range []string{"labels", "reviewers"} {
-		t.Run(field, func(t *testing.T) {
+	for _, test := range []struct {
+		field, name, count, info string
+		omitted                  int
+	}{
+		{field: "labels", name: "unstated", count: "0", info: `{}`},
+		{field: "labels", name: "more", count: "0", info: `{"hasNextPage":true}`, omitted: 1},
+		{field: "labels", name: "a_count_past_the_rows", count: "3", info: `{}`, omitted: 3},
+		{field: "reviewers", name: "unstated", info: `{}`},
+		{field: "reviewers", name: "more", info: `{"hasNextPage":true}`, omitted: 1},
+	} {
+		field := test.field
+		t.Run(field+"/"+test.name, func(t *testing.T) {
 			node := gitlabPullNode("5", 42)
 			from := `"` + field + `":{"count":0,"pageInfo":{"hasNextPage":false}`
+			to := `"` + field + `":{"count":` + test.count + `,"pageInfo":` + test.info
 			if field == "reviewers" {
-				from = `"reviewers":{"pageInfo":{"hasNextPage":false}`
+				from, to = `"reviewers":{"pageInfo":{"hasNextPage":false}`, `"reviewers":{"pageInfo":`+test.info
 			}
-			to := regexp.MustCompile(`"pageInfo":\{"hasNextPage":false\}`).ReplaceAllLiteralString(from, `"pageInfo":{}`)
 			re := regexp.MustCompile(regexp.QuoteMeta(from))
 			if !re.MatchString(node) {
 				t.Fatalf("Setup: the node holds no %s connection", field)
@@ -341,11 +365,39 @@ func TestGitLabMergeRequestMarkersReadAnUnstatedEndAsMore(t *testing.T) {
 			if err != nil || len(page.Items) != 1 {
 				t.Fatalf("ListPRs = (%+v, %v), want one row", page, err)
 			}
-			if p := page.Items[0].Partial; p == nil || p.Reason != PartialPaginationCap {
-				t.Errorf("a row whose %s answer no hasNextPage = partial %+v, want %s", field, p, PartialPaginationCap)
+			if p := page.Items[0].Partial; p == nil || p.Reason != PartialPaginationCap || p.OmittedAtLeast != test.omitted {
+				t.Errorf("a row whose %s answer %s = partial %+v, want %s omitting at least %d", field, test.info, p, PartialPaginationCap, test.omitted)
 			}
 			if field == "reviewers" && page.Items[0].Action.ChangesRequested != CountUnknown {
-				t.Errorf("a row whose reviewers answer no hasNextPage counts %d changes requested, want %d", page.Items[0].Action.ChangesRequested, CountUnknown)
+				t.Errorf("a row whose reviewers answer %s counts %d changes requested, want %d", test.info, page.Items[0].Action.ChangesRequested, CountUnknown)
+			}
+		})
+	}
+}
+
+// An error beside the fold on a later page, at rateLimit, neither stops
+// the walk nor marks it: the page answers nothing else than the commit.
+func TestACheckPageWithAnErrorBesideTheFoldReadsOn(t *testing.T) {
+	later := strings.TrimSuffix(withPageInfo(t, githubRollupPage, `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`), "}")
+	for _, walk := range githubCheckWalks(t) {
+		t.Run(walk.name, func(t *testing.T) {
+			first := withPageInfo(t, walk.first, pageInfoAfterC1)
+			h := githubNewHarness(t, nil)
+			sent := githubChecksPager(t, h, func(n int) string {
+				switch n {
+				case 1:
+					return first
+				case 2:
+					return later + `,"errors":[{"type":"FORBIDDEN","message":"m","path":["rateLimit"]}]}`
+				}
+				return githubRollupPage
+			})
+			got, err := walk.read(h.client)
+			if err != nil || got.partial != nil || got.state != CheckPassing || got.total != 3 {
+				t.Errorf("a walk whose second page carries an error at rateLimit = (%+v, %v), want the whole verdict, unmarked", got, err)
+			}
+			if len(sent()) != 3 || got.contexts != -1 && got.contexts != 3 {
+				t.Errorf("the walk sent %d page(s) and holds %d context(s), want three of each", len(sent()), got.contexts)
 			}
 		})
 	}

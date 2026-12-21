@@ -155,9 +155,11 @@ func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 // on a call that lists none among its Answers.
 func (a Answer) Refused() error { return errorOf(a.base()) }
 
-// StatesNext reports whether this answer, at page of a page-numbered GitLab
-// list, states a page after it, refused [forgeapi.CodeAnswerMismatch] where
-// it states no verdict a walk can follow, as the base's own lists read it.
+// StatesNext reports whether this answer, a GitLab REST answer at page of a
+// page-numbered list, states a page after it, refused
+// [forgeapi.CodeAnswerMismatch] where it states no verdict a walk can follow,
+// as the base's own lists read it, and [forgeapi.CodeRequestInvalid] on the
+// zero Answer.
 func (a Answer) StatesNext(page int) (bool, error) {
 	if a.next == nil {
 		return false, Invalid(Say(zeroAnswer))
@@ -175,10 +177,12 @@ const zeroAnswer = "the answer read is the zero Answer, which no exchange return
 // this one.
 type PageInfo = relay.PageInfo
 
-// Next is the cursor the page after this answer's connection position p is
-// asked after, sent the cursors the walk has asked after: empty where the
-// connection ends at p, refused [forgeapi.CodeAnswerMismatch] where p
-// states no verdict ([relay.PageInfo.Next]), as the base's own lists read it.
+// Next is the cursor the page after p is asked after, p a connection's
+// position in this answer's document, sent the cursors the walk has asked
+// after: empty where the connection ends at p, refused
+// [forgeapi.CodeAnswerMismatch] where p states no verdict
+// ([relay.PageInfo.Next]), as the base's own lists read it, and
+// [forgeapi.CodeRequestInvalid] on the zero Answer.
 func (a Answer) Next(p PageInfo, sent ...string) (string, error) {
 	if a.refuse == nil {
 		return "", Invalid(Say(zeroAnswer))
@@ -488,7 +492,7 @@ func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request
 	wire := x.base.Wire()
 	next := func(page int) (bool, error) { return x.base.StatesNext(ctx, req, resp, page) }
 	return Answer{Status: resp.Status, quote: resp.Quote, next: next, base: func() error { return wire.Refused(ctx, req, resp) }, refuse: func(code string, said transport.Quoted) *transport.Failure {
-		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
+		fe := wire.FailQuoted(ctx, req.Op, transport.ExchangeOf(req), resp, code, codes.Answered[code], said)
 		if code == codes.OutcomeUnknown {
 			fe.Retryable = false
 		}
