@@ -320,9 +320,17 @@ func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
 	c, found := s.revisions(&r).Revision(v.Ref)
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
 	if found {
-		data[keyObject] = map[string]any{typename: "Commit", keyOID: c.SHA, "statusCheckRollup": s.rollupOf(repo, c.SHA, v)}
+		data[keyObject] = map[string]any{typename: "Commit", keyID: commitID(r.ID, c.SHA), keyOID: c.SHA, "statusCheckRollup": s.rollupOf(repo, c.SHA, v)}
 	}
 	f.sendDocument(w, v.First, map[string]any{keyRepository: data})
+}
+
+// commitID is the node id of commit sha in the repository of id repoID.
+// GitHub names a pull request's commits by the repository the pull request
+// belongs to, a fork's included, so its last commit and the repository's
+// object at that sha answer one id and one rollup.
+func commitID(repoID int64, sha string) string {
+	return "C_" + strconv.FormatInt(repoID, 10) + "_" + sha
 }
 
 // rollupOf is the status rollup of commit sha in repo, a page of its

@@ -275,11 +275,10 @@ func (c *githubClient) searchedPulls(ctx context.Context, op string, result *git
 		}
 		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
 		var fold githubCheckFold
-		if err := c.add(ctx, op, result.Answer, &fold, node.Rollup()); err != nil {
+		if err := c.addHead(ctx, op, result.Answer, &fold, &node.DocPull, at.checks[i]); err != nil {
 			return nil, err
 		}
-		checks := c.settled(&fold)
-		c.applyChecks(&item, &checks, at.refused[i])
+		applyChecks(&item, c.settled(&fold, at.checks[i]))
 		unread(&item, set)
 		items = append(items, item)
 	}

@@ -140,9 +140,9 @@ const (
 	topicsWindow   = 20
 )
 
-// node is pr as the PRList and PRRead documents select it, its head's
-// rollup a page of contexts under v.
-func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]any {
+// node is pr as the PRList and PRRead documents select it in repo of id
+// repoID, its head's rollup a page of contexts under v.
+func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables) map[string]any {
 	heldLabels, heldReviews, heldRequests := seam.First(pr.Labels, labelsWindow), seam.First(pr.Reviews, reviewsWindow), seam.First(pr.Requested, requestsWindow)
 	labels := make([]map[string]any, 0, len(heldLabels))
 	for _, l := range heldLabels {
@@ -177,7 +177,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		keyQueueEnabled:      pr.MergeQueue,
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
-			keyOID: pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
+			keyID: commitID(repoID, pr.HeadSHA), keyOID: pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
 		}}}},
 	}
 	if v.MergeState {
@@ -214,7 +214,7 @@ func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 	one := *v
 	one.First, one.After = 1, nil
 	for i := start; i < end; i++ {
-		nodes = append(nodes, s.node(repo, &rows[i], &one))
+		nodes = append(nodes, s.node(repo, r.ID, &rows[i], &one))
 	}
 	s.f.sendDocument(w, v.First, map[string]any{keyRepository: map[string]any{
 		keyDatabaseID: r.ID, keyNameWithOwner: repo, "pullRequests": map[string]any{
@@ -243,7 +243,7 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	if i >= 0 {
 		page := *v
 		page.First, page.After = 100, nil
-		data["pullRequest"] = s.node(repo, &pr, &page)
+		data["pullRequest"] = s.node(repo, r.ID, &pr, &page)
 	}
 	s.f.sendDocument(w, 1, map[string]any{keyRepository: data})
 }
@@ -279,7 +279,7 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	one.First, one.After = 1, nil
 	nodes := make([]map[string]any, 0, end-start)
 	for i := start; i < end; i++ {
-		node := s.node(hits[i].repo, &hits[i].pr, &one)
+		node := s.node(hits[i].repo, readable[hits[i].repo].ID, &hits[i].pr, &one)
 		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: readable[hits[i].repo].ID, keyNameWithOwner: hits[i].repo}
 		nodes = append(nodes, node)
 	}

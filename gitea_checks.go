@@ -92,9 +92,14 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 	return out, nil
 }
 
-// statusPage reads one page of ref's latest statuses into out, reporting
-// whether a further page holds more: a full page short of X-Total-Count.
+// statusPage reads one page of ref's latest statuses into out, every page
+// after the first at the commit the first answered, so that a push between
+// two pages cannot change the commit the fold reads, reporting whether a
+// further page holds more: a full page short of X-Total-Count.
 func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
+	if page > 1 {
+		ref = out.Ref
+	}
 	var body giteawire.CombinedStatus
 	query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
 	if err := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/commits/{ref}/status", addr, "/commits/", ref, "/status", query, &body); err != nil {
@@ -104,6 +109,9 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	case body.SHA == "":
 	case !fullCommitID(body.SHA):
 		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
+	case page > 1 && body.SHA != ref:
+		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+			"a later page of the statuses answered another commit than the first")
 	default:
 		out.Ref = body.SHA
 	}

@@ -1,6 +1,7 @@
 package gitlabtest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -928,21 +929,35 @@ func (f *Fake) listProjects(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// visible reports whether p holds the query's visibility filter.
+// visible reports whether p holds the query's visibility filter and its id
+// filters (gitlab-src lib/api/projects.rb: id_after, id_before).
 func visible(q url.Values, p *Project) bool {
 	v := q.Get(keyVisibility)
-	return v == "" || v == p.Visibility
+	after, errAfter := strconv.ParseInt(q.Get("id_after"), 10, 64)
+	before, errBefore := strconv.ParseInt(q.Get("id_before"), 10, 64)
+	return (v == "" || v == p.Visibility) && (errAfter != nil || p.ID > after) && (errBefore != nil || p.ID < before)
 }
 
 // sendProjects answers the readable projects holds keeps, a page of them,
-// with the user's permissions; a simple=true page answers the identity
-// fields alone (gitlab-src lib/api/entities/basic_project_details.rb).
+// with the user's permissions, by id where the query orders by it; a
+// simple=true page answers the identity fields alone (gitlab-src
+// lib/api/entities/basic_project_details.rb).
 func (f *Fake) sendProjects(w http.ResponseWriter, r *http.Request, holds func(*Project) bool) {
-	simple := r.URL.Query().Get("simple") == valueTrue
+	q := r.URL.Query()
+	simple := q.Get("simple") == valueTrue
 	f.mu.Lock()
+	held := slices.Clone(f.projects)
+	if q.Get("order_by") == keyID {
+		slices.SortStableFunc(held, func(a, b Project) int {
+			if q.Get("sort") == "asc" {
+				return cmp.Compare(a.ID, b.ID)
+			}
+			return cmp.Compare(b.ID, a.ID)
+		})
+	}
 	var rows []map[string]any
-	for i := range f.projects {
-		p := &f.projects[i]
+	for i := range held {
+		p := &held[i]
 		if !readable(r, p) || !holds(p) {
 			continue
 		}

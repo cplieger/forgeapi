@@ -146,34 +146,44 @@ func githubChecksPager(t *testing.T, h *githubHarness, page func(n int) string) 
 	return sent
 }
 
+// githubWalkChecks is what a check walk answered: its verdict, its count,
+// its marker, and how many contexts it holds, -1 where the read carries
+// none.
+type githubWalkChecks struct {
+	partial  *Partial
+	state    CheckState
+	total    int
+	contexts int
+}
+
 // githubCheckWalks are the two walks that read a commit's checks past
 // their first page, each with its first page's answer, which ends.
 func githubCheckWalks(t *testing.T) []struct {
 	name, first string
-	read        func(h *Client) error
+	read        func(h *Client) (githubWalkChecks, error)
 } {
 	t.Helper()
 	const counts = `"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"SUCCESS","count":3}]`
 	const node = `{"__typename":"StatusContext","context":"ci/a","state":"SUCCESS"}`
 	return []struct {
 		name, first string
-		read        func(h *Client) error
+		read        func(h *Client) (githubWalkChecks, error)
 	}{
-		{name: "commit_status", first: githubRollupAnswer(counts, "", node), read: func(h *Client) error {
-			_, err := h.CommitStatus(t.Context(), githubTestRef(), "main")
-			return err
+		{name: "commit_status", first: githubRollupAnswer(counts, "", node), read: func(h *Client) (githubWalkChecks, error) {
+			got, err := h.CommitStatus(t.Context(), githubTestRef(), "main")
+			return githubWalkChecks{partial: got.Partial, state: got.State, total: got.Total, contexts: len(got.Contexts)}, err
 		}},
 		{name: "pull_request", first: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","pullRequest":` +
-			githubPullNode(counts, "", node) + `}}}`, read: func(h *Client) error {
-			_, err := h.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
-			return err
+			githubPullNode(counts, "", node) + `}}}`, read: func(h *Client) (githubWalkChecks, error) {
+			got, err := h.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
+			return githubWalkChecks{partial: got.Partial, state: got.Action.Checks, total: got.Action.ChecksTotal, contexts: -1}, err
 		}},
 	}
 }
 
 // githubRollupPage is a CommitRollup answer of one passing context of
 // three, at the commit githubTestSHA, which ends.
-const githubRollupPage = `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + githubTestSHA + `",` +
+const githubRollupPage = `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","id":"` + githubTestCommitID + `","oid":"` + githubTestSHA + `",` +
 	`"statusCheckRollup":{"contexts":{"totalCount":3,"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"SUCCESS","count":3}],"pageInfo":{"hasNextPage":false,"endCursor":""},` +
 	`"nodes":[{"__typename":"StatusContext","context":"ci/b","state":"SUCCESS"}]}}}}}}`
 
@@ -202,7 +212,7 @@ func TestTheCheckWalksRefuseAPageThatCannotSayWhereTheyGoOn(t *testing.T) {
 					pages = 3
 				}
 				var fe *Error
-				if err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != pages {
+				if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != pages {
 					t.Errorf("a walk whose page %d answers %s = %v after %d page(s), want %s and no page after it", pages, info, err, len(*sent), CodeAnswerMismatch)
 				}
 			})
@@ -212,14 +222,15 @@ func TestTheCheckWalksRefuseAPageThatCannotSayWhereTheyGoOn(t *testing.T) {
 
 func TestTheCheckWalksReadEveryLaterPageAtTheCommitTheFirstAnswered(t *testing.T) {
 	const pushed = "9d3c5e7a1f2b4068ce91d0a7b3f5e2c4a6b8d0f1"
-	commit := `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + githubTestSHA + `",`
+	commit := `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","id":"` + githubTestCommitID + `","oid":"` + githubTestSHA + `",`
 	for _, walk := range githubCheckWalks(t) {
 		for _, test := range []struct {
 			name, page string
 			refused    bool
 		}{
 			{name: "the_same_commit", page: githubRollupPage},
-			{name: "another_commit", page: strings.Replace(githubRollupPage, githubTestSHA, pushed, 1), refused: true},
+			{name: "another_commit", page: strings.ReplaceAll(githubRollupPage, githubTestSHA, pushed), refused: true},
+			{name: "another_connection", page: strings.Replace(githubRollupPage, githubTestCommitID, "C_8_"+githubTestSHA, 1), refused: true},
 			{name: "no_rollup", page: commit + `"statusCheckRollup":null}}}}`, refused: true},
 			{name: "no_contexts", page: commit + `"statusCheckRollup":{"contexts":null}}}}}`, refused: true},
 		} {
@@ -232,7 +243,7 @@ func TestTheCheckWalksReadEveryLaterPageAtTheCommitTheFirstAnswered(t *testing.T
 					}
 					return test.page
 				})
-				err := walk.read(h.client)
+				_, err := walk.read(h.client)
 				var fe *Error
 				if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != test.refused || !test.refused && err != nil {
 					t.Errorf("a walk whose second page answers %s = %v, want answer_mismatch %t", test.name, err, test.refused)
@@ -242,6 +253,54 @@ func TestTheCheckWalksReadEveryLaterPageAtTheCommitTheFirstAnswered(t *testing.T
 				}
 				if later := (*sent)[1]; later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c1" {
 					t.Errorf("the second page sent %s %v, want CommitRollup at the first page's commit %s after c1", later.OperationName, later.Variables, githubTestSHA)
+				}
+			})
+		}
+	}
+}
+
+func TestTheCheckWalksGoOnOnlyFromACommitTheFirstPageNames(t *testing.T) {
+	for _, walk := range githubCheckWalks(t) {
+		t.Run(walk.name, func(t *testing.T) {
+			first := strings.Replace(withPageInfo(t, walk.first, pageInfoAfterC1), `"id":"`+githubTestCommitID+`",`, "", 1)
+			h := githubNewHarness(t, nil)
+			sent := githubChecksPager(t, h, func(int) string { return first })
+			var fe *Error
+			if _, err := walk.read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(*sent) != 1 {
+				t.Errorf("a walk whose first page says more follow and names no commit id = %v after %d page(s), want %s and no second page", err, len(*sent), CodeAnswerMismatch)
+			}
+		})
+	}
+}
+
+func TestACheckPageCarryingErrorsEndsTheFoldWithNoVerdict(t *testing.T) {
+	later := strings.TrimSuffix(withPageInfo(t, githubRollupPage, `"pageInfo":{"hasNextPage":true,"endCursor":"c2"}`), "}")
+	for _, walk := range githubCheckWalks(t) {
+		for _, test := range []struct {
+			name, kind, path string
+			want             PartialReason
+		}{
+			{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, want: PartialForbidden},
+			{name: "refused_under_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes",0]`, want: PartialForbidden},
+			{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts"]`, want: PartialGraphQLPartial},
+			{name: "an_error_beside_the_rollup", kind: "FORBIDDEN", path: `["repository","nameWithOwner"]`, want: PartialGraphQLPartial},
+		} {
+			t.Run(walk.name+"/"+test.name, func(t *testing.T) {
+				first := withPageInfo(t, walk.first, pageInfoAfterC1)
+				page := later + `,"errors":[{"type":"` + test.kind + `","message":"m","path":` + test.path + `}]}`
+				h := githubNewHarness(t, nil)
+				sent := githubChecksPager(t, h, func(n int) string {
+					if n == 1 {
+						return first
+					}
+					return page
+				})
+				got, err := walk.read(h.client)
+				if err != nil || got.partial == nil || got.partial.Reason != test.want || got.state != CheckUnknown || got.total != 0 {
+					t.Errorf("a walk whose second page carries a %s error at %s = (%+v, %v), want %v with no verdict and no count", test.kind, test.path, got, err, test.want)
+				}
+				if len(*sent) != 2 || got.contexts > 1 {
+					t.Errorf("the walk sent %d page(s) and holds %d context(s), want two pages and the first page's context alone", len(*sent), got.contexts)
 				}
 			})
 		}

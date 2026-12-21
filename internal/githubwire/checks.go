@@ -26,7 +26,7 @@ var CommitRollup = Document{
     object(expression: $ref) {
       __typename
       ... on Commit {
-        oid
+        id oid
         statusCheckRollup {
           contexts(first: $first, after: $after) {
             totalCount
@@ -62,10 +62,13 @@ type (
 	}
 
 	// DocCommitObject is the object the ref resolved to, Typename naming
-	// its kind; OID is empty on any object but a commit.
+	// its kind; ID and OID are empty on any object but a commit. ID is the
+	// commit's node id, which names its repository and its oid alike
+	// through a pull request's commits and through the repository's object.
 	DocCommitObject struct {
 		Rollup   *DocRollup `json:"statusCheckRollup"`
 		Typename string     `json:"__typename"`
+		ID       string     `json:"id"`
 		OID      string     `json:"oid"`
 	}
 

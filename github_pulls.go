@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,18 +42,16 @@ var (
 )
 
 // githubPlacement is where a partial answer's envelope errors fell against
-// the node at a path: the rows whose check rollup GitHub refused the
-// credential, an error elsewhere under a rollup, and one anywhere else.
+// the node at a path: for each row whose check rollup carried one, the
+// reason it stops that row's fold, and whether one fell anywhere else.
 type githubPlacement struct {
-	refused map[int]bool
-	rollup  bool
-	other   bool
+	checks map[int]PartialReason
+	other  bool
 }
 
-// refusedPast reports a refused row at or past rows, which no answered row
-// carries.
-func (p *githubPlacement) refusedPast(rows int) bool {
-	for i := range p.refused {
+// checksPast reports a row at or past rows, which no answered row carries.
+func (p *githubPlacement) checksPast(rows int) bool {
+	for i := range p.checks {
 		if i >= rows {
 			return true
 		}
@@ -63,34 +60,35 @@ func (p *githubPlacement) refusedPast(rows int) bool {
 }
 
 // githubPlace sorts errs against the node at prefix, a row index following
-// it where rows is set. GitHub answers a fine-grained token without the
-// Checks permission a FORBIDDEN under each row's statusCheckRollup.
+// it where rows is set. An error at or under a row's statusCheckRollup
+// stops that row's fold: forbidden where each such error is a FORBIDDEN,
+// which GitHub answers a fine-grained token without the Checks permission,
+// else graphql partial.
 func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubPlacement {
 	var out githubPlacement
 	for i := range errs {
 		row, rollup, ok := githubUnder(&errs[i], prefix, rows)
-		switch {
-		case !ok:
+		if !ok || !rollup {
 			out.other = true
-		case rollup && errs[i].Type == githubwire.ForbiddenType:
-			if out.refused == nil {
-				out.refused = map[int]bool{}
-			}
-			out.refused[row] = true
-		case rollup:
-			out.rollup = true
-		default:
-			out.other = true
+			continue
+		}
+		if out.checks == nil {
+			out.checks = map[int]PartialReason{}
+		}
+		if errs[i].Type != githubwire.ForbiddenType {
+			out.checks[row] = PartialGraphQLPartial
+		} else if out.checks[row] == PartialUnknown {
+			out.checks[row] = PartialForbidden
 		}
 	}
 	return out
 }
 
 // githubUnder reports whether e's path lies inside the node at prefix,
-// which row where rows is set, and whether it reaches into the rollup.
+// which row where rows is set, and whether it reaches the rollup.
 func githubUnder(e *githubwire.DocError, prefix []string, rows bool) (row int, rollup, ok bool) {
-	var path []any
-	if json.Unmarshal(e.Path, &path) != nil || len(path) <= len(prefix) {
+	path := e.ErrorPath()
+	if len(path) <= len(prefix) {
 		return 0, false, false
 	}
 	for i, want := range prefix {
@@ -164,15 +162,14 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	for i := range r.Pulls.Nodes {
 		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
 		var fold githubCheckFold
-		if err = c.add(ctx, op, result.Answer, &fold, r.Pulls.Nodes[i].Rollup()); err != nil {
+		if err = c.addHead(ctx, op, result.Answer, &fold, &r.Pulls.Nodes[i], at.checks[i]); err != nil {
 			return Page[PullRequest]{}, err
 		}
-		checks := c.settled(&fold)
-		c.applyChecks(&item, &checks, at.refused[i])
+		applyChecks(&item, c.settled(&fold, at.checks[i]))
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	if at.rollup || at.other || at.refusedPast(len(page.Items)) {
+	if at.other || at.checksPast(len(page.Items)) {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
 	return page, nil
@@ -222,23 +219,16 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	item := c.normalizePull(r.Pull, repo, r.DatabaseID)
 	at := githubPlace(result.Errors, githubPullPath, false)
 	var fold githubCheckFold
-	if err = c.add(ctx, op, result.Answer, &fold, r.Pull.Rollup()); err != nil {
+	stop := at.checks[0]
+	err = c.addHead(ctx, op, result.Answer, &fold, r.Pull, stop)
+	if err == nil && stop == PartialUnknown {
+		stop, err = c.rollupAfter(ctx, op, repo, r.Pull.Head(), result.Answer, &fold)
+	}
+	if err != nil {
 		return PullRequest{}, err
 	}
-	if fold.next != "" && at.whole() {
-		refused, err := c.rollupAfter(ctx, op, repo, r.Pull.Head().OID, item.RepoForgeID, result.Answer, &fold)
-		switch {
-		case err != nil:
-			return PullRequest{}, err
-		case refused != nil && refused.Reason == PartialForbidden:
-			at.refused = map[int]bool{0: true}
-		case refused != nil:
-			at.rollup = true
-		}
-	}
-	checks := c.settled(&fold)
-	c.applyChecks(&item, &checks, at.refused[0])
-	if at.rollup || at.other {
+	applyChecks(&item, c.settled(&fold, stop))
+	if at.other {
 		item.Partial = c.partial(PartialGraphQLPartial, 0)
 	}
 	if set.skipReviews {
@@ -246,9 +236,6 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	}
 	return item, nil
 }
-
-// whole reports a placement of no error at all.
-func (p *githubPlacement) whole() bool { return len(p.refused) == 0 && !p.rollup && !p.other }
 
 // pullPage is the single read's document answer: the repository with its
 // pull request, or the refusal of a repository not resolved or one holding
@@ -288,6 +275,20 @@ type githubCheckFold struct {
 	exact  bool
 }
 
+// addHead joins the first page of n's head commit's rollup onto f where
+// stop is PartialUnknown, or refuses a last commit other than the head n
+// names.
+func (c *githubClient) addHead(ctx context.Context, op string, answer *transport.Response, f *githubCheckFold, n *githubwire.DocPull, stop PartialReason) error {
+	if head := n.Head(); head != nil && head.OID != n.HeadRefOID {
+		return c.core.Fail(ctx, op, transport.Document(http.MethodPost), answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the pull request answered a last commit other than its head")
+	}
+	if stop != PartialUnknown {
+		return nil
+	}
+	return c.add(ctx, op, answer, f, n.Rollup())
+}
+
 // add joins one page of the rollup r, from op's answer, onto f: a page
 // whose position states no verdict ([readPageInfo]) is refused before any
 // of its contexts joins, and so is a later page with no contexts, where
@@ -314,11 +315,17 @@ func (c *githubClient) add(ctx context.Context, op string, answer *transport.Res
 	return nil
 }
 
-// settled is f's fold, on the terms of [CommitChecks.State]: marked
-// [PartialPaginationCap] where its contexts continue, the verdict exact
-// from the count arrays, else none where contexts were left unread.
-func (c *githubClient) settled(f *githubCheckFold) CommitChecks {
+// settled is f's fold, on the terms of [CommitChecks.State]: where stop is
+// not PartialUnknown, a page that carried errors under its rollup ended it,
+// marked stop with no verdict and no count; where its contexts continue,
+// marked [PartialPaginationCap], the verdict exact from the count arrays,
+// else none.
+func (c *githubClient) settled(f *githubCheckFold, stop PartialReason) CommitChecks {
 	out := f.checks
+	if stop != PartialUnknown {
+		out.unfolded(c.partial(stop, len(out.Contexts)))
+		return out
+	}
 	if f.next != "" {
 		out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))
 	}
@@ -333,15 +340,9 @@ func (c *githubClient) settled(f *githubCheckFold) CommitChecks {
 	return out
 }
 
-// applyChecks puts the fold cc on item, or where refused the forbidden
-// marker with no verdict, and the fold's own marker beside it.
-func (c *githubClient) applyChecks(item *PullRequest, cc *CommitChecks, refused bool) {
-	if refused {
-		item.Action.setChecks(&CommitChecks{})
-		item.Partial = c.partial(PartialForbidden, 0)
-		return
-	}
-	item.Action.setChecks(cc)
+// applyChecks puts the fold cc on item, and its marker beside it.
+func applyChecks(item *PullRequest, cc CommitChecks) {
+	item.Action.setChecks(&cc)
 	if cc.Partial != nil {
 		item.Partial = cc.Partial
 	}

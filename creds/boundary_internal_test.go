@@ -86,7 +86,8 @@ func (o *observed) attempts() ([]forgeapi.Attempt, []forgeapi.Answer) {
 }
 
 // serve opens a GitLab client on src against r, setting src's own
-// destination to the digest of the client's.
+// destination to the digest of the client's. Every answer is GitLab's empty
+// last page, its X-Next-Page blank.
 func (r *recipient) serve(t *testing.T, src *scripted, cred forgeapi.CredentialSource, before func(forgeapi.Attempt)) (*forgeapi.Client, *observed) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -99,6 +100,7 @@ func (r *recipient) serve(t *testing.T, src *scripted, cred forgeapi.CredentialS
 		r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Gitlab-Meta", `{"version":"1"}`)
+		w.Header().Set("X-Next-Page", "")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, `[]`)
 	}))

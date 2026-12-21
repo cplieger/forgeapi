@@ -29,7 +29,7 @@ func pullRequestFields(contextsPage, stack string) string {
         commits(last: 1) {
           nodes {
             commit {
-              oid
+              id oid
               statusCheckRollup {
                 contexts(` + contextsPage + `) {
                   totalCount

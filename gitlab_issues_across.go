@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,9 +15,9 @@ import (
 )
 
 // gitlabAcrossCursorPrefix opens a user namespace walk's continuation: the
-// project page, the project on it the walk stands at, and that project's
-// item page.
-const gitlabAcrossCursorPrefix = "w"
+// walk's page of projects, the id of the project it stands at and that
+// project's item page.
+const gitlabAcrossCursorPrefix = "n"
 
 // The user namespace walk's page sizes: one page of projects is a page of the
 // list, and each project's open items are read at the route's most
@@ -138,7 +139,7 @@ func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *
 	after := Cursor(set.After)
 	userWalk := strings.HasPrefix(string(after), gitlabAcrossCursorPrefix)
 	var walk gitlabRestWalk
-	at := [3]int{1, 0, 1}
+	at := gitlabUserAt{window: 1}
 	var err error
 	if userWalk {
 		at, err = gitlabUserWalkAt(pc, after)
@@ -166,48 +167,69 @@ func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *
 	return Page[T]{}, transport.Local(CodeCursorInvalid, "continuation records another kind of owner than this one now is")
 }
 
-// gitlabUserWalkAt reads a user namespace walk's position from its
-// continuation.
-func gitlabUserWalkAt(pc transport.PageCall, c Cursor) ([3]int, error) {
-	if err := ValidateCursor(c); err != nil {
-		return [3]int{}, err
-	}
-	pos, err := pc.Resume(transport.Cursor(c), gitlabAcrossCursorPrefix, 3)
-	if err != nil {
-		return [3]int{}, err
-	}
-	if pos[0] < 1 || pos[1] < 0 || pos[2] < 1 {
-		return [3]int{}, transport.Local(CodeCursorInvalid, "continuation names no project page, project and item page")
-	}
-	return [3]int{pos[0], pos[1], pos[2]}, nil
+// gitlabUserAt is where a user namespace walk stands: its page of projects,
+// counted for the page bound, and the projects of id project and below,
+// newest id first, the first at item page where it is that project, which
+// is zero at the walk's start.
+type gitlabUserAt struct {
+	project int64
+	window  int
+	page    int
 }
 
-// userItems reads one page of a user namespace walk of kind at at, the
-// project page, the project on it and its item page: the page's projects,
-// each one's open items from the walk's item page, ending at a project whose
-// items continue. An empty first page of projects is GitLab's answer for a
-// private profile too ("List a user's projects", doc/api/projects.md), so it
-// is marked [PartialProfileHidden].
-func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at [3]int, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
+// gitlabUserWalkAt reads a user namespace walk's position from its
+// continuation.
+func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
+	if err := ValidateCursor(c); err != nil {
+		return gitlabUserAt{}, err
+	}
+	pos, err := pc.ResumeWide(transport.Cursor(c), gitlabAcrossCursorPrefix, 3)
+	if err != nil {
+		return gitlabUserAt{}, err
+	}
+	if pos[0] < 1 || pos[0] > transport.MaxPosition || pos[1] < 1 || pos[1] == math.MaxInt64 || pos[2] < 1 || pos[2] > transport.MaxPosition {
+		return gitlabUserAt{}, transport.Local(CodeCursorInvalid, "continuation names no page of projects, project and item page")
+	}
+	return gitlabUserAt{window: int(pos[0]), project: pos[1], page: int(pos[2])}, nil
+}
+
+// userItems reads one page of a user namespace walk of kind at at: the
+// user's projects by id, newest first, from the project the walk stands at,
+// so that a project created or removed between two pages moves no other,
+// and each one's open items, ending at a project whose items continue. An
+// empty first page of projects is GitLab's answer for a private profile too
+// ("List a user's projects", doc/api/projects.md), so it is marked
+// [PartialProfileHidden].
+func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
+	query := url.Values{
+		"simple": {memberTrue}, "order_by": {"id"}, "sort": {"desc"},
+		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
+	}
+	if at.project != 0 {
+		query.Set("id_before", strconv.FormatInt(at.project+1, 10))
+	}
 	var projects []gitlabwire.RestProjectID
 	resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects",
-		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")},
-		url.Values{"simple": {memberTrue}, gitlabKeyPage: {strconv.Itoa(at[0])}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)}}, nil, &projects)
+		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")}, query, nil, &projects)
 	if err != nil {
 		return Page[T]{}, err
 	}
-	morePages, err := c.statesNext(ctx, op, resp, at[0])
+	morePages, err := c.statesNext(ctx, op, resp, 1)
 	if err != nil {
 		return Page[T]{}, err
 	}
-	if at[0] == 1 && len(projects) == 0 && !morePages {
+	if at.project == 0 && len(projects) == 0 && !morePages {
 		return Page[T]{Partial: c.profileHidden()}, nil
 	}
+	if !gitlabNewestFirst(projects, at.project) || morePages && (len(projects) == 0 || projects[len(projects)-1].ID == 1) {
+		return Page[T]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the user's projects answered out of the order asked, past the project the walk stands at, or more after the last there can be")
+	}
 	var items []T
-	for j := at[1]; j < len(projects); j++ {
+	for j := range projects {
 		page := 1
-		if j == at[1] {
-			page = at[2]
+		if projects[j].ID == at.project {
+			page = at.page
 		}
 		route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(projects[j].ID, 10)), transport.Literal(kind.segment)}
 		query := url.Values{
@@ -225,14 +247,31 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 			return Page[T]{}, err
 		}
 		if more {
-			return walkPage(c, items, Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0], j, page+1)), at[0]), nil
+			return walkPage(c, items, Cursor(pc.MintWide(gitlabAcrossCursorPrefix, int64(at.window), projects[j].ID, int64(page+1))), at.window), nil
 		}
 	}
 	var next Cursor
 	if morePages {
-		next = Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0]+1, 0, 1))
+		next = Cursor(pc.MintWide(gitlabAcrossCursorPrefix, int64(at.window+1), projects[len(projects)-1].ID-1, 1))
 	}
-	return walkPage(c, items, next, at[0]), nil
+	return walkPage(c, items, next, at.window), nil
+}
+
+// gitlabNewestFirst reports whether projects answer ids that fall, each
+// positive and below the one before, from at most from, or from any where
+// from is zero.
+func gitlabNewestFirst(projects []gitlabwire.RestProjectID, from int64) bool {
+	ceiling := int64(math.MaxInt64)
+	if from != 0 {
+		ceiling = from + 1
+	}
+	for i := range projects {
+		if projects[i].ID <= 0 || projects[i].ID >= ceiling {
+			return false
+		}
+		ceiling = projects[i].ID
+	}
+	return true
 }
 
 // walkPage is one page of a user namespace walk at project page pages.

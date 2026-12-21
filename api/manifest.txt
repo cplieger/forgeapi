@@ -821,7 +821,7 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
-PartialForbidden: forgeapi.githubClient.applyChecks
+PartialForbidden: forgeapi.githubPlace
 PartialGraphQLPartial: forgeapi.githubClient.listLabels
 PartialLabelsNotApplied: forgeapi.githubClient.createPR
 PartialPaginationCap: actions.union.walk
@@ -833,7 +833,7 @@ PartialReserveHeld: forgeapi.giteaClient.foldRows
 PartialResultWindow: actions.union.partial
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
-PartialUnknown: forgeapi.ownersHeld
+PartialUnknown: forgeapi.githubClient.addHead
 PersonAction: forgeapi.TestAttemptPersonReportsThePersonActionMark (test)
 PoolService: forgeapi.TestADriverRequestIsDeclaredByItsRow (test)
 PoolState: forgeapi.BudgetState
@@ -850,7 +850,7 @@ ProductGitLab: forgeapi.armPinsHead
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
-PullRequest.Action: forgeapi.giteaClient.applyReviews
+PullRequest.Action: forgeapi.applyChecks
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull

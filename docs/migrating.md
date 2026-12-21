@@ -8,7 +8,11 @@ Every GitLab list that pages by page number, an extension's included, now reads 
 
 Every list read through a GraphQL document, on GitHub and on GitLab, now reads its next page from the connection's `pageInfo` as `docs/pagination.md` says. So do the walks a call makes on its own: a commit's checks, a pull request's checks, a merge queue stack and GitLab's security findings. A page whose `hasNextPage` is missing, or is true with no cursor, an empty one or one already asked after, now refuses the page with `CodeAnswerMismatch`. Such a page used to end the list or the walk with no error, and a check fold read from it counted as whole.
 
-A commit's checks and a pull request's checks read past their first page now stay on the commit that page answered: every later page asks for that commit by its id, and a later page that answers another commit or no checks refuses the read with `CodeAnswerMismatch`. The later pages used to ask for the branch or the pull request again, so a push between two pages could fold two commits' checks into one answer, or end the fold as whole.
+A commit's checks and a pull request's checks read past their first page now stay on the commit that page answered: every later page asks for that commit by its id, and a later page that answers another commit or no checks refuses the read with `CodeAnswerMismatch`, as does a first page that says more checks follow and names no commit to read them at. The later pages used to ask for the branch or the pull request again, so a push between two pages could fold two commits' checks into one answer, or end the fold as whole. A pull request whose last commit is not its head now refuses the read with `CodeAnswerMismatch` too.
+
+On GitHub, a page of a commit's or a pull request's checks that answers an error at or under its rollup now ends the fold there, on every page and on every pull request read: `State` is `CheckUnknown` with no count, the contexts of the pages before it are kept, and `Partial` is `PartialForbidden` where each such error is GitHub's `FORBIDDEN`, else `PartialGraphQLPartial`. A pull request used to keep a verdict and counts beside `PartialGraphQLPartial`, which an error that left out one of the count arrays made wrong, and a list page carried that marker for its rows; the row is marked now.
+
+`ListMyIssues` and `ListMyPRs` on GitLab under a user owner now walk the user's projects by id, newest first, and resume at the project the continuation names. They used to walk them by page number and resume at a project's place on its page, so a project the user created or removed between two pages could repeat or skip items with no error. A continuation an earlier version stored for such a walk is refused with `CodeCursorInvalid`.
 
 A few answers now read as unfinished where they read as whole before:
 - A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
@@ -19,6 +23,8 @@ A few answers now read as unfinished where they read as whole before:
 
 1. Treat `CodeAnswerMismatch` on a list page or on a call that walks pages as a failed read of that page, as on any other page: retry later, or report the instance.
 2. Read again any GitLab list an earlier version answered whole where a proxy or a custom front end sits between the client and GitLab and may drop `X-Next-Page`.
+3. Discard every stored continuation of a GitLab `ListMyIssues` or `ListMyPRs` under a user owner, and walk that list again from its first page.
+4. Where you read a GitHub pull request's check verdict or counts beside `PartialGraphQLPartial`, on the pull request or on its list page, read the row's own `Partial` instead and treat its checks as unread: `CheckUnknown` with no count, to read again later.
 
 ## Continuations of Gitea and Forgejo path histories start again
 

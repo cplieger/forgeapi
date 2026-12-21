@@ -19,11 +19,15 @@ import (
 
 const githubTestSHA = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 
+// githubTestCommitID is the node id of githubTestSHA in the repository of id
+// 7, in the GitHub fake's spelling.
+const githubTestCommitID = "C_7_" + githubTestSHA
+
 // githubRollupAnswer is a CommitRollup answer of one page whose contexts are
 // nodes, with the per-state count arrays counts, and a next page at end where
 // end is not empty.
 func githubRollupAnswer(counts, end string, nodes ...string) string {
-	return `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + githubTestSHA + `",` +
+	return `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","id":"` + githubTestCommitID + `","oid":"` + githubTestSHA + `",` +
 		`"statusCheckRollup":{"contexts":{"totalCount":446,` + counts + `,"pageInfo":{"hasNextPage":` + strconv.FormatBool(end != "") + `,"endCursor":"` + end + `"},` +
 		`"nodes":[` + strings.Join(nodes, ",") + `]}}}}}}`
 }
@@ -88,6 +92,7 @@ func TestGitHubCommitStatusMarksWhatItsErrorsLeftOut(t *testing.T) {
 		want       PartialReason
 	}{
 		{name: "refused_checks", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialForbidden},
+		{name: "refused_at_the_rollup", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup"]`, want: PartialForbidden},
 		{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialGraphQLPartial},
 		{name: "forbidden_outside_the_rollup", kind: "FORBIDDEN", path: `["repository","object","oid"]`, want: PartialGraphQLPartial},
 	} {
@@ -119,6 +124,22 @@ func TestGitHubCommitStatusAtAnObjectThatIsNoCommitIsRefused(t *testing.T) {
 	got, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
 	if err != nil || got.State != CheckUnknown || got.Total != 0 || got.Ref != githubTestSHA || got.Partial != nil {
 		t.Errorf("CommitStatus at a commit with no checks = (%+v, %v), want unknown over nothing, naming the commit", got, err)
+	}
+}
+
+func TestGitHubCommitStatusRefusesARepositoryAnsweredWithoutItsNameOrID(t *testing.T) {
+	answer := githubRollupAnswer(`"checkRunCountsByState":[],"statusContextCountsByState":[]`, "")
+	for name, broken := range map[string]string{
+		"no_id":   strings.Replace(answer, `"databaseId":7`, `"databaseId":0`, 1),
+		"no_name": strings.Replace(answer, `"nameWithOwner":"example/example"`, `"nameWithOwner":""`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: broken})
+			var fe *Error
+			if _, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main"); !githubAsError(err, &fe) || fe.Code != CodeValidation || fe.Kind != KindUpstream {
+				t.Errorf("CommitStatus answered %s = %v, want %s, KindUpstream", name, err, CodeValidation)
+			}
+		})
 	}
 }
 
@@ -258,6 +279,37 @@ func TestGiteaCommitStatusFoldsEveryPageOfTheLatestStatuses(t *testing.T) {
 	got, err = h.client.CommitStatus(t.Context(), giteaTestRef(), githubTestSHA)
 	if err != nil || pages != DefaultStatusPages || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || got.State != CheckUnknown {
 		t.Errorf("CommitStatus over 500 statuses = (%+v, %v) after %d page(s), want the page cap at %d pages and no verdict", got.Partial, err, pages, DefaultStatusPages)
+	}
+}
+
+func TestGiteaCommitStatusReadsEveryLaterPageAtTheCommitTheFirstAnswered(t *testing.T) {
+	const pushed = "9d3c5e7a1f2b4068ce91d0a7b3f5e2c4a6b8d0f1"
+	for name, second := range map[string]string{"the_same_commit": githubTestSHA, "another_commit": pushed} {
+		t.Run(name, func(t *testing.T) {
+			h := giteaNewHarness(t, nil)
+			var paths []string
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.EscapedPath())
+				sha, rows := githubTestSHA, make([]string, giteaTestMaxItems)
+				if len(paths) > 1 {
+					sha, rows = second, rows[:1]
+				}
+				for i := range rows {
+					rows[i] = `{"context":"c` + strconv.Itoa(len(paths)*100+i) + `","status":"success"}`
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
+				_, _ = w.Write([]byte(`{"sha":"` + sha + `","statuses":[` + strings.Join(rows, ",") + `]}`))
+			})
+			got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
+			var fe *Error
+			if refused := errors.As(err, &fe) && fe.Code == CodeAnswerMismatch; refused != (second == pushed) || !refused && (err != nil || len(got.Contexts) != giteaTestMaxItems+1 || got.Ref != githubTestSHA) {
+				t.Errorf("CommitStatus whose second page answers %s = (%d contexts at %s, %v), want answer_mismatch %t", name, len(got.Contexts), got.Ref, err, second == pushed)
+			}
+			if want := "/api/v1/repos/example/example/commits/" + githubTestSHA + "/status"; len(paths) != 2 || paths[1] != want {
+				t.Errorf("CommitStatus asked %v, want the second page at %s", paths, want)
+			}
+		})
 	}
 }
 
