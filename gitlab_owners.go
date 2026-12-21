@@ -63,7 +63,11 @@ func (c *gitlabClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 		}
 		items = append(items, o)
 	}
-	next := walk.next(gitlabHeaderOf(resp))
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Owner]{}, err
+	}
+	next := walk.next(more)
 	return Page[Owner]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page)}, nil
 }
 

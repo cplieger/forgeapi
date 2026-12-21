@@ -51,7 +51,11 @@ func (c *gitlabClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 		return Page[Label]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, "the label list answered an X-Total that is not a count")
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Label]{}, err
+	}
+	next := walk.next(more)
 	return Page[Label]{Items: gitlabLabels(rows), Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
 
@@ -134,11 +138,15 @@ func (c *gitlabClient) checkDefined(ctx context.Context, op string, repo RepoRef
 		}
 		return err
 	}
+	more, err := c.statesNext(ctx, op, resp, 1)
+	if err != nil {
+		return err
+	}
 	for _, name := range names {
 		if !slices.ContainsFunc(rows, func(r gitlabwire.RestLabel) bool { return r.Name == name }) {
 			code, read := CodeValidation, labelWholeList
-			if len(rows) >= gitlabLabelPageMax {
-				code, read = CodeLabelPageTruncated, "which came back full, so the list continues past it"
+			if more {
+				code, read = CodeLabelPageTruncated, "which names a page after it, so the list continues past it"
 			}
 			return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, code, codes.KindUpstream,
 				"no label named "+name+" on the first page of this project's labels, bounded at "+strconv.Itoa(gitlabLabelPageMax)+", "+read)

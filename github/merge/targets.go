@@ -59,11 +59,8 @@ type wireStackNode struct {
 }
 
 type wireEntries struct {
-	PageInfo struct {
-		EndCursor   string `json:"endCursor"`
-		HasNextPage bool   `json:"hasNextPage"`
-	} `json:"pageInfo"`
-	Nodes []*wireStackNode `json:"nodes"`
+	PageInfo seam.PageInfo    `json:"pageInfo"`
+	Nodes    []*wireStackNode `json:"nodes"`
 }
 
 type wireStack struct {
@@ -132,10 +129,9 @@ func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef,
 		if a.Moved != nil && a.Moved.To != nil {
 			page.Moved, at = a.Moved, a.Moved.To.Ref
 		}
-		rows, err := rowsOf(x, pulls, func(d *seam.Doc, into any) error {
+		rows, err := rowsOf(x, a, pulls, func(d *seam.Doc, into any) (seam.Answer, error) {
 			d.Repo, d.RepoForgeID = at, repoForgeID
-			_, failed := x.Document(ctx, opListTargets, d, into)
-			return failed
+			return x.Document(ctx, opListTargets, d, into)
 		})
 		if err != nil {
 			return forgeapi.Page[Target]{}, err
@@ -145,15 +141,15 @@ func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef,
 	return page, nil
 }
 
-// rowsOf is each pull request a document answered, skipping an absent
-// alias.
-func rowsOf(x *seam.Conn, pulls []*wirePull, page pager) ([]Target, error) {
+// rowsOf is each pull request the document answer a answered, skipping an
+// absent alias.
+func rowsOf(x *seam.Conn, a seam.Answer, pulls []*wirePull, page pager) ([]Target, error) {
 	out := make([]Target, 0, len(pulls))
 	for _, w := range pulls {
 		if w == nil {
 			continue
 		}
-		t, err := target(x, w, page)
+		t, err := target(x, a, w, page)
 		if err != nil {
 			return nil, err
 		}
@@ -221,20 +217,19 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 	if out.Repository.PullRequest == nil {
 		return Target{}, a.Refuse(forgeapi.CodeRepoOrPRNotVisible, seam.Say("no pull request of this number is visible in this repository"))
 	}
-	return target(x, out.Repository.PullRequest, func(d *seam.Doc, into any) error {
+	return target(x, a, out.Repository.PullRequest, func(d *seam.Doc, into any) (seam.Answer, error) {
 		d.Repo, d.RepoForgeID = repo, out.Repository.DatabaseID
-		_, err := x.Document(ctx, opReadTarget, d, into)
-		return err
+		return x.Document(ctx, opReadTarget, d, into)
 	})
 }
 
 // pager sends one stack page document to the repository the call's first
 // document answered, compared with its id.
-type pager func(d *seam.Doc, into any) error
+type pager func(d *seam.Doc, into any) (seam.Answer, error)
 
-// target is w as a row, its stack's further entries read through page, or
-// only those its answer holds where page is nil.
-func target(x *seam.Conn, w *wirePull, page pager) (Target, error) {
+// target is w as a row of the document answer a, its stack's further
+// entries read through page, or only those a holds where page is nil.
+func target(x *seam.Conn, a seam.Answer, w *wirePull, page pager) (Target, error) {
 	t := Target{
 		PR: w.Number, State: prState(x, w.State), HeadSHA: w.HeadRefOID, BaseRef: w.BaseRefName, Queue: w.Queue,
 		Entry: entry(x, w.Entry, w.BaseRefName),
@@ -245,7 +240,7 @@ func target(x *seam.Conn, w *wirePull, page pager) (Target, error) {
 	nodes, whole := w.Stack.Entries.Nodes, true
 	if page != nil {
 		var err error
-		if nodes, whole, err = stackNodes(w, page); err != nil {
+		if nodes, whole, err = stackNodes(a, w, page); err != nil {
 			return Target{}, err
 		}
 	}
@@ -268,12 +263,22 @@ func target(x *seam.Conn, w *wirePull, page pager) (Target, error) {
 	return t, nil
 }
 
-// stackNodes is every entry of w's stack: its first page and the rest read
-// page by page to the end, and whether the walk reached it; a page that
-// does not move on stops the walk.
-func stackNodes(w *wirePull, send pager) ([]*wireStackNode, bool, error) {
+// stackNodes is every entry of w's stack, whose first page a answered: the
+// rest read page by page to the end, and whether the walk reached it. A
+// page that answers no entry stops the walk, and one whose position states
+// no verdict is refused ([seam.Answer.Next]).
+func stackNodes(a seam.Answer, w *wirePull, send pager) ([]*wireStackNode, bool, error) {
 	nodes, info := w.Stack.Entries.Nodes, w.Stack.Entries.PageInfo
-	for info.HasNextPage {
+	var sent []string
+	for {
+		next, err := a.Next(info, sent...)
+		if err != nil {
+			return nil, false, err
+		}
+		if next == "" {
+			return nodes, true, nil
+		}
+		sent = append(sent, next)
 		var page struct {
 			Repository struct {
 				PullRequest *struct {
@@ -281,17 +286,16 @@ func stackNodes(w *wirePull, send pager) ([]*wireStackNode, bool, error) {
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
-		vars := map[string]any{varNumber: w.Number, "cursor": info.EndCursor}
-		if err := send(&seam.Doc{Row: rowStackPage, Vars: vars}, &page); err != nil {
+		vars := map[string]any{varNumber: w.Number, "cursor": next}
+		if a, err = send(&seam.Doc{Row: rowStackPage, Vars: vars}, &page); err != nil {
 			return nil, false, err
 		}
 		pr := page.Repository.PullRequest
-		if pr == nil || pr.Stack == nil || len(pr.Stack.Entries.Nodes) == 0 || pr.Stack.Entries.PageInfo.EndCursor == info.EndCursor {
+		if pr == nil || pr.Stack == nil || len(pr.Stack.Entries.Nodes) == 0 {
 			return nodes, false, nil
 		}
 		nodes, info = append(nodes, pr.Stack.Entries.Nodes...), pr.Stack.Entries.PageInfo
 	}
-	return nodes, true, nil
 }
 
 // stackOf is the stack below position own, held by number: readable only

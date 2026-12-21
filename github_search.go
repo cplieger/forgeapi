@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -80,7 +81,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	next, err := c.searchNext(ctx, op, pc, result.Answer, search.PageInfo, after, served)
 	if err != nil {
 		return Page[Issue]{}, err
 	}
@@ -145,14 +146,16 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	return out
 }
 
-// githubSearchNext is the continuation one search page mints, empty where no
-// further page is reached: the rows the walk has been served, this page's
-// included, beside the connection's own position.
-func githubSearchNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo, served int) (Cursor, error) {
-	if !info.HasNextPage || info.EndCursor == "" {
-		return "", nil
+// searchNext is the continuation one search page mints, empty where the
+// connection ends there ([readPageInfo], after the cursor after): the rows
+// the walk has been served, this page's included, beside the connection's
+// own position.
+func (c *githubClient) searchNext(ctx context.Context, op string, call transport.PageCall, answer *transport.Response, info relay.PageInfo, after string, served int) (Cursor, error) {
+	position, err := readPageInfo(ctx, c.core, op, answer, info, after)
+	if err != nil || position == "" {
+		return "", err
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: info.EndCursor})
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: position})
 	return Cursor(next), err
 }
 
@@ -241,7 +244,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	next, err := c.searchNext(ctx, op, pc, result.Answer, search.PageInfo, after, served)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
@@ -272,7 +275,9 @@ func (c *githubClient) searchedPulls(ctx context.Context, op string, result *git
 		}
 		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
 		var fold githubPullFold
-		c.add(&fold, node.Rollup(), true)
+		if err := c.add(ctx, op, result.Answer, &fold, node.Rollup()); err != nil {
+			return nil, err
+		}
 		checks := c.settled(&fold)
 		c.applyChecks(&item, &checks, at.refused[i])
 		unread(&item, set)

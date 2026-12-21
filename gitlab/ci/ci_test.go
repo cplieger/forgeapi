@@ -164,12 +164,11 @@ func TestPlayManualJobsRefusesWhatItCannotSendBeforeAnyRequest(t *testing.T) {
 }
 
 func TestPlayManualJobsRefusesAPipelinePastItsPageCeiling(t *testing.T) {
-	f := held(t)
-	rows := make([]string, 100)
-	for i := range rows {
-		rows[i] = `{"id":1,"status":"manual","allow_failure":false}`
+	jobs := make([]gitlabtest.Job, 20*100+1)
+	for i := range jobs {
+		jobs[i] = gitlabtest.Job{ID: int64(1000 + i), Name: "deploy", Stage: "deploy", Status: "manual"}
 	}
-	f.Answer("GET /projects/group%2Fsub%2Fapp/pipelines/61/jobs", http.StatusOK, nil, "["+strings.Join(rows, ",")+"]")
+	f := held(t, jobs...)
 	_, err := ci.PlayManualJobs(t.Context(), f.Client(t, token), project, pipeline)
 	if e, ok := errors.AsType[*forgeapi.Error](err); !ok || e.Code != forgeapi.CodeRequestInvalid {
 		t.Errorf("error = %v, want request_invalid", err)

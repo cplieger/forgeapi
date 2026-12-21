@@ -381,6 +381,10 @@ const (
 // forge's own position or from an offset into an answer it read.
 const resumesUnderAnyBound = "the continuation records no page bound, so a walk resumes under any"
 
+// gitlabNextPage is the clause of a page-numbered GitLab list on how it
+// reads its next page (docs/pagination.md).
+const gitlabNextPage = "the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming the two apart or naming neither refused answer_mismatch"
+
 // The pool names the table's variants spell, each a constant of its product.
 const (
 	PoolCore       = "core"

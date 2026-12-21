@@ -361,8 +361,8 @@ func (t *train) project(ctx context.Context) (wireProject, seam.Answer, error) {
 }
 
 // cars is every car of the train list row under query, branch its target
-// branch on the branch row, read in ascending id to the first short page,
-// each compared with the project.
+// branch on the branch row, read in ascending id to the page whose answer
+// states no page after it, each compared with the project.
 func (t *train) cars(ctx context.Context, row string, query url.Values, branch string) ([]wireCar, error) {
 	segments := []string{t.id}
 	var refs []int
@@ -381,8 +381,12 @@ func (t *train) cars(ctx context.Context, row string, query url.Values, branch s
 		if err := t.same(a, cars); err != nil {
 			return nil, err
 		}
+		more, err := a.StatesNext(page)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, cars...)
-		if len(cars) < pageSize {
+		if !more {
 			return out, nil
 		}
 	}

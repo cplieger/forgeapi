@@ -91,6 +91,7 @@ func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
 				mu.Unlock()
 				body = gitlabGroups(7)
 			}
+			gitlabLastPage(w.Header(), r, body)
 			if _, err := w.Write([]byte(body)); err != nil {
 				t.Errorf("Setup: %v", err)
 			}

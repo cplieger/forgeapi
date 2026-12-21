@@ -151,7 +151,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[PullRequest]{}, err
 	}
 	home := repo
-	next, err := githubDocumentNext(ctx, pc, result.Answer, r.Pulls.PageInfo)
+	next, err := c.documentNext(ctx, op, pc, result.Answer, r.Pulls.PageInfo, after)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
@@ -165,7 +165,9 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	for i := range r.Pulls.Nodes {
 		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
 		var fold githubPullFold
-		c.add(&fold, r.Pulls.Nodes[i].Rollup(), true)
+		if err = c.add(ctx, op, result.Answer, &fold, r.Pulls.Nodes[i].Rollup()); err != nil {
+			return Page[PullRequest]{}, err
+		}
 		checks := c.settled(&fold)
 		c.applyChecks(&item, &checks, at.refused[i])
 		unread(&item, &set)
@@ -221,16 +223,21 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	item := c.normalizePull(r.Pull, repo, r.DatabaseID)
 	at := githubPlace(result.Errors, githubPullPath, false)
 	var fold githubPullFold
-	c.add(&fold, r.Pull.Rollup(), true)
-	for pages := 1; fold.more && at.whole() && pages < c.core.Budget().StatusPages; pages++ {
+	if err = c.add(ctx, op, result.Answer, &fold, r.Pull.Rollup()); err != nil {
+		return PullRequest{}, err
+	}
+	for pages := 1; fold.next != "" && at.whole() && pages < c.core.Budget().StatusPages; pages++ {
 		next := maps.Clone(vars)
-		next["checksAfter"] = fold.cursor
+		next["checksAfter"] = fold.next
+		fold.sent = append(fold.sent, fold.next)
 		var more *githubDocResult
 		if r, more, err = c.pullPage(ctx, op, next, item.RepoForgeID); err != nil {
 			return PullRequest{}, err
 		}
 		at.add(githubPlace(more.Errors, githubPullPath, false))
-		c.add(&fold, r.Pull.Rollup(), false)
+		if err = c.add(ctx, op, more.Answer, &fold, r.Pull.Rollup()); err != nil {
+			return PullRequest{}, err
+		}
 	}
 	checks := c.settled(&fold)
 	c.applyChecks(&item, &checks, at.refused[0])
@@ -289,27 +296,35 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 
 // githubPullFold is one pull request's check fold as its pages arrive.
 // exact reports count arrays read off the first page, which describe the
-// whole collection, so later pages add names and never counts.
+// whole collection, so later pages add names and never counts. next is the
+// cursor the contexts go on after, empty where they end; sent the cursors
+// the read has asked after.
 type githubPullFold struct {
-	cursor string
+	next   string
+	sent   []string
 	checks CommitChecks
 	exact  bool
-	more   bool
 }
 
-// add joins one page of the rollup r onto f.
-func (c *githubClient) add(f *githubPullFold, r *githubwire.DocRollup, first bool) {
-	f.more, f.cursor = false, ""
+// add joins one page of the rollup r, from op's answer, onto f: a page
+// whose position states no verdict ([readPageInfo]) is refused before any
+// of its contexts joins.
+func (c *githubClient) add(ctx context.Context, op string, answer *transport.Response, f *githubPullFold, r *githubwire.DocRollup) error {
+	f.next = ""
 	ctxs := githubRollupContexts(r)
 	if ctxs == nil {
-		return
+		return nil
+	}
+	next, err := readPageInfo(ctx, c.core, op, answer, ctxs.PageInfo, f.sent...)
+	if err != nil {
+		return err
 	}
 	c.addContexts(&f.checks, ctxs.Nodes)
-	if first {
+	if len(f.sent) == 0 {
 		f.exact = c.countArrays(&f.checks, ctxs)
 	}
-	f.more = ctxs.PageInfo.HasNextPage && ctxs.PageInfo.EndCursor != ""
-	f.cursor = ctxs.PageInfo.EndCursor
+	f.next = next
+	return nil
 }
 
 // settled is f's fold, on the terms of [CommitChecks.State]: marked
@@ -317,13 +332,13 @@ func (c *githubClient) add(f *githubPullFold, r *githubwire.DocRollup, first boo
 // from the count arrays, else none where contexts were left unread.
 func (c *githubClient) settled(f *githubPullFold) CommitChecks {
 	out := f.checks
-	if f.more {
+	if f.next != "" {
 		out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))
 	}
 	switch {
 	case f.exact:
 		out.fold()
-	case f.more:
+	case f.next != "":
 		out.unfolded(out.Partial)
 	default:
 		out.countContexts()

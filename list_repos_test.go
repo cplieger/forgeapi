@@ -62,6 +62,7 @@ func (f *repoListForge) serve(t *testing.T) *httptest.Server {
 			a = repoListAnswer{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
 		}
 		maps.Copy(w.Header(), a.header)
+		gitlabLastPage(w.Header(), r, a.body)
 		w.Header().Set("Content-Type", "application/json")
 		if a.status != 0 {
 			w.WriteHeader(a.status)
@@ -844,6 +845,7 @@ func TestARevalidatedGitLabPageKeepsTheTotalItsAnswerStated(t *testing.T) {
 	var notModified atomic.Int64
 	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `W/"projects"`)
+		w.Header().Set("X-Next-Page", "")
 		if r.Header.Get("If-None-Match") == `W/"projects"` {
 			notModified.Add(1)
 			w.WriteHeader(http.StatusNotModified)

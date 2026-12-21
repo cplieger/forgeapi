@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -166,7 +167,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	next, err := githubDocumentNext(ctx, call, result.Answer, rows.PageInfo)
+	next, err := c.documentNext(ctx, op, call, result.Answer, rows.PageInfo, after)
 	if err != nil {
 		return Page[Repository]{}, err
 	}
@@ -177,11 +178,14 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 	return page, nil
 }
 
-func githubDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo) (Cursor, error) {
-	if !info.HasNextPage {
-		return "", nil
+// documentNext is the continuation a list document's page mints from
+// info, its connection's position after the cursor after ([readPageInfo]).
+func (c *githubClient) documentNext(ctx context.Context, op string, call transport.PageCall, answer *transport.Response, info relay.PageInfo, after string) (Cursor, error) {
+	next, err := readPageInfo(ctx, c.core, op, answer, info, after)
+	if err != nil {
+		return "", err
 	}
-	return githubEncodeAfter(ctx, call, answer, info.EndCursor)
+	return githubEncodeAfter(ctx, call, answer, next)
 }
 
 func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, error) {

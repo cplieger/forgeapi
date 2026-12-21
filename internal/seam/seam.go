@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
@@ -126,6 +127,7 @@ type Answer struct {
 	refuse func(code string, said transport.Quoted) *transport.Failure
 	quote  func(text string) transport.Quoted
 	base   func() error
+	next   func(page int) (bool, error)
 	// Moved is a list document's move: its answer named the repository
 	// under another name. Nil otherwise.
 	Moved  *forgeapi.Move
@@ -152,6 +154,41 @@ func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 // Refused is the base's own refusal of this answer, as it maps the status
 // on a call that lists none among its Answers.
 func (a Answer) Refused() error { return errorOf(a.base()) }
+
+// StatesNext reports whether this answer, at page of a page-numbered GitLab
+// list, states a page after it, refused [forgeapi.CodeAnswerMismatch] where
+// it states no verdict a walk can follow, as the base's own lists read it.
+func (a Answer) StatesNext(page int) (bool, error) {
+	if a.next == nil {
+		return false, Invalid(Say(zeroAnswer))
+	}
+	more, err := a.next(page)
+	return more, errorOf(err)
+}
+
+// zeroAnswer is the refusal of a page read on the zero [Answer], which no
+// exchange returned.
+const zeroAnswer = "the answer read is the zero Answer, which no exchange returned"
+
+// PageInfo is a GraphQL connection's page position as both families answer
+// it, named here because an extension may import no internal package but
+// this one.
+type PageInfo = relay.PageInfo
+
+// Next is the cursor the page after this answer's connection position p is
+// asked after, sent the cursors the walk has asked after: empty where the
+// connection ends at p, refused [forgeapi.CodeAnswerMismatch] where p
+// states no verdict ([relay.PageInfo.Next]), as the base's own lists read it.
+func (a Answer) Next(p PageInfo, sent ...string) (string, error) {
+	if a.refuse == nil {
+		return "", Invalid(Say(zeroAnswer))
+	}
+	next, ok := p.Next(sent...)
+	if !ok {
+		return "", a.Refuse(forgeapi.CodeAnswerMismatch, Say(relay.Unstated))
+	}
+	return next, nil
+}
 
 // RefuseQuoting is [Answer.Refuse] with the forge's own text said after
 // words, quoted as every answer's text is: one line, bounded, and every
@@ -449,7 +486,8 @@ func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
 // answer is resp as req's [Answer], its refusal carrying row's Needs.
 func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request, resp *transport.Response) Answer {
 	wire := x.base.Wire()
-	return Answer{Status: resp.Status, quote: resp.Quote, base: func() error { return wire.Refused(ctx, req, resp) }, refuse: func(code string, said transport.Quoted) *transport.Failure {
+	next := func(page int) (bool, error) { return x.base.StatesNext(ctx, req, resp, page) }
+	return Answer{Status: resp.Status, quote: resp.Quote, next: next, base: func() error { return wire.Refused(ctx, req, resp) }, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
 		if code == codes.OutcomeUnknown {
 			fe.Retryable = false

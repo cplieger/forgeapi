@@ -99,6 +99,10 @@ type Conn interface {
 	// forgeapi.PRState, where the answer rests on it. It answers a
 	// forgeapi.MergeOutcome.
 	MergeResult(ctx context.Context, variant, row string, req *transport.Request, pr int, t string, follow func(context.Context) (any, error)) (any, error)
+	// StatesNext reports whether resp, req's answer at page of a
+	// page-numbered GitLab list, states a page after it, refused
+	// answer_mismatch where it states no verdict a walk can follow.
+	StatesNext(ctx context.Context, req *transport.Request, resp *transport.Response, page int) (bool, error)
 }
 
 // AsyncSent is what one merge-async request asked: its head, its method,

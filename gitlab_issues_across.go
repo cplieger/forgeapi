@@ -101,7 +101,11 @@ func acrossPage[R, T any](ctx context.Context, c *gitlabClient, op string, kind 
 		return Page[T]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, kind.list+" answered an X-Total that is not a count")
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[T]{}, err
+	}
+	next := walk.next(more)
 	return Page[T]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total}, nil
 }
 
@@ -192,7 +196,11 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 	if err != nil {
 		return Page[T]{}, err
 	}
-	if at[0] == 1 && len(projects) == 0 {
+	morePages, err := c.statesNext(ctx, op, resp, at[0])
+	if err != nil {
+		return Page[T]{}, err
+	}
+	if at[0] == 1 && len(projects) == 0 && !morePages {
 		return Page[T]{Partial: c.profileHidden()}, nil
 	}
 	var items []T
@@ -212,12 +220,16 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 			return Page[T]{}, err
 		}
 		items = append(items, rows...)
-		if next, more := gitlabNextPage(answer.Header); more {
-			return walkPage(c, items, Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0], j, next)), at[0]), nil
+		more, err := c.statesNext(ctx, op, answer, page)
+		if err != nil {
+			return Page[T]{}, err
+		}
+		if more {
+			return walkPage(c, items, Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0], j, page+1)), at[0]), nil
 		}
 	}
 	var next Cursor
-	if _, more := gitlabNextPage(resp.Header); more {
+	if morePages {
 		next = Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0]+1, 0, 1))
 	}
 	return walkPage(c, items, next, at[0]), nil

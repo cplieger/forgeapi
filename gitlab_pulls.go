@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -101,7 +102,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	next, refused := gitlabDocumentNext(ctx, pc, result.Answer, p.Pulls.PageInfo)
+	next, refused := c.documentNext(ctx, op, pc, result.Answer, p.Pulls.PageInfo, after)
 	if refused != nil {
 		return Page[PullRequest]{}, refused
 	}
@@ -115,11 +116,14 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	return page, nil
 }
 
-func gitlabDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info gitlabwire.PageInfo) (Cursor, error) {
-	if !info.HasNextPage || info.EndCursor == "" {
-		return "", nil
+// documentNext is the continuation a list document's page mints from
+// info, its connection's position after the cursor after ([readPageInfo]).
+func (c *gitlabClient) documentNext(ctx context.Context, op string, call transport.PageCall, answer *transport.Response, info relay.PageInfo, after string) (Cursor, error) {
+	position, err := readPageInfo(ctx, c.core, op, answer, info, after)
+	if err != nil || position == "" {
+		return "", err
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: gitlabDocumentPrefix, Token: info.EndCursor})
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: gitlabDocumentPrefix, Token: position})
 	return Cursor(next), err
 }
 
@@ -287,19 +291,20 @@ func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *git
 }
 
 // pullLabels puts n's labels on out, marking out [PartialPaginationCap]
-// where its labels or its reviewers continue past the page read.
+// where its labels or its reviewers do not end at the page read
+// ([relay.PageInfo.Ends]).
 func (c *gitlabClient) pullLabels(out *PullRequest, n *gitlabwire.DocPull) {
 	if n.Labels != nil {
 		out.Labels = make([]Label, 0, len(n.Labels.Nodes))
 		for _, l := range n.Labels.Nodes {
 			out.Labels = append(out.Labels, uncounted(&Label{Name: l.Title, Color: labelColor(l.Color), Description: l.Description}))
 		}
-		if n.Labels.PageInfo.HasNextPage {
+		if !n.Labels.PageInfo.Ends() {
 			out.Partial = c.partial(PartialPaginationCap, len(n.Labels.Nodes))
 			out.Partial.OmittedAtLeast = max(n.Labels.Count-len(n.Labels.Nodes), 1)
 		}
 	}
-	if out.Partial == nil && n.Reviewers != nil && n.Reviewers.PageInfo.HasNextPage {
+	if out.Partial == nil && n.Reviewers != nil && !n.Reviewers.PageInfo.Ends() {
 		out.Partial = c.partial(PartialPaginationCap, len(n.Reviewers.Nodes))
 	}
 }
@@ -341,10 +346,10 @@ func (c *gitlabClient) pullTimes(ctx context.Context, op string, item *PullReque
 }
 
 // gitlabChangesRequested is how many reviewers' review state requests
-// changes, [CountUnknown] where the row carries no reviewers or a further
-// page of them.
+// changes, [CountUnknown] where the row carries no reviewers or they do not
+// end at the page read.
 func gitlabChangesRequested(in *gitlabwire.DocReviewers) int {
-	if in == nil || in.PageInfo.HasNextPage {
+	if in == nil || !in.PageInfo.Ends() {
 		return CountUnknown
 	}
 	n := 0

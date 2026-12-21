@@ -1,6 +1,10 @@
 package githubwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
+)
 
 // The issue routes' wire shapes
 // (https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10).
@@ -87,9 +91,9 @@ type (
 
 	// DocLabelPage is one page of a labels connection.
 	DocLabelPage struct {
-		Nodes      []DocLabel  `json:"nodes"`
-		PageInfo   DocPageInfo `json:"pageInfo"`
-		TotalCount int         `json:"totalCount"`
+		Nodes      []DocLabel     `json:"nodes"`
+		PageInfo   relay.PageInfo `json:"pageInfo"`
+		TotalCount int            `json:"totalCount"`
 	}
 
 	// DocLabel is a GraphQL Label.
@@ -141,7 +145,7 @@ type (
 
 	// DocIssueSearch is one page of the search connection.
 	DocIssueSearch struct {
-		PageInfo   DocPageInfo       `json:"pageInfo"`
+		PageInfo   relay.PageInfo    `json:"pageInfo"`
 		Nodes      []*DocSearchIssue `json:"nodes"`
 		IssueCount int               `json:"issueCount"`
 	}

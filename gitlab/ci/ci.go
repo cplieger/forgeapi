@@ -140,7 +140,7 @@ func blocking(ctx context.Context, x *seam.Conn, repo forgeapi.RepoRef, pipeline
 }
 
 // manual is every row of the pipeline's list row in status manual, read to
-// its first short page.
+// the page whose answer states no page after it.
 func manual(ctx context.Context, x *seam.Conn, repo forgeapi.RepoRef, pipeline, row string) ([]wireJob, error) {
 	var out []wireJob
 	for page := 1; page <= pageCeiling; page++ {
@@ -151,11 +151,16 @@ func manual(ctx context.Context, x *seam.Conn, repo forgeapi.RepoRef, pipeline, 
 		call.Row = row
 		call.Query = url.Values{"scope": {"manual"}, "page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(pageSize)}}
 		var rows []wireJob
-		if _, err := x.Read(ctx, opPlayManualJobs, call, &rows); err != nil {
+		a, err := x.Read(ctx, opPlayManualJobs, call, &rows)
+		if err != nil {
+			return nil, err
+		}
+		more, err := a.StatesNext(page)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, rows...)
-		if len(rows) < pageSize {
+		if !more {
 			return out, nil
 		}
 	}

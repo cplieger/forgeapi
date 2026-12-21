@@ -339,12 +339,12 @@ func readAction(x *seam.Conn, repo forgeapi.RepoRef, pr int, repoForgeID int64, 
 	case w.ID == "" || w.HeadRefOID == "":
 		return action{}, a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the target read answered a pull request without its node id or its head"))
 	}
-	t, err := target(x, &w.wirePull, nil)
+	t, err := target(x, a, &w.wirePull, nil)
 	if err != nil {
 		return action{}, err
 	}
 	act := action{pull: w, answer: a, target: t, allowed: [3]bool{r.MergeAllowed, r.SquashAllowed, r.RebaseAllowed}}
-	if s := w.Stack; s != nil && w.StackEntry != nil && s.Entries.PageInfo.HasNextPage {
+	if s := w.Stack; s != nil && w.StackEntry != nil && !s.Entries.PageInfo.Ends() {
 		act.beyond = !slices.ContainsFunc(s.Entries.Nodes, func(n *wireStackNode) bool {
 			return n != nil && n.Position != nil && *n.Position == w.StackEntry.Position
 		})

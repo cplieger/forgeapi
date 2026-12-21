@@ -168,6 +168,7 @@ func gitlabNewHarness(t *testing.T, routes map[string]string, opts ...Option) *g
 		answer, ok := in.routes[key]
 		code := in.statuses[key]
 		in.mu.Unlock()
+		gitlabLastPage(w.Header(), r, answer)
 		w.Header().Set("Content-Type", "application/json")
 		if !ok {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -185,6 +186,17 @@ func gitlabNewHarness(t *testing.T, routes map[string]string, opts ...Option) *g
 	}))
 	t.Cleanup(in.server.Close)
 	return gitlabNewHarnessOver(t, in, opts...)
+}
+
+// gitlabLastPage gives a GitLab list answer the last-page signal GitLab's
+// offset writer sends, a blank X-Next-Page
+// (lib/gitlab/pagination/offset_header_builder.rb), where the test set
+// neither paging field itself.
+func gitlabLastPage(h http.Header, r *http.Request, answer string) {
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/") && strings.HasPrefix(answer, "[") &&
+		h.Values("X-Next-Page") == nil && h.Values("Link") == nil {
+		h.Set("X-Next-Page", "")
+	}
 }
 
 // gitlabNewHarnessOver wires a client onto an instance a caller already built.

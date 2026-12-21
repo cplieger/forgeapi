@@ -8,6 +8,10 @@ Every list answers a `Page`, whose documentation defines its fields. To walk a l
 
 A list that pages through the forge's `Link` header refuses a page with `CodeAnswerMismatch` where the library cannot parse the header, two links name a next page, or the next link carries an anchor.
 
+A GitLab list that pages by page number reads its next page from two fields GitLab writes from one value: `X-Next-Page` and the `Link` header's next relation. Either one naming the page after the one read continues the walk. A blank `X-Next-Page`, or a `Link` header that names the first, previous or last page and no next one, ends it. The walk refuses the page with `CodeAnswerMismatch` where the answer names another page, a next link with no page number or `X-Next-Page` twice. It refuses it too where the answer holds neither field, a `Link` header that names no page of the list, or the two fields apart. Such an answer cannot say where the list goes on, and ending the list on it could drop rows with no error.
+
+A list read through a GraphQL document, on GitHub or GitLab, reads its next page from the connection's `pageInfo`, and so does a call that walks pages on its own, such as a commit's checks. `hasNextPage` false ends the list. `hasNextPage` true continues it after `endCursor`, which must be neither empty nor a cursor the walk already asked after. A page whose `hasNextPage` is missing, or that says more rows follow with no new cursor, is refused with `CodeAnswerMismatch`, for the same reason.
+
 ## Walking a list whole
 
 `forgeapi.ListAll(ctx, list, key, opts...)` walks a list from its first page and answers the rows its pages returned, or no rows and an error, for a caller that applies a list whole or not at all. `list` is a list method value, such as `client.ListRepos`, and `key` answers a row's own identity, such as a repository's `ForgeID`. Its documentation names each way a walk ends short of the whole list.

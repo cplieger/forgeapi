@@ -2,6 +2,22 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## GitLab and GraphQL lists refuse an answer that cannot say where they go on
+
+Every GitLab list that pages by page number, an extension's included, now reads its next page as `docs/pagination.md` says. It used to read `X-Next-Page` alone. It ended the list where that field was missing or named no number, with no error and no marker, even where the `Link` header named the next page. It also followed any page number the field named. A `Link` header that names the next page by its number now continues the walk. An answer whose fields disagree, repeat, name another page or say nothing about the next page now refuses the page with `CodeAnswerMismatch`.
+
+Every list read through a GraphQL document, on GitHub and on GitLab, now reads its next page from the connection's `pageInfo` as `docs/pagination.md` says. So do the walks a call makes on its own: a commit's checks, a pull request's checks, a merge queue stack and GitLab's security findings. A page whose `hasNextPage` is missing, or is true with no cursor, an empty one or one already asked after, now refuses the page with `CodeAnswerMismatch`. Such a page used to end the list or the walk with no error, and a check fold read from it counted as whole.
+
+A few answers now read as unfinished where they read as whole before:
+- A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
+- A GitLab merge request whose labels or reviewers do not say they end is marked `PartialPaginationCap`, and its changes-requested count is `CountUnknown`.
+- A finding whose links do not say they end has `MoreLinks` set.
+
+### Edits, in order
+
+1. Treat `CodeAnswerMismatch` on a list page or on a call that walks pages as a failed read of that page, as on any other page: retry later, or report the instance.
+2. Read again any GitLab list an earlier version answered whole where a proxy or a custom front end sits between the client and GitLab and may drop `X-Next-Page`.
+
 ## Continuations of Gitea and Forgejo path histories start again
 
 A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now carries its own encoding, so one an earlier version stored is refused with `CodeCursorInvalid`. Under a path, earlier versions could return Forgejo 16 and later history pages with commits missing and no error, wherever the page bound was below the instance's `COMMITS_RANGE_SIZE` (50 by default).

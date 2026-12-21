@@ -128,7 +128,7 @@ func TestListTargetsReadsTheCarsTheWalkLacks(t *testing.T) {
 func TestListTargetsRefusesAListThatChangedUnderItsWalk(t *testing.T) {
 	f := trained(t, true, opened(1, main))
 	f.Merge.AddCar(projectID, &gitlabtest.Car{IID: 1, Status: "idle"})
-	f.Answer("GET /projects/7/merge_trains", http.StatusOK, nil, "[]")
+	f.Answer("GET /projects/7/merge_trains", http.StatusOK, http.Header{"X-Next-Page": {""}}, "[]")
 	_, err := merge.ListTargets(t.Context(), f.Client(t, token), project, projectID, []int{1})
 	if e := asError(t, err); e.Kind != forgeapi.KindConflict || e.Code != forgeapi.CodeListChanged || !e.Retryable {
 		t.Errorf("ListTargets = (%v, %q, retryable %v), want a retryable list_changed", e.Kind, e.Code, e.Retryable)

@@ -3,6 +3,8 @@ package githubwire
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 )
 
 // CommitRollupPageSize is the most contexts [CommitRollup] asks for on one
@@ -76,7 +78,7 @@ type (
 	DocContexts struct {
 		CheckRunCounts      []DocStateCount `json:"checkRunCountsByState"`
 		StatusContextCounts []DocStateCount `json:"statusContextCountsByState"`
-		PageInfo            DocPageInfo     `json:"pageInfo"`
+		PageInfo            relay.PageInfo  `json:"pageInfo"`
 		Nodes               []DocContext    `json:"nodes"`
 		TotalCount          int             `json:"totalCount"`
 	}

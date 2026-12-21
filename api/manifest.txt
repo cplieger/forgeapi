@@ -1218,6 +1218,7 @@ gitlabClient.unmoved: forgeapi.gitlabClient.commitAt
 gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
+gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 linkToken: forgeapi.githubClient.keysetList
@@ -1225,9 +1226,10 @@ localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
-parseNextLink: forgeapi.readNextLink
+parseNextLink: forgeapi.gitlabStatesNext
 resolveHistory: forgeapi.giteaClient.listCommits
 resolveList: forgeapi.giteaListOptions
+runWalkAt: forgeapi.giteaClient.runPage
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps

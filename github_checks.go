@@ -118,8 +118,9 @@ func (c *githubClient) readRollup(ctx context.Context, op string, repo RepoRef, 
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	vars := map[string]any{githubVarOwner: owner, paramName: name, "ref": ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
 	var forgeID int64
+	var sent []string
 	for page := 1; ; page++ {
-		r, refused, err := c.rollupPage(ctx, op, vars, forgeID)
+		r, answer, refused, err := c.rollupPage(ctx, op, vars, forgeID)
 		if err != nil {
 			return CommitChecks{}, false, err
 		}
@@ -134,16 +135,20 @@ func (c *githubClient) readRollup(ctx context.Context, op string, repo RepoRef, 
 		if ctxs == nil {
 			return out, exact, nil
 		}
+		next, err := readPageInfo(ctx, c.core, op, answer, ctxs.PageInfo, sent...)
+		if err != nil {
+			return CommitChecks{}, false, err
+		}
 		c.addContexts(&out, ctxs.Nodes)
 		exact = exact || (page == 1 && c.countArrays(&out, ctxs))
-		next := ctxs.PageInfo.EndCursor
 		switch {
-		case !ctxs.PageInfo.HasNextPage || next == "":
+		case next == "":
 			return out, exact, nil
 		case page >= bound:
 			out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))
 			return out, exact, nil
 		}
+		sent = append(sent, next)
 		vars[githubVarAfter] = next
 	}
 }
@@ -158,19 +163,19 @@ func (c *githubClient) anchorRollup(ctx context.Context, op string, repo RepoRef
 	return r.DatabaseID
 }
 
-// rollupPage is one page of the rollup document, with the marker of an
-// answer that carried errors beside its data.
-func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, forgeID int64) (*githubwire.DocCommitRepo, *Partial, error) {
+// rollupPage is one page of the rollup document, its answer, and the
+// marker of an answer that carried errors beside its data.
+func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, forgeID int64) (*githubwire.DocCommitRepo, *transport.Response, *Partial, error) {
 	var payload githubwire.DocCommitPayload
 	result, err := c.execute(ctx, op, githubwire.CommitRollup, vars, &payload)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	r, err := c.rollupCommit(ctx, op, &result, payload.Repository, forgeID)
 	if err != nil || !result.Partial {
-		return r, nil, err
+		return r, result.Answer, nil, err
 	}
-	return r, c.partial(githubRollupRefusal(result.Errors), 0), nil
+	return r, result.Answer, c.partial(githubRollupRefusal(result.Errors), 0), nil
 }
 
 // addContexts appends each node to out's contexts.

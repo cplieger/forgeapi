@@ -130,6 +130,7 @@ func TestGitLabListIssuesOnAMovedProjectNamesItsNewHome(t *testing.T) {
 		case "/api/v4/projects/example%2Fexample/issues/23":
 			http.Redirect(w, r, "/api/v4/projects/9/issues/23", http.StatusMovedPermanently)
 		case "/api/v4/projects/9/issues":
+			w.Header().Set("X-Next-Page", "")
 			_, _ = w.Write([]byte(`[{"id":41,"iid":23,"state":"opened"}]`))
 		case "/api/v4/projects/9/issues/23":
 			_, _ = w.Write([]byte(`{"id":41,"iid":23,"state":"opened"}`))

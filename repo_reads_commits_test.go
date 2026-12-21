@@ -641,18 +641,20 @@ func TestListCommitsRefusesAHistoryAnsweredNull(t *testing.T) {
 	}
 }
 
-// GitLab's commit list states its next page in x-next-page alone, and the walk
-// takes it only as the page right after this one; a next link without it
-// names no page the walk resumes at.
-func TestGitLabListCommitsContinuesByXNextPage(t *testing.T) {
+// GitLab's commit list states its next page in x-next-page or a next link
+// (lib/gitlab/pagination/offset_header_builder.rb), and the walk takes it only
+// as the page right after this one, so the next page's own last-page signal
+// ends it.
+func TestGitLabListCommitsContinuesByTheStatedNextPage(t *testing.T) {
 	const list = "GET /api/v4/projects/example%2Fexample/repository/commits"
 	for name, c := range map[string]struct {
 		header, code string
-		values       []string
+		values, end  []string
 		next         bool
 	}{
-		"x_next_page":     {header: "X-Next-Page", values: []string{"2"}, next: true},
-		"a_next_link":     {header: "Link", values: []string{`<https://gitlab.example/api/v4/x?page=2>; rel="next"`}},
+		"x_next_page":     {header: "X-Next-Page", values: []string{"2"}, end: []string{""}, next: true},
+		"a_next_link":     {header: "Link", values: []string{`<https://gitlab.example/api/v4/x?page=2>; rel="next"`}, end: []string{`<https://gitlab.example/api/v4/x?page=1>; rel="first"`}, next: true},
+		"a_keyset_link":   {header: "Link", values: []string{`<https://gitlab.example/api/v4/x?id_after=9>; rel="next"`}, code: CodeAnswerMismatch},
 		"a_page_ahead":    {header: "X-Next-Page", values: []string{"3"}, code: CodeAnswerMismatch},
 		"this_page_again": {header: "X-Next-Page", values: []string{"1"}, code: CodeAnswerMismatch},
 		"not_a_page":      {header: "X-Next-Page", values: []string{"two"}, code: CodeAnswerMismatch},
@@ -681,7 +683,9 @@ func TestGitLabListCommitsContinuesByXNextPage(t *testing.T) {
 			if !c.next {
 				return
 			}
-			h.instance.answerHeader(c.header, "")
+			h.instance.mu.Lock()
+			h.instance.headers[c.header] = c.end
+			h.instance.mu.Unlock()
 			again, err := h.client.ListCommits(t.Context(), gitlabRepoRef("example/example"), "main", WithAfter(page.Next))
 			h.instance.mu.Lock()
 			sent := h.instance.queries[list]

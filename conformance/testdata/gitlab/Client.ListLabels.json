@@ -1,5 +1,5 @@
 {
-  "//": "cut from the label response GitLab documents for \"List all project labels\" in its labels API documentation at v19.6.3-ee, its keys checked against its Label and LabelBasic API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "//": "cut from the label response GitLab documents for \"List all project labels\" in its labels API documentation at v19.6.3-ee, its keys checked against its Label and LabelBasic API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
   "routes": [
     {
       "method": "GET",
@@ -7,7 +7,8 @@
       "status": 200,
       "headers": {
         "Content-Type": "application/json",
-        "X-Total": "1"
+        "X-Total": "1",
+        "X-Next-Page": ""
       },
       "body": [
         {

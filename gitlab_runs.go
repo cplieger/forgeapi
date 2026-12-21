@@ -75,7 +75,7 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After))
+	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, &set), Cursor(set.After), true)
 	if err != nil {
 		return Page[Run]{}, err
 	}
@@ -100,8 +100,12 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 		return Page[Run]{}, err
 	}
 	items := walk.keep(&set, runs)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Run]{}, err
+	}
 	var next Cursor
-	if _, more := gitlabNextPage(resp.Header); more && len(rows) > 0 {
+	if more {
 		next = walk.after(len(rows))
 	}
 	page := Page[Run]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved}

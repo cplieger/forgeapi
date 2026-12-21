@@ -3,18 +3,16 @@
 // mapping and the API-root derivation. It needs no type of the root package.
 package githubwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
+)
 
 // The GraphQL wire shapes. No struct serves both transports: a pull request's
 // head is `headRefOid` on a document and `head.sha` over REST, its labels a
 // connection here and an array there, so one shared struct decodes neither.
 type (
-	// DocPageInfo is a connection's page position.
-	DocPageInfo struct {
-		EndCursor   string `json:"endCursor"`
-		HasNextPage bool   `json:"hasNextPage"`
-	}
-
 	// DocRateLimit is the budget object every document selects.
 	DocRateLimit struct {
 		Cost int `json:"cost"`
@@ -70,7 +68,7 @@ type (
 
 	// DocOwnedRepos is one page of an owner's repositories connection.
 	DocOwnedRepos struct {
-		PageInfo DocPageInfo    `json:"pageInfo"`
+		PageInfo relay.PageInfo `json:"pageInfo"`
 		Nodes    []DocOwnedRepo `json:"nodes"`
 	}
 

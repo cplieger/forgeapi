@@ -287,6 +287,9 @@ func TestASearchContinuationResumesOnlyTheSearchThatMintedIt(t *testing.T) {
 		if err != nil || first.Next == "" {
 			t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation", first, err)
 		}
+		h.instance.mu.Lock()
+		h.instance.routes[githubGraphQLRoute] = githubSearchAnswer(2, "", githubSearchIssue)
+		h.instance.mu.Unlock()
 		if _, err := h.client.ListMyIssues(t.Context(), WithPageBound(7), WithAfter(first.Next)); err != nil {
 			t.Fatalf("ListMyIssues resumed at bound 7 = %v, want the next page", err)
 		}

@@ -83,7 +83,7 @@ func (c *giteaClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListOp
 
 // runPage is one page of repo's run list on product.
 func (c *giteaClient) runPage(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, product Product) (Page[Run], error) {
-	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), Cursor(set.After))
+	walk, err := runWalkAt(c.core.PageCall(transport.CallName{Op: op, Scope: repo.Encode()}, set), Cursor(set.After), false)
 	if err != nil {
 		return Page[Run]{}, err
 	}

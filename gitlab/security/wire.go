@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // The wire shapes of the findings documents, as GitLab's schema types them
@@ -25,17 +26,12 @@ type wirePage struct {
 
 type wireNodes struct {
 	Nodes    []wireVulnerability `json:"nodes"`
-	PageInfo wireInfo            `json:"pageInfo"`
+	PageInfo seam.PageInfo       `json:"pageInfo"`
 }
 
 type wireScope struct {
 	Count           *wireCount `json:"vulnerabilitySeveritiesCount"`
 	Vulnerabilities wireNodes  `json:"vulnerabilities"`
-}
-
-type wireInfo struct {
-	EndCursor   string `json:"endCursor"`
-	HasNextPage bool   `json:"hasNextPage"`
 }
 
 // wireCount is the scope's count per severity, each field an Int with
@@ -147,9 +143,9 @@ type wireVulnerability struct {
 	Project struct {
 		FullPath string `json:"fullPath"`
 	} `json:"project"`
-	MergeRequests struct {
-		Nodes    []wireMR `json:"nodes"`
-		PageInfo wireInfo `json:"pageInfo"`
+	MergeRequests *struct {
+		Nodes    []wireMR      `json:"nodes"`
+		PageInfo seam.PageInfo `json:"pageInfo"`
 	} `json:"mergeRequests"`
 	External struct {
 		Nodes []struct {
@@ -161,14 +157,14 @@ type wireVulnerability struct {
 				WebURL    string `json:"webUrl"`
 			} `json:"externalIssue"`
 		} `json:"nodes"`
-		PageInfo wireInfo `json:"pageInfo"`
+		PageInfo seam.PageInfo `json:"pageInfo"`
 	} `json:"externalIssueLinks"`
 	IssueLinks struct {
 		Nodes []struct {
 			LinkType string `json:"linkType"`
 			Issue    wireMR `json:"issue"`
 		} `json:"nodes"`
-		PageInfo wireInfo `json:"pageInfo"`
+		PageInfo seam.PageInfo `json:"pageInfo"`
 	} `json:"issueLinks"`
 	CVSS []struct {
 		Vendor       string  `json:"vendor"`

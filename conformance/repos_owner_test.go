@@ -58,6 +58,7 @@ func ownedRoutes(t *testing.T, e spec.Entry) []wire {
 	rows.Headers = map[string]string{"Content-Type": "application/json", "X-Total-Count": "1"}
 	if e.Product == spec.GitLab {
 		rows.Body = withoutPermissions(t, rows.Body)
+		rows.Headers["X-Next-Page"] = ""
 	}
 	return append(append(routes, rows), ownerKindRoutes(f)...)
 }
@@ -199,7 +200,7 @@ func TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates(t *testi
 			t.Skip("the table states no private-profile answer on GitLab")
 		}
 		routes := append(setupRoutes(t, e), notFoundOn(ownedRepoPath(spec.GitLab, owner)),
-			wire{Method: http.MethodGet, Path: "/api/v4/users/" + owner + "/projects", Status: http.StatusOK, Body: json.RawMessage(`[]`)})
+			wire{Method: http.MethodGet, Path: "/api/v4/users/" + owner + "/projects", Status: http.StatusOK, Headers: map[string]string{"X-Next-Page": ""}, Body: json.RawMessage(`[]`)})
 		got, _, err := listAgainst(t, e, fixture{Routes: routes}, forgeapi.WithOwner(owner))
 		page, _ := got.(forgeapi.Page[forgeapi.Repository])
 		if err != nil || len(page.Items) != 0 || page.Partial == nil || page.Partial.Reason != forgeapi.PartialProfileHidden {

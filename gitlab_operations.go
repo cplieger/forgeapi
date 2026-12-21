@@ -282,7 +282,11 @@ func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []
 		}
 		items = append(items, repo)
 	}
-	next := walk.next(gitlabHeaderOf(resp))
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Repository]{}, 0, err
+	}
+	next := walk.next(more)
 	page := Page[Repository]{
 		Items:   items,
 		Next:    next,

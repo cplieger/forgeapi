@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits; the row's id is the forge id, namespace.kind names the group, and X-Total states the one row, as Client.ReadRepo.json's record and GitLab's pagination headers state them; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads; the created_at, topics, empty_repo and mirror keys from its Project entity at v19.6.3-ee, mirror its EE edition's",
+  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits; the row's id is the forge id, namespace.kind names the group, and X-Total states the one row, as Client.ReadRepo.json's record and GitLab's pagination headers state them; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads; the created_at, topics, empty_repo and mirror keys from its Project entity at v19.6.3-ee, mirror its EE edition's; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
   "routes": [
     {
       "method": "GET",
@@ -7,7 +7,8 @@
       "status": 200,
       "headers": {
         "Content-Type": "application/json",
-        "X-Total": "1"
+        "X-Total": "1",
+        "X-Next-Page": ""
       },
       "body": [
         {

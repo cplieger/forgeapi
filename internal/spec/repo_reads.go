@@ -97,7 +97,7 @@ func repoReadsEntries() []Entry {
 	}
 	gitlabCommitList := entry(methodCommits, GitLab, gitlabResolve,
 		[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabCommits, "ref_name", "path", "follow", "page", "per_page"), anonRead(GitLab, gitlabRepoID)},
-		"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, the next page while x-next-page names the page after it, another value or the field repeated refused answer_mismatch"+listedMismatch+commitsPaging+commitsLast+"; "+gitlabMoved+staleNote+", 2 more",
+		"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref to its commit on a first page; then GET /api/v4/projects/{id}/repository/commits with ref_name the resolved id, path and follow=false where WithPath names a path, which lists the commits that touched it at that path and follows no rename (follow exists from GitLab 18.10, and an older release ignores it), page, and per_page the page bound up to 100, "+gitlabNextPage+listedMismatch+commitsPaging+commitsLast+"; "+gitlabMoved+staleNote+", 2 more",
 		Requests{Min: 0, Max: 4})
 	gitlabCommitList.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the commit list withholds x-total and x-total-pages (doc/api/commits.md)"}}
 	return slices.Concat([]Entry{

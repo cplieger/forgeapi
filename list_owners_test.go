@@ -64,6 +64,7 @@ func (f *ownerForge) serve(t *testing.T) *httptest.Server {
 		} else if !fixed {
 			code, body = http.StatusInternalServerError, `{"message":"no route for `+key+`"}`
 		}
+		gitlabLastPage(w.Header(), r, body)
 		if code != 0 {
 			w.WriteHeader(code)
 		}
@@ -459,6 +460,7 @@ func TestGitLabListOwnersListsTheGroupsTheAccountBelongsTo(t *testing.T) {
 					mu.Unlock()
 					body = finder.answer(r.URL.Query())
 				}
+				gitlabLastPage(w.Header(), r, body)
 				if _, err := w.Write([]byte(body)); err != nil {
 					t.Errorf("Setup: %v", err)
 				}

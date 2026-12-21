@@ -51,7 +51,11 @@ func (c *gitlabClient) listReleases(ctx context.Context, repo RepoRef, opts ...L
 		return Page[Release]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, "the release list answered an X-Total that is not a count")
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Release]{}, err
+	}
+	next := walk.next(more)
 	items := make([]Release, 0, len(rows))
 	for i := range rows {
 		items = append(items, c.normalizeRelease(&rows[i]))
@@ -268,7 +272,11 @@ func (c *gitlabClient) listTags(ctx context.Context, repo RepoRef, opts ...ListO
 	if set.TagPrefixSet {
 		items = prefixed(items, set.TagPrefix)
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Tag]{}, err
+	}
+	next := walk.next(more)
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved}, nil
 }
 

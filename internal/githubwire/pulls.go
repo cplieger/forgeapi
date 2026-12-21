@@ -1,6 +1,10 @@
 package githubwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
+)
 
 // pullRequestFields is the pull request selection both documents share, its
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
@@ -199,9 +203,9 @@ type (
 
 	// DocPullPage is one page of a repository's pull requests.
 	DocPullPage struct {
-		PageInfo   DocPageInfo `json:"pageInfo"`
-		Nodes      []DocPull   `json:"nodes"`
-		TotalCount int         `json:"totalCount"`
+		PageInfo   relay.PageInfo `json:"pageInfo"`
+		Nodes      []DocPull      `json:"nodes"`
+		TotalCount int            `json:"totalCount"`
 	}
 
 	// DocPullPayload is [PRRead]'s data.
@@ -226,7 +230,7 @@ type (
 
 	// DocPullSearch is one page of the search connection.
 	DocPullSearch struct {
-		PageInfo   DocPageInfo      `json:"pageInfo"`
+		PageInfo   relay.PageInfo   `json:"pageInfo"`
 		Nodes      []*DocSearchPull `json:"nodes"`
 		IssueCount int              `json:"issueCount"`
 	}
