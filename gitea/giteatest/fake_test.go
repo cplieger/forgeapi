@@ -823,8 +823,9 @@ func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
 			} {
 				status, header, body := fetch(t, f.APIURL()+"/repos/"+repo+"/commits/"+read.at+"/status?limit=50&page="+strconv.Itoa(read.page))
 				var got struct {
-					SHA      string            `json:"sha"`
-					Statuses []json.RawMessage `json:"statuses"`
+					Repository json.RawMessage   `json:"repository"`
+					SHA        string            `json:"sha"`
+					Statuses   []json.RawMessage `json:"statuses"`
 				}
 				if status != http.StatusOK || json.Unmarshal(body, &got) != nil {
 					t.Fatalf("%s: GET = %d %s, want a combined status", read.name, status, body)
@@ -832,13 +833,19 @@ func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
 				wantSHA, wantCount := read.at, strconv.Itoa(read.count)
 				if read.rows == 0 && !test.named {
 					wantSHA, wantCount = "", ""
+					if string(got.Repository) != "null" {
+						t.Errorf("%s: repository %s, want the zero answer's null", read.name, got.Repository)
+					}
 				}
 				if got.SHA != wantSHA || len(got.Statuses) != read.rows || header.Get("X-Total-Count") != wantCount {
 					t.Errorf("%s: sha %q, %d statuses, X-Total-Count %q, want %q, %d, %q", read.name, got.SHA, len(got.Statuses), header.Get("X-Total-Count"), wantSHA, read.rows, wantCount)
 				}
 				link, want := header.Get("Link"), test.linked && read.rows == 50
-				if named := strings.Contains(link, "page=2") && strings.HasSuffix(link, `rel="next"`); (link != "") != want || want && !named {
-					t.Errorf("%s: Link %q, want a next link to page 2 %v", read.name, link, want)
+				target, isNext := strings.CutSuffix(link, `>; rel="next"`)
+				next, err := url.Parse(strings.TrimPrefix(target, "<"))
+				route, _ := url.Parse(f.APIURL() + "/repos/" + repo + "/commits/" + read.at + "/status")
+				if (link != "") != want || want && (!isNext || err != nil || next.Path != route.Path || next.Query().Get("page") != "2") {
+					t.Errorf("%s: Link %q, want a next link to this route's page 2 %v", read.name, link, want)
 				}
 			}
 			f.Pulls.Add(repo, &giteatest.PullRequest{

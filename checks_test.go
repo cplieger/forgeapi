@@ -415,6 +415,35 @@ func TestGiteaChecksOnAMovedRepositoryReadEachPageByItsOwnAnswer(t *testing.T) {
 	}
 }
 
+// A move met after the pull request's own read is reported with the answer
+// that named it, whatever a later read of the call answered: here the
+// target branch's read, which answers 404 and leaves the block unknown.
+func TestGiteaReadPRReportsAMoveMetMidCallWithTheAnswerThatNamedIt(t *testing.T) {
+	const (
+		old     = "/api/v1/repos/example/example"
+		renamed = "/api/v1/repos/example/renamed"
+	)
+	h := giteaNewHarness(t, nil)
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch path := r.URL.EscapedPath(); path {
+		case old + "/pulls/4":
+			_, _ = w.Write([]byte(strings.Replace(giteaPullRow(4, 9, false), `"state":"closed"`, `"state":"open"`, 1)))
+		case old + "/commits/" + githubTestSHA + "/status":
+			http.Redirect(w, r, renamed+"/commits/"+githubTestSHA+"/status?"+r.URL.RawQuery, http.StatusMovedPermanently)
+		case renamed + "/commits/" + githubTestSHA + "/status":
+			_, _ = w.Write([]byte(giteaZeroStatus))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"not found"}`))
+		}
+	})
+	_, err := h.client.ReadPR(t.Context(), giteaTestRef(), PRRef{Number: 4}, WithReviews(false))
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Status != http.StatusOK {
+		t.Errorf("ReadPR whose status read met a move = %v, want %s reported with the 200 that named the move", err, CodeRepoRefStale)
+	}
+}
+
 // A combined status naming no commit is the zero answer only where every
 // field is zero and it carries no X-Total-Count or Link; one carrying
 // statuses, a count or a link is no release's answer
@@ -434,6 +463,7 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 		"a_count_of_some":     {header: http.Header{"X-Total-Count": {"3"}}},
 		"a_blank_count":       {header: http.Header{"X-Total-Count": {""}}},
 		"a_next_link":         {header: http.Header{"Link": {`<https://forge.example/api/v1/repos/example/example/commits/feature%2Fx/status?page=2>; rel="next"`}}},
+		"a_last_link":         {header: http.Header{"Link": {`<https://forge.example/api/v1/repos/example/example/commits/feature%2Fx/status?page=1>; rel="last"`}}},
 		"a_total_in_the_body": {header: http.Header{}, totalCount: "3"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -569,7 +599,6 @@ type giteaPaths struct {
 	seen []string
 }
 
-// add records path and answers how many paths were asked.
 func (p *giteaPaths) add(path string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -21,6 +21,9 @@ type giteaAddress struct {
 	// answer is the last answer a read through this address got, which each
 	// reader judges its own read by.
 	answer *transport.Response
+	// hop is the answer that named the successor, nil while none has: the
+	// move a stale refusal reports.
+	hop *transport.Response
 	// named is the repository the caller passed, the zero reference on a list whose
 	// rows each name their own.
 	named RepoRef
@@ -80,7 +83,7 @@ func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, 
 	case err != nil:
 		return c.stale(ctx, op, resp, nil, 0)
 	}
-	a.successor = to
+	a.successor, a.hop = to, resp
 	return nil
 }
 
@@ -92,10 +95,10 @@ func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress, rec
 		return nil
 	}
 	if record.FullName == "" {
-		return c.stale(ctx, op, a.answer, nil, record.ID)
+		return c.stale(ctx, op, a.hop, nil, record.ID)
 	}
 	home := c.normalizeRepo(record)
-	return c.stale(ctx, op, a.answer, &home, record.ID)
+	return c.stale(ctx, op, a.hop, &home, record.ID)
 }
 
 // repoAt is the repository where resp's exchange ended on this connection, nil where it
@@ -134,7 +137,7 @@ func (c *giteaClient) listMoved(ctx context.Context, op string, a *giteaAddress)
 	}
 	var record giteawire.Repo
 	if _, err := c.get(ctx, op, "GET /repos/{owner}/{repo}", "/repos/"+a.successor.Selector, nil, 0, &record); err != nil || record.FullName == "" {
-		return nil, c.stale(ctx, op, a.answer, nil, 0)
+		return nil, c.stale(ctx, op, a.hop, nil, 0)
 	}
 	home := c.normalizeRepo(&record)
 	return &Move{ForgeID: record.ID, To: &home}, nil
@@ -148,7 +151,7 @@ func (c *giteaClient) movedAt(ctx context.Context, op string, addr *giteaAddress
 	case err != nil:
 		return err
 	case moved != nil:
-		return c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+		return c.stale(ctx, op, addr.hop, moved.To, moved.ForgeID)
 	}
 	return nil
 }
