@@ -13,6 +13,7 @@ func TestAGlobalIDNamesOneModelAndOnePositiveID(t *testing.T) {
 		{name: "the_largest_id", gid: "gid://gitlab/Project/9223372036854775807", model: "Project", id: 9223372036854775807},
 		{name: "empty", gid: ""},
 		{name: "a_bare_number", gid: "42"},
+		{name: "a_model_and_id_alone", gid: "Project/5"},
 		{name: "no_model", gid: "gid://gitlab/42"},
 		{name: "an_empty_model", gid: "gid://gitlab//42"},
 		{name: "no_id", gid: "gid://gitlab/Project/"},

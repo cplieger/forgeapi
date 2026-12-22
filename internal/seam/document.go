@@ -413,12 +413,12 @@ type docRepo struct {
 // identity is r's name and id: GitHub's nameWithOwner and databaseId, or
 // GitLab's fullPath and the id of its project global id, 0 for an id of
 // another form.
-func (r *docRepo) identity(gitlab bool) (string, int64) {
+func (r *docRepo) identity(gitlab bool) (name string, id int64) {
 	if !gitlab {
 		return r.NameWithOwner, r.DatabaseID
 	}
-	if model, id, ok := gitlabwire.GlobalID(r.GlobalID); ok && model == "Project" {
-		return r.FullPath, id
+	if model, n, ok := gitlabwire.GlobalID(r.GlobalID); ok && model == "Project" {
+		return r.FullPath, n
 	}
 	return r.FullPath, 0
 }
