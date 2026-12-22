@@ -22,7 +22,7 @@ func ResealHook(dir string, opts ...Option) sealed.ResealHook {
 	opts = slices.Clip(slices.Clone(opts))
 	return sealed.ResealHook{
 		Pending: func(ctx context.Context, in sealed.ResealInput) (sealed.ResealPending, error) {
-			return pendingIn(ctx, dir, in.Sealer)
+			return pendingIn(ctx, dir, opts, in.Sealer)
 		},
 		Reseal: func(ctx context.Context, in sealed.ResealInput) (int, error) {
 			return resealIn(ctx, dir, opts, in.Sealer)
@@ -30,11 +30,11 @@ func ResealHook(dir string, opts ...Option) sealed.ResealHook {
 	}
 }
 
-func pendingIn(ctx context.Context, dir string, s *sealed.Sealer) (sealed.ResealPending, error) {
+func pendingIn(ctx context.Context, dir string, opts []Option, s *sealed.Sealer) (sealed.ResealPending, error) {
 	if !sealerHolds(s) {
 		return sealed.ResealPending{}, ErrNoSealer
 	}
-	r, err := openReadOnly(dir, s)
+	r, err := openReadOnly(dir, s, opts...)
 	if err != nil {
 		return sealed.ResealPending{}, err
 	}
@@ -47,7 +47,7 @@ func pendingIn(ctx context.Context, dir string, s *sealed.Sealer) (sealed.Reseal
 }
 
 func resealIn(ctx context.Context, dir string, opts []Option, s *sealed.Sealer) (int, error) {
-	p, err := pendingIn(ctx, dir, s)
+	p, err := pendingIn(ctx, dir, opts, s)
 	if err != nil || p.Stale == 0 {
 		return 0, err
 	}

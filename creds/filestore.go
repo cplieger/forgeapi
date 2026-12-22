@@ -272,8 +272,9 @@ func openRefused(err error) error {
 // [ErrFileInvalid]. With f, nil for none, it settles f at the empty state,
 // and answers [ErrNotDurable], the step left pending, unless the medium
 // proves the write durable. It takes the directory as [OpenFileStore] does,
-// warning of who else can reach it through slog.Default().
-func ResetFileStore(dir string, f Floor) error {
+// warning of who else can reach it through [WithLogger]'s logger; of the
+// options, only [WithLogger] applies.
+func ResetFileStore(dir string, f Floor, opts ...Option) error {
 	path, err := filepath.Abs(dir)
 	if err != nil {
 		return ErrStorageFailed
@@ -282,7 +283,7 @@ func ResetFileStore(dir string, f Floor) error {
 	if err != nil {
 		return custodyFailure(err)
 	}
-	reach.Warn(nil)
+	reach.Warn(resolve(opts).logger)
 	s := &fileStore{dir: d, floor: f, id: drawID()}
 	if err = s.takeLease(); err != nil {
 		_ = d.Close()

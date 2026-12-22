@@ -88,7 +88,7 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func ReadLimit(p Product, status int, h http.Header, body []byte) Limit",
 		"\tFamily Family\n",
 		"## package creds (./creds)",
-		"func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error)",
+		"func OpenFileStoreReadOnly(dir string, key *sealed.Opener, opts ...Option) (*ReadOnlyFileStore, error)",
 		"## package gitcred (./gitcred)",
 		"func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper",
 		"## package githubtest (./github/githubtest)",
