@@ -1325,7 +1325,7 @@ Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
 FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileFloor.Close: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
-FileFloor.Load: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
+FileFloor.Load: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
 FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore

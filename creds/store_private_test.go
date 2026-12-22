@@ -39,6 +39,16 @@ func TestADirectoryOfAnotherOwnerIsNotPrivate(t *testing.T) {
 		}
 		assertUnchanged(t, dir, before)
 	})
+	t.Run("under_a_floor", func(t *testing.T) {
+		dir := floorDir(t)
+		f := openFloor(t, dir)
+		if err := os.Chown(dir, 65534, 65534); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if _, err := f.Load(); !errors.Is(err, ErrFloorFailed) {
+			t.Errorf("Load = %v, want ErrFloorFailed", err)
+		}
+	})
 }
 
 func TestAFileOfAnotherOwnerIsNotPrivate(t *testing.T) {

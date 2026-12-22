@@ -12,7 +12,9 @@ import (
 // FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory this
 // process owns. That directory must sit outside the credential directory and
 // outside every backup that restores it: a floor restored with the file
-// passes the file as the present. Each floor operation reads the file; one
+// passes the file as the present. Each floor operation checks the directory
+// as the store's reads do and reads the file, either refused as
+// [ErrFloorFailed]; one
 // that moves the floor compares the transition it is asked for and answers
 // only once the file it wrote is proved durable, else [ErrFloorFailed]. It is
 // safe for concurrent use.
@@ -159,6 +161,9 @@ func (f *FileFloor) Close() error {
 func (f *FileFloor) state() (FloorState, []byte, error) {
 	if f.closed {
 		return FloorState{}, nil, ErrClosed
+	}
+	if err := f.dir.Private(); err != nil {
+		return FloorState{}, nil, ErrFloorFailed
 	}
 	data, found, err := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
 	if err != nil || !found {

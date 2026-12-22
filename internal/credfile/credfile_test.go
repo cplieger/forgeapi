@@ -1,6 +1,9 @@
 package credfile
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,5 +83,65 @@ func TestReadRefusesAFileAnotherUserOwns(t *testing.T) {
 	}
 	if data, found, err := d.Read(t.Context(), "f", 64); !NotPrivate(err) || found || data != nil {
 		t.Errorf("Read = %q, %v, %v, want a refusal NotPrivate reports", data, found, err)
+	}
+}
+
+func TestAHoldRefusesAPathThatNamesAnotherDirectory(t *testing.T) {
+	real := filepath.Join(t.TempDir(), "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if d, _, err := hold(link, nil); !errors.Is(err, filesafe.ErrRaced) || d != nil {
+		t.Errorf("hold of a symlink to an owned directory = %v, %v, want filesafe.ErrRaced", d, err)
+	}
+}
+
+// ownDir is an owner-only directory held as Open holds it.
+func ownDir(t *testing.T) *Dir {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	d, _, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Setup: Open = %v", err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	return d
+}
+
+func TestReadAnswersNoBytesOfAFileTheOwnerCheckRefuses(t *testing.T) {
+	d := ownDir(t)
+	if _, err := d.Write("f", []byte("x"), 64); err != nil {
+		t.Fatalf("Setup: Write = %v", err)
+	}
+	real := checkFile
+	checkFile = func(*os.File) (*filesafe.Reach, error) { return nil, fmt.Errorf("check: %w", filesafe.ErrNotOwned) }
+	t.Cleanup(func() { checkFile = real })
+	if data, found, err := d.Read(t.Context(), "f", 64); !NotPrivate(err) || found || data != nil {
+		t.Errorf("Read = %q, %v, %v, want a refusal NotPrivate reports and no bytes", data, found, err)
+	}
+}
+
+func TestARaceTheRetriesDoNotOutlastIsNoProofOfAbsence(t *testing.T) {
+	d := ownDir(t)
+	var opens int
+	real := openRegular
+	openRegular = func(*os.Root, string) (*os.File, os.FileInfo, error) {
+		opens++
+		return nil, nil, fmt.Errorf("%w: %w", filesafe.ErrRaced, fs.ErrNotExist)
+	}
+	t.Cleanup(func() { openRegular = real })
+	data, found, err := d.Read(t.Context(), "f", 64)
+	if !errors.Is(err, filesafe.ErrRaced) || found || data != nil {
+		t.Errorf("Read = %q, %v, %v, want filesafe.ErrRaced", data, found, err)
+	}
+	if opens != readRetries+1 {
+		t.Errorf("Read opened %d times, want %d", opens, readRetries+1)
 	}
 }
