@@ -1,8 +1,6 @@
 package security
 
 import (
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -66,8 +64,11 @@ func (p *wirePerson) person() *Person {
 	if p == nil {
 		return nil
 	}
-	id, _ := strconv.ParseInt(strings.TrimPrefix(p.ID, "gid://gitlab/User/"), 10, 64)
-	return &Person{Username: p.Username, ID: id}
+	out := &Person{Username: p.Username}
+	if model, id, ok := seam.GlobalID(p.ID); ok && model == "User" {
+		out.ID = id
+	}
+	return out
 }
 
 type wireIdentifier struct {

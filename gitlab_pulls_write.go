@@ -166,10 +166,10 @@ func (c *gitlabClient) rerunTarget(ctx context.Context, op string, repo RepoRef,
 	case !transport.EqualASCIIFold(run.Status, "failed") && !transport.EqualASCIIFold(run.Status, "canceled"):
 		return 0, 0, refuse(CodeRunNotFailed, codes.KindConflict, "the merge request's head pipeline did not fail and was not canceled")
 	}
-	pipeline, ok := gitlabGidNumber(run.ID)
+	_, pipeline, ok := gitlabwire.GlobalID(run.ID)
 	if run.Project != nil {
 		var held bool
-		project, held = gitlabGidNumber(run.Project.ID)
+		_, project, held = gitlabwire.GlobalID(run.Project.ID)
 		ok = ok && held
 	}
 	if !ok {

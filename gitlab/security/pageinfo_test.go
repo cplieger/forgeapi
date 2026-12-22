@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -153,6 +154,16 @@ func TestAFindingsWalkRefusesAPathGivenToAnotherScope(t *testing.T) {
 			set: later(`"group":{"fullPath":"group",`),
 		},
 		{
+			name: "a_later_project_page_with_an_id_past_int64", scope: security.ProjectScope(project), code: forgeapi.CodeValidation, docs: 2,
+			set: later(`"project":{"id":"gid://gitlab/Project/9223372036854775808","fullPath":"group/app",`),
+		},
+		{
+			name: "a_first_project_page_with_an_id_past_int64", scope: security.ProjectScope(project), code: forgeapi.CodeValidation, docs: 1,
+			set: func(f *gitlabtest.Fake) {
+				f.Answer(document, http.StatusOK, nil, scopePage(`"project":{"id":"gid://gitlab/Project/9223372036854775808","fullPath":"group/app",`, 2, more))
+			},
+		},
+		{
 			name: "a_first_group_page_without_its_id", scope: security.GroupScope("group"), code: forgeapi.CodeValidation, docs: 1,
 			set: func(f *gitlabtest.Fake) {
 				f.Answer(document, http.StatusOK, nil, scopePage(`"group":{"fullPath":"group",`, 2, more))
@@ -174,6 +185,34 @@ func TestAFindingsWalkRefusesAPathGivenToAnotherScope(t *testing.T) {
 			}
 			if n := len(documents(f, 0)); n != x.docs {
 				t.Errorf("sent %d documents, want %d", n, x.docs)
+			}
+		})
+	}
+}
+
+// A person's id is the number a user's global id, gid://gitlab/User/<n>,
+// ends in: an id of another form leaves it 0, and the username still names
+// the account.
+func TestAPersonsIDIsReadOnlyFromAUserGlobalID(t *testing.T) {
+	for _, x := range []struct {
+		name, gid string
+		id        int64
+	}{
+		{name: "a_user_id", gid: "gid://gitlab/User/5", id: 5},
+		{name: "a_group_id", gid: "gid://gitlab/Group/5"},
+		{name: "past_int64", gid: "gid://gitlab/User/9223372036854775808"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := instance(t, sast(project.Selector, "CRITICAL"))
+			page := strings.Replace(findingsPage(1, `"pageInfo":{"hasNextPage":false,"endCursor":null}`),
+				`"state":"DETECTED",`, `"state":"CONFIRMED","confirmedBy":{"id":"`+x.gid+`","username":"alice"},`, 1)
+			f.Answer(document, http.StatusOK, nil, page)
+			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
+			if err != nil || len(got.Items) != 1 {
+				t.Fatalf("ListFindings = (%+v, %v), want one finding", got, err)
+			}
+			if p := got.Items[0].ConfirmedBy; p == nil || p.Username != "alice" || p.ID != x.id {
+				t.Errorf("ConfirmedBy = %+v, want alice, id %d", p, x.id)
 			}
 		})
 	}

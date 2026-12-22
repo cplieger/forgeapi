@@ -305,8 +305,9 @@ type action struct {
 	target Target
 	// allowed is the repository's allowed methods, in methods' order.
 	allowed [3]bool
-	// beyond is a stacked pull request whose own entry lies past every
-	// entry the read answered, which said more follow.
+	// beyond is a stacked pull request whose own entry lies past a page
+	// that holds the stack's first entries whole and says more follow:
+	// on any other page the own entry may be one it left unreadable.
 	beyond bool
 }
 
@@ -341,11 +342,22 @@ func readAction(x *seam.Conn, repo forgeapi.RepoRef, pr int, repoForgeID int64, 
 	}
 	act := action{pull: w, answer: a, target: target(x, &w.wirePull), allowed: [3]bool{r.MergeAllowed, r.SquashAllowed, r.RebaseAllowed}}
 	if s := w.Stack; s != nil && w.StackEntry != nil && s.Entries.PageInfo.Continues() {
-		act.beyond = !slices.ContainsFunc(s.Entries.Nodes, func(n *wireStackNode) bool {
-			return n != nil && n.Position != nil && *n.Position >= w.StackEntry.Position
-		})
+		act.beyond = prefix(s.Entries.Nodes) && len(s.Entries.Nodes) < w.StackEntry.Position
 	}
 	return act, nil
+}
+
+// prefix reports nodes holding the stack's positions 1 through
+// len(nodes), each once and readable.
+func prefix(nodes []*wireStackNode) bool {
+	seen := make([]bool, len(nodes)+1)
+	for _, n := range nodes {
+		if n == nil || n.Position == nil || *n.Position < 1 || *n.Position > len(nodes) || seen[*n.Position] {
+			return false
+		}
+		seen[*n.Position] = true
+	}
+	return len(nodes) > 0
 }
 
 // mergeRefusal is the refusal of an open merge the read found, in the

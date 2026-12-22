@@ -178,7 +178,8 @@ const (
 // Person is an account GitLab names on a finding.
 type Person struct {
 	Username string
-	ID       int64
+	// ID is the account's user id, 0 where GitLab's id for it is not one.
+	ID int64
 }
 
 // Identifier is a name a finding is known by: its CVE, CWE or the

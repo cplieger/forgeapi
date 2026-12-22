@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -130,8 +131,11 @@ type Answer struct {
 	next   func(page int) (bool, error)
 	// Moved is a list document's move: its answer named the repository
 	// under another name. Nil otherwise.
-	Moved  *forgeapi.Move
-	Status int
+	Moved *forgeapi.Move
+	// RepoForgeID is a repository-scoped document's repository id, as the
+	// seam checked it. Zero otherwise.
+	RepoForgeID int64
+	Status      int
 }
 
 // Words is an error's text, library words ([Say]).
@@ -662,6 +666,10 @@ func IsRef(v string) bool { return transport.CheckPathValue(v, codes.RefInvalid)
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.
 func FoldASCII(s string) string { return transport.FoldASCII(s) }
+
+// GlobalID is the model and the positive id of a GitLab global id, false
+// for any other string: the one reading of one an extension makes.
+func GlobalID(gid string) (model string, id int64, ok bool) { return gitlabwire.GlobalID(gid) }
 
 // Partial is a list's partial marker for reason, counted as the base counts
 // its own: fetched rows read and at least omitted left.

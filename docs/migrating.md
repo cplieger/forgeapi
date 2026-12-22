@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## GitLab ids are read only in the form GitLab writes them
+
+forgeapi reads every GitLab global id, `gid://gitlab/<model>/<id>`, in the one form GitLab writes it: a positive decimal id with no sign and no leading zero, within int64. A GitLab answer naming a project, pipeline, group, user or namespace by an id of another form now refuses the read with `CodeValidation`: `ListPRs`, `ReadPR`, `RerunFailedChecks`, `ResolveOwner`, `ListOwners`, `ListRepos` for an owner, and every repository-scoped document of an extension, `ListFindings` included. Such an id used to read as the number it ended in, and an id past int64 as the largest one, so two different ids could compare equal. A finding's `ConfirmedBy`, `ResolvedBy` or `DismissedBy` whose id is not a user id keeps its username and now has `ID` 0.
+
+### Edits, in order
+
+1. Treat `CodeValidation` from these reads as a malformed answer, as for any other read.
+2. Where you store a `security.Person`, read `ID` 0 as an account GitLab named by its username alone.
+
 ## GitLab security findings refuse a path given to another project or group mid-walk
 
 `ListFindings` now holds the project or group its first page answered. On a project, a later page answering another project at the path refuses the read with `CodeRepoRefStale` (`KindMoved`), its `Moved` naming the first page's project by id, as every repository read does. On a group, a later page answering another group refuses it with `CodeListChanged`, which is retryable, and a page answering a group without its id refuses it with `CodeValidation`. Such a walk used to answer the findings of both in one list, and could call it `CoverageComplete`.

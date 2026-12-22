@@ -234,20 +234,11 @@ func gitlabGlobalID(n *gitlabwire.DocOwner) (string, bool) {
 	if n == nil {
 		return "", true
 	}
-	id, ok := gitlabGidNumber(n.ID)
+	_, id, ok := gitlabwire.GlobalID(n.ID)
 	if !ok {
 		return "", false
 	}
 	return strconv.FormatInt(id, 10), true
-}
-
-// gitlabGidNumber is the positive id a global id ends in, false for any other string.
-func gitlabGidNumber(gid string) (int64, bool) {
-	id, err := strconv.ParseInt(gid[strings.LastIndexByte(gid, '/')+1:], 10, 64)
-	if !strings.HasPrefix(gid, "gid://gitlab/") || err != nil || id <= 0 {
-		return 0, false
-	}
-	return id, true
 }
 
 // ownerUnresolved is the answer for an owner no namespace the route needs holds,
@@ -371,7 +362,7 @@ func (c *gitlabClient) ownerByName(ctx context.Context, op, login string) (Owner
 	default:
 		return Owner{}, c.ownerUnresolved(ctx, op, result.Answer)
 	}
-	id, ok := gitlabGidNumber(node.ID)
+	_, id, ok := gitlabwire.GlobalID(node.ID)
 	if !ok {
 		return Owner{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitLabGlobalIDUnreadable)
 	}

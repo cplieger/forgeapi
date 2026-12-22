@@ -88,7 +88,7 @@ func (c *gitlabClient) ownNamespace(ctx context.Context, op string) (Owner, erro
 	if user == nil || user.Namespace == nil {
 		return Owner{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitLabNoCurrentUser)
 	}
-	id, ok := gitlabGidNumber(user.Namespace.ID)
+	_, id, ok := gitlabwire.GlobalID(user.Namespace.ID)
 	if !ok {
 		return Owner{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitLabGlobalIDUnreadable)
 	}

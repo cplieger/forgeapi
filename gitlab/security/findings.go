@@ -205,7 +205,7 @@ func (w *walk) read(ctx context.Context, variant, family string, after any, page
 	case !w.scope.group:
 		// The seam refuses a later page naming another project than the
 		// first page's, through the repository id sent with it.
-		w.project, _ = strconv.ParseInt(strings.TrimPrefix(out.Project.ID, "gid://gitlab/Project/"), 10, 64)
+		w.project = a.RepoForgeID
 		return out.Project, a, nil
 	case out.Group == nil:
 		return nil, a, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("no group at this path is visible to the credential"))
