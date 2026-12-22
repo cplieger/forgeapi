@@ -27,7 +27,7 @@ var discard = slog.New(slog.DiscardHandler)
 var causes = []error{
 	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned,
 	filesafe.ErrSymlinkTarget, filesafe.ErrNotRegular, filesafe.ErrRaced,
-	filesafe.ErrModeUnsupported, fs.ErrNotExist, fs.ErrPermission,
+	fs.ErrNotExist, fs.ErrPermission,
 }
 
 // Cause answers the first of the documented sentinels err matches, or nil.

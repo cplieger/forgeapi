@@ -259,20 +259,57 @@ func TestASecretBearingWireKeepsHTTP2WhereGoCannotLogIt(t *testing.T) {
 		t.Fatalf("the fake saw %d reads, want 3", len(got))
 	}
 	checkSentWithSecrets(t, got)
-	proto, conns, offLines := "HTTP/2.0", 1, 0
 	if !run.initialEnvRead() {
-		proto, conns, offLines = "HTTP/1.1", 3, 1
+		t.Errorf("the child read no initial environment, want /proc/self/environ read:\n%s", run.stdout)
 	}
 	for i, r := range got {
-		if r.proto != proto {
-			t.Errorf("read %d arrived over %s, want %s (initial environment read: %t)", i, r.proto, proto, run.initialEnvRead())
+		if r.proto != "HTTP/2.0" {
+			t.Errorf("read %d arrived over %s, want HTTP/2.0", i, r.proto)
 		}
 	}
-	if n := connectionsOf(got); n != conns {
-		t.Errorf("the reads arrived on %d connections, want %d", n, conns)
+	if n := connectionsOf(got); n != 1 {
+		t.Errorf("the reads arrived on %d connections, want 1", n)
 	}
-	if n := strings.Count(run.stderr, http2OffLine); n != offLines {
-		t.Errorf("the child logged %q %d times, want %d", http2OffLine, n, offLines)
+	if n := strings.Count(run.stderr, http2OffLine); n != 0 {
+		t.Errorf("the child logged %q %d times, want never", http2OffLine, n)
+	}
+}
+
+func TestASecretBearingWireSpeaksHTTP1WhereTheInitialEnvironmentWasNotRead(t *testing.T) {
+	held := initialEnv
+	initialEnv = envRecord{}
+	t.Cleanup(func() { initialEnv = held })
+	t.Setenv("GODEBUG", "")
+	base, ca, seen := h2Fake(t)
+	var logs bytes.Buffer
+	set := settingsFor(withCredentialSource(plantedCredential{}), withPrivateAddresses(true), withLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	conn := Config{WebBaseURL: base, CABytes: []byte(ca), Headers: []Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret(plantedGateway)}}}
+	c, err := Open(&conn, set, testOptions())
+	if err != nil {
+		t.Fatalf("Setup: Open: %v", err)
+	}
+	t.Cleanup(c.Close)
+	for range 3 {
+		read := &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/a/b"}
+		if _, err := c.Do(Call(t.Context(), "ReadRepo"), read); err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+	}
+	got := seen()
+	if len(got) != 3 {
+		t.Fatalf("the fake saw %d reads, want 3", len(got))
+	}
+	checkSentWithSecrets(t, got)
+	for i, r := range got {
+		if r.proto != "HTTP/1.1" {
+			t.Errorf("read %d arrived over %s, want HTTP/1.1", i, r.proto)
+		}
+	}
+	if n := connectionsOf(got); n != 3 {
+		t.Errorf("the reads arrived on %d connections, want 3", n)
+	}
+	if n := strings.Count(logs.String(), http2OffLine); n != 1 {
+		t.Errorf("the connection logged %q %d times, want once", http2OffLine, n)
 	}
 }
 

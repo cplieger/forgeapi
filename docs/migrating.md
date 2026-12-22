@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## forgeapi builds for Linux only
 
-forgeapi now builds for Linux alone: its code and tests for Windows, macOS and the other systems are gone. Build and deploy it for Linux. A program that must build for another system keeps its current pin. Nothing changes on Linux.
+forgeapi now supports Linux only: its code and tests for Windows, macOS and the other systems are gone. Target Linux when you build a program that uses it, and run its tests and deployments on Linux. A program that must target another system stays on a release from before this change. Nothing changes on Linux.
 
 ## GitLab and GraphQL lists refuse an answer that cannot say where they go on
 

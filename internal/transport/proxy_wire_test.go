@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -77,6 +78,8 @@ func TestASecretBearingConnectionKeepsItsProtocolsThroughAnHTTPSProxy(t *testing
 		t.Run(test.name, func(t *testing.T) {
 			if test.mayLog {
 				t.Setenv("GODEBUG", "http2debug=1")
+			} else if initialEnv.traced {
+				t.Fatal("Setup: this process started with GODEBUG asking for Go's HTTP/2 debug log, want it started without")
 			}
 			base, forgeCA, seen := h2Fake(t)
 			fake, err := url.Parse(base)
@@ -100,12 +103,19 @@ func TestASecretBearingConnectionKeepsItsProtocolsThroughAnHTTPSProxy(t *testing
 				}
 			}
 			proto, tunnels := "HTTP/2.0", int32(1)
-			if test.mayLog || !initialEnv.read {
+			if test.mayLog {
 				proto, tunnels = "HTTP/1.1", 3
 			}
-			for i, r := range seen() {
+			got := seen()
+			if len(got) != 3 {
+				t.Fatalf("the fake saw %d reads, want 3", len(got))
+			}
+			for i, r := range got {
 				if r.proto != proto {
-					t.Errorf("read %d arrived over %s, want %s (initial environment read: %t)", i, r.proto, proto, initialEnv.read)
+					t.Errorf("read %d arrived over %s, want %s", i, r.proto, proto)
+				}
+				if !strings.Contains(r.auth, "transport-placeholder") {
+					t.Errorf("read %d carried Authorization %q, want the credential's token", i, r.auth)
 				}
 			}
 			if got := p.accepted.Load(); got != tunnels {

@@ -590,11 +590,7 @@ func (s *fileStore) close() error {
 }
 
 func (s *fileStore) release() error {
-	var held error
-	if s.lease != nil {
-		held = s.lease.Close()
-	}
-	return errors.Join(held, s.dir.Close())
+	return errors.Join(s.lease.Close(), s.dir.Close())
 }
 
 // savable reports whether a public write may store rec: it names its
@@ -777,7 +773,7 @@ func (s *fileStore) observe() error {
 	if s.lost {
 		return ErrWriterLost
 	}
-	if !s.dir.Same() || s.lease != nil && !s.lease.Covers() {
+	if !s.dir.Same() || !s.lease.Covers() {
 		return s.lose()
 	}
 	return nil

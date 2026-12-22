@@ -128,8 +128,7 @@ func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 // or trailing separator, no separator (every family's repository lives under
 // an owner or namespace, and GitLab reads a bare number there as a project
 // id), or more separators than the family's own (exactly one on GitHub and
-// Gitea). The segments are split on "/" here, never by a
-// filesystem-path library, which splits on the platform's separator.
+// Gitea).
 func ValidateSelector(family Family, selector string) error {
 	if err := validatePathValue(selector, CodeRepoRefInvalid); err != nil {
 		return err
