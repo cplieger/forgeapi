@@ -88,13 +88,14 @@ func (f *Filter) states() ([]string, error) {
 }
 
 // ListFindings is every finding of class in s in filter's states, open ones
-// where filter is nil, walked by hasNextPage to the end or the 50th page. It
-// is [CoverageComplete] only where the walk reached the last page and
-// GitLab's count for the same filters held on every page and matches the
-// rows, never on a null count (below Ultimate, a fine-grained token).
-// Refusals: a fine-grained denial [forgeapi.CodeScopeInsufficient], a scope
-// it cannot see [forgeapi.CodeScopeNotVisible], a schema without the fields
-// [forgeapi.CodeSchemaRefused], a bad class or state [forgeapi.CodeRequestInvalid].
+// where filter is nil, read to the last page or the 50th; [Findings.Coverage]
+// says whether that is all of them. Refusals: a fine-grained denial
+// [forgeapi.CodeScopeInsufficient], a scope it cannot see
+// [forgeapi.CodeScopeNotVisible], a schema without the fields
+// [forgeapi.CodeSchemaRefused], a bad class or state
+// [forgeapi.CodeRequestInvalid], a project path GitLab gave to another
+// project during the walk [forgeapi.CodeRepoRefStale], a group path given to
+// another group [forgeapi.CodeListChanged].
 //
 // Per forge:
 //
@@ -152,9 +153,11 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class,
 // walk is one call's pages, folded.
 type walk struct {
 	x        *seam.Conn
+	group    string
 	states   []string
 	items    []Finding
 	scope    Scope
+	project  int64
 	counted  int
 	complete bool
 }
@@ -181,6 +184,7 @@ func (w *walk) read(ctx context.Context, variant, family string, after any, page
 	case w.scope.instance:
 	case !w.scope.group:
 		d.Repo = forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: w.scope.path}
+		d.RepoForgeID = w.project
 	default:
 		d.Vars["fullPath"] = w.scope.path
 	}
@@ -199,9 +203,18 @@ func (w *walk) read(ctx context.Context, variant, family string, after any, page
 		}
 		return at, a, nil
 	case !w.scope.group:
+		// The seam refuses a later page naming another project than the
+		// first page's, through the repository id sent with it.
+		w.project = a.RepoForgeID
 		return out.Project, a, nil
 	case out.Group == nil:
 		return nil, a, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("no group at this path is visible to the credential"))
+	case out.Group.ID == "":
+		return nil, a, a.Refuse(forgeapi.CodeValidation, seam.Say("the document answered a group without its id"))
+	case w.group == "":
+		w.group = out.Group.ID
+	case out.Group.ID != w.group:
+		return nil, a, a.Changed(seam.Say("GitLab gave this path to another group during the walk; read the findings again"))
 	}
 	return out.Group, a, nil
 }

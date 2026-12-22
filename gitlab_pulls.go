@@ -175,9 +175,9 @@ const gitlabPullPageMax = 100
 // one asked for, or, where empty is set, no rows connection.
 func (c *gitlabClient) pullsProject(ctx context.Context, op string, result *gitlabDocResult, gid, path string, repo RepoRef, empty bool) (int64, error) {
 	ex := transport.Document(http.MethodPost)
-	id, ok := gitlabGidNumber(gid)
+	model, id, ok := gitlabwire.GlobalID(gid)
 	switch {
-	case !ok || !strings.HasPrefix(gid, "gid://gitlab/Project/"):
+	case !ok || model != "Project":
 		return 0, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the document answered a project id that is not a gid://gitlab/Project/ id")
 	case !transport.EqualASCIIFold(path, repo.Selector):
@@ -318,7 +318,7 @@ func gitlabOmitted(count, read int, info relay.PageInfo) int {
 	switch {
 	case count > read:
 		return count - read
-	case info.HasNextPage != nil && *info.HasNextPage:
+	case info.Continues():
 		return 1
 	}
 	return 0

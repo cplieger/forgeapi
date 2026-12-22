@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -443,6 +444,92 @@ func TestAWriteThatCannotConfirmTheStackSendsNothing(t *testing.T) {
 			t.Errorf("sent %v, want the target read alone", got)
 		}
 	})
+	// hasNextPage is Boolean! (the public schema), so an answer leaving it
+	// out says nothing of later entries; an own entry missing below an
+	// entry the page holds lies inside the page; and the nodes list is
+	// [PullRequestStackEntry], so a null slot, or one a malformed answer
+	// left without its position or repeated, may be the own entry. All are
+	// unreadable, never too deep.
+	for _, x := range []struct {
+		name, info, tail string
+		own              int
+		held             []int
+	}{
+		{"own entry missing, no stated continuation", `{"endCursor":"2"}`, "", 3, []int{1, 2}},
+		{"own entry missing inside the page", `{"hasNextPage":true,"endCursor":"3"}`, "", 2, []int{1, 3}},
+		{"a null slot where the own entry may be", `{"hasNextPage":true,"endCursor":"3"}`, "null", 3, []int{1, 2}},
+		{"a null slot below the own entry", `{"hasNextPage":true,"endCursor":"3"}`, "null", 4, []int{1, 2}},
+		{"an entry without its position", `{"hasNextPage":true,"endCursor":"3"}`, `{"pullRequest":{"number":3,"state":"OPEN","headRefOid":"head-3","isMergeQueueEnabled":false}}`, 3, []int{1, 2}},
+		{"no entry on a page that says more follow", `{"hasNextPage":true,"endCursor":"0"}`, "", 3, nil},
+		{"a position held twice", `{"hasNextPage":true,"endCursor":"2"}`, "", 3, []int{1, 1}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := estate(t, forgeapi.ProductGitHubCom, false)
+			nodes := stackNodes(x.held)
+			if x.tail != "" {
+				nodes = append(nodes, x.tail)
+			}
+			f.AnswerDocument("QueueAction", http.StatusOK, stackAnswer(x.own, x.info, nodes))
+			c := f.Client(t, "ghp_example")
+			n := len(f.Requests())
+			out, err := merge.Merge(t.Context(), c, widgetRef, x.own, stackRequest(x.own, "head-"+strconv.Itoa(x.own)))
+			if err != nil || out.State != merge.OutcomeRefused || out.Refusal.Code != forgeapi.CodeStackUnreadable {
+				t.Fatalf("Merge = (%+v, %v), want stack_unreadable", out, err)
+			}
+			if got := names(sentAfter(t, f, n)); !slices.Equal(got, []string{"QueueAction"}) {
+				t.Errorf("sent %v, want the target read alone", got)
+			}
+		})
+	}
+}
+
+// An own entry on a page that says more follow lies on the page, so the
+// stack below it reads whole and the write goes on to its other checks:
+// here the head moved since it was confirmed.
+func TestAStackPageThatGoesOnPastTheOwnEntryIsReadWhole(t *testing.T) {
+	f := estate(t, forgeapi.ProductGitHubCom, false)
+	f.AnswerDocument("QueueAction", http.StatusOK, stackAnswer(2, `{"hasNextPage":true,"endCursor":"2"}`, stackNodes([]int{1, 2})))
+	c := f.Client(t, "ghp_example")
+	n := len(f.Requests())
+	out, err := merge.Merge(t.Context(), c, widgetRef, 2, stackRequest(2, "head-old"))
+	if err != nil || out.State != merge.OutcomeRefused || out.Refusal.Code != forgeapi.CodeStaleHead {
+		t.Fatalf("Merge = (%+v, %v), want stale_head", out, err)
+	}
+	if got := names(sentAfter(t, f, n)); !slices.Equal(got, []string{"QueueAction"}) {
+		t.Errorf("sent %v, want the target read alone", got)
+	}
+}
+
+// stackNodes is a stack page's nodes, one open pull request at each
+// position held, numbered as its position.
+func stackNodes(held []int) []string {
+	nodes := make([]string, 0, len(held)+1)
+	for _, p := range held {
+		n := strconv.Itoa(p)
+		nodes = append(nodes, `{"position":`+n+`,"pullRequest":{"number":`+n+`,"state":"OPEN","headRefOid":"head-`+n+`","isMergeQueueEnabled":false}}`)
+	}
+	return nodes
+}
+
+// stackAnswer is the target read of pull request own, at position own of a
+// stack on main, its stack page's pageInfo info and nodes.
+func stackAnswer(own int, info string, nodes []string) string {
+	o := strconv.Itoa(own)
+	return `{"data":{"repository":{"databaseId":` + strconv.Itoa(repoID) + `,"nameWithOwner":"` + repoName + `",` +
+		`"mergeCommitAllowed":true,"squashMergeAllowed":false,"rebaseMergeAllowed":false,"pullRequest":{"id":"PR_` + o + `","number":` + o + `,"state":"OPEN",` +
+		`"headRefOid":"head-` + o + `","baseRefName":"topic-` + strconv.Itoa(own-1) + `","isMergeQueueEnabled":false,"mergeQueueEntry":null,"autoMergeRequest":null,"mergeStateStatus":"CLEAN",` +
+		`"stackEntry":{"position":` + o + `},"stack":{"baseRefName":"main","entries":{"pageInfo":` + info + `,"nodes":[` + strings.Join(nodes, ",") + `]}}}}}}`
+}
+
+// stackRequest is a merge of pull request own confirmed at head, with every
+// position below it open.
+func stackRequest(own int, head string) merge.Request {
+	var with []int
+	var heads []string
+	for p := 1; p < own; p++ {
+		with, heads = append(with, p), append(heads, "head-"+strconv.Itoa(p))
+	}
+	return merge.Request{RepoForgeID: repoID, HeadSHA: head, BaseRef: "topic-" + strconv.Itoa(own-1), Trunk: "main", MergesWith: with, MergesWithHeads: heads}
 }
 
 // The total map of merge-async's answers

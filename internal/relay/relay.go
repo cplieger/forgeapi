@@ -36,3 +36,7 @@ func (p PageInfo) Next(sent ...string) (string, bool) {
 // hasNextPage false says so, so a connection read for its first page alone
 // is whole only on a field the answer wrote.
 func (p PageInfo) Ends() bool { return p.HasNextPage != nil && !*p.HasNextPage }
+
+// Continues reports whether the connection goes on past p: only an observed
+// hasNextPage true says so.
+func (p PageInfo) Continues() bool { return p.HasNextPage != nil && *p.HasNextPage }

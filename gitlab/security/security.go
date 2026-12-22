@@ -114,8 +114,9 @@ const (
 	// is whole, as it answers below Ultimate, to a role that cannot read
 	// some projects and to every fine-grained token.
 	CoverageUnknown Coverage = iota
-	// CoverageComplete is an answer whose rows GitLab's own count for the
-	// same filters matches on every page.
+	// CoverageComplete is an answer read to the page that says the list
+	// ends, whose rows match GitLab's count for the same filters, stated
+	// and the same on every page.
 	CoverageComplete
 )
 
@@ -177,7 +178,8 @@ const (
 // Person is an account GitLab names on a finding.
 type Person struct {
 	Username string
-	ID       int64
+	// ID is the account's user id, 0 where GitLab's id for it is not one.
+	ID int64
 }
 
 // Identifier is a name a finding is known by: its CVE, CWE or the

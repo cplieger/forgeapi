@@ -286,6 +286,8 @@ func TestADocumentHoldsItsAnswerToTheAddressedRepository(t *testing.T) {
 				t.Errorf("Document moved = %+v, want moved %v", a.Moved, test.moved)
 			case test.moved && (a.Moved.ForgeID != test.forgeID || a.Moved.To == nil || a.Moved.To.Ref.Selector != "o/renamed"):
 				t.Errorf("Document moved = %+v, want id %d and the new home", a.Moved, test.forgeID)
+			case a.RepoForgeID != 7:
+				t.Errorf("Document RepoForgeID = %d, want the answered repository's 7", a.RepoForgeID)
 			}
 		})
 	}
@@ -393,6 +395,38 @@ func TestAGitLabDocumentAnswersANullProjectAsNotVisible(t *testing.T) {
 	}
 	if _, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocList), &seam.Doc{Repo: ref, Variant: "other"}, &json.RawMessage{}); asError(t, err).Code != forgeapi.CodeRequestInvalid {
 		t.Errorf("Document with a variant the operation lacks = %v, want request invalid", err)
+	}
+}
+
+// A GitLab project's id is the number its global id ends in,
+// gid://gitlab/Project/<n>, which the answer carries; an id of another form
+// is no id, so the answer is refused as one without its id.
+func TestAGitLabDocumentReadsTheProjectIDFromItsGlobalID(t *testing.T) {
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "g/p"}
+	for _, test := range []struct {
+		name, id string
+		want     int64
+	}{
+		{name: "a_project_id", id: "gid://gitlab/Project/42", want: 42},
+		{name: "a_bare_number", id: "42"},
+		{name: "a_group_id", id: "gid://gitlab/Group/42"},
+		{name: "past_int64", id: "gid://gitlab/Project/9223372036854775808"},
+		{name: "none", id: ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: `{"data":{"project":{"id":"` + test.id + `","fullPath":"g/p"}}}`}})
+			conn, _ := open(t, f, forgeapi.FamilyGitLab)
+			a, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocList), &seam.Doc{Repo: ref}, &json.RawMessage{})
+			if test.want == 0 {
+				if e := asError(t, err); e.Kind != forgeapi.KindUpstream || e.Code != forgeapi.CodeValidation {
+					t.Errorf("Document = (%+v, %v), want validation", a, err)
+				}
+				return
+			}
+			if err != nil || a.RepoForgeID != test.want {
+				t.Errorf("Document = (%+v, %v), want RepoForgeID %d", a, err, test.want)
+			}
+		})
 	}
 }
 

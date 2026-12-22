@@ -292,9 +292,9 @@ const (
 	// be confirmed; it is merged on the forge's page. Kind is
 	// [KindUnsupported].
 	StackTooDeep = "stack_too_deep"
-	// StackUnreadable is a stack the read answered with a member below the
-	// pull request missing, hidden or repeated, so what its merge takes with
-	// it cannot be confirmed. Kind is [KindUnsupported].
+	// StackUnreadable is a stack the read answered with the pull request's
+	// own entry or a member below it missing, hidden or repeated, so what its
+	// merge takes with it cannot be confirmed. Kind is [KindUnsupported].
 	StackUnreadable = "stack_unreadable"
 	// MergePending is a merge the forge refused because another client's
 	// request to merge the pull request is pending with other options; the

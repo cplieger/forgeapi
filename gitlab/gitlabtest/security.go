@@ -570,8 +570,7 @@ func (s *Security) write(w http.ResponseWriter, req *docRequest) {
 	}
 	_, rest, _ := strings.Cut(req.Query, `id: "gid://gitlab/Vulnerability/`)
 	number, _, _ := strings.Cut(rest, `"`)
-	id, _ := strconv.ParseInt(number, 10, 64)
-	i := slices.IndexFunc(s.vulns, func(v Vulnerability) bool { return v.ID == id })
+	i := slices.IndexFunc(s.vulns, func(v Vulnerability) bool { return strconv.FormatInt(v.ID, 10) == number })
 	if i < 0 || s.vulns[i].Hidden {
 		refuse(resourceError)
 		return

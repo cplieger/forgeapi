@@ -14,6 +14,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -102,11 +103,11 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	}
 	a := x.answer(ctx, &row, req, env.Resp)
 	if row.Scope != spec.ScopeNone {
-		moved, refused := x.moveCheck(ctx, e.Op(), &row, &env, d)
+		moved, id, refused := x.moveCheck(ctx, e.Op(), &row, &env, d)
 		if refused != nil {
 			return Answer{}, refused
 		}
-		a.Moved = moved
+		a.Moved, a.RepoForgeID = moved, id
 	}
 	if err := decodeInto(&row, &env, d, into); err != nil {
 		fe := x.base.Wire().FailDecode(ctx, e.Op(), transport.Document(http.MethodPost), env.Resp, err)
@@ -278,9 +279,7 @@ func literal(s *spec.Slot, values []string) (string, bool) {
 		return "", true
 	}
 	if s.GlobalID != "" {
-		n, ok := strings.CutPrefix(values[0], s.GlobalID)
-		v, err := strconv.ParseInt(n, 10, 64)
-		if len(values) != 1 || !ok || err != nil || v <= 0 || strconv.FormatInt(v, 10) != n {
+		if _, _, ok := gitlabwire.GlobalID(values[0]); len(values) != 1 || !ok || !strings.HasPrefix(values[0], s.GlobalID) {
 			return "", false
 		}
 		return s.Arg + `: "` + values[0] + `"`, true
@@ -411,12 +410,25 @@ type docRepo struct {
 	DatabaseID    int64  `json:"databaseId"`
 }
 
-// moveCheck compares the answer's repository with the addressed one: the id
-// first, where the call holds one, a different one refused moved with the
-// confirmed id; then the name, letter case aside, a different one answered
-// Moved on a list row and refused on a single row or a call's later
-// document.
-func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *link.Envelope, d *Doc) (*forgeapi.Move, error) {
+// identity is r's name and id: GitHub's nameWithOwner and databaseId, or
+// GitLab's fullPath and the id of its project global id, 0 for an id of
+// another form.
+func (r *docRepo) identity(gitlab bool) (name string, id int64) {
+	if !gitlab {
+		return r.NameWithOwner, r.DatabaseID
+	}
+	if model, n, ok := gitlabwire.GlobalID(r.GlobalID); ok && model == "Project" {
+		return r.FullPath, n
+	}
+	return r.FullPath, 0
+}
+
+// moveCheck compares the answer's repository with the addressed one, and
+// gives its id: the id first, where the call holds one, a different one
+// refused moved with the confirmed id; then the name, letter case aside, a
+// different one answered Moved on a list row and refused on a single row or
+// a call's later document.
+func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *link.Envelope, d *Doc) (*forgeapi.Move, int64, error) {
 	gitlab := x.base.Product() == spec.GitLab
 	root := "repository"
 	if gitlab {
@@ -428,36 +440,32 @@ func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *lin
 		// GitLab's full-path loader answers null, with no error entry, for a
 		// path that names no project and for one the credential cannot see
 		// (lib/gitlab/graphql/loaders/full_path_model_loader.rb at v19.6.3-ee).
-		return nil, x.fail(ctx, op, env, codes.ScopeNotVisible, codes.KindNotFound, "no project at this path is visible to the credential")
+		return nil, 0, x.fail(ctx, op, env, codes.ScopeNotVisible, codes.KindNotFound, "no project at this path is visible to the credential")
 	}
 	if !ok || json.Unmarshal(raw, &r) != nil {
-		return nil, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered no repository")
+		return nil, 0, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered no repository")
 	}
-	name, id := r.NameWithOwner, r.DatabaseID
-	if gitlab {
-		name = r.FullPath
-		id, _ = strconv.ParseInt(strings.TrimPrefix(r.GlobalID, "gid://gitlab/Project/"), 10, 64)
-	}
+	name, id := r.identity(gitlab)
 	switch {
 	case name == "" || id <= 0:
-		return nil, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered a repository without its name or its id")
+		return nil, 0, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered a repository without its name or its id")
 	case d.RepoForgeID != 0 && id != d.RepoForgeID:
 		fe := x.base.Wire().Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, codes.RepoRefStale, codes.KindMoved,
 			"the repository at this address is not the one you confirmed: it moved, and another took its place")
 		fe.Moved = &transport.Move{ForgeID: d.RepoForgeID}
-		return nil, link.ErrorOf(fe)
+		return nil, 0, link.ErrorOf(fe)
 	case transport.EqualASCIIFold(name, d.Repo.Selector):
-		return nil, nil
+		return nil, id, nil
 	}
 	to := x.base.MovedRepo(name, id)
 	if row.Scope == spec.ScopeList && !d.Later {
 		home, _ := to.(*forgeapi.Repository)
-		return &forgeapi.Move{ForgeID: id, To: home}, nil
+		return &forgeapi.Move{ForgeID: id, To: home}, id, nil
 	}
 	fe := x.base.Wire().Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, codes.RepoRefStale, codes.KindMoved,
 		"the repository answered under another name, which is a rename or a transfer; re-point the reference that was stored")
 	fe.Moved = &transport.Move{ForgeID: id}
-	return nil, x.base.MovedError(fe, to)
+	return nil, 0, x.base.MovedError(fe, to)
 }
 
 // fail is the failure of an answer the seam itself read wrong.

@@ -4,14 +4,10 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
-
-// gidPrefix is the global id form of a vulnerability.
-const gidPrefix = "gid://gitlab/Vulnerability/"
 
 // ConfirmFinding reads finding id, gid://gitlab/Vulnerability/<n>, for a
 // caller about to record it resolved because a [CoverageComplete] answer
@@ -66,7 +62,6 @@ func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (_ Prese
 // globalNumber is the number vulnerability global id id ends in, false for
 // an id of another form.
 func globalNumber(id string) (string, bool) {
-	n, ok := strings.CutPrefix(id, gidPrefix)
-	v, err := strconv.ParseInt(n, 10, 64)
-	return n, ok && err == nil && v > 0 && strconv.FormatInt(v, 10) == n
+	model, v, ok := seam.GlobalID(id)
+	return strconv.FormatInt(v, 10), ok && model == "Vulnerability"
 }

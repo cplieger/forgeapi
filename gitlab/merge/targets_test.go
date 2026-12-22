@@ -1,8 +1,11 @@
 package merge_test
 
 import (
+	"io"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +177,150 @@ func TestListTargetsWalksEveryPageOfTheActiveList(t *testing.T) {
 	}
 }
 
+// listed answers the pages it names of the list at path with the test's
+// rows and paging headers, after the fake answered and recorded the request.
+type listed struct {
+	rt    http.RoundTripper
+	pages map[string]listPage
+	path  string
+}
+
+type listPage struct {
+	header http.Header
+	rows   string
+}
+
+func (l *listed) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.rt.RoundTrip(r)
+	p, ok := l.pages[r.URL.Query().Get("page")]
+	if err != nil || !ok || !strings.HasSuffix(r.URL.EscapedPath(), l.path) {
+		return resp, err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	_ = resp.Body.Close()
+	for _, name := range []string{"Content-Length", "Link", "X-Next-Page", "X-Page", "X-Per-Page", "X-Prev-Page", "X-Total", "X-Total-Pages"} {
+		resp.Header.Del(name)
+	}
+	maps.Copy(resp.Header, p.header)
+	resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(p.rows)), int64(len(p.rows))
+	return resp, nil
+}
+
+// idleCars is the active list's rows of the idle cars of merge requests
+// iids into main, as GitLab answers them.
+func idleCars(iids ...int) string {
+	rows := make([]string, 0, len(iids))
+	for _, iid := range iids {
+		n := strconv.Itoa(iid)
+		rows = append(rows, `{"id":`+n+`,"merge_request":{"iid":`+n+`,"project_id":7,"state":"opened"},"target_branch":"main","status":"idle"}`)
+	}
+	return "[" + strings.Join(rows, ",") + "]"
+}
+
+// A page's own size says nothing of the next: GitLab names the page after it
+// in X-Next-Page, blank on the last (lib/gitlab/pagination/offset_header_builder.rb),
+// so a short or empty page naming page 2 is read on.
+func TestListTargetsReadsOnPastAShortOrEmptyPageThatNamesTheNext(t *testing.T) {
+	for _, x := range []struct {
+		name         string
+		first, again []int
+	}{
+		{"a_short_first_page", []int{1}, []int{2}},
+		{"an_empty_first_page", nil, []int{1, 2}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := trained(t, true, opened(1, main), opened(2, main))
+			rt := new(http.Transport)
+			t.Cleanup(rt.CloseIdleConnections)
+			wire := &listed{rt: rt, path: "/projects/7/merge_trains", pages: map[string]listPage{
+				"1": {header: http.Header{"X-Next-Page": {"2"}}, rows: idleCars(x.first...)},
+				"2": {header: http.Header{"X-Next-Page": {""}}, rows: idleCars(x.again...)},
+			}}
+			c := f.Client(t, token, forgeapi.WithWireTransport(wire))
+			n := len(f.Requests())
+			page, err := merge.ListTargets(t.Context(), c, project, projectID, nil)
+			if err != nil {
+				t.Fatalf("ListTargets = %v", err)
+			}
+			if len(page.Items) != 2 || page.Items[0].PR != 1 || page.Items[1].PR != 2 || page.Items[1].Entry.Position != 2 {
+				t.Errorf("rows = %+v, want both cars, the second page's at 2", page.Items)
+			}
+			if got := sent(f, n); !slices.Equal(got, []string{"GET /projects/7", "GET /projects/7/merge_trains", "GET /projects/7/merge_trains"}) {
+				t.Errorf("sent %v, want the project and both pages", got)
+			}
+			if q := query(f, "GET /projects/7/merge_trains"); !strings.Contains(q, "page=2&") {
+				t.Errorf("last active list query = %q, want page 2", q)
+			}
+		})
+	}
+}
+
+// GitLab's offset writer states where a list goes on from one value, so an
+// answer naming a page other than the next, or stating neither the next page
+// nor the end, is none a walk can follow.
+func TestListTargetsRefusesAnActiveListThatCannotSayWhereItGoesOn(t *testing.T) {
+	for _, x := range []struct {
+		header http.Header
+		name   string
+	}{
+		{name: "naming_a_later_page", header: http.Header{"X-Next-Page": {"3"}}},
+		{name: "stating_nothing"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := trained(t, true, opened(1, main), opened(2, main))
+			f.Merge.AddCar(projectID, &gitlabtest.Car{IID: 1, Status: "idle"})
+			f.Answer("GET /projects/7/merge_trains", http.StatusOK, x.header, idleCars(1))
+			c := f.Client(t, token)
+			n := len(f.Requests())
+			page, err := merge.ListTargets(t.Context(), c, project, projectID, []int{2})
+			if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || page.Items != nil {
+				t.Errorf("ListTargets = (%q, %d rows), want answer_mismatch and no rows", e.Code, len(page.Items))
+			}
+			if got := sent(f, n); !slices.Equal(got, []string{"GET /projects/7", "GET /projects/7/merge_trains"}) {
+				t.Errorf("sent %v, want the project and the one page, no later lookup", got)
+			}
+		})
+	}
+}
+
+func TestListTargetsReadsAtMostTwentyPagesOfTheActiveList(t *testing.T) {
+	ceiling := func(t *testing.T, cars int) (*gitlabtest.Fake, int) {
+		t.Helper()
+		mrs := make([]gitlabtest.MergeRequest, 0, cars)
+		for i := 1; i <= cars; i++ {
+			mrs = append(mrs, opened(i, main))
+		}
+		f := trained(t, true, mrs...)
+		for i := 1; i <= cars; i++ {
+			f.Merge.AddCar(projectID, &gitlabtest.Car{IID: i, Status: "idle"})
+		}
+		return f, len(f.Requests())
+	}
+	t.Run("twenty_full_pages_that_end", func(t *testing.T) {
+		f, n := ceiling(t, 20*100)
+		page, err := merge.ListTargets(t.Context(), f.Client(t, token), project, projectID, nil)
+		if err != nil {
+			t.Fatalf("ListTargets = %v", err)
+		}
+		if len(page.Items) != 2000 || page.Items[1999].PR != 2000 || page.Items[1999].Entry.Position != 2000 {
+			t.Errorf("rows = %d, want 2000 with the last at 2000", len(page.Items))
+		}
+		if got := sent(f, n); len(got) != 21 {
+			t.Errorf("sent %d requests, want the project and 20 pages", len(got))
+		}
+	})
+	t.Run("a_page_past_them", func(t *testing.T) {
+		f, n := ceiling(t, 20*100+1)
+		page, err := merge.ListTargets(t.Context(), f.Client(t, token), project, projectID, nil)
+		if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || page.Items != nil {
+			t.Errorf("ListTargets = (%q, %d rows), want request_invalid and no rows", e.Code, len(page.Items))
+		}
+		if got := sent(f, n); len(got) != 21 {
+			t.Errorf("sent %d requests, want the project and the ceiling's 20 pages", len(got))
+		}
+	})
+}
+
 func TestListTargetsRefusesAnotherProjectAtTheStoredID(t *testing.T) {
 	t.Run("the_project", func(t *testing.T) {
 		f := trained(t, true, opened(1, main))
@@ -336,6 +483,16 @@ func TestListCompletedPagesTheFinishedCarsNewestFirst(t *testing.T) {
 	}
 	if len(second.Items) != 1 || second.Items[0].PR != 1 || second.Items[0].Entry.Duration != time.Minute || second.Next != "" {
 		t.Errorf("second page = %+v (next %q), want the merged car with its duration and no continuation", second.Items, second.Next)
+	}
+}
+
+func TestListCompletedRefusesAPageThatCannotSayWhereTheListGoesOn(t *testing.T) {
+	f := trained(t, true, opened(1, main))
+	f.Answer("GET /projects/7/merge_trains", http.StatusOK, nil,
+		`[{"id":1,"merge_request":{"iid":1,"project_id":7,"state":"merged"},"target_branch":"main","status":"merged"}]`)
+	page, err := merge.ListCompleted(t.Context(), f.Client(t, token), project, projectID)
+	if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || len(page.Items) != 0 || page.Next != "" {
+		t.Errorf("ListCompleted = (%q, %d rows, next %q), want answer_mismatch and an empty result", e.Code, len(page.Items), page.Next)
 	}
 }
 

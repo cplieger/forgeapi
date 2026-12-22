@@ -305,8 +305,9 @@ type action struct {
 	target Target
 	// allowed is the repository's allowed methods, in methods' order.
 	allowed [3]bool
-	// beyond is a stacked pull request whose own entry lies past the
-	// entries the read answered.
+	// beyond is a stacked pull request whose own entry lies past a page
+	// that holds the stack's first entries whole and says more follow:
+	// on any other page the own entry may be one it left unreadable.
 	beyond bool
 }
 
@@ -340,12 +341,23 @@ func readAction(x *seam.Conn, repo forgeapi.RepoRef, pr int, repoForgeID int64, 
 		return action{}, a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the target read answered a pull request without its node id or its head"))
 	}
 	act := action{pull: w, answer: a, target: target(x, &w.wirePull), allowed: [3]bool{r.MergeAllowed, r.SquashAllowed, r.RebaseAllowed}}
-	if s := w.Stack; s != nil && w.StackEntry != nil && !s.Entries.PageInfo.Ends() {
-		act.beyond = !slices.ContainsFunc(s.Entries.Nodes, func(n *wireStackNode) bool {
-			return n != nil && n.Position != nil && *n.Position == w.StackEntry.Position
-		})
+	if s := w.Stack; s != nil && w.StackEntry != nil && s.Entries.PageInfo.Continues() {
+		act.beyond = prefix(s.Entries.Nodes) && len(s.Entries.Nodes) < w.StackEntry.Position
 	}
 	return act, nil
+}
+
+// prefix reports nodes holding the stack's positions 1 through
+// len(nodes), each once and readable.
+func prefix(nodes []*wireStackNode) bool {
+	seen := make([]bool, len(nodes)+1)
+	for _, n := range nodes {
+		if n == nil || n.Position == nil || *n.Position < 1 || *n.Position > len(nodes) || seen[*n.Position] {
+			return false
+		}
+		seen[*n.Position] = true
+	}
+	return len(nodes) > 0
 }
 
 // mergeRefusal is the refusal of an open merge the read found, in the
@@ -399,7 +411,7 @@ func (a *action) differs(head, base string, p pin, stale seam.Words) *forgeapi.E
 	case a.beyond:
 		return a.answer.Refuse(forgeapi.CodeStackTooDeep, seam.Say("the stack below this pull request is too long to confirm in one read; merge it on GitHub's page"))
 	case s != nil && !s.Readable:
-		return a.answer.Refuse(forgeapi.CodeStackUnreadable, seam.Say("GitHub's answer left a pull request below this one unreadable, so what the write takes with it cannot be confirmed; use GitHub's page"))
+		return a.answer.Refuse(forgeapi.CodeStackUnreadable, seam.Say("GitHub's answer left this pull request or one below it unreadable in its stack, so what the write takes with it cannot be confirmed; use GitHub's page"))
 	case !seamEqual(t.HeadSHA, head):
 		return a.answer.Refuse(forgeapi.CodeStaleHead, stale)
 	case t.BaseRef != base:

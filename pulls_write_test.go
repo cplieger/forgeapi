@@ -328,6 +328,8 @@ func TestGitLabRerunFailedChecksRetriesTheHeadPipelineWhereItRan(t *testing.T) {
 		{name: "no_pipeline_on_the_head", answer: answer("abc", "", "3"), code: CodeRunNotFailed},
 		{name: "a_head_past_the_pin", answer: answer("abc", "FAILED", "3"), pin: "old", code: CodeStaleHead},
 		{name: "no_head", answer: answer("", "FAILED", "3"), code: CodeMissingSHA},
+		{name: "a_pipeline_id_of_another_spelling", answer: strings.Replace(answer("abc", "FAILED", "3"), "Ci::Pipeline/5", "Ci::Pipeline/+5", 1), code: CodeValidation},
+		{name: "a_project_id_of_another_spelling", answer: answer("abc", "FAILED", "+9"), code: CodeValidation},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			routes := map[string]string{doc: test.answer}

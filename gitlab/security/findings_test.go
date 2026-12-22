@@ -480,3 +480,48 @@ func TestAValueOutsideGitLabsEnumsIsUnknown(t *testing.T) {
 		t.Errorf("IssueLinks, MoreLinks = %+v, %v; want one unknown link, iid 4, more", item.IssueLinks, item.MoreLinks)
 	}
 }
+
+// linksAnswer is a project's findings answer holding one finding whose issue
+// links, external issue links and merge requests answer those positions.
+func linksAnswer(issues, external, mrs string) string {
+	return `{"data":{"project":{"id":"gid://gitlab/Project/7","fullPath":"group/app",` +
+		`"vulnerabilitySeveritiesCount":{"critical":0,"high":1,"medium":0,"low":0,"info":0,"unknown":0},` +
+		`"vulnerabilities":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[{"id":"gid://gitlab/Vulnerability/9",` +
+		`"title":"t","severity":"HIGH","state":"DETECTED","reportType":"SAST","detectedAt":"2026-11-30T08:00:00Z",` +
+		`"project":{"fullPath":"group/app"},"scanner":{"name":"Semgrep"},"primaryIdentifier":{"externalId":"CWE-89","name":"CWE-89"},"location":{"file":"a.go"},` +
+		`"issueLinks":{"pageInfo":` + issues + `,"nodes":[{"linkType":"RELATED","issue":{"iid":"4","title":"i","state":"opened","webUrl":"u"}}]},` +
+		`"externalIssueLinks":{"pageInfo":` + external + `,"nodes":[]},"mergeRequests":{"pageInfo":` + mrs + `,"nodes":[]}}]}}}}`
+}
+
+// A link list is whole only on the hasNextPage false its answer wrote
+// (Relay's PageInfo), and before 18.4 the document selects no merge request
+// connection (vulnerability_type.rb at v18.3.0-ee), so none is waited on.
+func TestMoreLinksIsSetUnlessEverySelectedLinkListEnds(t *testing.T) {
+	const ends, unstated = `{"hasNextPage":false}`, `{"endCursor":"l1"}`
+	answer := func(body string) func(f *gitlabtest.Fake) {
+		return func(f *gitlabtest.Fake) { f.Answer(document, http.StatusOK, nil, body) }
+	}
+	for _, x := range []struct {
+		set  func(f *gitlabtest.Fake)
+		name string
+		more bool
+	}{
+		{name: "every_list_ends", set: func(*gitlabtest.Fake) {}},
+		{name: "before_18_4_both_selected_lists_end", set: func(f *gitlabtest.Fake) { f.SetMetadata("18.3.2-ee", "abc123", true) }},
+		{name: "issue_links_that_do_not_say_they_end", more: true, set: answer(linksAnswer(unstated, ends, ends))},
+		{name: "external_issue_links_that_do_not_say_they_end", more: true, set: answer(linksAnswer(ends, unstated, ends))},
+		{name: "merge_requests_that_do_not_say_they_end", more: true, set: answer(linksAnswer(ends, ends, unstated))},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := instance(t, sast(project.Selector, "HIGH"))
+			x.set(f)
+			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
+			if err != nil || len(got.Items) != 1 {
+				t.Fatalf("ListFindings = (%+v, %v), want one finding", got, err)
+			}
+			if got.Items[0].MoreLinks != x.more {
+				t.Errorf("MoreLinks = %v, want %v", got.Items[0].MoreLinks, x.more)
+			}
+		})
+	}
+}
