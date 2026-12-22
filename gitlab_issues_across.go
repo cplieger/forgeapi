@@ -204,7 +204,7 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // ("List a user's projects", doc/api/projects.md), so it is marked
 // [PartialProfileHidden].
 func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
-	projects, morePages, err := c.userWalkProjects(ctx, op, user, at)
+	projects, morePages, err := c.userWalkProjects(ctx, op, at, user)
 	if err != nil {
 		return Page[T]{}, err
 	}
@@ -243,11 +243,9 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 	return walkPage(c, items, next, at.window), nil
 }
 
-// userWalkProjects is the page of user's projects a walk standing at at reads,
-// by id, newest first, and whether more follow; a page out of that order,
-// past the project the walk stands at, or saying more follow after project
-// 1 is refused answer_mismatch.
-func (c *gitlabClient) userWalkProjects(ctx context.Context, op, user string, at gitlabUserAt) ([]gitlabwire.RestProjectID, bool, error) {
+// userWalkProjects is the page of user's projects a walk standing at at
+// reads, newest id first, and whether more follow.
+func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user string) ([]gitlabwire.RestProjectID, bool, error) {
 	query := url.Values{
 		"simple": {memberTrue}, gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
 		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},

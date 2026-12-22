@@ -13,8 +13,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// githubObjectCommit is the git object type a ref or an annotated tag names
-// a commit by.
 const githubObjectCommit = "commit"
 
 // githubLatestSent is the make_latest value each mark sends

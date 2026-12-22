@@ -235,8 +235,6 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 	return r, false, nil
 }
 
-// rollupRepo refuses a rollup answer naming no repository, one without its
-// name or its id, or on a later page another repository than forgeID.
 func (c *githubClient) rollupRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, later bool, forgeID int64) error {
 	ex := transport.Document(http.MethodPost)
 	switch {

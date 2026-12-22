@@ -34,7 +34,6 @@ var githubMergeStates = map[string]MergeBlockReason{
 // MergeableState (fpt schema: CONFLICTING, MERGEABLE, UNKNOWN).
 var githubMergeable = map[string]Support{"mergeable": SupportYes, "conflicting": SupportNo, nameUnknown: SupportUnknown}
 
-// githubNodes is the field a GraphQL connection answers its rows at.
 const githubNodes = "nodes"
 
 // The paths a pull request document answers its rows or its node at, which
@@ -394,10 +393,10 @@ func settled(f *githubCheckFold, stop PartialReason) CommitChecks {
 	return out
 }
 
-// applyChecks puts fold, settled at stop, on item and publishes the row's
-// one marker, counted once: graphql partial where other reports a document
-// error beside the fold, which covers more than the checks; else the fold's;
-// else the review requests' cap [githubClient.reviewRequested] left.
+// applyChecks puts fold, settled at stop, on item with the row's one marker,
+// counted once: other, a document error beside the fold, marks graphql
+// partial over the fold's marker since it reaches more than the checks, and
+// either replaces the review requests' cap item carries.
 func (c *githubClient) applyChecks(item *PullRequest, fold *githubCheckFold, stop PartialReason, other bool) {
 	cc := settled(fold, stop)
 	item.Action.setChecks(&cc)

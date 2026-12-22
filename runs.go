@@ -317,21 +317,25 @@ func runWalkAt(call transport.PageCall, c Cursor, passEmpty bool) (runWalk, erro
 		return runWalk{}, err
 	}
 	page, served, limit, below := p[0], p[1], p[2], p[3]
-	if page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0 || !runServedFits(page, served, below, passEmpty) {
+	if page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0 {
 		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
 	}
-	return runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}, nil
+	w := runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}
+	if !w.minted(passEmpty) {
+		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
+	}
+	return w, nil
 }
 
-// runServedFits reports whether a walk at page can have minted served and
-// below: neither on page 1, and a lowest id after an empty run of pages
-// only where passEmpty.
-func runServedFits(page, served, below int64, passEmpty bool) bool {
+// minted reports whether a walk can have minted w's position. A later page
+// with nothing served comes only from a walk that goes on past an empty
+// page (passEmpty: GitLab names a next page after an empty one).
+func (w *runWalk) minted(passEmpty bool) bool {
 	switch {
-	case page == 1:
-		return served == 0 && below == 0
-	case served == 0:
-		return below == 0 && passEmpty
+	case w.page == 1:
+		return w.served == 0 && w.below == 0
+	case w.served == 0:
+		return w.below == 0 && passEmpty
 	}
 	return true
 }

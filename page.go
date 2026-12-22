@@ -124,16 +124,15 @@ func (l *linkScanner) target() (*url.URL, bool) {
 	return u, err == nil
 }
 
-// linkEntry is one link of a link field: its target, whether it carries an
-// anchor, and whether its first rel lists next, lists first, prev or last
-// (places), and lists last.
+// linkEntry is one link of a link field; places is a first rel listing
+// first, prev or last.
 type linkEntry struct {
 	target                       *url.URL
 	anchored, next, places, last bool
 }
 
-// link reads the link at l's position up to the comma or the end after it,
-// false where it breaks the grammar or carries no valid rel.
+// link reads one link, false where it breaks the grammar or carries no
+// valid rel; [parseNextLink] takes the comma after it.
 func (l *linkScanner) link() (linkEntry, bool) {
 	target, ok := l.target()
 	if !ok {

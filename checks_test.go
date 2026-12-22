@@ -432,7 +432,7 @@ func TestGiteaReadPRReportsAMoveMetMidCallWithTheAnswerThatNamedIt(t *testing.T)
 	}{
 		"a_refused_branch_read":   {status: http.StatusNotFound, asked: true},
 		"a_throttled_branch_read": {status: http.StatusTooManyRequests, asked: true},
-		"a_held_branch_read":      {hold: true},
+		"a_held_branch_read":      {status: http.StatusNotFound, hold: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := giteaNewHarness(t, nil)
@@ -466,16 +466,17 @@ func TestGiteaReadPRReportsAMoveMetMidCallWithTheAnswerThatNamedIt(t *testing.T)
 			if got := paths.all(); !slices.Equal(got, want) {
 				t.Errorf("ReadPR whose status read met a move asked %q besides its reads, want %q", got, want)
 			}
+			if held, want := h.spy.times("Deferred"), map[bool]int{true: 1}[branch.hold]; held != want {
+				t.Errorf("ReadPR whose status read met a move held %d reads, want %d", held, want)
+			}
 		})
 	}
 }
 
-// A combined status naming no commit is the zero answer only where it holds
-// no status and a total_count of 0 and carries no X-Total-Count or Link; one
-// carrying statuses, a count or a link is no release's answer
-// (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0,
-// v1.25.0 and v1.27.3), whether or not it says more follow, and the read
-// stops there.
+// A combined status naming no commit that [giteaNoStatus] does not read as
+// the zero answer is no release's answer (routers/api/v1/repo/status.go at
+// Forgejo v17.0.1 and Gitea v1.24.0, v1.25.0 and v1.27.3), whether or not it
+// says more follow, and the read stops there.
 func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 	for name, page := range map[string]struct {
 		header     http.Header
