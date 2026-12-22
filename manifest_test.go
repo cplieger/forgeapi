@@ -79,7 +79,7 @@ func presentSections(golden []byte, module string) []byte {
 // root, is in this tree: the slice ships the base without its extensions, and
 // a rule over an extension holds only where the extension is.
 func packagePresent(dir string) bool {
-	_, err := os.Stat(filepath.FromSlash(dir))
+	_, err := os.Stat(dir)
 	return err == nil
 }
 

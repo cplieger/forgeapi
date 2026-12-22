@@ -65,7 +65,7 @@ func Generate(dir string) ([]byte, error) {
 		slices.SortFunc(entries, func(a, b entry) int {
 			return cmp.Or(strings.Compare(a.key, b.key), strings.Compare(a.text, b.text))
 		})
-		fmt.Fprintf(&buf, "\n## package %s (./%s)\n\n", name, filepath.ToSlash(rel))
+		fmt.Fprintf(&buf, "\n## package %s (./%s)\n\n", name, rel)
 		for _, e := range entries {
 			buf.WriteString(e.text)
 			buf.WriteByte('\n')
@@ -94,7 +94,7 @@ func renderedPaths(dir string, dirs []string) map[string]bool {
 		}
 		path := mod
 		if rel != "." {
-			path += "/" + filepath.ToSlash(rel)
+			path += "/" + rel
 		}
 		paths[path] = true
 	}
@@ -438,7 +438,7 @@ func (c *internalConsts) lookup(path, name string) (string, bool) {
 	}
 	consts, ok := c.byPath[path]
 	if !ok {
-		consts = parseConsts(filepath.Join(c.dir, filepath.FromSlash(strings.TrimPrefix(path, c.module+"/"))))
+		consts = parseConsts(filepath.Join(c.dir, strings.TrimPrefix(path, c.module+"/")))
 		c.byPath[path] = consts
 	}
 	text, ok := consts[name]

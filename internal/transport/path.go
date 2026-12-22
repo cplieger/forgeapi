@@ -18,9 +18,7 @@ const MaxPathValueBytes = 512
 // CheckPathValue holds a value that gets interpolated into a request path to
 // its form, refusing it with code: a byte cap, the bytes A-Z, a-z, 0-9 and
 // "-_./+~", no empty, "." or ".." segment, and no leading or trailing
-// separator. It is spelled over slash-delimited fragments rather than borrowed
-// from a filesystem-path library, which would rewrite "owner/repo" wherever the
-// platform separator is not "/".
+// separator.
 func CheckPathValue(value, code string) *Failure {
 	switch {
 	case value == "":
