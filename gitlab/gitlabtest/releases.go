@@ -146,7 +146,7 @@ func (s *Releases) routes(m *seam.Mux) {
 // app/finders/releases_finder.rb).
 func (s *Releases) list(w http.ResponseWriter, r *http.Request, p project) {
 	q := r.URL.Query()
-	byCreated, ascending := q.Get("order_by") == "created_at", q.Get("sort") == "asc"
+	byCreated, ascending := q.Get("order_by") == "created_at", q.Get("sort") == sortAsc
 	s.mu.Lock()
 	held := slices.Clone(s.releases[p.id])
 	s.mu.Unlock()

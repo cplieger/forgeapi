@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -98,9 +99,7 @@ func TestEveryDocumentListRefusesAPageThatCannotSayWhereItGoesOn(t *testing.T) {
 		for name, info := range unstatedPageInfos {
 			t.Run(c.name+"/"+name, func(t *testing.T) {
 				routes := map[string]string{c.route: withPageInfo(t, c.answer, pageInfoAfterC1)}
-				for k, v := range c.routes {
-					routes[k] = v
-				}
+				maps.Copy(routes, c.routes)
 				var client *Client
 				var serve func(string)
 				if c.gitlab {
@@ -209,9 +208,7 @@ const githubRollupPage = `{"data":{"rateLimit":{"cost":1},"repository":{"databas
 
 func TestTheCheckWalksRefuseAPageThatCannotSayWhereTheyGoOn(t *testing.T) {
 	cases := map[string]string{"an_earlier_cursor": `"pageInfo":{"hasNextPage":true,"endCursor":"c1"}`}
-	for name, info := range unstatedPageInfos {
-		cases[name] = info
-	}
+	maps.Copy(cases, unstatedPageInfos)
 	for _, walk := range githubCheckWalks(t) {
 		for name, info := range cases {
 			t.Run(walk.name+"/"+name, func(t *testing.T) {

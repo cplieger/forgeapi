@@ -183,7 +183,7 @@ func (s *Pipelines) list(w http.ResponseWriter, r *http.Request, p project) {
 	held := slices.Clone(s.pipelines[p.id])
 	s.mu.Unlock()
 	slices.SortFunc(held, func(a, b Pipeline) int {
-		if q.Get("sort") == "asc" {
+		if q.Get("sort") == sortAsc {
 			return int(a.ID - b.ID)
 		}
 		return int(b.ID - a.ID)

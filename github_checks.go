@@ -97,7 +97,7 @@ func (c *githubClient) commitStatus(ctx context.Context, repo RepoRef, ref strin
 		return CommitChecks{Ref: ref, Partial: c.partial(PartialPaginationCap, 0)}, nil
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, "ref": ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarRef: ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
 	r, answer, stop, err := c.rollupPage(ctx, op, vars, nil, 0)
 	if err != nil {
 		return CommitChecks{}, err
@@ -134,7 +134,7 @@ func (c *githubClient) rollupAfter(ctx context.Context, op string, repo RepoRef,
 			"the first page of the checks named no commit to read the next page at")
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, "ref": head.OID, githubVarFirst: githubwire.CommitRollupPageSize}
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarRef: head.OID, githubVarFirst: githubwire.CommitRollupPageSize}
 	for page := 2; fold.next != "" && page <= c.core.Budget().StatusPages; page++ {
 		fold.sent = append(fold.sent, fold.next)
 		vars[githubVarAfter] = fold.next
@@ -142,7 +142,7 @@ func (c *githubClient) rollupAfter(ctx context.Context, op string, repo RepoRef,
 		if err != nil || stop != PartialUnknown {
 			return stop, err
 		}
-		if err = c.add(ctx, op, answer, fold, r.Object.Rollup); err != nil {
+		if err := c.add(ctx, op, answer, fold, r.Object.Rollup); err != nil {
 			return PartialUnknown, err
 		}
 	}
@@ -207,24 +207,15 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 
 // rollupCommit is the commit the rollup document answered, and on a later
 // page whether its commit came back null beside an error that can reach it
-// (reached); or the refusal of an answer naming no repository, one without
-// its name or its id, on a later page another repository than forgeID,
-// another commit than head or a null one no such error explains, or no
-// commit at the ref: an upstream failure where reached.
+// (reached); or the refusal of an answer whose repository [githubClient.rollupRepo]
+// refuses, on a later page another commit than head or a null one no such
+// error explains, or no commit at the ref: an upstream failure where reached.
 func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, forgeID int64, reached bool) (*githubwire.DocCommitRepo, bool, error) {
+	if err := c.rollupRepo(ctx, op, result, r, head != nil, forgeID); err != nil {
+		return nil, false, err
+	}
 	ex := transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.RootFailed:
-		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
-	case r == nil:
-		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
-			"the instance resolves no repository of this name the credential can read")
-	case r.NameWithOwner == "" || r.DatabaseID <= 0:
-		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
-			"the CommitRollup document answered a repository without its name or its id")
-	case head != nil && r.DatabaseID != forgeID:
-		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
-			"a later page of the checks answered another repository than the first")
 	case head != nil && r.Object == nil && reached:
 		return r, true, nil
 	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
@@ -242,6 +233,26 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 		return nil, false, commitMismatch(ctx, c.core, op, ex, result.Answer)
 	}
 	return r, false, nil
+}
+
+// rollupRepo refuses a rollup answer naming no repository, one without its
+// name or its id, or on a later page another repository than forgeID.
+func (c *githubClient) rollupRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, later bool, forgeID int64) error {
+	ex := transport.Document(http.MethodPost)
+	switch {
+	case r == nil && result.RootFailed:
+		return c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
+	case r == nil:
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
+			"the instance resolves no repository of this name the credential can read")
+	case r.NameWithOwner == "" || r.DatabaseID <= 0:
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
+			"the CommitRollup document answered a repository without its name or its id")
+	case later && r.DatabaseID != forgeID:
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+			"a later page of the checks answered another repository than the first")
+	}
+	return nil
 }
 
 func (c *githubClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {

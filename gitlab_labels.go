@@ -130,7 +130,8 @@ func (c *gitlabClient) checkDefined(ctx context.Context, op string, repo RepoRef
 	if err != nil {
 		return err
 	}
-	if moved, err := c.listMoved(ctx, op, resp); err != nil || moved != nil {
+	moved, err := c.listMoved(ctx, op, resp)
+	if err != nil || moved != nil {
 		if err == nil {
 			fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved,
 				"this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored")

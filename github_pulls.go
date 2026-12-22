@@ -34,10 +34,13 @@ var githubMergeStates = map[string]MergeBlockReason{
 // MergeableState (fpt schema: CONFLICTING, MERGEABLE, UNKNOWN).
 var githubMergeable = map[string]Support{"mergeable": SupportYes, "conflicting": SupportNo, nameUnknown: SupportUnknown}
 
+// githubNodes is the field a GraphQL connection answers its rows at.
+const githubNodes = "nodes"
+
 // The paths a pull request document answers its rows or its node at, which
 // an envelope error's path names.
 var (
-	githubPullsPath = []string{githubwire.RepositoryRoot, "pullRequests", "nodes"}
+	githubPullsPath = []string{githubwire.RepositoryRoot, "pullRequests", githubNodes}
 	githubPullPath  = []string{githubwire.RepositoryRoot, "pullRequest"}
 )
 
@@ -154,7 +157,7 @@ func githubOnTheWay(rest []any) bool {
 			if _, isNumber := step.(float64); !isNumber {
 				return false
 			}
-		} else if got, isString := step.(string); !isString || got != [...]string{"commits", "nodes", "", "commit"}[i] {
+		} else if got, isString := step.(string); !isString || got != [...]string{"commits", githubNodes, "", "commit"}[i] {
 			return false
 		}
 	}
@@ -216,10 +219,10 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	for i := range r.Pulls.Nodes {
 		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
 		var fold githubCheckFold
-		if err = c.addHead(ctx, op, result.Answer, &fold, &r.Pulls.Nodes[i], at.stop(i)); err != nil {
+		if err := c.addHead(ctx, op, result.Answer, &fold, &r.Pulls.Nodes[i], at.stop(i)); err != nil {
 			return Page[PullRequest]{}, err
 		}
-		c.applyChecks(&item, settled(&fold, at.stop(i)), false)
+		c.applyChecks(&item, &fold, at.stop(i), false)
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
@@ -281,7 +284,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err != nil {
 		return PullRequest{}, err
 	}
-	c.applyChecks(&item, settled(&fold, stop), at.other)
+	c.applyChecks(&item, &fold, stop, at.other)
 	if set.skipReviews {
 		item.Action.Approvals, item.Action.ChangesRequested = CountUnknown, CountUnknown
 	}
@@ -391,11 +394,12 @@ func settled(f *githubCheckFold, stop PartialReason) CommitChecks {
 	return out
 }
 
-// applyChecks puts the fold cc on item and publishes the row's one marker,
-// counted once: graphql partial where other reports a document error beside
-// the fold, which covers more than the checks; else the fold's; else the
-// review requests' cap [githubClient.reviewRequested] left.
-func (c *githubClient) applyChecks(item *PullRequest, cc CommitChecks, other bool) {
+// applyChecks puts fold, settled at stop, on item and publishes the row's
+// one marker, counted once: graphql partial where other reports a document
+// error beside the fold, which covers more than the checks; else the fold's;
+// else the review requests' cap [githubClient.reviewRequested] left.
+func (c *githubClient) applyChecks(item *PullRequest, fold *githubCheckFold, stop PartialReason, other bool) {
+	cc := settled(fold, stop)
 	item.Action.setChecks(&cc)
 	switch {
 	case other:

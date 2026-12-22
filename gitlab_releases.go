@@ -86,7 +86,7 @@ func (c *gitlabClient) latestRelease(ctx context.Context, repo RepoRef) (Release
 	if err := gitlabCheckRepo(repo); err != nil {
 		return Release{}, err
 	}
-	query := url.Values{"order_by": {"released_at"}, "sort": {"desc"}, gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
+	query := url.Values{gitlabKeyOrderBy: {"released_at"}, gitlabKeySort: {gitlabSortDesc}, gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
 	rows, resp, moved, err := c.releasePage(ctx, op, repo, query)
 	if err != nil {
 		return Release{}, err

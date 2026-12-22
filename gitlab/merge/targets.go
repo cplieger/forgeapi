@@ -375,10 +375,10 @@ func (t *train) cars(ctx context.Context, row string, query url.Values, branch s
 		maps.Copy(q, query)
 		var cars []wireCar
 		a, err := t.read(ctx, &seam.Call{Row: row, Segments: segments, Refs: refs, Query: q}, &cars)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			err = t.same(a, cars)
 		}
-		if err := t.same(a, cars); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		more, err := a.StatesNext(page)

@@ -17,6 +17,7 @@ On GitHub, a page of a commit's or a pull request's checks that answers an error
 `ListMyIssues` and `ListMyPRs` on GitLab under a user owner now walk the user's projects by id, newest first, and resume at the project the continuation names. They used to walk them by page number and resume at a project's place on its page, so a project the user created or removed between two pages could repeat or skip items with no error. A continuation an earlier version stored for such a walk is refused with `CodeCursorInvalid`.
 
 A few answers now read as unfinished where they read as whole before:
+
 - A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
 - A GitLab merge request whose labels do not say they end is marked `PartialPaginationCap`. One whose reviewers do not say they end is marked too, and its changes-requested count is `CountUnknown`. Such a marker's `OmittedAtLeast` is 0 unless the answer shows a row left out.
 - A finding whose links do not say they end has `MoreLinks` set.

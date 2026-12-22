@@ -317,17 +317,23 @@ func runWalkAt(call transport.PageCall, c Cursor, passEmpty bool) (runWalk, erro
 		return runWalk{}, err
 	}
 	page, served, limit, below := p[0], p[1], p[2], p[3]
-	invalid := page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0
-	switch {
-	case page == 1:
-		invalid = invalid || served != 0 || below != 0
-	case served == 0:
-		invalid = invalid || below != 0 || !passEmpty
-	}
-	if invalid {
+	if page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0 || !runServedFits(page, served, below, passEmpty) {
 		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
 	}
 	return runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}, nil
+}
+
+// runServedFits reports whether a walk at page can have minted served and
+// below: neither on page 1, and a lowest id after an empty run of pages
+// only where passEmpty.
+func runServedFits(page, served, below int64, passEmpty bool) bool {
+	switch {
+	case page == 1:
+		return served == 0 && below == 0
+	case served == 0:
+		return below == 0 && passEmpty
+	}
+	return true
 }
 
 // here is the continuation naming the page the walk stands at.

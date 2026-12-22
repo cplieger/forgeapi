@@ -91,8 +91,8 @@ type (
 
 	// DocLabelPage is one page of a labels connection.
 	DocLabelPage struct {
-		Nodes      []DocLabel     `json:"nodes"`
 		PageInfo   relay.PageInfo `json:"pageInfo"`
+		Nodes      []DocLabel     `json:"nodes"`
 		TotalCount int            `json:"totalCount"`
 	}
 

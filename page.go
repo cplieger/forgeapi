@@ -60,27 +60,17 @@ func parseNextLink(header http.Header) (next, last *url.URL, paged bool, err err
 		case l.take(','):
 			continue
 		}
-		target, ok := l.target()
-		if !ok {
+		e, ok := l.link()
+		if !ok || e.next && (next != nil || e.anchored) {
 			return nil, nil, false, errLinkUnread
 		}
-		rel, anchored, ok := l.params()
-		l.space()
-		relation, places, listsLast, valid := relates(rel)
-		if !ok || !valid || (!l.done() && !l.peek(',')) {
-			return nil, nil, false, errLinkUnread
+		if e.next {
+			next = e.target
 		}
-		if listsLast && !anchored && last == nil {
-			last = target
+		if e.last && !e.anchored && last == nil {
+			last = e.target
 		}
-		switch {
-		case !relation:
-			paged = paged || (places && !anchored)
-		case next != nil || anchored:
-			return nil, nil, false, errLinkUnread
-		default:
-			next, paged = target, paged || places
-		}
+		paged = paged || e.places && !e.anchored
 	}
 }
 
@@ -132,6 +122,30 @@ func (l *linkScanner) target() (*url.URL, bool) {
 	}
 	u, err := url.Parse(ref)
 	return u, err == nil
+}
+
+// linkEntry is one link of a link field: its target, whether it carries an
+// anchor, and whether its first rel lists next, lists first, prev or last
+// (places), and lists last.
+type linkEntry struct {
+	target                       *url.URL
+	anchored, next, places, last bool
+}
+
+// link reads the link at l's position up to the comma or the end after it,
+// false where it breaks the grammar or carries no valid rel.
+func (l *linkScanner) link() (linkEntry, bool) {
+	target, ok := l.target()
+	if !ok {
+		return linkEntry{}, false
+	}
+	rel, anchored, ok := l.params()
+	l.space()
+	next, places, last, valid := relates(rel)
+	if !ok || !valid || (!l.done() && !l.peek(',')) {
+		return linkEntry{}, false
+	}
+	return linkEntry{target: target, anchored: anchored, next: next, places: places, last: last}, true
 }
 
 // uriBytes are the bytes RFC 3986 lets a URI reference hold.

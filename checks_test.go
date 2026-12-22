@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -415,38 +416,63 @@ func TestGiteaChecksOnAMovedRepositoryReadEachPageByItsOwnAnswer(t *testing.T) {
 	}
 }
 
-// A move met after the pull request's own read is reported with the answer
-// that named it, whatever a later read of the call answered: here the
-// target branch's read, which answers 404 and leaves the block unknown.
+// A move met after the pull request's own read is reported with the 200
+// that named it, whatever the target branch's read at the new home then
+// answered: refused, throttled, or held before it was sent. Each leaves the
+// block unknown, so the call reaches the stale check.
 func TestGiteaReadPRReportsAMoveMetMidCallWithTheAnswerThatNamedIt(t *testing.T) {
 	const (
 		old     = "/api/v1/repos/example/example"
 		renamed = "/api/v1/repos/example/renamed"
 	)
-	h := giteaNewHarness(t, nil)
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch path := r.URL.EscapedPath(); path {
-		case old + "/pulls/4":
-			_, _ = w.Write([]byte(strings.Replace(giteaPullRow(4, 9, false), `"state":"closed"`, `"state":"open"`, 1)))
-		case old + "/commits/" + githubTestSHA + "/status":
-			http.Redirect(w, r, renamed+"/commits/"+githubTestSHA+"/status?"+r.URL.RawQuery, http.StatusMovedPermanently)
-		case renamed + "/commits/" + githubTestSHA + "/status":
-			_, _ = w.Write([]byte(giteaZeroStatus))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"message":"not found"}`))
-		}
-	})
-	_, err := h.client.ReadPR(t.Context(), giteaTestRef(), PRRef{Number: 4}, WithReviews(false))
-	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Status != http.StatusOK {
-		t.Errorf("ReadPR whose status read met a move = %v, want %s reported with the 200 that named the move", err, CodeRepoRefStale)
+	for name, branch := range map[string]struct {
+		status int
+		hold   bool
+		asked  bool
+	}{
+		"a_refused_branch_read":   {status: http.StatusNotFound, asked: true},
+		"a_throttled_branch_read": {status: http.StatusTooManyRequests, asked: true},
+		"a_held_branch_read":      {hold: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := giteaNewHarness(t, nil)
+			var paths giteaPaths
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch path := r.URL.EscapedPath(); path {
+				case old + "/pulls/4":
+					_, _ = w.Write([]byte(strings.Replace(giteaPullRow(4, 9, false), `"state":"closed"`, `"state":"open"`, 1)))
+				case old + "/commits/" + githubTestSHA + "/status":
+					http.Redirect(w, r, renamed+"/commits/"+githubTestSHA+"/status?"+r.URL.RawQuery, http.StatusMovedPermanently)
+				case renamed + "/commits/" + githubTestSHA + "/status":
+					if branch.hold {
+						w.Header().Set("Ratelimit", "r=0;t=60")
+					}
+					_, _ = w.Write([]byte(giteaZeroStatus))
+				default:
+					paths.add(path)
+					w.WriteHeader(branch.status)
+					_, _ = w.Write([]byte(`{"message":"refused"}`))
+				}
+			})
+			_, err := h.client.ReadPR(t.Context(), giteaTestRef(), PRRef{Number: 4}, WithReviews(false))
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Status != http.StatusOK || fe.Retryable {
+				t.Errorf("ReadPR whose status read met a move = %v, want %s reported with the 200 that named the move, not retryable", err, CodeRepoRefStale)
+			}
+			want := []string{renamed + "/branches/main"}
+			if !branch.asked {
+				want = nil
+			}
+			if got := paths.all(); !slices.Equal(got, want) {
+				t.Errorf("ReadPR whose status read met a move asked %q besides its reads, want %q", got, want)
+			}
+		})
 	}
 }
 
-// A combined status naming no commit is the zero answer only where every
-// field is zero and it carries no X-Total-Count or Link; one carrying
-// statuses, a count or a link is no release's answer
+// A combined status naming no commit is the zero answer only where it holds
+// no status and a total_count of 0 and carries no X-Total-Count or Link; one
+// carrying statuses, a count or a link is no release's answer
 // (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0,
 // v1.25.0 and v1.27.3), whether or not it says more follow, and the read
 // stops there.
@@ -475,9 +501,7 @@ func TestGiteaCommitStatusRefusesAFirstPageThatNamesNoCommit(t *testing.T) {
 				for i := range served {
 					served[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
 				}
-				for key, values := range page.header {
-					w.Header()[key] = values
-				}
+				maps.Copy(w.Header(), page.header)
 				w.Header().Set("Content-Type", "application/json")
 				total := page.totalCount
 				if total == "" {

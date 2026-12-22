@@ -200,7 +200,7 @@ func githubPRSearchQuery(set *transport.ListSettings) string {
 }
 
 // githubSearchPullsPath is where the search document answers its rows.
-var githubSearchPullsPath = []string{"search", "nodes"}
+var githubSearchPullsPath = []string{"search", githubNodes}
 
 func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListMyPRs"
@@ -282,7 +282,7 @@ func (c *githubClient) searchedPulls(ctx context.Context, op string, result *git
 		if err := c.addHead(ctx, op, result.Answer, &fold, &node.DocPull, at.stop(i)); err != nil {
 			return nil, false, err
 		}
-		c.applyChecks(&item, settled(&fold, at.stop(i)), false)
+		c.applyChecks(&item, &fold, at.stop(i), false)
 		unread(&item, set)
 		items = append(items, item)
 	}

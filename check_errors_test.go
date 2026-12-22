@@ -40,10 +40,14 @@ func TestGitHubAPullRequestPublishesOneMarkerCountedOnce(t *testing.T) {
 		errs       []string
 		want       PartialReason
 	}{
-		{name: "a_refused_rollup_and_an_error_beside_it", node: githubPullNode(githubNinePassing, ""),
-			errs: []string{githubDocErr("FORBIDDEN", githubPullRollupPath), githubDocErr("INTERNAL", `["repository","pullRequest","labels"]`)}, want: PartialGraphQLPartial},
-		{name: "a_refused_rollup_and_capped_review_requests", node: withMembers(githubPullNode(githubNinePassing, ""), githubRequests(3)),
-			errs: []string{githubDocErr("FORBIDDEN", githubPullRollupPath)}, want: PartialForbidden},
+		{
+			name: "a_refused_rollup_and_an_error_beside_it", node: githubPullNode(githubNinePassing, ""),
+			errs: []string{githubDocErr("FORBIDDEN", githubPullRollupPath), githubDocErr("INTERNAL", `["repository","pullRequest","labels"]`)}, want: PartialGraphQLPartial,
+		},
+		{
+			name: "a_refused_rollup_and_capped_review_requests", node: withMembers(githubPullNode(githubNinePassing, ""), githubRequests(3)),
+			errs: []string{githubDocErr("FORBIDDEN", githubPullRollupPath)}, want: PartialForbidden,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubWithErrors(pull+test.node+`}}}`, test.errs...)})

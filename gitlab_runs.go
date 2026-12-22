@@ -124,7 +124,7 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 func gitlabRunQuery(walk *runWalk, set *transport.ListSettings) url.Values {
 	query := url.Values{
 		gitlabKeyPage: {strconv.Itoa(walk.page)}, gitlabKeyPerPage: {strconv.Itoa(set.PageBound)},
-		"order_by": {"id"}, "sort": {"desc"},
+		gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
 	}
 	if set.RunStateSet && set.RunState == transport.RunWaiting {
 		// The one state GitLab spells with one status, the most its status

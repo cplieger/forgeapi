@@ -28,6 +28,14 @@ const (
 	gitlabKeyPerPage = "per_page"
 )
 
+// The sort parameters of a REST list, and the value that sorts newest, or
+// highest, first.
+const (
+	gitlabKeyOrderBy = "order_by"
+	gitlabKeySort    = "sort"
+	gitlabSortDesc   = "desc"
+)
+
 // gitlabHeaderNextPage is the page number a page-numbered list answers as its next,
 // blank on its last page ([gitlabStatesNext]).
 const gitlabHeaderNextPage = "x-next-page"
@@ -321,9 +329,9 @@ func gitlabOffsetLink(next *url.URL, want int) bool {
 	return len(pages) == 1 && gitlabPageIs(pages[0], want)
 }
 
-// gitlabPageAfter reports whether link names, by number, a page after page.
-func gitlabPageAfter(link *url.URL, page int) bool {
-	n, err := strconv.ParseInt(linkToken(link, gitlabKeyPage), 10, 64)
+// gitlabPageAfter reports whether target names, by number, a page after page.
+func gitlabPageAfter(target *url.URL, page int) bool {
+	n, err := strconv.ParseInt(linkToken(target, gitlabKeyPage), 10, 64)
 	return err == nil && n > int64(page)
 }
 

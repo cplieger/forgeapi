@@ -21,6 +21,10 @@ const (
 	githubVarPrivacy = "privacy"
 )
 
+// githubVarRef is the variable the CommitRollup document takes its
+// reference in.
+const githubVarRef = "ref"
+
 // githubVisibilities is the REST listing's visibility parameter for each
 // filter, and githubPrivacies the owner document's privacy argument.
 var (

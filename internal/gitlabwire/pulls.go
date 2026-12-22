@@ -183,8 +183,8 @@ type (
 
 	// DocLabels is a labels connection.
 	DocLabels struct {
-		Nodes    []DocLabel     `json:"nodes"`
 		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocLabel     `json:"nodes"`
 		Count    int            `json:"count"`
 	}
 
@@ -202,8 +202,8 @@ type (
 
 	// DocReviewers is a merge request's reviewers with their review state.
 	DocReviewers struct {
-		Nodes    []DocReviewer  `json:"nodes"`
 		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocReviewer  `json:"nodes"`
 	}
 
 	// DocReviewer is one reviewer, by its global id, and its interaction

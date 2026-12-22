@@ -25,8 +25,8 @@ type wirePage struct {
 }
 
 type wireNodes struct {
-	Nodes    []wireVulnerability `json:"nodes"`
 	PageInfo seam.PageInfo       `json:"pageInfo"`
+	Nodes    []wireVulnerability `json:"nodes"`
 }
 
 type wireScope struct {
@@ -144,11 +144,12 @@ type wireVulnerability struct {
 		FullPath string `json:"fullPath"`
 	} `json:"project"`
 	MergeRequests *struct {
-		Nodes    []wireMR      `json:"nodes"`
 		PageInfo seam.PageInfo `json:"pageInfo"`
+		Nodes    []wireMR      `json:"nodes"`
 	} `json:"mergeRequests"`
 	External struct {
-		Nodes []struct {
+		PageInfo seam.PageInfo `json:"pageInfo"`
+		Nodes    []struct {
 			ExternalIssue struct {
 				Tracker   string `json:"externalTracker"`
 				Reference string `json:"relativeReference"`
@@ -157,14 +158,13 @@ type wireVulnerability struct {
 				WebURL    string `json:"webUrl"`
 			} `json:"externalIssue"`
 		} `json:"nodes"`
-		PageInfo seam.PageInfo `json:"pageInfo"`
 	} `json:"externalIssueLinks"`
 	IssueLinks struct {
-		Nodes []struct {
+		PageInfo seam.PageInfo `json:"pageInfo"`
+		Nodes    []struct {
 			LinkType string `json:"linkType"`
 			Issue    wireMR `json:"issue"`
 		} `json:"nodes"`
-		PageInfo seam.PageInfo `json:"pageInfo"`
 	} `json:"issueLinks"`
 	CVSS []struct {
 		Vendor       string  `json:"vendor"`

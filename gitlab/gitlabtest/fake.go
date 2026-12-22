@@ -949,7 +949,7 @@ func (f *Fake) sendProjects(w http.ResponseWriter, r *http.Request, holds func(*
 	held := slices.Clone(f.projects)
 	if q.Get("order_by") == keyID {
 		slices.SortStableFunc(held, func(a, b Project) int {
-			if q.Get("sort") == "asc" {
+			if q.Get("sort") == sortAsc {
 				return cmp.Compare(a.ID, b.ID)
 			}
 			return cmp.Compare(b.ID, a.ID)

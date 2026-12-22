@@ -283,7 +283,8 @@ func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []
 		if !visible(set, &repo) {
 			continue
 		}
-		if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
+		err = c.narrowPush(ctx, op, &repo.Affordances)
+		if err != nil {
 			return Page[Repository]{}, 0, err
 		}
 		items = append(items, repo)

@@ -13,6 +13,10 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
+// githubObjectCommit is the git object type a ref or an annotated tag names
+// a commit by.
+const githubObjectCommit = "commit"
+
 // githubLatestSent is the make_latest value each mark sends
 // (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#create-a-release).
 var githubLatestSent = map[LatestMark]string{LatestYes: memberTrue, LatestNo: memberFalse, LatestLegacy: "legacy"}
@@ -226,7 +230,7 @@ func (c *githubClient) matchingTags(ctx context.Context, op string, repo RepoRef
 	items := make([]Tag, 0, len(rows))
 	for i := range rows {
 		t := Tag{Name: strings.TrimPrefix(rows[i].Ref, "refs/tags/")}
-		if rows[i].Object.Type == "commit" {
+		if rows[i].Object.Type == githubObjectCommit {
 			t.Commit = rows[i].Object.SHA
 		}
 		items = append(items, t)
@@ -259,7 +263,7 @@ func (c *githubClient) createTag(ctx context.Context, repo RepoRef, req *NewTag)
 			Object  string `json:"object"`
 			Tag     string `json:"tag"`
 			Type    string `json:"type"`
-		}{req.Message, commit, req.Name, "commit"}
+		}{req.Message, commit, req.Name, githubObjectCommit}
 		if _, sent := c.send(ctx, "POST /repos/{owner}/{repo}/git/tags", &transport.Request{
 			Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, "/git/tags"), Body: body, Into: &object,
 		}); sent != nil {

@@ -189,10 +189,11 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 	if err != nil {
 		return gitlabUserAt{}, err
 	}
-	if pos[0] < 1 || pos[0] > transport.MaxPosition || pos[1] < 1 || pos[1] == math.MaxInt64 || pos[2] < 1 || pos[2] > transport.MaxPosition {
+	window, project, page := pos[0], pos[1], pos[2]
+	if window < 1 || window > transport.MaxPosition || project < 1 || project == math.MaxInt64 || page < 1 || page > transport.MaxPosition {
 		return gitlabUserAt{}, transport.Local(CodeCursorInvalid, "continuation names no page of projects, project and item page")
 	}
-	return gitlabUserAt{window: int(pos[0]), project: pos[1], page: int(pos[2])}, nil
+	return gitlabUserAt{window: int(window), project: project, page: int(page)}, nil
 }
 
 // userItems reads one page of a user namespace walk of kind at at: the
@@ -203,29 +204,12 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // ("List a user's projects", doc/api/projects.md), so it is marked
 // [PartialProfileHidden].
 func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
-	query := url.Values{
-		"simple": {memberTrue}, "order_by": {"id"}, "sort": {"desc"},
-		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
-	}
-	if at.project != 0 {
-		query.Set("id_before", strconv.FormatInt(at.project+1, 10))
-	}
-	var projects []gitlabwire.RestProjectID
-	resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects",
-		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")}, query, nil, &projects)
-	if err != nil {
-		return Page[T]{}, err
-	}
-	morePages, err := c.statesNext(ctx, op, resp, 1)
+	projects, morePages, err := c.userWalkProjects(ctx, op, user, at)
 	if err != nil {
 		return Page[T]{}, err
 	}
 	if at.project == 0 && len(projects) == 0 && !morePages {
 		return Page[T]{Partial: c.profileHidden()}, nil
-	}
-	if !gitlabNewestFirst(projects, at.project) || morePages && (len(projects) == 0 || projects[len(projects)-1].ID == 1) {
-		return Page[T]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the user's projects answered out of the order asked, past the project the walk stands at, or more after the last there can be")
 	}
 	var items []T
 	for j := range projects {
@@ -257,6 +241,35 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 		next = Cursor(pc.MintWide(gitlabAcrossCursorPrefix, int64(at.window+1), projects[len(projects)-1].ID-1, 1))
 	}
 	return walkPage(c, items, next, at.window), nil
+}
+
+// userWalkProjects is the page of user's projects a walk standing at at reads,
+// by id, newest first, and whether more follow; a page out of that order,
+// past the project the walk stands at, or saying more follow after project
+// 1 is refused answer_mismatch.
+func (c *gitlabClient) userWalkProjects(ctx context.Context, op, user string, at gitlabUserAt) ([]gitlabwire.RestProjectID, bool, error) {
+	query := url.Values{
+		"simple": {memberTrue}, gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
+		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
+	}
+	if at.project != 0 {
+		query.Set("id_before", strconv.FormatInt(at.project+1, 10))
+	}
+	var projects []gitlabwire.RestProjectID
+	resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects",
+		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")}, query, nil, &projects)
+	if err != nil {
+		return nil, false, err
+	}
+	more, err := c.statesNext(ctx, op, resp, 1)
+	if err != nil {
+		return nil, false, err
+	}
+	if !gitlabNewestFirst(projects, at.project) || more && (len(projects) == 0 || projects[len(projects)-1].ID == 1) {
+		return nil, false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the user's projects answered out of the order asked, past the project the walk stands at, or more after the last there can be")
+	}
+	return projects, more, nil
 }
 
 // gitlabNewestFirst reports whether projects answer ids that fall, each

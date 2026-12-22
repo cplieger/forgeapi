@@ -133,7 +133,7 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 }
 
 // giteaNoStatus reports whether a combined status answer is the one Forgejo
-// and Gitea before 1.25 send for a page holding no status, every field zero
+// and Gitea before 1.25 send for a page holding no status
 // (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0): no
 // sha, no status and a total_count of 0, with no X-Total-Count or Link.
 func giteaNoStatus(body *giteawire.CombinedStatus, header http.Header) bool {

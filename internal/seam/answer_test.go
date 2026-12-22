@@ -54,7 +54,7 @@ type armLog struct {
 	seen map[string][]string
 }
 
-func (l *armLog) Enabled(context.Context, slog.Level) bool { return true }
+func (*armLog) Enabled(context.Context, slog.Level) bool { return true }
 
 func (l *armLog) Handle(_ context.Context, r slog.Record) error {
 	var code, arm string
