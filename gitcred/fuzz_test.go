@@ -1,5 +1,3 @@
-//go:build !windows
-
 package gitcred_test
 
 import (
