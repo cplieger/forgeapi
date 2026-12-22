@@ -268,7 +268,6 @@ func fileOfNewStore(t *testing.T) []byte {
 	return fileOf(t, dir)
 }
 
-// atTheFile puts something other than a regular file at the store's name.
 var atTheFile = []struct {
 	put   func(t *testing.T, dir string)
 	cause error

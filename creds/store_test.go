@@ -691,7 +691,6 @@ func TestAStoreReopensWhereItLeftOff(t *testing.T) {
 	}
 }
 
-// copyDir puts a private copy of from's store file at to.
 func copyDir(t *testing.T, from, to string) {
 	t.Helper()
 	if err := os.Mkdir(to, 0o700); err != nil {

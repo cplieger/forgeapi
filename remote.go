@@ -125,7 +125,8 @@ func schemeByte(b byte, first bool) bool {
 }
 
 // scpForm splits git's [user@]host:path, which git recognizes only when no slash
-// comes before the first colon; a one-letter host is a Windows drive. A host in
+// comes before the first colon; a one-letter host is a drive prefix, which git
+// reads as a local path. A host in
 // brackets ends at its "]", so an IPv6 literal's colons stay in it.
 func scpForm(s string) (host, p string, ok bool) {
 	c := strings.IndexByte(s, ':')
@@ -180,7 +181,7 @@ func urlHost(host string) bool {
 
 // badRemoteRune refuses what a read-back or a canonical path would change: a read-back
 // cuts the path at "?" or "#", decodes "%" into another path and fails on an ASCII
-// control, and Windows reads "\" in a canonical path as a separator.
+// control, and "\" is a separator to some readers of a canonical path.
 func badRemoteRune(r rune) bool {
 	return r < 0x20 || r == 0x7f || strings.ContainsRune(`?#%\`, r)
 }

@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## forgeapi builds for Linux only
 
-forgeapi now builds and runs on Linux alone, the system every consumer runs it on. Its code and tests for Windows, macOS and the other systems are gone, so the module no longer builds for them. A credential store on Linux behaves as before: a second writer on its directory is `creds.ErrWriterHeld`, and a directory others can reach is opened with its warning. A program that builds forgeapi for another system stays on an earlier tag.
+forgeapi now builds for Linux alone: its code and tests for Windows, macOS and the other systems are gone. Build and deploy it for Linux. A program that must build for another system keeps its current pin. Nothing changes on Linux.
 
 ## GitLab and GraphQL lists refuse an answer that cannot say where they go on
 

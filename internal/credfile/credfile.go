@@ -238,9 +238,7 @@ func (d *Dir) Close() error { return d.root.Close() }
 type Lease struct{ l *filesafe.Lease }
 
 // TakeLease takes an exclusive lease on name, creating it at 0600 where
-// absent, or answers at once where another holder has it. filesafe takes it
-// on Linux alone and answers [filesafe.ErrModeUnsupported] elsewhere, so a
-// caller selects this call by build tag, never by its error.
+// absent, or answers at once where another holder has it.
 func (d *Dir) TakeLease(name string) (*Lease, error) {
 	l, err := filesafe.TryLeaseInRoot(d.root, name)
 	if err != nil {

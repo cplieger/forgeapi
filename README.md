@@ -20,6 +20,8 @@ Consider [go-github](https://github.com/google/go-github) if you target GitHub a
 
 ## Install
 
+forgeapi supports Linux only.
+
 ```sh
 go get github.com/cplieger/forgeapi/v3@latest
 ```
