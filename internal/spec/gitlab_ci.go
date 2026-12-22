@@ -34,7 +34,7 @@ func gitlabCIEntries() []Entry {
 	return gitlabOnly(pkgGitLabCI, "ci.PlayManualJobs", &Entry{
 		Variants: []Variant{{Name: "ci.PlayManualJobs", Row: jobs}},
 		Rows:     []Row{baseRead(GitLab, jobs, query...), baseRead(GitLab, bridges, query...), baseWrite(GitLab, play)},
-		Exercises: jobs + " and " + bridges + ", each scope=manual in 100-row pages until a short one, " +
+		Exercises: jobs + " and " + bridges + ", each scope=manual in 100-row pages to its end, at most 20 pages, " + gitlabNextPage + ", " +
 			"then " + play + " for each job whose allow_failure is false, a page per 100 manual jobs of each list",
 		Requests: Requests{Min: 2, Max: 40, PerItem: 1},
 	})

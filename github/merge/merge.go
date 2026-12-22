@@ -44,7 +44,7 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 	case FeatureQueue:
 		return x.SupportAll(opListTargets, opReadTarget, opReadQueue, opMerge, opStatus, opCancelAutoMerge, opDequeue)
 	case FeatureStack:
-		return x.SupportRow(opReadTarget, rowStackPage)
+		return x.SupportRow(opReadTarget, rowTarget)
 	case FeatureUnknown:
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}

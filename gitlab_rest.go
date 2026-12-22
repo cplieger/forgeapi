@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -26,11 +28,14 @@ const (
 	gitlabKeyPerPage = "per_page"
 )
 
-// gitlabHeaderNextPage is this product's own witness that a paged list continues: the
-// page number to ask for next, empty on the last page. It is read INSTEAD of a
-// short-page heuristic, because the product states the fact directly and a full
-// page is only evidence by inference. Measured on gitlab.com: the projects, issues
-// and releases lists all answer it beside x-total-pages.
+const (
+	gitlabKeyOrderBy = "order_by"
+	gitlabKeySort    = "sort"
+	gitlabSortDesc   = "desc"
+)
+
+// gitlabHeaderNextPage is the page number a page-numbered list answers as its next,
+// blank on its last page ([gitlabStatesNext]).
 const gitlabHeaderNextPage = "x-next-page"
 
 // gitlabProjectRoute is one project's own subtree: the full namespace path as ONE
@@ -163,10 +168,10 @@ func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSet
 
 // restList sends req as one page of an extension's REST list declared as
 // row, its page keys set's, its continuations naming scope and set's
-// options, and the answer handed to decode; the continuation is read from
-// the next-page header of a page decode accepted. A bound admitting no page
-// answers [gitlabClient.unpagedList]'s continuation and marker with nothing
-// sent.
+// options, and the answer handed to decode; a page decode accepted is
+// continued where it states a next ([gitlabClient.statesNext]). A bound
+// admitting no page answers [gitlabClient.unpagedList]'s continuation and
+// marker with nothing sent.
 func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
 	walk, err := gitlabRestWalkAt(c.core.PageCall(transport.CallName{Op: req.Op, Scope: scope}, set), Cursor(set.After))
 	if err != nil {
@@ -189,7 +194,11 @@ func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *tra
 	if err != nil {
 		return "", nil, err
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, req.Op, resp, walk.page)
+	if err != nil {
+		return "", nil, err
+	}
+	next := walk.next(more)
 	return next, c.pagePartial(rows.Answered, next, walk.page), nil
 }
 
@@ -255,29 +264,79 @@ func (w gitlabRestWalk) here() Cursor {
 	return Cursor(w.call.Mint(w.encoding(), w.page))
 }
 
-// next is the continuation for the page the next-page header names, empty where the
-// list is complete.
-func (w gitlabRestWalk) next(header http.Header) Cursor {
-	page, ok := gitlabNextPage(header)
-	if !ok {
+// next is the continuation for the page after this walk's, empty where the
+// page's answer stated none ([gitlabClient.statesNext]).
+func (w gitlabRestWalk) next(more bool) Cursor {
+	if !more {
 		return ""
 	}
-	return Cursor(w.call.Mint(w.encoding(), page))
+	return Cursor(w.call.Mint(w.encoding(), w.page+1))
 }
 
-// gitlabNextPage is the page after one response's, and whether there is one. The witness is
-// this product's own next-page header rather than a short page: the header states the
-// fact, and a page that came back full is only evidence of a remainder by inference.
-func gitlabNextPage(header http.Header) (int, bool) {
-	next := strings.TrimSpace(header.Get(gitlabHeaderNextPage))
-	if next == "" {
-		return 0, false
+// statesNext reports whether resp, op's answer at page of a page-numbered
+// list, states a page after it, refused answer_mismatch where
+// [gitlabStatesNext] reads no verdict.
+func (c *gitlabClient) statesNext(ctx context.Context, op string, resp *transport.Response, page int) (bool, error) {
+	more, ok := gitlabStatesNext(resp.Header, page)
+	if !ok {
+		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, gitlabUnstatedNext)
 	}
-	page, err := strconv.Atoi(next)
-	if err != nil || page < 1 {
-		return 0, false
+	return more, nil
+}
+
+// gitlabUnstatedNext is the refusal of a list page whose answer states no
+// verdict [gitlabStatesNext] reads.
+const gitlabUnstatedNext = "the forge answered a list page whose next-page header and link field disagree, repeat a field, name a page other than the one right after it, or do not say whether the list goes on"
+
+// gitlabStatesNext is whether a page-numbered list's answer at page states a
+// page after it, and whether it states a verdict at all. GitLab writes it
+// from one value (lib/gitlab/pagination/offset_header_builder.rb): X-Next-Page,
+// blank on the last page, and a link field naming first, with next where a
+// page follows. Either alone states it, the link field only beside first,
+// prev or last; each names page+1 by one decimal number, since a walk resumes
+// on its pinned route. A keyset link, neither field, two that disagree, or a
+// last link naming a later page beside no next one read none.
+func gitlabStatesNext(header http.Header, page int) (more, ok bool) {
+	stated := header.Values(gitlabHeaderNextPage)
+	linked, last, paged, err := parseNextLink(header)
+	if len(stated) > 1 || err != nil || (linked != nil && !gitlabOffsetLink(linked, page+1)) || (linked == nil && last != nil && gitlabPageAfter(last, page)) {
+		return false, false
 	}
-	return page, true
+	hasLink := len(header.Values(headerLink)) > 0
+	if len(stated) == 0 {
+		return linked != nil, linked != nil || paged
+	}
+	switch value := strings.Trim(stated[0], " \t"); {
+	case value == "":
+		return false, linked == nil
+	case gitlabPageIs(value, page+1) && (linked != nil || !hasLink):
+		return true, true
+	}
+	return false, false
+}
+
+// gitlabOffsetLink reports whether next, a next link, names page want once
+// and no keyset position: no page_token, cursor or pagination=keyset
+// (lib/gitlab/pagination/gitaly_keyset_pager.rb, keyset/pager.rb).
+func gitlabOffsetLink(next *url.URL, want int) bool {
+	query, err := url.ParseQuery(next.RawQuery)
+	if err != nil || query.Has(gitlabKeyPageToken) || query.Has("cursor") || slices.Contains(query["pagination"], "keyset") {
+		return false
+	}
+	pages := query[gitlabKeyPage]
+	return len(pages) == 1 && gitlabPageIs(pages[0], want)
+}
+
+func gitlabPageAfter(target *url.URL, page int) bool {
+	n, err := strconv.ParseInt(linkToken(target, gitlabKeyPage), 10, 64)
+	return err == nil && n > int64(page)
+}
+
+// gitlabPageIs reports whether value is page want as decimal digits alone,
+// leading zeros allowed.
+func gitlabPageIs(value string, want int) bool {
+	n, err := strconv.ParseUint(value, 10, 63)
+	return err == nil && n == uint64(want) //nolint:gosec // G115: want is a page after a positive one
 }
 
 // pagePartial is the response-level marker for a list that reached its page cap.

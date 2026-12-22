@@ -79,7 +79,11 @@ func (c *gitlabClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 		return Page[Issue]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, "the issue list answered an X-Total that is not a count")
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	next := walk.next(more)
 	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total}, nil
 }
 

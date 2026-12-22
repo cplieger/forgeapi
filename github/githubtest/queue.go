@@ -173,8 +173,6 @@ func (m *Merge) document(w http.ResponseWriter, name string, v *docVariables) bo
 		m.queueTargets(w, v, false)
 	case "QueueTarget", "QueueTargetEnterprise":
 		m.queueTargets(w, v, true)
-	case "QueueStackPage":
-		m.stackPageDocument(w, v)
 	case "QueueConfig":
 		m.queueConfig(w, v)
 	case "QueueAction", "QueueActionEnterprise":
@@ -230,13 +228,12 @@ func (s *Pulls) stackMembers(repo string, pr *PullRequest) []*PullRequest {
 	return out
 }
 
-// stackPage is a page of pr's stack entries from offset start, at most
-// first, s.mu held.
-func (s *Pulls) stackPage(repo string, pr *PullRequest, start, first int) map[string]any {
+// stackPage is pr's stack's first 100 entries, s.mu held.
+func (s *Pulls) stackPage(repo string, pr *PullRequest) map[string]any {
 	members := s.stackMembers(repo, pr)
-	start, end := seam.Span{Skip: start, Take: first}.In(len(members))
-	nodes := make([]any, 0, end-start)
-	for _, member := range members[start:end] {
+	end := min(len(members), 100)
+	nodes := make([]any, 0, end)
+	for _, member := range members[:end] {
 		var node any
 		if !s.f.Merge.isHidden(repo, member.Number) {
 			node = map[string]any{keyNumber: member.Number, keyState: member.State, keyHeadRefOID: member.HeadSHA, keyQueueEnabled: member.MergeQueue}
@@ -276,15 +273,8 @@ func (s *Pulls) coveringArm(repo string, pr *PullRequest, stack bool) any {
 	return nil
 }
 
-// queueTarget is pr as the targets documents select it, its stack's
-// first 10 entries, s.mu held.
+// queueTarget is pr as the targets documents select it, s.mu held.
 func (s *Pulls) queueTarget(repo string, pr *PullRequest, stack bool) map[string]any {
-	return s.queueTargetFirst(repo, pr, stack, 10)
-}
-
-// queueTargetFirst is pr as a targets document selects it with its stack's
-// first entries, s.mu held.
-func (s *Pulls) queueTargetFirst(repo string, pr *PullRequest, stack bool, first int) map[string]any {
 	node := map[string]any{
 		keyID: nodeID(repo, pr), keyNumber: pr.Number, keyState: pr.State, keyHeadRefOID: pr.HeadSHA, keyBaseRefName: pr.BaseRef,
 		keyQueueEnabled: pr.MergeQueue, keyQueueEntry: queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: s.coveringArm(repo, pr, stack),
@@ -295,7 +285,7 @@ func (s *Pulls) queueTargetFirst(repo string, pr *PullRequest, stack bool, first
 	node["stackEntry"], node["stack"] = stackOf(pr), nil
 	if pr.StackPosition > 0 {
 		members := s.stackMembers(repo, pr)
-		node["stack"] = map[string]any{keyBaseRefName: members[0].BaseRef, "entries": s.stackPage(repo, pr, 0, first)}
+		node["stack"] = map[string]any{keyBaseRefName: members[0].BaseRef, "entries": s.stackPage(repo, pr)}
 	}
 	return node
 }
@@ -334,33 +324,6 @@ func (m *Merge) queueTargets(w http.ResponseWriter, v *docVariables, single bool
 	}
 	s.mu.Unlock()
 	m.f.sendDocumentErrors(w, len(numbers), map[string]any{keyRepository: data}, errs)
-}
-
-// stackPageDocument answers the QueueStackPage document: a page of 100 of
-// the pull request's stack entries after the cursor, an offset.
-func (m *Merge) stackPageDocument(w http.ResponseWriter, v *docVariables) {
-	r, repo, ok := m.addressed(v)
-	if !ok {
-		m.f.unresolved(w, 1, v)
-		return
-	}
-	start := 0
-	if v.Cursor != nil {
-		start, _ = strconv.Atoi(*v.Cursor)
-	}
-	s := m.f.Pulls
-	s.mu.Lock()
-	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyPullRequest: nil}
-	if j := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); j >= 0 {
-		pr := &s.held[repo][j]
-		var stack any
-		if pr.StackPosition > 0 {
-			stack = map[string]any{"entries": s.stackPage(repo, pr, start, 100)}
-		}
-		data[keyPullRequest] = map[string]any{"stack": stack}
-	}
-	s.mu.Unlock()
-	m.f.sendDocument(w, 1, map[string]any{keyRepository: data})
 }
 
 // queueConfig answers the QueueConfig document: the branch's merge queue,
@@ -415,7 +378,7 @@ func (m *Merge) queueAction(w http.ResponseWriter, v *docVariables) {
 	var errs []any
 	if j := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); j >= 0 {
 		pr := &s.held[repo][j]
-		node := s.queueTargetFirst(repo, pr, v.stack, 100)
+		node := s.queueTarget(repo, pr, v.stack)
 		node["mergeStateStatus"] = pr.MergeState
 		data[keyPullRequest] = node
 	} else {

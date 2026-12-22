@@ -77,7 +77,9 @@ func (f *forge) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.auths = append(f.auths, r.Header.Get("Authorization"))
+	// GitLab's empty last page: its X-Next-Page blank.
 	w.Header().Set("X-Gitlab-Meta", `{"version":"1"}`)
+	w.Header().Set("X-Next-Page", "")
 	answer(w, http.StatusOK, `[]`)
 }
 

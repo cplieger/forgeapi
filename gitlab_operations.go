@@ -144,26 +144,32 @@ func gitlabVisibilityQuery(query url.Values, set *transport.ListSettings) {
 }
 
 // userProjects reads one page of the owner's personal namespace. An empty
-// first page is [PartialProfileHidden]: GitLab answers a private profile's
-// projects as an empty list ("List a user's projects", doc/api/projects.md).
-// Under a visibility filter an empty first page is also a user with no
-// project at that level, so one unfiltered project tells the two apart.
+// first page that states the list ends is [PartialProfileHidden]: GitLab
+// answers a private profile's projects as an empty list ("List a user's
+// projects", doc/api/projects.md). Under a visibility filter it is also a
+// user with no project at that level, so one unfiltered project, or an
+// unfiltered page that states more follow, tells the two apart.
 func (c *gitlabClient) userProjects(ctx context.Context, op string, owner gitlabOwnerRoutes, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
 	if owner.user == "" {
 		return Page[Repository]{}, c.ownerUnresolved(ctx, op, owner.lookup)
 	}
 	route := []transport.Part{transport.Literal("/users/"), transport.Segment(owner.user), transport.Literal("/projects")}
 	page, rows, err := c.projectRows(ctx, op, "GET /users/{owner}/projects", route, query, set, walk)
-	if err != nil || walk.page != 1 || rows != 0 {
+	if err != nil || walk.page != 1 || rows != 0 || page.Next != "" {
 		return page, err
 	}
 	if set.VisibilitySet {
 		var probed []gitlabwire.RestProjectID
 		probe := url.Values{gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
-		if _, err := c.readListed(ctx, op, "GET /users/{owner}/projects", route, probe, set, &probed); err != nil {
+		resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects", route, probe, set, &probed)
+		if err != nil {
 			return Page[Repository]{}, err
 		}
-		if len(probed) != 0 {
+		more, err := c.statesNext(ctx, op, resp, 1)
+		if err != nil {
+			return Page[Repository]{}, err
+		}
+		if len(probed) != 0 || more {
 			return page, nil
 		}
 	}
@@ -277,12 +283,17 @@ func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []
 		if !visible(set, &repo) {
 			continue
 		}
-		if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
+		err = c.narrowPush(ctx, op, &repo.Affordances)
+		if err != nil {
 			return Page[Repository]{}, 0, err
 		}
 		items = append(items, repo)
 	}
-	next := walk.next(gitlabHeaderOf(resp))
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Repository]{}, 0, err
+	}
+	next := walk.next(more)
 	page := Page[Repository]{
 		Items:   items,
 		Next:    next,

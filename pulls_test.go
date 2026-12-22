@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -27,7 +26,7 @@ func githubPullNode(counts, end string, nodes ...string) string {
 		`"baseRefName":"main","headRefOid":"` + githubTestSHA + `","mergeable":"MERGEABLE","mergeStateStatus":"HAS_HOOKS","autoMergeRequest":{"enabledAt":"2026-01-02T00:00:00Z"},` +
 		`"labels":{"totalCount":0,"nodes":[]},"totalCommentsCount":4,` +
 		`"latestOpinionatedReviews":{"totalCount":2,"nodes":[{"state":"APPROVED"},{"state":"CHANGES_REQUESTED"}]},` +
-		`"commits":{"nodes":[{"commit":{"oid":"` + githubTestSHA + `","statusCheckRollup":{"contexts":{"totalCount":9,` + counts +
+		`"commits":{"nodes":[{"commit":{"id":"` + githubTestCommitID + `","oid":"` + githubTestSHA + `","statusCheckRollup":{"contexts":{"totalCount":9,` + counts +
 		`,"pageInfo":{"hasNextPage":` + strconv.FormatBool(end != "") + `,"endCursor":"` + end + `"},"nodes":[` + strings.Join(nodes, ",") + `]}}}}]}}`
 }
 
@@ -83,19 +82,59 @@ func TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead(t *testing.T) {
 	}
 }
 
-func TestGitHubListPRsMarksARowWhoseChecksWereRefused(t *testing.T) {
-	answer := strings.TrimSuffix(githubPullsAnswer("example/example", githubPullNode(githubNinePassing, ""), githubPullNode(githubNinePassing, "")), "}") +
-		`,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible","path":["repository","pullRequests","nodes",1,"commits","nodes",0,"commit","statusCheckRollup"]}]}`
+func TestGitHubListPRsMarksARowWhoseChecksCarriedErrors(t *testing.T) {
+	for kind, want := range map[string]PartialReason{"FORBIDDEN": PartialForbidden, "INTERNAL": PartialGraphQLPartial} {
+		t.Run(kind, func(t *testing.T) {
+			answer := strings.TrimSuffix(githubPullsAnswer("example/example", githubPullNode(githubNinePassing, ""), githubPullNode(githubNinePassing, "")), "}") +
+				`,"errors":[{"type":"` + kind + `","message":"Resource not accessible","path":["repository","pullRequests","nodes",1,"commits","nodes",0,"commit","statusCheckRollup"]}]}`
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer})
+			page, err := h.client.ListPRs(t.Context(), githubTestRef())
+			if err != nil || len(page.Items) != 2 {
+				t.Fatalf("ListPRs = (%+v, %v), want two rows", page, err)
+			}
+			if r := page.Items[1]; r.Partial == nil || r.Partial.Reason != want || r.Action.Checks != CheckUnknown || r.Action.ChecksTotal != 0 {
+				t.Errorf("ListPRs row whose rollup carried a %s error = %+v, want %v with no verdict and no count", kind, r, want)
+			}
+			if r := page.Items[0]; r.Partial != nil || r.Action.Checks != CheckPassing || page.Partial != nil {
+				t.Errorf("ListPRs = row 0 %+v page %+v, want the other row whole and the page unmarked", r, page.Partial)
+			}
+		})
+	}
+}
+
+func TestGitHubReadPRReadsARollupCarryingErrorsWithNoVerdict(t *testing.T) {
+	answer := `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","pullRequest":` + githubPullNode(githubNinePassing, "") +
+		`}},"errors":[{"type":"INTERNAL","message":"m","path":["repository","pullRequest","commits","nodes",0,"commit","statusCheckRollup","checkRunCountsByState"]}]}`
 	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer})
-	page, err := h.client.ListPRs(t.Context(), githubTestRef())
-	if err != nil || len(page.Items) != 2 {
-		t.Fatalf("ListPRs = (%+v, %v), want two rows", page, err)
+	got, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
+	if err != nil || got.Partial == nil || got.Partial.Reason != PartialGraphQLPartial || got.Action.Checks != CheckUnknown || got.Action.ChecksTotal != 0 {
+		t.Errorf("ReadPR whose rollup carried an error = (%+v, %v), want graphql_partial with no verdict and no count", got, err)
 	}
-	if r := page.Items[1]; r.Partial == nil || r.Partial.Reason != PartialForbidden || r.Action.Checks != CheckUnknown || r.Action.ChecksTotal != 0 {
-		t.Errorf("ListPRs refused row = %+v, want forbidden with no verdict and no count", r)
-	}
-	if r := page.Items[0]; r.Partial != nil || r.Action.Checks != CheckPassing || page.Partial != nil {
-		t.Errorf("ListPRs = row 0 %+v page %+v, want the other row whole and the page unmarked", r, page.Partial)
+}
+
+func TestGitHubAPullRequestWhoseLastCommitIsNotItsHeadIsRefused(t *testing.T) {
+	node := strings.Replace(githubPullNode(githubNinePassing, ""), `"headRefOid":"`+githubTestSHA, `"headRefOid":"9d3c5e7a1f2b4068ce91d0a7b3f5e2c4a6b8d0f1`, 1)
+	for name, read := range map[string]func(*Client) error{
+		"read": func(c *Client) error {
+			_, err := c.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
+			return err
+		},
+		"list": func(c *Client) error {
+			_, err := c.ListPRs(t.Context(), githubTestRef())
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := githubPullsAnswer("example/example", node)
+			if name == "read" {
+				answer = `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","pullRequest":` + node + `}}}`
+			}
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer})
+			var fe *Error
+			if err := read(h.client); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch {
+				t.Errorf("a pull request whose last commit is not its head = %v, want %s", err, CodeAnswerMismatch)
+			}
+		})
 	}
 }
 
@@ -117,42 +156,35 @@ func TestGitHubListPRsNamesTheNewHomeOfARenamedRepository(t *testing.T) {
 }
 
 func TestGitHubReadPRFollowsItsChecksToTheBound(t *testing.T) {
+	const counts = `"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"FAILURE","count":300}]`
+	first := `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","pullRequest":` +
+		githubPullNode(counts, "c1", `{"__typename":"StatusContext","context":"ci/1","state":"FAILURE"}`) + `}}}`
+	pages := map[int]string{1: first}
+	for n := 2; n <= DefaultStatusPages; n++ {
+		pages[n] = githubRollupAnswer(counts, "c"+strconv.Itoa(n), `{"__typename":"StatusContext","context":"ci/`+strconv.Itoa(n)+`","state":"FAILURE"}`)
+	}
 	h := githubNewHarness(t, nil)
-	var afters []any
-	id := 7
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var sent struct {
-			Variables map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-			t.Errorf("Setup: decoding the document: %v", err)
-		}
-		afters = append(afters, sent.Variables["checksAfter"])
-		n := strconv.Itoa(len(afters))
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":` + strconv.Itoa(id) + `,"nameWithOwner":"example/example","pullRequest":` +
-			githubPullNode(`"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"FAILURE","count":300}]`, "c"+n, `{"__typename":"StatusContext","context":"ci/`+n+`","state":"FAILURE"}`) + `}}}`))
-	})
+	sent := githubChecksPager(t, h, func(n int) string { return pages[n] })
 	got, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
 	if err != nil {
 		t.Fatalf("ReadPR = %v, want the pull request", err)
 	}
-	if len(afters) != DefaultStatusPages || afters[0] != nil || afters[1] != "c1" || afters[2] != "c2" {
-		t.Errorf("ReadPR read the checks after %v, want %d pages, each after the last one's cursor", afters, DefaultStatusPages)
+	if len(sent()) != DefaultStatusPages || sent()[0].OperationName != "PRReadEnterprise" {
+		t.Fatalf("ReadPR sent %d document(s), the first %s, want %d, the pull request read first", len(sent()), sent()[0].OperationName, DefaultStatusPages)
+	}
+	for n, later := range sent()[1:] {
+		if later.OperationName != "CommitRollup" || later.Variables["ref"] != githubTestSHA || later.Variables["after"] != "c"+strconv.Itoa(n+1) {
+			t.Errorf("ReadPR page %d sent %s %v, want CommitRollup at the head commit after the last page's cursor", n+2, later.OperationName, later.Variables)
+		}
 	}
 	if got.Action.Checks != CheckFailing || got.Action.ChecksFailing != 300 || got.Partial == nil || got.Partial.Reason != PartialPaginationCap {
 		t.Errorf("ReadPR = %+v partial %+v, want failing over the whole collection and the names capped", got.Action, got.Partial)
 	}
-	afters, id = nil, 7
-	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		afters = append(afters, nil)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":` + strconv.Itoa(6+len(afters)) + `,"nameWithOwner":"example/example","pullRequest":` +
-			githubPullNode(githubNinePassing, "c") + `}}}`))
-	})
+	moved := map[int]string{1: first, 2: strings.NewReplacer(`"databaseId":7`, `"databaseId":8`, githubTestCommitID, "C_8_"+githubTestSHA).Replace(pages[2])}
+	sent = githubChecksPager(t, h, func(n int) string { return moved[n] })
 	var fe *Error
-	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(afters) != 2 {
-		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(afters), CodeAnswerMismatch)
+	if _, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); !errors.As(err, &fe) || fe.Code != CodeAnswerMismatch || len(sent()) != 2 {
+		t.Errorf("ReadPR whose second page names another repository = %v after %d page(s), want %s after two", err, len(sent()), CodeAnswerMismatch)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -80,7 +81,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	next, err := c.searchNext(ctx, op, pc, result.Answer, search.PageInfo, after, served)
 	if err != nil {
 		return Page[Issue]{}, err
 	}
@@ -145,14 +146,16 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	return out
 }
 
-// githubSearchNext is the continuation one search page mints, empty where no
-// further page is reached: the rows the walk has been served, this page's
-// included, beside the connection's own position.
-func githubSearchNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo, served int) (Cursor, error) {
-	if !info.HasNextPage || info.EndCursor == "" {
-		return "", nil
+// searchNext is the continuation one search page mints, empty where the
+// connection ends there ([readPageInfo], after the cursor after): the rows
+// the walk has been served, this page's included, beside the connection's
+// own position.
+func (c *githubClient) searchNext(ctx context.Context, op string, call transport.PageCall, answer *transport.Response, info relay.PageInfo, after string, served int) (Cursor, error) {
+	position, err := readPageInfo(ctx, c.core, op, answer, info, after)
+	if err != nil || position == "" {
+		return "", err
 	}
-	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: info.EndCursor})
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, transport.UpstreamPosition{Prefix: githubSearchPrefix, Fields: []string{strconv.Itoa(served)}, Token: position})
 	return Cursor(next), err
 }
 
@@ -197,7 +200,7 @@ func githubPRSearchQuery(set *transport.ListSettings) string {
 }
 
 // githubSearchPullsPath is where the search document answers its rows.
-var githubSearchPullsPath = []string{"search", "nodes"}
+var githubSearchPullsPath = []string{"search", githubNodes}
 
 func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListMyPRs"
@@ -236,18 +239,18 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the search answered an issueCount below zero, which counts nothing")
 	}
-	items, err := c.searchedPulls(ctx, op, &result, search.Nodes, &set)
+	items, beside, err := c.searchedPulls(ctx, op, &result, search.Nodes, &set)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
+	next, err := c.searchNext(ctx, op, pc, result.Answer, search.PageInfo, after, served)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
 	page := Page[PullRequest]{Items: items, Next: next, Indexed: true}
 	switch {
-	case result.Partial:
+	case beside:
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	case page.Next == "" && search.IssueCount > served:
 		page.Partial = c.partial(PartialResultWindow, served)
@@ -258,25 +261,30 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 
 // searchedPulls is a search page's pull request rows, each at the
 // repository it names and folded as [githubClient.listPRs] folds its own,
-// or the refusal of a row naming no repository with no error to say why.
-func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, error) {
+// and whether the page lost a row or carries an error no published row
+// does ([githubPlacement.beside]); or the refusal of a row naming no
+// repository with no error to say why.
+func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, bool, error) {
 	at := githubPlace(result.Errors, githubSearchPullsPath, true)
 	items := make([]PullRequest, 0, len(nodes))
+	dropped := map[int]bool{}
 	for i, node := range nodes {
 		if node == nil || node.Typename != "PullRequest" || node.Repository == nil || node.Repository.DatabaseID <= 0 {
 			if !result.Partial {
-				return nil, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+				return nil, false, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
 					"the search answered a row that is no pull request of a named repository with no error beside it to say why")
 			}
+			dropped[i] = true
 			continue
 		}
 		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
-		var fold githubPullFold
-		c.add(&fold, node.Rollup(), true)
-		checks := c.settled(&fold)
-		c.applyChecks(&item, &checks, at.refused[i])
+		var fold githubCheckFold
+		if err := c.addHead(ctx, op, result.Answer, &fold, &node.DocPull, at.stop(i)); err != nil {
+			return nil, false, err
+		}
+		c.applyChecks(&item, &fold, at.stop(i), false)
 		unread(&item, set)
 		items = append(items, item)
 	}
-	return items, nil
+	return items, len(dropped) > 0 || at.beside(func(row int) bool { return row < len(nodes) && !dropped[row] }), nil
 }

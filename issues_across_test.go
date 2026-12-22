@@ -2,6 +2,8 @@ package forgeapi
 
 import (
 	"encoding/json"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -213,22 +215,98 @@ func TestGitLabAnEmptyUserProjectListIsProfileHidden(t *testing.T) {
 func TestGitLabAUserWalkContinuesInsideAProjectAndOntoTheNextProjectPage(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{
 		gitlabDocumentRoute + " OwnerLookup": gitlabAliceLookup,
-		"GET /api/v4/users/456/projects":     `[{"id":5,"path_with_namespace":"alice/a"},{"id":6,"path_with_namespace":"alice/b"}]`,
+		"GET /api/v4/users/456/projects":     `[{"id":6,"path_with_namespace":"alice/b"},{"id":5,"path_with_namespace":"alice/a"}]`,
 		"GET /api/v4/projects/5/issues":      gitlabProjectIssues,
 		"GET /api/v4/projects/6/issues":      gitlabProjectIssues,
 	})
 	h.instance.answerHeader("X-Next-Page", "2")
 	page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
 	if err != nil || len(page.Items) != 1 || page.Next == "" {
-		t.Fatalf("ListMyIssues = (%+v, %v), want project a's first page and a continuation inside it", page, err)
+		t.Fatalf("ListMyIssues = (%+v, %v), want project b's first page and a continuation inside it", page, err)
+	}
+	if q := h.instance.queries["GET /api/v4/users/456/projects"]; q.Get("order_by") != "id" || q.Get("sort") != "desc" || q.Has("id_before") {
+		t.Errorf("the walk read the projects with %v, want them by id, newest first, from the first", q)
 	}
 	h.instance.answerHeader("X-Next-Page", "")
 	page, err = h.client.ListMyIssues(t.Context(), WithOwner("alice"), WithAfter(page.Next))
 	if err != nil || len(page.Items) != 2 || page.Next != "" {
-		t.Fatalf("ListMyIssues resumed = (%+v, %v), want project a's second page and project b's", page, err)
+		t.Fatalf("ListMyIssues resumed = (%+v, %v), want project b's second page and project a's", page, err)
 	}
-	if got := h.instance.queries["GET /api/v4/users/456/projects"].Get("page"); got != "1" {
-		t.Errorf("the resumed walk read project page %s, want 1 again", got)
+	if q := h.instance.queries["GET /api/v4/users/456/projects"]; q.Get("page") != "1" || q.Get("id_before") != "7" {
+		t.Errorf("the resumed walk read the projects with %v, want page 1 below id 7, from project b", q)
+	}
+}
+
+// A user's projects are walked by id, newest first, from the project the
+// continuation names, so a project the user creates or removes between two
+// pages moves no other, and an answer out of that order is refused.
+func TestGitLabAUserWalkResumesAtItsProjectWhatTheUserCreatesOrRemoves(t *testing.T) {
+	for name, test := range map[string]struct {
+		change  func(map[int64]bool)
+		want    []string
+		refused bool
+	}{
+		"nothing_changed":   {change: func(map[int64]bool) {}, want: []string{"alice/b", "alice/a"}},
+		"a_project_created": {change: func(held map[int64]bool) { held[7] = true }, want: []string{"alice/b", "alice/a"}},
+		"its_project_gone":  {change: func(held map[int64]bool) { delete(held, 6) }, want: []string{"alice/a"}},
+		"oldest_first":      {change: func(map[int64]bool) {}, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			held := map[int64]bool{5: true, 6: true}
+			paths := map[int64]string{5: "alice/a", 6: "alice/b", 7: "alice/c"}
+			h := gitlabNewHarness(t, nil)
+			resumed := false
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Next-Page", "")
+				switch {
+				case r.Method == http.MethodPost:
+					_, _ = w.Write([]byte(gitlabAliceLookup))
+				case r.URL.Path == "/api/v4/users/456/projects":
+					before, err := strconv.ParseInt(r.URL.Query().Get("id_before"), 10, 64)
+					var rows []string
+					for _, id := range []int64{7, 6, 5} {
+						if held[id] && (err != nil || id < before) {
+							rows = append(rows, `{"id":`+strconv.FormatInt(id, 10)+`,"path_with_namespace":"`+paths[id]+`"}`)
+						}
+					}
+					if resumed && name == "oldest_first" {
+						slices.Reverse(rows)
+					}
+					_, _ = w.Write([]byte("[" + strings.Join(rows, ",") + "]"))
+				default:
+					project, page := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v4/projects/"), "/issues"), r.URL.Query().Get("page")
+					if project == "6" && page == "1" {
+						w.Header().Set("X-Next-Page", "2")
+					}
+					_, _ = w.Write([]byte(`[{"id":` + project + page + `,"iid":` + page + `,"state":"opened"}]`))
+				}
+			})
+			first, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
+			if err != nil || len(first.Items) != 1 || first.Items[0].Repo != gitlabRepoRef("alice/b") || first.Next == "" {
+				t.Fatalf("ListMyIssues = (%+v, %v), want project b's first page and a continuation inside it", first, err)
+			}
+			test.change(held)
+			resumed = true
+			page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"), WithAfter(first.Next))
+			var fe *Error
+			if test.refused {
+				if !gitlabAsError(err, &fe) || fe.Code != CodeAnswerMismatch {
+					t.Errorf("a resumed walk answered oldest first = (%+v, %v), want %s", page, err, CodeAnswerMismatch)
+				}
+				return
+			}
+			var got []string
+			for _, item := range page.Items {
+				got = append(got, item.Repo.Selector)
+			}
+			if err != nil || !slices.Equal(got, test.want) || page.Next != "" {
+				t.Errorf("the resumed walk = (%v, %v), want %v", got, err, test.want)
+			}
+			if test.want[0] == "alice/b" && page.Items[0].Ref.Number != 2 {
+				t.Errorf("the resumed walk read project b's issue %d, want its second page's", page.Items[0].Ref.Number)
+			}
+		})
 	}
 }
 
@@ -287,6 +365,9 @@ func TestASearchContinuationResumesOnlyTheSearchThatMintedIt(t *testing.T) {
 		if err != nil || first.Next == "" {
 			t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation", first, err)
 		}
+		h.instance.mu.Lock()
+		h.instance.routes[githubGraphQLRoute] = githubSearchAnswer(2, "", githubSearchIssue)
+		h.instance.mu.Unlock()
 		if _, err := h.client.ListMyIssues(t.Context(), WithPageBound(7), WithAfter(first.Next)); err != nil {
 			t.Fatalf("ListMyIssues resumed at bound 7 = %v, want the next page", err)
 		}

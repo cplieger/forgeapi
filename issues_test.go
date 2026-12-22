@@ -101,6 +101,7 @@ func TestAnIssueContinuationUnderAnotherStateIsRefused(t *testing.T) {
 	if h.instance.count() != before {
 		t.Errorf("the refused resume sent a request")
 	}
+	h.instance.answerHeader("X-Next-Page", "")
 	if _, err := h.client.ListIssues(t.Context(), gitlabTestRepo(), WithState(ListStateClosed), WithAfter(page.Next)); err != nil {
 		t.Errorf("ListIssues resuming under its own state = %v, want the next page", err)
 	}

@@ -108,7 +108,11 @@ func (c *gitlabClient) statusRows(ctx context.Context, op string, repo RepoRef, 
 			first = resp
 		}
 		rows = append(rows, answered...)
-		if _, more := gitlabNextPage(gitlabHeaderOf(resp)); !more {
+		more, err := c.statesNext(ctx, op, resp, page)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if !more {
 			return rows, first, false, nil
 		}
 		if page >= bound {

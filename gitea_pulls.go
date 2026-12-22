@@ -351,7 +351,7 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	}
 	item := items[0]
 	if addr.successor != nil {
-		return PullRequest{}, c.stale(ctx, op, addr.answer, nil, 0)
+		return PullRequest{}, c.stale(ctx, op, addr.hop, nil, 0)
 	}
 	return item, nil
 }

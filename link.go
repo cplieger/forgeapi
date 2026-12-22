@@ -103,6 +103,14 @@ func (s seamConn) Wire() *transport.Conn { return s.c.d.wire() }
 
 func (s seamConn) ErrOf(err error) error { return s.c.errOf(err) }
 
+func (s seamConn) StatesNext(ctx context.Context, req *transport.Request, resp *transport.Response, page int) (bool, error) {
+	gl, ok := s.c.d.(*gitlabClient)
+	if !ok {
+		return false, localError(CodeRequestInvalid, "only a GitLab answer to a list paged by number states its next page, and this client is of another family")
+	}
+	return gl.statesNext(ctx, req.Op, resp, page)
+}
+
 // Product is the spec column of the client's product, Forgejo's apart from
 // Gitea's although one family client sends both by Gitea's rows: an
 // extension serves the two as two forges.

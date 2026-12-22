@@ -1,6 +1,10 @@
 package githubwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
+)
 
 // pullRequestFields is the pull request selection both documents share, its
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
@@ -25,7 +29,7 @@ func pullRequestFields(contextsPage, stack string) string {
         commits(last: 1) {
           nodes {
             commit {
-              oid
+              id oid
               statusCheckRollup {
                 contexts(` + contextsPage + `) {
                   totalCount
@@ -114,9 +118,9 @@ func prMine(name, stack string) Document {
 // within 8.1 s.
 const PRMinePageCeiling = 15
 
-// PRRead is one pull request, decoded into [DocPullPayload], its check
-// contexts paged from $checksAfter; PRReadEnterprise is the same without
-// the stack selection.
+// PRRead is one pull request, decoded into [DocPullPayload], with its head
+// commit's first page of check contexts, the rest read by [CommitRollup] at
+// that commit; PRReadEnterprise is the same without the stack selection.
 var (
 	PRRead           = prRead("PRRead", dotcomStack)
 	PRReadEnterprise = prRead("PRReadEnterprise", "")
@@ -126,10 +130,10 @@ func prRead(name, stack string) Document {
 	return Document{
 		Name:    name,
 		Absence: RepositoryRoot,
-		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $checksAfter: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
-    pullRequest(number: $number) {` + pullRequestFields("first: 100, after: $checksAfter", stack) + `
+    pullRequest(number: $number) {` + pullRequestFields("first: 100", stack) + `
     }
   }
 }
@@ -199,9 +203,9 @@ type (
 
 	// DocPullPage is one page of a repository's pull requests.
 	DocPullPage struct {
-		PageInfo   DocPageInfo `json:"pageInfo"`
-		Nodes      []DocPull   `json:"nodes"`
-		TotalCount int         `json:"totalCount"`
+		PageInfo   relay.PageInfo `json:"pageInfo"`
+		Nodes      []DocPull      `json:"nodes"`
+		TotalCount int            `json:"totalCount"`
 	}
 
 	// DocPullPayload is [PRRead]'s data.
@@ -226,7 +230,7 @@ type (
 
 	// DocPullSearch is one page of the search connection.
 	DocPullSearch struct {
-		PageInfo   DocPageInfo      `json:"pageInfo"`
+		PageInfo   relay.PageInfo   `json:"pageInfo"`
 		Nodes      []*DocSearchPull `json:"nodes"`
 		IssueCount int              `json:"issueCount"`
 	}
@@ -330,13 +334,19 @@ type (
 	}
 )
 
-// Rollup is the status rollup of the pull request's head commit, nil where
+// Head is the pull request's head commit, its last commit node, nil where
 // none was answered.
-func (p *DocPull) Rollup() *DocRollup {
+func (p *DocPull) Head() *DocCommitObject {
 	if p.Commits == nil || len(p.Commits.Nodes) == 0 {
 		return nil
 	}
-	if c := p.Commits.Nodes[len(p.Commits.Nodes)-1].Commit; c != nil {
+	return p.Commits.Nodes[len(p.Commits.Nodes)-1].Commit
+}
+
+// Rollup is the status rollup of the pull request's head commit, nil where
+// none was answered.
+func (p *DocPull) Rollup() *DocRollup {
+	if c := p.Head(); c != nil {
 		return c.Rollup
 	}
 	return nil

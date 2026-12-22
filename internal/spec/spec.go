@@ -381,6 +381,10 @@ const (
 // forge's own position or from an offset into an answer it read.
 const resumesUnderAnyBound = "the continuation records no page bound, so a walk resumes under any"
 
+// gitlabNextPage is the clause of a page-numbered GitLab list on how it
+// reads its next page (docs/pagination.md).
+const gitlabNextPage = "the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch"
+
 // The pool names the table's variants spell, each a constant of its product.
 const (
 	PoolCore       = "core"
@@ -854,7 +858,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, and a resumed walk of the group route whose lookup now finds no group, or of the user route whose lookup now finds no user, refused owner_unresolved; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; an empty first page of the user route is marked profile_hidden, GitLab's answer for a private profile too, except under WithVisibility where GET /api/v4/users/{owner}/projects with per_page=1 and no filter, one request more, answers a project, so the user owns none at that level; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, and a resumed walk of the group route whose lookup now finds no group, or of the user route whose lookup now finds no user, refused owner_unresolved; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; an empty first page of the user route that states the list ends is marked profile_hidden, GitLab's answer for a private profile too, except under WithVisibility where GET /api/v4/users/{owner}/projects with per_page=1 and no filter, one request more, answers a project or states more follow, so the user owns none at that level; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
 		Requests:  Requests{Min: 1, Max: 4, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{

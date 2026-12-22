@@ -287,7 +287,8 @@ type Finding struct {
 	// which GitLab's own report offers resolving on.
 	ResolvedOnDefaultBranch bool
 	PresentOnDefaultBranch  bool
-	// MoreLinks says a list of links holds more than the 20 read of it.
+	// MoreLinks says a list of links holds more than the 20 read of it, or
+	// its answer did not say that it ends there.
 	MoreLinks bool
 }
 

@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -50,9 +49,9 @@ var githubStatusSent = statusSpelling{
 	StatusError: memberError, StatusFailure: memberFailure, StatusPending: memberPending, StatusSuccess: memberSuccess,
 }
 
-// githubRollupPath is where a commit's check rollup sits in the document's
-// answer, which an envelope error's path names.
-var githubRollupPath = []any{githubwire.RepositoryRoot, "object", "statusCheckRollup"}
+// githubRollupRoot is the node the CommitRollup document answers its commit
+// at, which an envelope error's path names.
+var githubRollupRoot = []string{githubwire.RepositoryRoot, "object"}
 
 // checkState maps one raw state through table, counting a value outside it.
 func (c *githubClient) checkState(table map[string]CheckState, field, raw string) CheckState {
@@ -94,83 +93,87 @@ func (c *githubClient) commitStatus(ctx context.Context, repo RepoRef, ref strin
 	if err := checkStatusTarget(repo, ref, githubCheckRepo); err != nil {
 		return CommitChecks{}, err
 	}
-	bound := c.core.Budget().StatusPages
-	if bound <= 0 {
+	if c.core.Budget().StatusPages <= 0 {
 		return CommitChecks{Ref: ref, Partial: c.partial(PartialPaginationCap, 0)}, nil
 	}
-	out, exact, err := c.readRollup(ctx, op, repo, ref, bound)
-	switch {
-	case err != nil:
-		return CommitChecks{}, err
-	case exact:
-		out.fold()
-	case out.Partial != nil:
-		out.unfolded(out.Partial)
-	default:
-		out.countContexts()
-	}
-	return out, nil
-}
-
-// readRollup reads ref's rollup up to bound pages: its contexts, and
-// counted from the count arrays where exact reports them.
-func (c *githubClient) readRollup(ctx context.Context, op string, repo RepoRef, ref string, bound int) (out CommitChecks, exact bool, err error) {
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, "ref": ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
-	var forgeID int64
-	for page := 1; ; page++ {
-		r, refused, err := c.rollupPage(ctx, op, vars, forgeID)
-		if err != nil {
-			return CommitChecks{}, false, err
-		}
-		if page == 1 {
-			forgeID = c.anchorRollup(ctx, op, repo, r, &out)
-		}
-		if refused != nil {
-			out.Partial = refused
-			return out, false, nil
-		}
-		ctxs := githubRollupContexts(r.Object.Rollup)
-		if ctxs == nil {
-			return out, exact, nil
-		}
-		c.addContexts(&out, ctxs.Nodes)
-		exact = exact || (page == 1 && c.countArrays(&out, ctxs))
-		next := ctxs.PageInfo.EndCursor
-		switch {
-		case !ctxs.PageInfo.HasNextPage || next == "":
-			return out, exact, nil
-		case page >= bound:
-			out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))
-			return out, exact, nil
-		}
-		vars[githubVarAfter] = next
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarRef: ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
+	r, answer, stop, err := c.rollupPage(ctx, op, vars, nil, 0)
+	if err != nil {
+		return CommitChecks{}, err
 	}
-}
-
-// anchorRollup sets out's commit and move from the first page's answer r,
-// and answers the repository's forge id every later page must name.
-func (c *githubClient) anchorRollup(ctx context.Context, op string, repo RepoRef, r *githubwire.DocCommitRepo, out *CommitChecks) int64 {
+	var fold githubCheckFold
+	if stop == PartialUnknown {
+		if err = c.add(ctx, op, answer, &fold, r.Object.Rollup); err == nil {
+			stop, err = c.rollupAfter(ctx, op, repo, r.Object, r.DatabaseID, answer, &fold)
+		}
+		if err != nil {
+			return CommitChecks{}, err
+		}
+	}
+	out := settled(&fold, stop)
+	out.Partial = c.counted(out.Partial)
 	out.Ref = r.Object.OID
 	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		out.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 	}
-	return r.DatabaseID
+	return out, nil
 }
 
-// rollupPage is one page of the rollup document, with the marker of an
-// answer that carried errors beside its data.
-func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, forgeID int64) (*githubwire.DocCommitRepo, *Partial, error) {
+// rollupAfter reads the rollup pages after the first onto fold, up to the
+// StatusPages bound, each at head, the commit the first page answered in the
+// repository forgeID, so that a push between two pages cannot change the
+// commit the fold reads. It answers the reason an error that can reach the
+// fold ends the read at, PartialUnknown where none did.
+func (c *githubClient) rollupAfter(ctx context.Context, op string, repo RepoRef, head *githubwire.DocCommitObject, forgeID int64, first *transport.Response, fold *githubCheckFold) (PartialReason, error) {
+	if fold.next == "" {
+		return PartialUnknown, nil
+	}
+	if head.ID == "" || !fullCommitID(head.OID) {
+		return PartialUnknown, c.core.Fail(ctx, op, transport.Document(http.MethodPost), first, CodeAnswerMismatch, codes.KindUpstream,
+			"the first page of the checks named no commit to read the next page at")
+	}
+	owner, name, _ := strings.Cut(repo.Selector, "/")
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarRef: head.OID, githubVarFirst: githubwire.CommitRollupPageSize}
+	for page := 2; fold.next != "" && page <= c.core.Budget().StatusPages; page++ {
+		fold.sent = append(fold.sent, fold.next)
+		vars[githubVarAfter] = fold.next
+		r, answer, stop, err := c.rollupPage(ctx, op, vars, head, forgeID)
+		if err != nil || stop != PartialUnknown {
+			return stop, err
+		}
+		if err := c.add(ctx, op, answer, fold, r.Object.Rollup); err != nil {
+			return PartialUnknown, err
+		}
+	}
+	return PartialUnknown, nil
+}
+
+// rollupPage is one page of the rollup document, its answer, and the
+// reason an error that can reach the fold stops it at, PartialUnknown where
+// none can; head is the commit a later page must answer in the repository
+// forgeID, nil on the first. A later page whose commit such an error left
+// null stops the fold, the contexts read so far kept. An error beside the
+// fold, at rateLimit, leaves it whole: the document answers nothing else
+// than the commit, whose identity is checked.
+func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[string]any, head *githubwire.DocCommitObject, forgeID int64) (*githubwire.DocCommitRepo, *transport.Response, PartialReason, error) {
 	var payload githubwire.DocCommitPayload
 	result, err := c.execute(ctx, op, githubwire.CommitRollup, vars, &payload)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, PartialUnknown, err
 	}
-	r, err := c.rollupCommit(ctx, op, &result, payload.Repository, forgeID)
-	if err != nil || !result.Partial {
-		return r, nil, err
+	var at githubPlacement
+	if result.Partial {
+		at = githubPlace(result.Errors, githubRollupRoot, false)
 	}
-	return r, c.partial(githubRollupRefusal(result.Errors), 0), nil
+	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head, forgeID, at.every != PartialUnknown)
+	switch {
+	case lost:
+		return r, result.Answer, at.every, nil
+	case err != nil:
+		return r, result.Answer, PartialUnknown, err
+	}
+	return r, result.Answer, at.stop(0), nil
 }
 
 // addContexts appends each node to out's contexts.
@@ -202,43 +205,52 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 	return out.Total > 0
 }
 
-// rollupCommit is the commit the rollup document answered, or the refusal
-// of an answer naming no repository, no commit at the ref, or on a later
-// page another repository than the first page's forgeID.
-func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, forgeID int64) (*githubwire.DocCommitRepo, error) {
+// rollupCommit is the commit the rollup document answered, and on a later
+// page whether its commit came back null beside an error that can reach it
+// (reached); or the refusal of an answer whose repository [githubClient.rollupRepo]
+// refuses, on a later page another commit than head or a null one no such
+// error explains, or no commit at the ref: an upstream failure where reached.
+func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, forgeID int64, reached bool) (*githubwire.DocCommitRepo, bool, error) {
+	if err := c.rollupRepo(ctx, op, result, r, head != nil, forgeID); err != nil {
+		return nil, false, err
+	}
+	ex := transport.Document(http.MethodPost)
+	switch {
+	case head != nil && r.Object == nil && reached:
+		return r, true, nil
+	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+			"a later page of the checks answered no commit, or another than the first")
+	case r.Object == nil && reached:
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
+	case r.Object == nil:
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
+			"the repository holds no commit at that reference")
+	case r.Object.Typename != "Commit":
+		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
+			"the reference names an object that is not a commit")
+	case !fullCommitID(r.Object.OID):
+		return nil, false, commitMismatch(ctx, c.core, op, ex, result.Answer)
+	}
+	return r, false, nil
+}
+
+func (c *githubClient) rollupRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, later bool, forgeID int64) error {
 	ex := transport.Document(http.MethodPost)
 	switch {
 	case r == nil && result.RootFailed:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
+		return c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
 	case r == nil:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
 			"the instance resolves no repository of this name the credential can read")
-	case r.Object == nil:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
-			"the repository holds no commit at that reference")
-	case r.Object.Typename != "Commit":
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
-			"the reference names an object that is not a commit")
-	case !fullCommitID(r.Object.OID):
-		return nil, commitMismatch(ctx, c.core, op, ex, result.Answer)
-	case forgeID != 0 && r.DatabaseID != forgeID:
-		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+	case r.NameWithOwner == "" || r.DatabaseID <= 0:
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
+			"the CommitRollup document answered a repository without its name or its id")
+	case later && r.DatabaseID != forgeID:
+		return c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered another repository than the first")
 	}
-	return r, nil
-}
-
-// githubRollupRefusal is the reason a partial rollup answer carries:
-// forbidden where every error is a FORBIDDEN inside the rollup, which GitHub
-// answers a fine-grained token with no Checks permission, else partial.
-func githubRollupRefusal(errs []githubwire.DocError) PartialReason {
-	for i := range errs {
-		path := errs[i].ErrorPath()
-		if errs[i].Type != githubwire.ForbiddenType || len(path) <= len(githubRollupPath) || !slices.Equal(path[:len(githubRollupPath)], githubRollupPath) {
-			return PartialGraphQLPartial
-		}
-	}
-	return PartialForbidden
+	return nil
 }
 
 func (c *githubClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {

@@ -288,6 +288,24 @@ func TestGitLabLatestReleaseReadsTheNewestByReleaseTime(t *testing.T) {
 	}
 }
 
+// GitLab's offset writer names the page after an empty one where more rows
+// follow (lib/gitlab/pagination/offset_header_builder.rb), so an empty first
+// page of releases is a project with none only where it states the list
+// ends.
+func TestGitLabLatestReleaseReadsAnEmptyPageAsNoneOnlyAtItsEnd(t *testing.T) {
+	const list = "GET /api/v4/projects/example%2Fexample/releases"
+	for name, next := range map[string]string{"names_the_next_page": "2", "names_no_number": "two"} {
+		t.Run(name, func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{list: `[]`})
+			h.instance.answerHeader("X-Next-Page", next)
+			_, err := h.client.LatestRelease(t.Context(), gitlabRepoRef("example/example"))
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch {
+				t.Errorf("LatestRelease of an empty page whose X-Next-Page is %q = %v, want %s", next, err, CodeAnswerMismatch)
+			}
+		})
+	}
+}
+
 func TestAReleaseTagWithASlashIsSentAsOneArgument(t *testing.T) {
 	gitlab := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/releases/release%2Fv1": `{"tag_name":"release/v1"}`})
 	if got, err := gitlab.client.ReleaseByTag(t.Context(), gitlabRepoRef("example/example"), "release/v1"); err != nil || got.TagName != "release/v1" {

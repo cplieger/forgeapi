@@ -41,7 +41,7 @@ func gitlabMergeTrainEntries() []Entry {
 		{"merge.ListTargets", Entry{
 			Variants: one("merge.ListTargets", trainProject),
 			Rows:     []Row{read(trainProject), read(trainActive, listed...), read(trainCar), read(trainMR)},
-			Exercises: byID + project + "where it is true GET /projects/{id}/merge_trains?scope=active&sort=asc&per_page=100 to its first short page, " + cars + ", one row per car in ascending id; then for each named merge request the walk lacks " + car +
+			Exercises: byID + project + "where it is true GET /projects/{id}/merge_trains?scope=active&sort=asc&per_page=100 to its end, at most 20 pages, " + gitlabNextPage + ", " + cars + ", one row per car in ascending id; then for each named merge request the walk lacks " + car +
 				", an active car the walk lacked refused list_changed, retryable, with no rows, and a 404 on both reads no row; where merge_trains_enabled is not true no train read and each named merge request's own read; a project at another path answers Moved",
 			Requests: Requests{Min: 1, Max: 21, PerName: 2, Named: "named merge request the active list lacks"},
 		}},

@@ -183,7 +183,7 @@ func TestADerivedRootUnderAMountIsFrozenAtTheWitnessedFamilysRoot(t *testing.T) 
 
 func TestASplitHostGitLabPostsItsDocumentToTheAPIHost(t *testing.T) {
 	web := newRecipient(t, nil, nil)
-	api := newRecipient(t, http.Header{"X-Gitlab-Meta": {`{"cid":"x"}`}}, map[string]string{
+	api := newRecipient(t, http.Header{"X-Gitlab-Meta": {`{"cid":"x"}`}, "X-Next-Page": {""}}, map[string]string{
 		"POST /api/graphql":              `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456"},"queryComplexity":{"score":1,"limit":250}}}`,
 		"GET /api/v4/users/456/projects": `[]`,
 	})

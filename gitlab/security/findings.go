@@ -89,11 +89,12 @@ func (f *Filter) states() ([]string, error) {
 
 // ListFindings is every finding of class in s in filter's states, open ones
 // where filter is nil, walked by hasNextPage to the end or the 50th page. It
-// is [CoverageComplete] only where GitLab's count for the same filters held on
-// every page and matches the rows, never on a null count (below Ultimate, a
-// fine-grained token). Refusals: a fine-grained denial [forgeapi.CodeScopeInsufficient],
-// a scope it cannot see [forgeapi.CodeScopeNotVisible], a schema without the
-// fields [forgeapi.CodeSchemaRefused], a bad class or state [forgeapi.CodeRequestInvalid].
+// is [CoverageComplete] only where the walk reached the last page and
+// GitLab's count for the same filters held on every page and matches the
+// rows, never on a null count (below Ultimate, a fine-grained token).
+// Refusals: a fine-grained denial [forgeapi.CodeScopeInsufficient], a scope
+// it cannot see [forgeapi.CodeScopeNotVisible], a schema without the fields
+// [forgeapi.CodeSchemaRefused], a bad class or state [forgeapi.CodeRequestInvalid].
 //
 // Per forge:
 //
@@ -128,18 +129,23 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class,
 	// field; the seam sends the newest the instance's version admits.
 	family := "Findings" + s.rowScope() + strings.ToUpper(name[:1]) + name[1:] + "V"
 	var after any
+	var sent []string
 	for page := range pages {
-		at, err := w.read(ctx, name, family, after, page)
+		at, a, err := w.read(ctx, name, family, after, page)
+		if err != nil {
+			return Findings{}, err
+		}
+		next, err := a.Next(at.Vulnerabilities.PageInfo, sent...)
 		if err != nil {
 			return Findings{}, err
 		}
 		w.page(page, at)
-		info := at.Vulnerabilities.PageInfo
-		if !info.HasNextPage {
-			break
+		if next == "" {
+			return w.answer(), nil
 		}
-		after = info.EndCursor
+		sent, after = append(sent, next), next
 	}
+	w.complete = false
 	return w.answer(), nil
 }
 
@@ -165,8 +171,8 @@ func (s Scope) rowScope() string {
 }
 
 // read is one page of the walk's scope, after the cursor after, nil for
-// the first.
-func (w *walk) read(ctx context.Context, variant, family string, after any, page int) (*wireScope, error) {
+// the first, and its answer.
+func (w *walk) read(ctx context.Context, variant, family string, after any, page int) (*wireScope, seam.Answer, error) {
 	d := &seam.Doc{Variant: variant, Newest: family, Vars: map[string]any{"after": after}, Later: page > 0}
 	if len(w.states) > 0 {
 		d.Slots = map[string][]string{"state": w.states}
@@ -181,23 +187,23 @@ func (w *walk) read(ctx context.Context, variant, family string, after any, page
 	var out wirePage
 	a, err := w.x.Document(ctx, opListFindings, d, &out)
 	if err != nil {
-		return nil, err
+		return nil, a, err
 	}
 	switch {
 	case w.scope.instance && out.Vulnerabilities == nil:
-		return nil, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("the instance security dashboard is not visible to the credential"))
+		return nil, a, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("the instance security dashboard is not visible to the credential"))
 	case w.scope.instance:
 		at := &wireScope{Vulnerabilities: *out.Vulnerabilities}
 		if out.Dashboard != nil {
 			at.Count = out.Dashboard.Count
 		}
-		return at, nil
+		return at, a, nil
 	case !w.scope.group:
-		return out.Project, nil
+		return out.Project, a, nil
 	case out.Group == nil:
-		return nil, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("no group at this path is visible to the credential"))
+		return nil, a, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("no group at this path is visible to the credential"))
 	}
-	return out.Group, nil
+	return out.Group, a, nil
 }
 
 // page folds one page: its nodes, and its count, which must equal the
@@ -215,8 +221,8 @@ func (w *walk) page(n int, at *wireScope) {
 	}
 }
 
-// answer is the walk's answer. A walk cut at its page cap is never whole:
-// GitLab's count then holds the findings after the last page read.
+// answer is the walk's answer, whole only where w.complete holds and the
+// count matches the rows.
 func (w *walk) answer() Findings {
 	f := Findings{Items: w.items, Counted: w.counted}
 	if w.complete && w.counted == len(w.items) {
@@ -319,7 +325,11 @@ func (w *walk) finding(v *wireVulnerability) Finding {
 		e := l.ExternalIssue
 		f.External = append(f.External, ExternalIssueLink{Tracker: e.Tracker, Reference: e.Reference, Title: e.Title, Status: e.Status, WebURL: e.WebURL})
 	}
-	mrs := v.MergeRequests.Nodes
+	more := !v.IssueLinks.PageInfo.Ends() || !v.External.PageInfo.Ends()
+	var mrs []wireMR
+	if m := v.MergeRequests; m != nil {
+		mrs, more = m.Nodes, more || !m.PageInfo.Ends()
+	}
 	if v.MergeRequest != nil {
 		mrs = append(mrs, *v.MergeRequest)
 	}
@@ -329,7 +339,7 @@ func (w *walk) finding(v *wireVulnerability) Finding {
 			State: member(x, mrStates, seam.Say("merge request state"), m.State),
 		})
 	}
-	f.MoreLinks = v.IssueLinks.PageInfo.HasNextPage || v.External.PageInfo.HasNextPage || v.MergeRequests.PageInfo.HasNextPage
+	f.MoreLinks = more
 	return f
 }
 

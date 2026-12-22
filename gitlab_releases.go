@@ -51,7 +51,11 @@ func (c *gitlabClient) listReleases(ctx context.Context, repo RepoRef, opts ...L
 		return Page[Release]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, "the release list answered an X-Total that is not a count")
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Release]{}, err
+	}
+	next := walk.next(more)
 	items := make([]Release, 0, len(rows))
 	for i := range rows {
 		items = append(items, c.normalizeRelease(&rows[i]))
@@ -82,7 +86,7 @@ func (c *gitlabClient) latestRelease(ctx context.Context, repo RepoRef) (Release
 	if err := gitlabCheckRepo(repo); err != nil {
 		return Release{}, err
 	}
-	query := url.Values{"order_by": {"released_at"}, "sort": {"desc"}, gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
+	query := url.Values{gitlabKeyOrderBy: {"released_at"}, gitlabKeySort: {gitlabSortDesc}, gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
 	rows, resp, moved, err := c.releasePage(ctx, op, repo, query)
 	if err != nil {
 		return Release{}, err
@@ -90,10 +94,17 @@ func (c *gitlabClient) latestRelease(ctx context.Context, repo RepoRef) (Release
 	if moved != nil {
 		return Release{}, c.movedRead(ctx, op, resp, moved)
 	}
-	if len(rows) == 0 {
-		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindNotFound, "the project has no release")
+	if len(rows) != 0 {
+		return c.normalizeRelease(&rows[0]), nil
 	}
-	return c.normalizeRelease(&rows[0]), nil
+	more, err := c.statesNext(ctx, op, resp, 1)
+	switch {
+	case err != nil:
+		return Release{}, err
+	case more:
+		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, "the forge answered an empty first page of releases that names a page after it")
+	}
+	return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindNotFound, "the project has no release")
 }
 
 func (c *gitlabClient) releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error) {
@@ -268,7 +279,11 @@ func (c *gitlabClient) listTags(ctx context.Context, repo RepoRef, opts ...ListO
 	if set.TagPrefixSet {
 		items = prefixed(items, set.TagPrefix)
 	}
-	next := walk.next(resp.Header)
+	more, err := c.statesNext(ctx, op, resp, walk.page)
+	if err != nil {
+		return Page[Tag]{}, err
+	}
+	next := walk.next(more)
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved}, nil
 }
 

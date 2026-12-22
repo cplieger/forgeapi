@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // runTestSince is the since bound the run cases hold their lists to.
@@ -127,6 +128,7 @@ func TestGitLabARunMetOnTwoPagesIsAnsweredOnce(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"id":10,"status":"created"},{"id":9,"status":"success"}]`))
 			return
 		}
+		w.Header().Set("X-Next-Page", "")
 		_, _ = w.Write([]byte(`[{"id":11,"status":"pending"},{"id":10,"status":"pending"},{"id":8,"status":"pending"}]`))
 	}))
 	t.Cleanup(in.server.Close)
@@ -141,6 +143,33 @@ func TestGitLabARunMetOnTwoPagesIsAnsweredOnce(t *testing.T) {
 	}
 	if got := append(runIDs(first.Items), runIDs(second.Items)...); !slices.Equal(got, []int64{10, 8}) {
 		t.Errorf("ListRuns answered runs %v, want [10 8]", got)
+	}
+}
+
+// The forge's next-page verdict decides the walk, never the rows a page
+// held: a page that serves no pipeline and names the page after it is
+// continued, and the pipeline there is answered.
+func TestGitLabARunPageThatServesNoneAndNamesTheNextIsContinued(t *testing.T) {
+	in := gitlabNewInstance()
+	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			w.Header().Set("X-Next-Page", "2")
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		w.Header().Set("X-Next-Page", "")
+		_, _ = w.Write([]byte(`[{"id":4,"status":"success"}]`))
+	}))
+	t.Cleanup(in.server.Close)
+	h := gitlabNewHarnessOver(t, in)
+	first, err := h.client.ListRuns(t.Context(), gitlabTestRepo())
+	if err != nil || len(first.Items) != 0 || first.Next == "" {
+		t.Fatalf("ListRuns = %v, %v, next %q, want no run and a continuation", runIDs(first.Items), err, first.Next)
+	}
+	second, err := h.client.ListRuns(t.Context(), gitlabTestRepo(), WithAfter(first.Next))
+	if err != nil || !slices.Equal(runIDs(second.Items), []int64{4}) || second.Next != "" {
+		t.Errorf("ListRuns at the continuation = %v, %v, next %q, want run 4 and the end", runIDs(second.Items), err, second.Next)
 	}
 }
 
@@ -385,5 +414,38 @@ func TestTheCheckFoldCountsCancelledAndSkippedApart(t *testing.T) {
 		if cc.State != test.want || cc.Cancelled+cc.Skipped+cc.Neutral+cc.Passing != len(test.states) {
 			t.Errorf("fold of %v = %v with %+v, want %v", test.states, cc.State, cc, test.want)
 		}
+	}
+}
+
+// A run continuation holds only a position a walk mints ([runWalk.after]):
+// page 1 served nothing and answered no id, an answered id follows a served
+// row, and only a walk that goes on past an empty page stands on a later
+// page having served none.
+func TestARunContinuationNamesOnlyAPositionAWalkMints(t *testing.T) {
+	h := gitlabNewHarness(t, nil)
+	call := h.driver.core.PageCall(transport.CallName{Op: "ListRuns", Scope: gitlabTestRepo().Encode()}, &transport.ListSettings{PageBound: 20})
+	for name, test := range map[string]struct {
+		position  []int64
+		passEmpty bool
+		ok        bool
+	}{
+		"page_one":                             {position: []int64{1, 0, 0, 0}, ok: true},
+		"page_one_having_served_rows":          {position: []int64{1, 3, 0, 0}, passEmpty: true},
+		"page_one_below_an_id":                 {position: []int64{1, 0, 0, 7}, passEmpty: true},
+		"a_later_page":                         {position: []int64{3, 4, 50, 7}, ok: true},
+		"a_later_page_after_empty_pages":       {position: []int64{3, 0, 50, 0}, passEmpty: true, ok: true},
+		"empty_pages_on_a_walk_that_ends_them": {position: []int64{3, 0, 50, 0}},
+		"an_id_with_no_row_served":             {position: []int64{3, 0, 50, 7}, passEmpty: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runWalkAt(call, Cursor(call.MintWide(runCursorPrefix, test.position...)), test.passEmpty)
+			var fe *transport.Failure
+			switch {
+			case test.ok && err != nil:
+				t.Errorf("runWalkAt(%v, passEmpty %t) = %v, want the walk", test.position, test.passEmpty, err)
+			case !test.ok && (!errors.As(err, &fe) || fe.Code != CodeCursorInvalid):
+				t.Errorf("runWalkAt(%v, passEmpty %t) = %v, want %s", test.position, test.passEmpty, err, CodeCursorInvalid)
+			}
+		})
 	}
 }

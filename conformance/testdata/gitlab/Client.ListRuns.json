@@ -1,5 +1,5 @@
 {
-  "//": "cut from the pipeline responses GitLab documents in its pipelines API documentation at v19.6.3-ee (List project pipelines, Retrieve a single pipeline), read 2026-12-12, its keys checked against the PipelineBasicWithMetadata and PipelineWithMetadata API entities at that tag; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "//": "cut from the pipeline responses GitLab documents in its pipelines API documentation at v19.6.3-ee (List project pipelines, Retrieve a single pipeline), read 2026-12-12, its keys checked against the PipelineBasicWithMetadata and PipelineWithMetadata API entities at that tag; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
   "routes": [
     {
       "method": "GET",
@@ -7,7 +7,8 @@
       "status": 200,
       "headers": {
         "Content-Type": "application/json",
-        "X-Total": "1"
+        "X-Total": "1",
+        "X-Next-Page": ""
       },
       "body": [
         {

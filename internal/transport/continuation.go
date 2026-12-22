@@ -140,10 +140,15 @@ func (p PageCall) MintWide(prefix string, position ...int64) Cursor {
 	return Cursor(c)
 }
 
+// MaxPosition is the largest number [PageCall.Resume] reads, far above any
+// position a forge serves, so that the next position a walk mints from it
+// cannot overflow.
+const MaxPosition = 1 << 30
+
 // Resume reads the count numbers of a [PageCall.Mint] continuation's position
 // under prefix, refusing [codes.CursorInvalid] another encoding, another call's
-// digest and a page bound other than the call's; each number's range is the
-// family's to check.
+// digest, a page bound other than the call's and a number past
+// [MaxPosition]; each number's lower bound is the family's to check.
 func (p PageCall) Resume(c Cursor, prefix string, count int) ([]int, error) {
 	fields, err := p.positionFields(c, prefix, count)
 	if err != nil {
@@ -156,8 +161,11 @@ func numbers(fields []string) ([]int, error) {
 	position := make([]int, len(fields))
 	for i, field := range fields {
 		n, err := strconv.Atoi(field)
-		if err != nil {
+		switch {
+		case err != nil:
 			return nil, Local(codes.CursorInvalid, "continuation is not in this list's encoding")
+		case n > MaxPosition:
+			return nil, Local(codes.CursorInvalid, "continuation names a position past any a walk reaches")
 		}
 		position[i] = n
 	}
@@ -193,7 +201,7 @@ func (p PageCall) MintPinned(prefix string, pin Pin, position ...int) Cursor {
 
 // ResumePinned reads the pin and the count numbers [PageCall.MintPinned] minted
 // under prefix, refused as [PageCall.Resume] refuses and where the pin is empty;
-// the pin's form and each number's range are the family's to check.
+// the pin's form and each number's lower bound are the family's to check.
 func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin Pin, position []int, err error) {
 	fields, err := p.positionFields(c, prefix+pageSeparator, 1+count)
 	if err != nil {

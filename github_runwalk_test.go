@@ -1098,12 +1098,13 @@ func TestARunPageStatingATotalBelowZeroIsRefused(t *testing.T) {
 	}
 }
 
-// A run-list continuation is the caller's to hand back, so one naming a page
-// whose start an int cannot hold is past the result window, not short of it.
+// A run-list continuation is the caller's to hand back, so one naming the
+// largest page a continuation may carry is past the result window, not short
+// of it.
 func TestARunPageFarPastTheResultWindowMarksNoWindow(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(0, 5)})
 	opts := []ListOption{WithPageBound(2), WithRunState(RunCompleted)}
-	far := math.MaxInt/2 + 2
+	far := transport.MaxPosition
 	after := githubRestWalk{call: listCall(t, h.client, "ListRuns", githubTestRef(), opts...), page: far}.here()
 	page, err := h.client.ListRuns(t.Context(), githubTestRef(), append(opts, WithAfter(after))...)
 	if err != nil || page.Partial != nil || page.Next != "" {

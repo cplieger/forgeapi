@@ -286,10 +286,6 @@ func runInState(set *transport.ListSettings, run *Run) bool {
 // forge's pages newest id first.
 const runCursorPrefix = "r"
 
-// maxRunWalk bounds each number a run continuation is read with, far above
-// any walk this library mints, so a forged one cannot overflow the next.
-const maxRunWalk = 1 << 30
-
 // runWalk is where a run list walking its forge's pages newest id first
 // stands: the page it reads, the rows the pages before it were served, the
 // limit every page is sent at (zero where the forge takes the page bound as
@@ -305,7 +301,11 @@ type runWalk struct {
 	below  int64
 }
 
-func runWalkAt(call transport.PageCall, c Cursor) (runWalk, error) {
+// runWalkAt is the walk c continues, a new one where c is empty, refusing a
+// position no walk mints: a lowest id before any row was served, rows on
+// page 1, and a later page that followed only empty ones unless passEmpty,
+// a walk that goes on past an empty page naming its next (GitLab's).
+func runWalkAt(call transport.PageCall, c Cursor, passEmpty bool) (runWalk, error) {
 	if c == "" {
 		return runWalk{call: call, page: 1}, nil
 	}
@@ -317,11 +317,27 @@ func runWalkAt(call transport.PageCall, c Cursor) (runWalk, error) {
 		return runWalk{}, err
 	}
 	page, served, limit, below := p[0], p[1], p[2], p[3]
-	if page < 1 || page > maxRunWalk || served < 0 || served > maxRunWalk || limit < 0 || limit > math.MaxInt32 ||
-		below < 0 || (page == 1) != (served == 0) || (page == 1 && below != 0) {
+	if page < 1 || page > transport.MaxPosition || served < 0 || served > transport.MaxPosition || limit < 0 || limit > math.MaxInt32 || below < 0 {
 		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
 	}
-	return runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}, nil
+	w := runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}
+	if !w.minted(passEmpty) {
+		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
+	}
+	return w, nil
+}
+
+// minted reports whether a walk can have minted w's position. A later page
+// with nothing served comes only from a walk that goes on past an empty
+// page (passEmpty: GitLab names a next page after an empty one).
+func (w *runWalk) minted(passEmpty bool) bool {
+	switch {
+	case w.page == 1:
+		return w.served == 0 && w.below == 0
+	case w.served == 0:
+		return w.below == 0 && passEmpty
+	}
+	return true
 }
 
 // here is the continuation naming the page the walk stands at.
@@ -363,7 +379,7 @@ func (w *runWalk) after(rows int) Cursor {
 // Per forge:
 //
 //	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (queued, requested and pending; waiting and action_required) one walk per value, each to its end, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page keeping the first marker a walk's page carried other than pagination_cap, else marked budget where the list page budget cut one of its walks, else result_window where a walk ended with total_count unserved, Fetched the rows the walks read and OmittedAtLeast the unserved sum; under one status value and no WithSince, a last page carrying no other marker that leaves total_count unserved marked result_window, Fetched the walk's rows counted from the page number and size and OmittedAtLeast the rest; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
-//	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, while x-next-page names a page, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
+//	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped, and RunWaiting refused request_invalid before any request where the client holds the product as Gitea, whose run record names no run waiting; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //

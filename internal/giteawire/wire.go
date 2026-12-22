@@ -178,7 +178,8 @@ type (
 
 	// CombinedStatus is one page of a commit's latest statuses.
 	CombinedStatus struct {
-		SHA      string   `json:"sha"`
-		Statuses []Status `json:"statuses"`
+		SHA        string   `json:"sha"`
+		Statuses   []Status `json:"statuses"`
+		TotalCount int      `json:"total_count"`
 	}
 )

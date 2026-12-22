@@ -182,37 +182,16 @@ func (c *gitlabClient) listCommits(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return Page[Commit]{}, err
 	}
-	more, err := c.statesNextPage(ctx, op, resp, page)
+	more, err := c.statesNext(ctx, op, resp, page)
 	if err != nil {
 		return Page[Commit]{}, err
 	}
 	listed := Page[Commit]{Items: items}
-	if more && lastPage(page) {
-		listed.Partial = c.partial(PartialResultWindow, len(items))
-		listed.Partial.OmittedAtLeast = 0
-		return listed, nil
-	}
 	if more {
 		listed.Next = Cursor(pages.MintPinned(gitlabCommitsPrefix, transport.Pin(pin), page+1))
 	}
 	listed.Partial = c.pagePartial(len(listed.Items), listed.Next, page)
 	return listed, nil
-}
-
-// statesNextPage reports whether a history page's X-Next-Page names the page
-// after page: an absent or empty field names none, and any other value or a
-// repeated field is refused.
-func (c *gitlabClient) statesNextPage(ctx context.Context, op string, resp *transport.Response, page int) (bool, error) {
-	after := strconv.FormatUint(uint64(page)+1, 10) //nolint:gosec // G115: a history page is never below 1
-	stated := resp.Header.Values(gitlabHeaderNextPage)
-	switch {
-	case len(stated) == 0, len(stated) == 1 && strings.Trim(stated[0], " \t") == "":
-		return false, nil
-	case len(stated) == 1 && strings.Trim(stated[0], " \t") == after:
-		return true, nil
-	}
-	return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-		"the forge answered a history page whose next-page header names no page right after it, or names one twice")
 }
 
 // gitlabCommitsAt reads a ListCommits continuation's pinned commit and page,

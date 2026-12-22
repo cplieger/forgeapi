@@ -1,6 +1,10 @@
 package gitlabwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/relay"
+)
 
 // mergeRequestFields is the merge request selection both documents share,
 // its merge state behind gate. reviewers' max page size is
@@ -98,14 +102,8 @@ type (
 
 	// PullPage is one page of a project's merge requests.
 	PullPage struct {
-		PageInfo PageInfo  `json:"pageInfo"`
-		Nodes    []DocPull `json:"nodes"`
-	}
-
-	// PageInfo is a connection's page position.
-	PageInfo struct {
-		EndCursor   string `json:"endCursor"`
-		HasNextPage bool   `json:"hasNextPage"`
+		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocPull      `json:"nodes"`
 	}
 
 	// ProjectPullPayload is [PRRead]'s data.
@@ -185,9 +183,9 @@ type (
 
 	// DocLabels is a labels connection.
 	DocLabels struct {
-		Nodes    []DocLabel `json:"nodes"`
-		PageInfo PageInfo   `json:"pageInfo"`
-		Count    int        `json:"count"`
+		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocLabel     `json:"nodes"`
+		Count    int            `json:"count"`
 	}
 
 	// DocLabel is one label as a document selects it.
@@ -204,8 +202,8 @@ type (
 
 	// DocReviewers is a merge request's reviewers with their review state.
 	DocReviewers struct {
-		Nodes    []DocReviewer `json:"nodes"`
-		PageInfo PageInfo      `json:"pageInfo"`
+		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocReviewer  `json:"nodes"`
 	}
 
 	// DocReviewer is one reviewer, by its global id, and its interaction

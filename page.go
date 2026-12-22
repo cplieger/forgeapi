@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -22,7 +23,7 @@ var errLinkUnread = errors.New("link field unread")
 // answer_mismatch on op's read: such a field can neither end a walk nor
 // name the page after it.
 func readNextLink(ctx context.Context, core *transport.Conn, op string, answer *transport.Response) (*url.URL, error) {
-	next, err := parseNextLink(answer.Header)
+	next, _, _, err := parseNextLink(answer.Header)
 	if err != nil {
 		return nil, core.FailQuoted(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
 			transport.Own("the page's link field is not one this library reads"))
@@ -30,47 +31,53 @@ func readNextLink(ctx context.Context, core *transport.Conn, op string, answer *
 	return next, nil
 }
 
+// readPageInfo is [relay.PageInfo.Next] on info, a connection's position in
+// op's document answer, sent the cursors the walk has asked after; a
+// position it reads no verdict from is refused answer_mismatch.
+func readPageInfo(ctx context.Context, core *transport.Conn, op string, answer *transport.Response, info relay.PageInfo, sent ...string) (string, error) {
+	next, ok := info.Next(sent...)
+	if !ok {
+		return "", core.FailQuoted(ctx, op, transport.Document(http.MethodPost), answer, CodeAnswerMismatch, codes.KindUpstream, transport.Own(relay.Unstated))
+	}
+	return next, nil
+}
+
 // parseNextLink reads a link field, its lines joined, as RFC 8288 section 3
-// writes it: the target of the link whose first rel lists the next
-// relation, nil where none does. It is [errLinkUnread] where the field
-// breaks that grammar, a link carries no valid rel, two links or an
-// anchored one name the next relation, or a target breaks RFC 3986's
-// bytes or escapes or [url.Parse]; RFC 3986's component grammar is not
-// checked.
-func parseNextLink(header http.Header) (*url.URL, error) {
+// writes it: the targets of the link whose first rel lists the next relation
+// and of the first unanchored one whose first rel lists last, nil where none
+// does, and whether an unanchored link's first rel lists first, prev or
+// last. It is [errLinkUnread] where the field breaks that grammar, a link
+// carries no valid rel, two links or an anchored one name the next relation,
+// or a target breaks RFC 3986's bytes or escapes or [url.Parse]; RFC 3986's
+// component grammar is not checked.
+func parseNextLink(header http.Header) (next, last *url.URL, paged bool, err error) {
 	l := linkScanner{s: strings.Join(header.Values(headerLink), ",")}
-	var next *url.URL
 	for {
 		l.space()
 		switch {
 		case l.done():
-			return next, nil
+			return next, last, paged, nil
 		case l.take(','):
 			continue
 		}
-		target, ok := l.target()
-		if !ok {
-			return nil, errLinkUnread
+		e, ok := l.link()
+		if !ok || e.next && (next != nil || e.anchored) {
+			return nil, nil, false, errLinkUnread
 		}
-		rel, anchored, ok := l.params()
-		l.space()
-		relation, valid := relatesNext(rel)
-		switch {
-		case !ok || !valid || (!l.done() && !l.peek(',')):
-			return nil, errLinkUnread
-		case !relation:
-			continue
-		case next != nil || anchored:
-			return nil, errLinkUnread
+		if e.next {
+			next = e.target
 		}
-		next = target
+		if e.last && !e.anchored && last == nil {
+			last = e.target
+		}
+		paged = paged || e.places && !e.anchored
 	}
 }
 
-// linkToken is the one value key holds in a next link's query: empty where
-// the query does not parse or holds none, several or the empty one.
-func linkToken(next *url.URL, key string) string {
-	query, err := url.ParseQuery(next.RawQuery)
+// linkToken is the one value key holds in a link's query: empty where the
+// query does not parse or holds none, several or the empty one.
+func linkToken(link *url.URL, key string) string {
+	query, err := url.ParseQuery(link.RawQuery)
 	if values := query[key]; err == nil && len(values) == 1 {
 		return values[0]
 	}
@@ -115,6 +122,29 @@ func (l *linkScanner) target() (*url.URL, bool) {
 	}
 	u, err := url.Parse(ref)
 	return u, err == nil
+}
+
+// linkEntry is one link of a link field; places is a first rel listing
+// first, prev or last.
+type linkEntry struct {
+	target                       *url.URL
+	anchored, next, places, last bool
+}
+
+// link reads one link, false where it breaks the grammar or carries no
+// valid rel; [parseNextLink] takes the comma after it.
+func (l *linkScanner) link() (linkEntry, bool) {
+	target, ok := l.target()
+	if !ok {
+		return linkEntry{}, false
+	}
+	rel, anchored, ok := l.params()
+	l.space()
+	next, places, last, valid := relates(rel)
+	if !ok || !valid || (!l.done() && !l.peek(',')) {
+		return linkEntry{}, false
+	}
+	return linkEntry{target: target, anchored: anchored, next: next, places: places, last: last}, true
 }
 
 // uriBytes are the bytes RFC 3986 lets a URI reference hold.
@@ -203,23 +233,26 @@ func (l *linkScanner) token() string {
 
 var tokenBytes = byteClass("!#$%&'*+-.^_`|~")
 
-// relatesNext reports whether a rel value lists the next relation, and
-// whether it is one: at least one relation type, spaces between them alone,
-// compared without case (RFC 8288 section 3.3).
-func relatesNext(rel string) (next, valid bool) {
+// relates reports whether a rel value lists the next relation, whether it
+// lists first, prev or last, whether it lists last, and whether it is one:
+// at least one relation type, spaces between them alone, compared without
+// case (RFC 8288 section 3.3).
+func relates(rel string) (next, places, last, valid bool) {
 	if strings.HasPrefix(rel, " ") || strings.HasSuffix(rel, " ") {
-		return false, false
+		return false, false, false, false
 	}
 	for relation := range strings.SplitSeq(rel, " ") {
 		switch {
 		case relation == "":
 			continue
 		case !relationType(relation):
-			return false, false
+			return false, false, false, false
 		}
 		next = next || strings.EqualFold(relation, "next")
+		last = last || strings.EqualFold(relation, "last")
+		places = places || last || strings.EqualFold(relation, "first") || strings.EqualFold(relation, "prev")
 	}
-	return next, rel != ""
+	return next, places, last, rel != ""
 }
 
 var relationBytes = byteClass(".-")

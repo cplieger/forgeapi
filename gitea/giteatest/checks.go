@@ -247,6 +247,17 @@ var giteaBareNoHistory = release{1, 27}
 // (modules/git/repo_commit.go CommitsByFileAndRange at v15.0.9 and v16.0.0).
 var forgejoRangeCut = release{16, 0}
 
+// giteaStatusCommit is the first Gitea release whose combined status names
+// the commit and the count on a page holding no status, where earlier Gitea
+// and every Forgejo answer every field zero with no X-Total-Count, and
+// giteaStatusLink the first that links the next page
+// (routers/api/v1/repo/status.go GetCombinedCommitStatusByRef at Gitea
+// v1.24.0, v1.25.0 and v1.26.0, Forgejo v15.0.9 to v17.0.1).
+var (
+	giteaStatusCommit = release{1, 25}
+	giteaStatusLink   = release{1, 26}
+)
+
 // commitPaging is the page and limit a commit list request asks for, the
 // limit capped at max_response_items and the range size.
 func commitPaging(q url.Values, rangeSize int) (page, limit int) {
@@ -388,7 +399,8 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 // names, a page of them, and their combined state: failure where any
 // errored, failed or warned, success where every one succeeded or was
 // skipped, pending otherwise (gitea-src routers/api/v1/api.go:1475,
-// modules/commitstatus/commit_status.go:61-81).
+// modules/commitstatus/commit_status.go:61-81), linked and counted from the
+// releases [giteaStatusLink] and [giteaStatusCommit] name.
 func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue("ref"))
 	s.mu.Lock()
@@ -410,6 +422,14 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 		rows = append(rows, s.statusRecord(repo, c.SHA, &newest[i]))
 	}
 	page := paged(w, r, rows)
+	if !s.f.serves(giteaStatusLink, never) {
+		w.Header().Del("Link")
+	}
+	if len(page) == 0 && !s.f.serves(giteaStatusCommit, never) {
+		w.Header().Del("X-Total-Count")
+		send(w, map[string]any{keyState: "", keySHA: "", keyTotalCount: 0, "statuses": nil, "repository": nil, "commit_url": "", keyURL: ""})
+		return
+	}
 	send(w, map[string]any{
 		keyState: combine(newest), keySHA: c.SHA, keyTotalCount: len(newest), "statuses": page,
 		"commit_url": s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA, keyURL: s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA + "/status",

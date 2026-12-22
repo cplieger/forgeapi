@@ -156,6 +156,7 @@ func plantedInstance(t *testing.T, replies map[string]movedReply) (*httptest.Ser
 		mu.Unlock()
 		reply, ok := replies[key]
 		w.Header().Set("Content-Type", "application/json")
+		gitlabLastPage(w.Header(), r, reply.body)
 		switch {
 		case !ok:
 			t.Errorf("Setup: the instance has no reply for %s", key)

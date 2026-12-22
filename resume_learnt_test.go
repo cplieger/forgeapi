@@ -209,8 +209,8 @@ func (o gitlabMyIssuesOwner) learnt(t *testing.T) learnt {
 	lookup := gitlabDocumentRoute + " OwnerLookup"
 	h := gitlabNewHarness(t, map[string]string{
 		lookup:                           gitlabAliceLookup,
-		"GET /api/v4/users/456/projects": `[{"id":5,"path_with_namespace":"alice/a"},{"id":6,"path_with_namespace":"alice/b"}]`,
-		"GET /api/v4/projects/5/issues":  gitlabProjectIssues,
+		"GET /api/v4/users/456/projects": `[{"id":6,"path_with_namespace":"alice/b"},{"id":5,"path_with_namespace":"alice/a"}]`,
+		"GET /api/v4/projects/6/issues":  gitlabProjectIssues,
 	})
 	h.instance.answerHeader("X-Next-Page", "2")
 	first, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))

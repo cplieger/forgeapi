@@ -1,5 +1,5 @@
 {
-  "//": "cut from the currentUser query and the groups-list response GitLab documents in its API and GraphQL references, read 2026-12-08; trimmed to the fields the case asserts; login, ids and URLs replaced with the canonical subject; the own namespace's id is its personal namespace's, the groups route answers the group the account belongs to",
+  "//": "cut from the currentUser query and the groups-list response GitLab documents in its API and GraphQL references, read 2026-12-08; trimmed to the fields the case asserts; login, ids and URLs replaced with the canonical subject; the own namespace's id is its personal namespace's, the groups route answers the group the account belongs to; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
   "routes": [
     {
       "graphql": true,
@@ -28,7 +28,8 @@
       "path": "/api/v4/groups",
       "status": 200,
       "headers": {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "X-Next-Page": ""
       },
       "body": [
         {

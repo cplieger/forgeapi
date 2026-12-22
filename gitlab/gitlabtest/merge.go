@@ -45,11 +45,10 @@ type Car struct {
 	IID int
 }
 
-// The train list's active scope and ascending sort (ee/lib/api/merge_trains.rb:39-45).
-const (
-	scopeActive = "active"
-	sortAsc     = "asc"
-)
+// scopeActive is the train list's active scope (ee/lib/api/merge_trains.rb:39-45).
+const scopeActive = "active"
+
+const sortAsc = "asc"
 
 // Merge is the projects' merge trains, beside the merge requests they
 // carry.

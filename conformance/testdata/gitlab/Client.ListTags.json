@@ -1,12 +1,13 @@
 {
-  "//": "cut from the \"List all project repository tags\" response GitLab documents in its tags API documentation at v19.6.3-ee, its keys checked against its Tag and Commit API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "//": "cut from the \"List all project repository tags\" response GitLab documents in its tags API documentation at v19.6.3-ee, its keys checked against its Tag and Commit API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
   "routes": [
     {
       "method": "GET",
       "path": "/api/v4/projects/example%2Fexample/repository/tags",
       "status": 200,
       "headers": {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "X-Next-Page": ""
       },
       "body": [
         {

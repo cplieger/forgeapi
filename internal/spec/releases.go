@@ -226,7 +226,7 @@ func releasesEntries() []Entry {
 			"GET /api/v4/projects/{id}/releases with the page bound as its page size, newest release time first; "+gitlabMoved+"; X-Total states the page's Total",
 			Requests{Min: 1, Max: 2, Paged: true}, releaseFields(GitLab, "Items[].")),
 		entry(methodLatestRelease, GitLab, gitlabReleases, []Row{anonRead(GitLab, gitlabReleases, "page", "per_page", "order_by", "sort"), anonRead(GitLab, gitlabRepoID)},
-			"GET /api/v4/projects/{id}/releases with order_by=released_at, sort=desc and per_page=1, the finder permalink/latest reads (lib/api/releases.rb:449-451), whose own answer is a redirect to /projects/{id}/releases/{tag} that a moved project's cannot be told from; "+gitlabMoved+staleNote,
+			"GET /api/v4/projects/{id}/releases with order_by=released_at, sort=desc and per_page=1, the finder permalink/latest reads (lib/api/releases.rb:449-451), whose own answer is a redirect to /projects/{id}/releases/{tag} that a moved project's cannot be told from; an empty page is no release only where it states the list ends, one naming a page after it refused answer_mismatch; "+gitlabMoved+staleNote,
 			Requests{Min: 1, Max: 2}, releaseFields(GitLab, "")),
 		entry(methodReleaseByTag, GitLab, gitlabByTag, []Row{anonRead(GitLab, gitlabByTag), anonRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/releases/{tag}, the tag sent as one argument with its / encoded; "+gitlabMoved+staleNote,

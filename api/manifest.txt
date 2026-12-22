@@ -821,8 +821,8 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
-PartialForbidden: forgeapi.githubClient.applyChecks
-PartialGraphQLPartial: forgeapi.githubClient.listLabels
+PartialForbidden: forgeapi.githubPlace
+PartialGraphQLPartial: forgeapi.githubClient.applyChecks
 PartialLabelsNotApplied: forgeapi.githubClient.createPR
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
@@ -833,7 +833,7 @@ PartialReserveHeld: forgeapi.giteaClient.foldRows
 PartialResultWindow: actions.union.partial
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
-PartialUnknown: forgeapi.ownersHeld
+PartialUnknown: forgeapi.githubClient.addHead
 PersonAction: forgeapi.TestAttemptPersonReportsThePersonActionMark (test)
 PoolService: forgeapi.TestADriverRequestIsDeclaredByItsRow (test)
 PoolState: forgeapi.BudgetState
@@ -1218,6 +1218,7 @@ gitlabClient.unmoved: forgeapi.gitlabClient.commitAt
 gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
+gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 linkToken: forgeapi.githubClient.keysetList
@@ -1225,9 +1226,10 @@ localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
-parseNextLink: forgeapi.readNextLink
+parseNextLink: forgeapi.gitlabStatesNext
 resolveHistory: forgeapi.giteaClient.listCommits
 resolveList: forgeapi.giteaListOptions
+runWalkAt: forgeapi.giteaClient.runPage
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps

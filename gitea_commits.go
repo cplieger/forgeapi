@@ -15,14 +15,9 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// giteaCommitWalk is where a ListCommits walk stands: the pinned commit, the
-// server page and the offset of its next row, the server's page width, the
-// limit the pages are sent at, the history's count, and whether it is a
-// path's. The width is learnt from the first page. Under a path both products
-// start page N at row (N-1) times COMMITS_RANGE_SIZE, which no API states:
-// Gitea and Forgejo before 16 serve that whole range, Forgejo from 16 cuts it
-// to the limit (modules/git/repo_commit.go CommitsByFileAndRange at Gitea
-// v1.27.3 and v28.0.0, Forgejo v15.0.9 and v16.0.0).
+// giteaCommitWalk is where a ListCommits walk stands, as [giteaCommitsAt]
+// reads it from a continuation and mint writes it. Its width is learnt from
+// the first page.
 type giteaCommitWalk struct {
 	pin                        commitID
 	page, offset, width, limit int
@@ -114,10 +109,9 @@ func (c *giteaClient) listCommits(ctx context.Context, repo RepoRef, ref string,
 	return c.slice(pages, walk, served, set.PageBound, cut)
 }
 
-// pinAndLimit pins the walk's commit and holds it to the limit its pages are
-// sent at: the smaller of the bound and the instance's max_response_items, or
-// under a path that maximum, so that a server page holds the whole range on
-// every instance whose maximum covers its range size.
+// pinAndLimit pins the walk's commit and fixes the limit its pages are sent
+// at. Under a path that is the held maximum, not the bound, so that a server
+// page holds the whole range wherever the maximum covers the range size.
 func (c *giteaClient) pinAndLimit(ctx context.Context, op string, addr *giteaAddress, ref string, bound int, walk *giteaCommitWalk) error {
 	if walk.pin == "" {
 		resolved, _, err := c.commitAt(ctx, op, addr, ref)
@@ -163,11 +157,13 @@ func (c *giteaClient) slice(pages transport.PageCall, walk giteaCommitWalk, serv
 }
 
 // windowCut reports whether a path's instance cuts each range to the limit,
-// read before a call hands out the walk's first continuation into server page
-// 2. A first page holding no more rows than the limit sent, and fewer than the
-// count, is a whole range or a cut one; the last page a stride of its rows
-// leaves the history tells them apart, both reads taken to see one pagination
-// state. After a cut no continuation reaches the rows each range left out.
+// read before the walk's first continuation into server page 2. Under a path
+// page N starts at row (N-1) times COMMITS_RANGE_SIZE: Gitea and Forgejo
+// before 16 serve that whole range, Forgejo 16 cuts it (CommitsByFileAndRange
+// at Gitea v1.27.3 and v28.0.0, Forgejo v15.0.9 and v16.0.0). A first page
+// within the limit and short of the count is either; the last page a stride
+// of its rows leaves tells them apart.
+// After a cut no continuation reaches the rows each range left out.
 func (c *giteaClient) windowCut(ctx context.Context, op string, addr *giteaAddress, set *transport.ListSettings, walk giteaCommitWalk, served giteaCommitPage) (bool, error) {
 	rows := len(served.rows)
 	if !walk.path || walk.page > 1 || rows > walk.limit || rows >= walk.total || rows-walk.offset > set.PageBound {
@@ -191,9 +187,8 @@ func (c *giteaClient) windowCut(ctx context.Context, op string, addr *giteaAddre
 	return false, probe.mismatch("the forge answered the last commit page of a path holding rows no stride of its first page explains")
 }
 
-// giteaCommitPage is one server page of a commit history: its rows and
-// stated count, or none where the path has no history; mismatch and resized
-// refuse on its answer.
+// giteaCommitPage is one server page of a commit history; none marks a path
+// no commit touched.
 type giteaCommitPage struct {
 	mismatch func(message string) error
 	resized  func(width int) error

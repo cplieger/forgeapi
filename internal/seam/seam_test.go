@@ -211,8 +211,13 @@ func githubFake(t *testing.T, routes map[string]reply) *fake {
 // openDotCom is a client on github.com, every request answered by f.
 func openDotCom(t *testing.T, f *fake) *seam.Conn {
 	t.Helper()
+	return openDotComLogging(t, f, slog.DiscardHandler)
+}
+
+func openDotComLogging(t *testing.T, f *fake, h slog.Handler) *seam.Conn {
+	t.Helper()
 	opts := []forgeapi.Option{
-		seam.FakeInstance(), forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+		seam.FakeInstance(), forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(h)),
 	}
 	client, err := forgeapi.Open(t.Context(), static(t, forgeapi.Connection{WebBaseURL: "https://github.com"}, opts...), opts...)
 	if err != nil {

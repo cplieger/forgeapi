@@ -139,7 +139,7 @@ func projectID(id int64) (string, error) {
 // Per forge:
 //
 //	GitHub   no route: this product carries no such verb, so the call is refused
-//	GitLab   every read by the project's id, so a project now at the address is never read; GET /projects/{id} for merge_trains_enabled, its id compared with the stored one, another refused moved, repo_ref_stale; where it is true GET /projects/{id}/merge_trains?scope=active&sort=asc&per_page=100 to its first short page, each car's merge_request.project_id compared with the project's id, another refused moved, repo_ref_stale, one row per car in ascending id; then for each named merge request the walk lacks GET /projects/{id}/merge_trains/merge_requests/{merge_request_iid}, a car merging answering open and merging, merged or skip_merged merged, a 404 then GET /projects/{id}/merge_requests/{iid} for the merge request's state and head with no entry, an active car the walk lacked refused list_changed, retryable, with no rows, and a 404 on both reads no row; where merge_trains_enabled is not true no train read and each named merge request's own read; a project at another path answers Moved, 1 to 21 requests plus 2 per named merge request the active list lacks
+//	GitLab   every read by the project's id, so a project now at the address is never read; GET /projects/{id} for merge_trains_enabled, its id compared with the stored one, another refused moved, repo_ref_stale; where it is true GET /projects/{id}/merge_trains?scope=active&sort=asc&per_page=100 to its end, at most 20 pages, the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch, each car's merge_request.project_id compared with the project's id, another refused moved, repo_ref_stale, one row per car in ascending id; then for each named merge request the walk lacks GET /projects/{id}/merge_trains/merge_requests/{merge_request_iid}, a car merging answering open and merging, merged or skip_merged merged, a 404 then GET /projects/{id}/merge_requests/{iid} for the merge request's state and head with no entry, an active car the walk lacked refused list_changed, retryable, with no rows, and a 404 on both reads no row; where merge_trains_enabled is not true no train read and each named merge request's own read; a project at another path answers Moved, 1 to 21 requests plus 2 per named merge request the active list lacks
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
@@ -361,8 +361,8 @@ func (t *train) project(ctx context.Context) (wireProject, seam.Answer, error) {
 }
 
 // cars is every car of the train list row under query, branch its target
-// branch on the branch row, read in ascending id to the first short page,
-// each compared with the project.
+// branch on the branch row, read in ascending id page by page to its end
+// ([seam.Answer.StatesNext]), each compared with the project.
 func (t *train) cars(ctx context.Context, row string, query url.Values, branch string) ([]wireCar, error) {
 	segments := []string{t.id}
 	var refs []int
@@ -375,14 +375,18 @@ func (t *train) cars(ctx context.Context, row string, query url.Values, branch s
 		maps.Copy(q, query)
 		var cars []wireCar
 		a, err := t.read(ctx, &seam.Call{Row: row, Segments: segments, Refs: refs, Query: q}, &cars)
+		if err == nil {
+			err = t.same(a, cars)
+		}
 		if err != nil {
 			return nil, err
 		}
-		if err := t.same(a, cars); err != nil {
+		more, err := a.StatesNext(page)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, cars...)
-		if len(cars) < pageSize {
+		if !more {
 			return out, nil
 		}
 	}

@@ -2,6 +2,35 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## GitLab and GraphQL lists refuse an answer that cannot say where they go on
+
+Every GitLab list that pages by page number, an extension's included, now reads its next page as `docs/pagination.md` says. It used to read `X-Next-Page` alone. It ended the list where that field was missing or named no number, with no error and no marker, even where the `Link` header named the next page. It also followed any page number the field named. A `Link` header that names the next page by its number now continues the walk. A page number in either field may carry leading zeros. An answer whose fields disagree, repeat, name another page, name a last page after the one read and no next one, name a keyset position beside the page number or say nothing about the next page now refuses the page with `CodeAnswerMismatch`.
+
+Every list read through a GraphQL document, on GitHub and on GitLab, now reads its next page from the connection's `pageInfo` as `docs/pagination.md` says. So do the walks a call makes on its own: a commit's checks, a pull request's checks and GitLab's security findings. A page whose `hasNextPage` is missing, or is true with no cursor, an empty one or one already asked after, now refuses the page with `CodeAnswerMismatch`. Such a page used to end the list or the walk with no error, and a check fold read from it counted as whole. A GitHub check page whose errors end the fold, as below, is checked for the commit it answers first, and its contexts and `pageInfo` are not read.
+
+A commit's checks and a pull request's checks read past their first page now stay on the commit that page answered: every later page asks for that commit by its id, and on GitHub, Gitea and Forgejo a later page that answers another commit, or on GitHub another repository or no checks, refuses the read with `CodeAnswerMismatch` (one whose commit an error that can reach the fold left null ends the fold instead, as below). On Gitea and Forgejo a first page that names another commit than the full commit id asked for, and a page that names no commit but holds checks, a count or a `Link` header, now refuse the read with `CodeAnswerMismatch` too, where earlier versions folded them. A page that names no commit, holds no check, states a `total_count` of 0 and carries no `X-Total-Count` or `Link` header is the answer Forgejo and Gitea before 1.25 give for a page holding no check: on the first page it reads as no check, `Ref` as asked, and on a later page it ends the fold. The later pages used to ask for the branch or the pull request again, so a push between two pages could fold two commits' checks into one answer, or end the fold as whole. A pull request whose last commit is not its head now refuses the read with `CodeAnswerMismatch` too.
+
+On github.com, `ListTargets` and `ReadTarget` now take each target and its stack's first 100 entries from one answer. They used to read the first 10 entries with the target and the rest page by page in later requests, so a stack that changed between two requests could make a readable stack from two states, or pair the target's head with another moment's stack. A pull request whose own entry lies past its stack's first 100 entries now has `Readable` false, as `Merge` already refuses it with `CodeStackTooDeep`.
+
+On GitHub, a page of a commit's or a pull request's checks that answers an error that can reach the fold now ends the fold there, on every page and on every pull request read. Such an error names no path, a field on the way to the rollup (the repository, the list of pull requests, the pull request or commit read, its commits or its head commit), or a field at or under the rollup. Then `State` is `CheckUnknown` with no count, the contexts of the pages before it are kept, and `Partial` is `PartialForbidden` where each such error is GitHub's `FORBIDDEN`, else `PartialGraphQLPartial`. An error beside the fold, such as one at `rateLimit`, leaves a commit's checks whole. A pull request used to keep a verdict and counts beside `PartialGraphQLPartial`, which an error that left out one of the count arrays made wrong, and a list page carried that marker for its rows. Now the row whose fold an error reached is marked, once; a pull request read alone is marked `PartialGraphQLPartial` where another error fell beside the fold, and a list page where an error reached every row or fell beside every fold. A commit's first page whose commit such an error left null now fails the read as an upstream error, where it answered `CodeRefInvalid`.
+
+`ListMyIssues` and `ListMyPRs` on GitLab under a user owner now walk the user's projects by id, newest first, and resume at the project the continuation names. They used to walk them by page number and resume at a project's place on its page, so a project the user created or removed between two pages could repeat or skip items with no error. A continuation an earlier version stored for such a walk is refused with `CodeCursorInvalid`.
+
+A few answers now read as unfinished where they read as whole before:
+
+- A GitLab security findings walk cut at its 50-page cap is never `CoverageComplete`, even where its rows match GitLab's count.
+- A GitLab merge request whose labels do not say they end is marked `PartialPaginationCap`. One whose reviewers do not say they end is marked too, and its changes-requested count is `CountUnknown`. Such a marker's `OmittedAtLeast` is 0 unless the answer shows a row left out.
+- A finding whose links do not say they end has `MoreLinks` set.
+- A GitLab user's `ListRepos` whose empty first page names a next page returns that page with its `Next` and no `PartialProfileHidden`; so does an empty filtered first page whose unfiltered check names a next page.
+- GitLab `LatestRelease` answering an empty first page that names a next page refuses the read with `CodeAnswerMismatch`, where it answered `KindNotFound`.
+
+### Edits, in order
+
+1. Treat `CodeAnswerMismatch` on a list page or on a call that walks pages as a failed read of that page, as on any other page: retry later, or report the instance.
+2. Read again any GitLab list an earlier version answered whole where a proxy or a custom front end sits between the client and GitLab and may drop `X-Next-Page`.
+3. Discard every stored continuation of a GitLab `ListMyIssues` or `ListMyPRs` under a user owner, and walk that list again from its first page.
+4. Where you read a GitHub pull request's check verdict or counts beside `PartialGraphQLPartial`, on the pull request or on its list page, read the row's own check `State` and counts instead: a fold an error reached is `CheckUnknown` with no count, to read again later, and a verdict beside the marker is one no error reached.
+
 ## Continuations of Gitea and Forgejo path histories start again
 
 A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now carries its own encoding, so one an earlier version stored is refused with `CodeCursorInvalid`. Under a path, earlier versions could return Forgejo 16 and later history pages with commits missing and no error, wherever the page bound was below the instance's `COMMITS_RANGE_SIZE` (50 by default).
@@ -10,7 +39,7 @@ A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now c
 
 1. Discard every stored continuation of a Gitea or Forgejo `ListCommits` called with `WithPath`, and walk that history again from its first page.
 2. Read again any Forgejo 16 or later path history that an earlier version read at a page bound below the instance's `COMMITS_RANGE_SIZE`.
-3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` is on an instance whose `max_response_items` is below its `COMMITS_RANGE_SIZE`. The rest of each range stays out of the API's reach until the instance raises `max_response_items` to at least the range size. After it does, open a new client, since a client keeps the maximum it read, and walk the history again from its first page.
+3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` was read by a client whose `max_response_items` is below the instance's `COMMITS_RANGE_SIZE`. A client keeps the maximum it read, so open a new client first and walk the history again from its first page. If it still ends so, the instance's own `max_response_items` is below its range size: the rest of each range stays out of the API's reach until the administrator raises it to at least the range size, after which a new client walks the whole history.
 
 ## A credential directory others can reach is opened with a warning
 
