@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -111,6 +113,135 @@ func TestPlayManualJobsReadsEveryPageOfManualJobs(t *testing.T) {
 	}
 }
 
+// listed answers the pages it names of the list at path with the test's
+// rows and paging headers, after the fake answered and recorded the request.
+type listed struct {
+	rt    http.RoundTripper
+	pages map[string]listPage
+	path  string
+}
+
+type listPage struct {
+	header http.Header
+	rows   string
+}
+
+func (l *listed) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.rt.RoundTrip(r)
+	p, ok := l.pages[r.URL.Query().Get("page")]
+	if err != nil || !ok || !strings.HasSuffix(r.URL.EscapedPath(), l.path) {
+		return resp, err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	_ = resp.Body.Close()
+	for _, name := range []string{"Content-Length", "Link", "X-Next-Page", "X-Page", "X-Per-Page", "X-Prev-Page", "X-Total", "X-Total-Pages"} {
+		resp.Header.Del(name)
+	}
+	maps.Copy(resp.Header, p.header)
+	resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(p.rows)), int64(len(p.rows))
+	return resp, nil
+}
+
+// manualRow is manual job id of group/sub/app as GitLab's job list answers it.
+func manualRow(f *gitlabtest.Fake, id int) string {
+	n := strconv.Itoa(id)
+	return `{"id":` + n + `,"name":"deploy","stage":"deploy","status":"manual","allow_failure":false,"web_url":"` + f.WebURL() + `/group/sub/app/-/jobs/` + n + `"}`
+}
+
+// A page's own size says nothing of the next: GitLab names the page after it
+// in X-Next-Page, blank on the last (lib/gitlab/pagination/offset_header_builder.rb),
+// so a short or empty page naming page 2 is read on. The pages list jobs
+// newest first, as GitLab orders them (app/finders/ci/jobs_finder.rb).
+func TestPlayManualJobsReadsOnPastAShortOrEmptyPageThatNamesTheNext(t *testing.T) {
+	for _, x := range []struct {
+		name         string
+		first, again []int
+	}{
+		{"a_short_first_page", []int{102}, []int{101}},
+		{"an_empty_first_page", nil, []int{102, 101}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := held(t, gitlabtest.Job{ID: 101, Name: "deploy", Stage: "deploy", Status: "manual"}, gitlabtest.Job{ID: 102, Name: "deploy", Stage: "deploy", Status: "manual"})
+			rows := func(ids []int) string {
+				out := make([]string, 0, len(ids))
+				for _, id := range ids {
+					out = append(out, manualRow(f, id))
+				}
+				return "[" + strings.Join(out, ",") + "]"
+			}
+			rt := new(http.Transport)
+			t.Cleanup(rt.CloseIdleConnections)
+			wire := &listed{rt: rt, path: "/pipelines/61/jobs", pages: map[string]listPage{
+				"1": {header: http.Header{"X-Next-Page": {"2"}}, rows: rows(x.first)},
+				"2": {header: http.Header{"X-Next-Page": {""}}, rows: rows(x.again)},
+			}}
+			got, err := ci.PlayManualJobs(t.Context(), f.Client(t, token, forgeapi.WithMutationInterval(0), forgeapi.WithWireTransport(wire)), project, pipeline)
+			if err != nil {
+				t.Fatalf("PlayManualJobs = %v", err)
+			}
+			var ids []int64
+			for _, j := range got {
+				ids = append(ids, j.ID)
+			}
+			if slices.Sort(ids); !slices.Equal(ids, []int64{101, 102}) {
+				t.Errorf("started %v, want both jobs, the second page's included", ids)
+			}
+			var writes []string
+			readAfterAWrite := false
+			for _, r := range f.Requests() {
+				if strings.HasPrefix(r.Route, "POST ") {
+					writes = append(writes, r.Route)
+				} else if len(writes) > 0 {
+					readAfterAWrite = true
+				}
+			}
+			if slices.Sort(writes); readAfterAWrite || !slices.Equal(writes, []string{"POST /projects/group%2Fsub%2Fapp/jobs/101/play", "POST /projects/group%2Fsub%2Fapp/jobs/102/play"}) {
+				t.Errorf("sent %v, want both plays after every read", f.Requests())
+			}
+			if j, b := f.Sent("GET /projects/group%2Fsub%2Fapp/pipelines/61/jobs"), f.Sent("GET /projects/group%2Fsub%2Fapp/pipelines/61/bridges"); j != 2 || b != 1 {
+				t.Errorf("read the jobs %d and the bridges %d times, want both job pages and the bridges once", j, b)
+			}
+		})
+	}
+}
+
+// GitLab's offset writer states where a list goes on from one value, so an
+// answer naming a page other than the next, or stating neither the next page
+// nor the end, is none a walk can follow, and no job is started on it.
+func TestPlayManualJobsRefusesAListThatCannotSayWhereItGoesOnBeforeAnyPlay(t *testing.T) {
+	const jobs, bridges = "GET /projects/group%2Fsub%2Fapp/pipelines/61/jobs", "GET /projects/group%2Fsub%2Fapp/pipelines/61/bridges"
+	for _, x := range []struct {
+		header           http.Header
+		name, route      string
+		rows             func(f *gitlabtest.Fake) string
+		jobReads, bridge int
+	}{
+		{
+			name: "the_jobs_list_naming_a_later_page", route: jobs, header: http.Header{"X-Next-Page": {"3"}},
+			rows: func(f *gitlabtest.Fake) string { return "[" + manualRow(f, 101) + "]" }, jobReads: 1,
+		},
+		{
+			name: "the_bridges_list_stating_nothing_after_a_held_job", route: bridges,
+			rows: func(*gitlabtest.Fake) string { return "[]" }, jobReads: 1, bridge: 1,
+		},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := held(t, gitlabtest.Job{ID: 101, Name: "deploy", Stage: "deploy", Status: "manual"})
+			f.Answer(x.route, http.StatusOK, x.header, x.rows(f))
+			got, err := ci.PlayManualJobs(t.Context(), f.Client(t, token, forgeapi.WithMutationInterval(0)), project, pipeline)
+			if e, ok := errors.AsType[*forgeapi.Error](err); !ok || e.Code != forgeapi.CodeAnswerMismatch || len(got) != 0 {
+				t.Errorf("PlayManualJobs = (%+v, %v), want answer_mismatch and no job", got, err)
+			}
+			if j, b := f.Sent(jobs), f.Sent(bridges); j != x.jobReads || b != x.bridge {
+				t.Errorf("read the jobs %d and the bridges %d times, want %d and %d", j, b, x.jobReads, x.bridge)
+			}
+			if p := plays(f); len(p) != 0 {
+				t.Errorf("writes = %v, want none", p)
+			}
+		})
+	}
+}
+
 func TestPlayManualJobsOnAPipelineHoldingNoneSendsNoWrite(t *testing.T) {
 	f := held(t, gitlabtest.Job{ID: 101, Name: "optional", Status: "manual", AllowFailure: true})
 	got, err := ci.PlayManualJobs(t.Context(), f.Client(t, token), project, pipeline)
@@ -160,6 +291,25 @@ func TestPlayManualJobsRefusesWhatItCannotSendBeforeAnyRequest(t *testing.T) {
 	}
 	if got := f.Requests()[n:]; len(got) != 0 {
 		t.Errorf("sent %v, want nothing", got)
+	}
+}
+
+func TestPlayManualJobsReadsTwentyFullPagesThatEnd(t *testing.T) {
+	jobs := make([]gitlabtest.Job, 20*100)
+	for i := range jobs {
+		jobs[i] = gitlabtest.Job{ID: int64(1000 + i), Name: "optional", Stage: "deploy", Status: "manual", AllowFailure: true}
+	}
+	jobs[len(jobs)-1].AllowFailure = false
+	f := held(t, jobs...)
+	got, err := ci.PlayManualJobs(t.Context(), f.Client(t, token), project, pipeline)
+	if err != nil || len(got) != 1 || got[0].ID != 2999 {
+		t.Fatalf("PlayManualJobs = (%+v, %v), want the one held job, on the twentieth page", got, err)
+	}
+	if n := f.Sent("GET /projects/group%2Fsub%2Fapp/pipelines/61/jobs"); n != 20 {
+		t.Errorf("read %d pages, want the ceiling's 20", n)
+	}
+	if p := plays(f); !slices.Equal(p, []string{"POST /projects/group%2Fsub%2Fapp/jobs/2999/play"}) {
+		t.Errorf("writes = %v, want the held job's alone", p)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -443,6 +444,46 @@ func TestAWriteThatCannotConfirmTheStackSendsNothing(t *testing.T) {
 			t.Errorf("sent %v, want the target read alone", got)
 		}
 	})
+	// hasNextPage is Boolean! (the public schema), so an answer leaving it
+	// out says nothing of later entries; and an own entry missing below an
+	// entry the page holds lies inside the page. Both are unreadable, never
+	// too deep.
+	for _, x := range []struct {
+		name, info string
+		own        int
+		held       []int
+	}{
+		{"own entry missing, no stated continuation", `{"endCursor":"2"}`, 3, []int{1, 2}},
+		{"own entry missing inside the page", `{"hasNextPage":true,"endCursor":"3"}`, 2, []int{1, 3}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := estate(t, forgeapi.ProductGitHubCom, false)
+			nodes := make([]string, 0, len(x.held))
+			var with []int
+			var heads []string
+			for _, p := range x.held {
+				n := strconv.Itoa(p)
+				nodes = append(nodes, `{"position":`+n+`,"pullRequest":{"number":`+n+`,"state":"OPEN","headRefOid":"head-`+n+`","isMergeQueueEnabled":false}}`)
+			}
+			for p := 1; p < x.own; p++ {
+				with, heads = append(with, p), append(heads, "head-"+strconv.Itoa(p))
+			}
+			own := strconv.Itoa(x.own)
+			f.AnswerDocument("QueueAction", http.StatusOK, `{"data":{"repository":{"databaseId":`+strconv.Itoa(repoID)+`,"nameWithOwner":"`+repoName+`",`+
+				`"mergeCommitAllowed":true,"squashMergeAllowed":false,"rebaseMergeAllowed":false,"pullRequest":{"id":"PR_`+own+`","number":`+own+`,"state":"OPEN",`+
+				`"headRefOid":"head-`+own+`","baseRefName":"topic-`+strconv.Itoa(x.own-1)+`","isMergeQueueEnabled":false,"mergeQueueEntry":null,"autoMergeRequest":null,"mergeStateStatus":"CLEAN",`+
+				`"stackEntry":{"position":`+own+`},"stack":{"baseRefName":"main","entries":{"pageInfo":`+x.info+`,"nodes":[`+strings.Join(nodes, ",")+`]}}}}}}`)
+			c := f.Client(t, "ghp_example")
+			n := len(f.Requests())
+			out, err := merge.Merge(t.Context(), c, widgetRef, x.own, merge.Request{RepoForgeID: repoID, HeadSHA: "head-" + own, BaseRef: "topic-" + strconv.Itoa(x.own-1), Trunk: "main", MergesWith: with, MergesWithHeads: heads})
+			if err != nil || out.State != merge.OutcomeRefused || out.Refusal.Code != forgeapi.CodeStackUnreadable {
+				t.Fatalf("Merge = (%+v, %v), want stack_unreadable", out, err)
+			}
+			if got := names(sentAfter(t, f, n)); !slices.Equal(got, []string{"QueueAction"}) {
+				t.Errorf("sent %v, want the target read alone", got)
+			}
+		})
+	}
 }
 
 // The total map of merge-async's answers

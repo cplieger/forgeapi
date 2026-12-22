@@ -2355,7 +2355,7 @@ Flag: security.Finding
 FlagNo: security.flag
 FlagUnknown: security.flag
 FlagYes: security.flag
-GroupScope: security.TestAGroupReadsEveryProjectBelowIt (test)
+GroupScope: security.TestAFindingsWalkRefusesAPathGivenToAnotherScope (test)
 Identifier: security.Finding
 Identifier.ID: security.walk.finding
 Identifier.Name: security.walk.finding

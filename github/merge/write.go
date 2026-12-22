@@ -305,8 +305,8 @@ type action struct {
 	target Target
 	// allowed is the repository's allowed methods, in methods' order.
 	allowed [3]bool
-	// beyond is a stacked pull request whose own entry lies past the
-	// entries the read answered.
+	// beyond is a stacked pull request whose own entry lies past every
+	// entry the read answered, which said more follow.
 	beyond bool
 }
 
@@ -340,9 +340,9 @@ func readAction(x *seam.Conn, repo forgeapi.RepoRef, pr int, repoForgeID int64, 
 		return action{}, a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the target read answered a pull request without its node id or its head"))
 	}
 	act := action{pull: w, answer: a, target: target(x, &w.wirePull), allowed: [3]bool{r.MergeAllowed, r.SquashAllowed, r.RebaseAllowed}}
-	if s := w.Stack; s != nil && w.StackEntry != nil && !s.Entries.PageInfo.Ends() {
+	if s := w.Stack; s != nil && w.StackEntry != nil && s.Entries.PageInfo.Continues() {
 		act.beyond = !slices.ContainsFunc(s.Entries.Nodes, func(n *wireStackNode) bool {
-			return n != nil && n.Position != nil && *n.Position == w.StackEntry.Position
+			return n != nil && n.Position != nil && *n.Position >= w.StackEntry.Position
 		})
 	}
 	return act, nil
@@ -399,7 +399,7 @@ func (a *action) differs(head, base string, p pin, stale seam.Words) *forgeapi.E
 	case a.beyond:
 		return a.answer.Refuse(forgeapi.CodeStackTooDeep, seam.Say("the stack below this pull request is too long to confirm in one read; merge it on GitHub's page"))
 	case s != nil && !s.Readable:
-		return a.answer.Refuse(forgeapi.CodeStackUnreadable, seam.Say("GitHub's answer left a pull request below this one unreadable, so what the write takes with it cannot be confirmed; use GitHub's page"))
+		return a.answer.Refuse(forgeapi.CodeStackUnreadable, seam.Say("GitHub's answer left this pull request or one below it unreadable in its stack, so what the write takes with it cannot be confirmed; use GitHub's page"))
 	case !seamEqual(t.HeadSHA, head):
 		return a.answer.Refuse(forgeapi.CodeStaleHead, stale)
 	case t.BaseRef != base:

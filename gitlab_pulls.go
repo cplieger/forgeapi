@@ -318,7 +318,7 @@ func gitlabOmitted(count, read int, info relay.PageInfo) int {
 	switch {
 	case count > read:
 		return count - read
-	case info.HasNextPage != nil && *info.HasNextPage:
+	case info.Continues():
 		return 1
 	}
 	return 0

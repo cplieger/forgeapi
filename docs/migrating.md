@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## GitLab security findings refuse a path given to another project or group mid-walk
+
+`ListFindings` now holds the project or group its first page answered. On a project, a later page answering another project at the path refuses the read with `CodeRepoRefStale` (`KindMoved`), its `Moved` naming the first page's project by id, as every repository read does. On a group, a later page answering another group refuses it with `CodeListChanged`, which is retryable, and a page answering a group without its id refuses it with `CodeValidation`. Such a walk used to answer the findings of both in one list, and could call it `CoverageComplete`.
+
+### Edits, in order
+
+1. On `CodeRepoRefStale` from `ListFindings`, find the project by the id in `Moved` and re-point the stored reference, or read the path again if you meant the project now there.
+2. On `CodeListChanged` from `ListFindings`, read the group again.
+
 ## forgeapi builds for Linux only
 
 forgeapi now supports Linux only: its code and tests for Windows, macOS and the other systems are gone. Target Linux when you build a program that uses it, and run its tests and deployments on Linux. A program that must target another system stays on a release from before this change. Nothing changes on Linux.

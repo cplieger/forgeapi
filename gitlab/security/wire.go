@@ -31,6 +31,7 @@ type wireNodes struct {
 
 type wireScope struct {
 	Count           *wireCount `json:"vulnerabilitySeveritiesCount"`
+	ID              string     `json:"id"`
 	Vulnerabilities wireNodes  `json:"vulnerabilities"`
 }
 

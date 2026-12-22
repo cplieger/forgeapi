@@ -61,3 +61,21 @@ func TestEndsOnlyOnAnObservedFalse(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuesOnlyOnAnObservedTrue(t *testing.T) {
+	for info, want := range map[string]bool{
+		`{"hasNextPage":true,"endCursor":"c1"}`:  true,
+		`{"hasNextPage":true,"endCursor":null}`:  true,
+		`{"hasNextPage":false,"endCursor":"c1"}`: false,
+		`{"hasNextPage":null}`:                   false,
+		`{}`:                                     false,
+	} {
+		var p PageInfo
+		if err := json.Unmarshal([]byte(info), &p); err != nil {
+			t.Fatalf("Setup: decoding %s: %v", info, err)
+		}
+		if got := p.Continues(); got != want {
+			t.Errorf("Continues() of %s = %t, want %t", info, got, want)
+		}
+	}
+}

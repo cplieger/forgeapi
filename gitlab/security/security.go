@@ -114,8 +114,9 @@ const (
 	// is whole, as it answers below Ultimate, to a role that cannot read
 	// some projects and to every fine-grained token.
 	CoverageUnknown Coverage = iota
-	// CoverageComplete is an answer whose rows GitLab's own count for the
-	// same filters matches on every page.
+	// CoverageComplete is an answer read to the page that says the list
+	// ends, whose rows match GitLab's count for the same filters, stated
+	// and the same on every page.
 	CoverageComplete
 )
 
