@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +17,7 @@ import (
 // package latches GODEBUG's http2debug in its own initializer, before this
 // package's (net/http/internal/http2/http2.go:49-60, Go 1.27.4), and a later
 // os.Setenv cannot unlatch it, so only the environment the process started
-// with, which /proc/self/environ keeps on Linux, says whether it latched.
+// with, which /proc/self/environ keeps, says whether it latched.
 var initialEnv = readInitialEnv()
 
 type envRecord struct {
@@ -31,9 +30,6 @@ type envRecord struct {
 
 func readInitialEnv() envRecord {
 	rec := envRecord{traced: http2Traced(os.Getenv("GODEBUG"))}
-	if runtime.GOOS != "linux" {
-		return rec
-	}
 	raw, err := os.ReadFile("/proc/self/environ")
 	if err != nil {
 		return rec

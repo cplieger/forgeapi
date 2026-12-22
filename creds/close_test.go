@@ -1,10 +1,7 @@
-//go:build !windows
-
 package creds
 
 import (
 	"errors"
-	"runtime"
 	"testing"
 	"time"
 
@@ -60,10 +57,8 @@ func TestCloseDrainsAnAdmittedRefresh(t *testing.T) {
 		if err := s.Close(); !errors.Is(err, ErrClosed) {
 			t.Errorf("a second Close = %v, want ErrClosed", err)
 		}
-		if runtime.GOOS == "linux" {
-			if r, err := OpenFileStore(dir, WithSealer(codecSealer())); !errors.Is(err, ErrWriterHeld) {
-				t.Errorf("OpenFileStore during the drain = %v, %v, want ErrWriterHeld", r, err)
-			}
+		if r, err := OpenFileStore(dir, WithSealer(codecSealer())); !errors.Is(err, ErrWriterHeld) {
+			t.Errorf("OpenFileStore during the drain = %v, %v, want ErrWriterHeld", r, err)
 		}
 		select {
 		case err := <-closed:

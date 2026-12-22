@@ -98,10 +98,9 @@ type outstanding struct {
 }
 
 // OpenFileStore opens the store in dir as its one writer, creating that
-// directory level at 0700 where absent; [WithSealer] is required. On Linux it
-// holds credentials.sealed.lock there until Close, so a second writer on the
-// directory from any process on this host is [ErrWriterHeld]; elsewhere two
-// writers are a caller error it does not detect. A directory another user
+// directory level at 0700 where absent; [WithSealer] is required. It holds
+// credentials.sealed.lock there until Close, so a second writer on the
+// directory from any process on this host is [ErrWriterHeld]. A directory another user
 // owns is [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid]. A
 // directory others can reach is opened with one warning through
 // [WithLogger]'s logger, naming no path.

@@ -1,5 +1,3 @@
-//go:build !windows
-
 // Package credtest builds the stored credentials the module's external tests
 // read, writing them through a store's own conditional Create, so each record
 // carries the Binding, Revision and Destination the store and the connection

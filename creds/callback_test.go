@@ -1,5 +1,3 @@
-//go:build !windows
-
 package creds
 
 import (
@@ -120,7 +118,6 @@ type readingHandler struct {
 }
 
 func (h readingHandler) Handle(ctx context.Context, r slog.Record) error {
-	// Off Linux the open warns too, of the directory's unproven reach.
 	if r.Level == slog.LevelWarn && r.Message == "forgeapi credential write not proved durable" {
 		h.read()
 	}

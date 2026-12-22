@@ -1,5 +1,3 @@
-//go:build linux
-
 package creds
 
 import "github.com/cplieger/forgeapi/v3/internal/credfile"

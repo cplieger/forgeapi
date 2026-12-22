@@ -2,6 +2,10 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## forgeapi builds for Linux only
+
+forgeapi now builds for Linux alone: its code and tests for Windows, macOS and the other systems are gone. Build and deploy it for Linux. A program that must build for another system keeps its current pin. Nothing changes on Linux.
+
 ## GitLab and GraphQL lists refuse an answer that cannot say where they go on
 
 Every GitLab list that pages by page number, an extension's included, now reads its next page as `docs/pagination.md` says. It used to read `X-Next-Page` alone. It ended the list where that field was missing or named no number, with no error and no marker, even where the `Link` header named the next page. It also followed any page number the field named. A `Link` header that names the next page by its number now continues the walk. A page number in either field may carry leading zeros. An answer whose fields disagree, repeat, name another page, name a last page after the one read and no next one, name a keyset position beside the page number or say nothing about the next page now refuses the page with `CodeAnswerMismatch`.
