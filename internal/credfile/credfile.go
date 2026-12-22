@@ -84,15 +84,11 @@ type Dir struct {
 }
 
 // Open establishes custody of the absolute path: created at 0700 where
-// absent, refused where another user owns it, then held as a root whose own
-// directory is checked again, since opening the root resolves the path again.
-// Who besides the owner can reach the held directory, by its mode or an
-// access-control entry, is the operator's call and never refused: the reach
-// is for the caller to raise. A path that no longer names the held directory,
-// such as one swapped for a symlink between the check and the hold, is
-// [filesafe.ErrRaced]. The held root's check decides the reach; where that
-// check shows none, an unproven reach this call's create saw stands, since
-// only the create sees some causes, such as a mode it could not store.
+// absent, refused where another user owns it, then held as a root checked
+// again, and refused as [filesafe.ErrRaced] unless the path still names it.
+// Who else can reach the directory is never refused: the reach is the
+// caller's to raise, the held root's verdict, or an unproven reach only this
+// call's create saw, such as a mode it could not store.
 func Open(path string) (*Dir, Reach, error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {

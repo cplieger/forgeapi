@@ -100,10 +100,10 @@ type outstanding struct {
 // OpenFileStore opens the store in dir as its one writer, creating that
 // directory level at 0700 where absent; [WithSealer] is required. It holds
 // credentials.sealed.lock there until Close, so a second writer on the
-// directory from any process on this host is [ErrWriterHeld]. A directory or
-// file another user owns is [ErrDirNotPrivate], a file that does not decode
-// [ErrFileInvalid]. A directory others can reach is opened with one warning
-// through [WithLogger]'s logger, naming no path.
+// directory from any process on this host is [ErrWriterHeld]. A directory,
+// or a file it can open, that another user owns is [ErrDirNotPrivate], a file
+// that does not decode [ErrFileInvalid]. A directory others can reach is
+// opened with one warning through [WithLogger]'s logger, naming no path.
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	o := resolve(opts)
 	if !sealerHolds(o.sealer) {

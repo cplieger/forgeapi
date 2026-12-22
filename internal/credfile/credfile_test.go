@@ -145,3 +145,22 @@ func TestARaceTheRetriesDoNotOutlastIsNoProofOfAbsence(t *testing.T) {
 		t.Errorf("Read opened %d times, want %d", opens, readRetries+1)
 	}
 }
+
+func TestAReadOpensAgainAfterARacedOpen(t *testing.T) {
+	d := ownDir(t)
+	if _, err := d.Write("f", []byte("x"), 64); err != nil {
+		t.Fatalf("Setup: Write = %v", err)
+	}
+	var opens int
+	real := openRegular
+	openRegular = func(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+		if opens++; opens == 1 {
+			return nil, nil, fmt.Errorf("%w: renamed under the open", filesafe.ErrRaced)
+		}
+		return real(root, name)
+	}
+	t.Cleanup(func() { openRegular = real })
+	if data, found, err := d.Read(t.Context(), "f", 64); err != nil || !found || string(data) != "x" || opens != 2 {
+		t.Errorf("Read = %q, %v, %v after %d opens, want the file's bytes after 2", data, found, err, opens)
+	}
+}

@@ -12,12 +12,11 @@ import (
 // FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory this
 // process owns. That directory must sit outside the credential directory and
 // outside every backup that restores it: a floor restored with the file
-// passes the file as the present. Each floor operation checks the directory
-// as the store's reads do and reads the file, either refused as
-// [ErrFloorFailed]; one
+// passes the file as the present. Each floor operation reads the file, and
+// refuses a directory or file another user owns as [ErrFloorFailed]; one
 // that moves the floor compares the transition it is asked for and answers
-// only once the file it wrote is proved durable, else [ErrFloorFailed]. It is
-// safe for concurrent use.
+// only once the file it wrote is proved durable, else [ErrFloorFailed]. It
+// is safe for concurrent use.
 type FileFloor struct {
 	dir    *credfile.Dir
 	mu     sync.Mutex
@@ -29,9 +28,9 @@ var _ Floor = (*FileFloor)(nil)
 // OpenFileFloor opens the floor in dir, creating that directory level at
 // 0700 and an empty floor where absent. It writes the floor's state again
 // and answers [ErrNotDurable] unless the medium proves that write durable,
-// so no store reserves on a floor a power loss could take back. A directory
-// or floor file another user owns is [ErrDirNotPrivate], a file that does not
-// decode [ErrFloorFailed], never rewritten. A directory others can reach is
+// so no store reserves on a floor a power loss could take back. A directory,
+// or a floor file it can open, that another user owns is [ErrDirNotPrivate],
+// a file that does not decode [ErrFloorFailed], never rewritten. A directory others can reach is
 // opened with one warning through slog.Default(), naming no path.
 func OpenFileFloor(dir string) (*FileFloor, error) {
 	path, err := filepath.Abs(dir)

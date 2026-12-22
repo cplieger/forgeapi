@@ -45,6 +45,9 @@ func TestADirectoryOfAnotherOwnerIsNotPrivate(t *testing.T) {
 		if err := os.Chown(dir, 65534, 65534); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
+		if _, err := os.ReadFile(filepath.Join(dir, floorFileName)); err != nil {
+			t.Fatalf("Setup: the floor's file is unreadable after the chown (%v), so the row cannot isolate the directory check", err)
+		}
 		if _, err := f.Load(); !errors.Is(err, ErrFloorFailed) {
 			t.Errorf("Load = %v, want ErrFloorFailed", err)
 		}
