@@ -1324,8 +1324,8 @@ Events: creds.DeviceGrant
 Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
 FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
-FileFloor.Close: creds.TestAFloorWriteIsDurableOrRefused (test)
-FileFloor.Load: creds.TestAFloorWriteIsDurableOrRefused (test)
+FileFloor.Close: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
+FileFloor.Load: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
 FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore
@@ -1394,7 +1394,7 @@ NewAppSource: apps.installationClient (test)
 NewSettings: creds.Record.setField
 NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
-OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
+OpenFileFloor: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
 OpenFileStore: creds.resealIn
 OpenFileStoreReadOnly: creds.TestOpenReadOnlyWithoutAKeyIsRefused (test)
 Option: creds.OpenFileStore

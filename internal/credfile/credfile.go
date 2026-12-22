@@ -193,7 +193,9 @@ const readRetries = 16
 
 // Read answers name's bytes, at most maxBytes, and false with no error where
 // the directory holds no such file. A symlink at name is refused, never
-// followed, and a FIFO never blocks the open. A rename landing between the
+// followed, and a FIFO never blocks the open. A file another user owns is
+// refused, as [NotPrivate], on the descriptor the bytes are read from; its
+// reach is not raised, as for [Dir.Write]. A rename landing between the
 // check and the open is opened again, so a reader beside a committing writer
 // reads one of the files it published.
 func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
@@ -211,6 +213,9 @@ func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byt
 		return nil, false, err
 	}
 	defer f.Close()
+	if _, err = filesafe.CheckDataFile(f); err != nil {
+		return nil, false, err
+	}
 	data, err = filesafe.ReadBoundedFile(ctx, f, maxBytes)
 	return data, err == nil, err
 }

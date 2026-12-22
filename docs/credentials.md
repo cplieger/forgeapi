@@ -52,7 +52,7 @@ A GitHub connection reads `GET /versions` once before its first REST request and
 
 ## The credential store
 
-`creds.OpenFileStore(dir, creds.WithSealer(sealer), opts...)` opens a credential directory as its one writer. The directory holds one file, `credentials.sealed.json`, at mode 0600, and the lock file `credentials.sealed.lock`. The directory is created at mode 0700 where it is absent, and every open, read and write refuses one that another user owns, with `creds.ErrDirNotPrivate`, as the writer's open does a lock file another user owns.
+`creds.OpenFileStore(dir, creds.WithSealer(sealer), opts...)` opens a credential directory as its one writer. The directory holds one file, `credentials.sealed.json`, at mode 0600, and the lock file `credentials.sealed.lock`. The directory is created at mode 0700 where it is absent, and every open, read and write refuses one that another user owns, with `creds.ErrDirNotPrivate`, as every read does a credential or floor file another user owns, and the writer's open a lock file another user owns.
 
 Who else can reach the directory, by its mode or an access-control entry, is yours to decide: such a directory is opened, with one warning, `forgeapi credential directory reachable by others`, whose `reach` attribute names the classes that can, such as `reachable by group bits` or `reachable by the owning group`, or reads `unproven` where that cannot be shown, followed by `; observed` and the classes seen where there are any, and no path.
 

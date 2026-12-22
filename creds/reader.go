@@ -79,9 +79,10 @@ func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
 
 // Snapshot reads the file once and answers the state the writer last
 // published: one whole commit, every answer of the Snapshot from it. A
-// directory shown to be another user's is [ErrDirNotPrivate], a file that
-// does not decode [ErrFileInvalid], and any other refused check or read, of
-// a directory the reader can no longer search included, [ErrStorageFailed].
+// directory or file shown to be another user's is [ErrDirNotPrivate], a file
+// that does not decode [ErrFileInvalid], and any other refused check or
+// read, of a directory the reader can no longer search included,
+// [ErrStorageFailed].
 func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	var reach credfile.Reach
 	// Runs after the unlock below, so a log handler may call the reader.
@@ -105,7 +106,7 @@ func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	case credfile.TooLarge(err):
 		return Snapshot{}, ErrFileInvalid
 	case err != nil:
-		return Snapshot{}, failure(ErrStorageFailed, err)
+		return Snapshot{}, custodyFailure(err)
 	case !found:
 		return Snapshot{}, nil
 	}

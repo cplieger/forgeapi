@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A credential or floor file another user owns refuses the read
+
+Every read of a credential store's file, `credentials.sealed.json`, and of a floor's file, `floor.json`, now checks on the descriptor it reads from that the process's effective user owns the file. `creds.OpenFileStore`, every read and write of an open writer, `creds.ReadOnlyFileStore.Snapshot` and `creds.OpenFileFloor` refuse a file another user owns with `creds.ErrDirNotPrivate`, carrying `filesafe.ErrNotOwned`, where they read it before: a user who could write in a credential directory others can reach could put a file of their own in its place. An open floor's operations answer `creds.ErrFloorFailed` for such a floor file. The checks of the directory and of the lock file are unchanged, and who else can reach the file is not warned of: the directory's warning covers it.
+
+### Edits, in order
+
+1. Read `creds.ErrDirNotPrivate` as the directory, its file or its lock file belonging to another user. Give the file back to the store's user, for example after a restore made by another account, or reset the store with `creds.ResetFileStore`.
+
 ## GitLab ids are read only in the form GitLab writes them
 
 forgeapi reads every GitLab global id, `gid://gitlab/<model>/<id>`, in the one form GitLab writes it: a positive decimal id with no sign and no leading zero, within int64. A GitLab answer naming a project, pipeline, group, user or namespace by an id of another form now refuses the read with `CodeValidation`: `ListPRs`, `ReadPR`, `RerunFailedChecks`, `ResolveOwner`, `ListOwners`, `ListRepos` for an owner, and every repository-scoped document of an extension, `ListFindings` included. Such an id used to read as the number it ended in, and an id past int64 as the largest one, so two different ids could compare equal. A finding's `ConfirmedBy`, `ResolvedBy` or `DismissedBy` whose id is not a user id keeps its username and now has `ID` 0.

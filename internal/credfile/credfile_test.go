@@ -2,6 +2,7 @@ package credfile
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/cplieger/go/filesafe"
@@ -52,5 +53,32 @@ func TestAHeldOwnerOnlyDirectoryKeepsOnlyTheCreatesUnprovenReach(t *testing.T) {
 				t.Errorf("hold's reach = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestReadRefusesAFileAnotherUserOwns(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("giving a file to another owner needs root")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	d, _, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Setup: Open = %v", err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if _, err := d.Write("f", []byte("x"), 64); err != nil {
+		t.Fatalf("Setup: Write = %v", err)
+	}
+	if data, found, err := d.Read(t.Context(), "f", 64); err != nil || !found || string(data) != "x" {
+		t.Fatalf("Read of the own file = %q, %v, %v, want its bytes", data, found, err)
+	}
+	if err := os.Chown(filepath.Join(dir, "f"), 65534, 65534); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if data, found, err := d.Read(t.Context(), "f", 64); !NotPrivate(err) || found || data != nil {
+		t.Errorf("Read = %q, %v, %v, want a refusal NotPrivate reports", data, found, err)
 	}
 }
