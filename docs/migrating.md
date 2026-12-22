@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A credential or floor file another user owns refuses the read
+
+Every read of a credential store's file, `credentials.sealed.json`, and of a floor's file, `floor.json`, now checks on the descriptor it reads from that the process's effective user owns the file. `creds.OpenFileStore`, every read and write of an open writer, `creds.ReadOnlyFileStore.Snapshot` and `creds.OpenFileFloor` refuse a file another user owns with `creds.ErrDirNotPrivate`, carrying `filesafe.ErrNotOwned`, where they read it before: a user who could write in a credential directory others can reach could put a file of their own in its place. A file the store's user cannot open at all is refused at the open, before its owner is checked, as a refused permission, as before. An open floor's operations now check the floor's directory as the store's reads do, and answer `creds.ErrFloorFailed` for a floor directory or file another user owns. An open of a store, a reader, a floor or a reset that sees its path stop naming the directory it holds, such as a path swapped for a symlink while it opens, answers `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`: retry the call. The checks of the lock file are unchanged, and who else can reach the file is not warned of: the directory's warning covers it.
+
+### Edits, in order
+
+1. Read `creds.ErrDirNotPrivate` as the directory, its file or its lock file belonging to another user, for example after a restore made by another account. Check that the file is the one you restored, then give it back to the store's user. `creds.ResetFileStore` is not a repair: it starts the store again empty, every connection is reconnected, and it cannot take over a floor, lock file or directory another user owns.
+
 ## GitLab ids are read only in the form GitLab writes them
 
 forgeapi reads every GitLab global id, `gid://gitlab/<model>/<id>`, in the one form GitLab writes it: a positive decimal id with no sign and no leading zero, within int64. A GitLab answer naming a project, pipeline, group, user or namespace by an id of another form now refuses the read with `CodeValidation`: `ListPRs`, `ReadPR`, `RerunFailedChecks`, `ResolveOwner`, `ListOwners`, `ListRepos` for an owner, and every repository-scoped document of an extension, `ListFindings` included. Such an id used to read as the number it ended in, and an id past int64 as the largest one, so two different ids could compare equal. A finding's `ConfirmedBy`, `ResolvedBy` or `DismissedBy` whose id is not a user id keeps its username and now has `ID` 0.

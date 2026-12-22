@@ -100,10 +100,10 @@ type outstanding struct {
 // OpenFileStore opens the store in dir as its one writer, creating that
 // directory level at 0700 where absent; [WithSealer] is required. It holds
 // credentials.sealed.lock there until Close, so a second writer on the
-// directory from any process on this host is [ErrWriterHeld]. A directory another user
-// owns is [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid]. A
-// directory others can reach is opened with one warning through
-// [WithLogger]'s logger, naming no path.
+// directory from any process on this host is [ErrWriterHeld]. A directory,
+// or a file it can open, that another user owns is [ErrDirNotPrivate], a file
+// that does not decode [ErrFileInvalid]. A directory others can reach is
+// opened with one warning through [WithLogger]'s logger, naming no path.
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	o := resolve(opts)
 	if !sealerHolds(o.sealer) {
@@ -138,7 +138,7 @@ func (s *fileStore) open(oldDir string) error {
 		if credfile.TooLarge(err) {
 			return ErrFileInvalid
 		}
-		return failure(ErrStorageFailed, err)
+		return custodyFailure(err)
 	}
 	var st *fileState
 	if found {
@@ -680,7 +680,7 @@ func (s *fileStore) served(settle bool, key string) (*fileState, error) {
 	case credfile.TooLarge(err):
 		return nil, ErrFileInvalid
 	case err != nil:
-		return nil, failure(ErrStorageFailed, err)
+		return nil, custodyFailure(err)
 	case found:
 		if st, err = decodeFile(s.sealer, data); err != nil {
 			return nil, err
@@ -784,6 +784,9 @@ func (s *fileStore) lose() error {
 	return ErrWriterLost
 }
 
+// custodyFailure answers err, a refused check or read of the store's
+// directory or file, as [ErrDirNotPrivate] where another user owns it, else
+// as [ErrStorageFailed].
 func custodyFailure(err error) error {
 	if credfile.NotPrivate(err) {
 		return failure(ErrDirNotPrivate, err)

@@ -31,9 +31,12 @@ var ErrWriterLost = errors.New("creds: writer lost")
 // that store is closed.
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 
-// ErrDirNotPrivate is a credential directory, or its lock file, that
-// another user owns; every open, read and write checks the directory.
-// Who else can reach one this user owns is never refused, only warned of.
+// ErrDirNotPrivate is a credential directory, its file or its lock file,
+// that another user owns; every open, read and write checks the directory,
+// and every read the file. A file this user cannot open at all is refused at
+// the open, before its owner is checked, as a refused permission. Neither is
+// latched: the next call checks again. Who else can reach a directory this
+// user owns is never refused, only warned of.
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 
 // ErrStorageFailed is an operating-system step of a store that failed and

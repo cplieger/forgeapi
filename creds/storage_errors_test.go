@@ -221,6 +221,54 @@ func TestAnUnreadableFileIsStorageFailed(t *testing.T) {
 	})
 }
 
+func TestAReadRefusedForTheFilesOwnerIsNotPrivate(t *testing.T) {
+	refuse := func(t *testing.T) {
+		real := readFile
+		readFile = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
+			return nil, false, fmt.Errorf("check the data file x: %w", filesafe.ErrNotOwned)
+		}
+		t.Cleanup(func() { readFile = real })
+	}
+	notPrivate := func(t *testing.T, call string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrNotOwned) || err.Error() != ErrDirNotPrivate.Error() {
+			t.Errorf("%s = %v, want ErrDirNotPrivate carrying ErrNotOwned, reading as the sentinel alone", call, err)
+		}
+	}
+	t.Run("at_the_writers_open", func(t *testing.T) {
+		dir := storeDir(t)
+		refuse(t)
+		s, err := OpenFileStore(dir, WithSealer(codecSealer()))
+		notPrivate(t, "OpenFileStore", err)
+		if s != nil {
+			t.Error("OpenFileStore answered a store")
+		}
+	})
+	t.Run("under_a_writer", func(t *testing.T) {
+		s := openStore(t, storeDir(t))
+		mustCreate(t, s, "k", 0, storeRecord(t, "token"))
+		refuse(t)
+		_, err := s.Load("k")
+		notPrivate(t, "Load", err)
+	})
+	t.Run("at_the_reader", func(t *testing.T) {
+		dir := storeDir(t)
+		mustCreate(t, openStore(t, dir), "k", 0, storeRecord(t, "token"))
+		r := openReader(t, dir)
+		refuse(t)
+		_, err := r.Snapshot(t.Context())
+		notPrivate(t, "Snapshot", err)
+	})
+	t.Run("at_the_floors_open", func(t *testing.T) {
+		refuse(t)
+		f, err := OpenFileFloor(floorDir(t))
+		notPrivate(t, "OpenFileFloor", err)
+		if f != nil {
+			t.Error("OpenFileFloor answered a floor")
+		}
+	})
+}
+
 func TestASymlinkRefusedAtTheReplaceIsWriterLost(t *testing.T) {
 	dir := storeDir(t)
 	s := openStore(t, dir)

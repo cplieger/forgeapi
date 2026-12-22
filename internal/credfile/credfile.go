@@ -10,12 +10,21 @@ package credfile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"time"
 
 	"github.com/cplieger/go/filesafe"
+)
+
+// openRegular and checkFile are the dependency's open and owner check of a
+// file Read reads, seams for the tests of a refusal no unprivileged test can
+// make the operating system answer.
+var (
+	openRegular = filesafe.OpenRegularInRootNoFollow
+	checkFile   = filesafe.CheckDataFile
 )
 
 // discard receives the dependency's log lines, which name paths, and its
@@ -75,13 +84,11 @@ type Dir struct {
 }
 
 // Open establishes custody of the absolute path: created at 0700 where
-// absent, refused where another user owns it, then held as a root whose own
-// directory is checked again, since opening the root resolves the path again.
-// Who besides the owner can reach the held directory, by its mode or an
-// access-control entry, is the operator's call and never refused: the reach
-// is for the caller to raise. The held root's check decides it; where that
-// check shows none, an unproven reach this call's create saw stands, since
-// only the create sees some causes, such as a mode it could not store.
+// absent, refused where another user owns it, then held as a root checked
+// again, and refused as [filesafe.ErrRaced] unless the path still names it.
+// Who else can reach the directory is never refused: the reach is the
+// caller's to raise, the held root's verdict, or an unproven reach only this
+// call's create saw, such as a mode it could not store.
 func Open(path string) (*Dir, Reach, error) {
 	res, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard))
 	if err != nil {
@@ -108,7 +115,11 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	if err != nil {
 		return nil, Reach{}, err
 	}
+	d := &Dir{root: root, path: path}
 	reach, err := filesafe.CheckDataDirInRoot(root, ".")
+	if err == nil && !d.Same() {
+		err = fmt.Errorf("%w: the path no longer names the directory held", filesafe.ErrRaced)
+	}
 	if err != nil {
 		_ = root.Close()
 		return nil, Reach{}, err
@@ -116,7 +127,7 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	if reach == nil && created != nil && created.Kind == filesafe.ReachUnproven {
 		reach = created
 	}
-	return &Dir{root: root, path: path}, Reach{r: reach}, nil
+	return d, Reach{r: reach}, nil
 }
 
 // Reach is what an open found about who besides the owner can reach the
@@ -193,24 +204,31 @@ const readRetries = 16
 
 // Read answers name's bytes, at most maxBytes, and false with no error where
 // the directory holds no such file. A symlink at name is refused, never
-// followed, and a FIFO never blocks the open. A rename landing between the
+// followed, and a FIFO never blocks the open. A file another user owns is
+// refused, as [NotPrivate], on the descriptor the bytes are read from; its
+// reach is not raised, as for [Dir.Write]. A rename landing between the
 // check and the open is opened again, so a reader beside a committing writer
 // reads one of the files it published.
 func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
-	f, _, err := filesafe.OpenRegularInRootNoFollow(d.root, name)
+	f, _, err := openRegular(d.root, name)
 	for range readRetries {
 		if !errors.Is(err, filesafe.ErrRaced) || ctx.Err() != nil {
 			break
 		}
-		f, _, err = filesafe.OpenRegularInRootNoFollow(d.root, name)
+		f, _, err = openRegular(d.root, name)
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	// A race the retries did not outlast may carry the open's fs.ErrNotExist:
+	// it is no proof the file is absent.
+	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, filesafe.ErrRaced) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
 	defer f.Close()
+	if _, err = checkFile(f); err != nil {
+		return nil, false, err
+	}
 	data, err = filesafe.ReadBoundedFile(ctx, f, maxBytes)
 	return data, err == nil, err
 }
