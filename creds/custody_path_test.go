@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
@@ -38,9 +39,9 @@ func TestAFloorRefusesWhileAnotherFloorMovesIt(t *testing.T) {
 	}
 	var published int
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			published++
-			return real(d, name, data, maxBytes)
+			return real(lease, name, data, maxBytes)
 		}
 	})
 	if again, err := OpenFileFloor(dir); !errors.Is(err, ErrWriterHeld) || again != nil {
@@ -124,15 +125,15 @@ func TestEveryOpenThatTakesALeaseRefusesADirectoryMovedWhileItOpens(t *testing.T
 			}}
 			var published, read int
 			swapPublish(t, func(real publishFunc) publishFunc {
-				return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+				return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 					published++
-					return real(d, name, data, maxBytes)
+					return real(lease, name, data, maxBytes)
 				}
 			})
 			realRead := readFile
-			readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+			readFile = func(ctx context.Context, lease *credfile.Lease, name string, maxBytes int64) ([]byte, bool, error) {
 				read++
-				return realRead(ctx, d, name, maxBytes)
+				return realRead(ctx, lease, name, maxBytes)
 			}
 			t.Cleanup(func() { readFile = realRead })
 			opened, err := c.open(dir, WithLogger(slog.New(h)))
@@ -157,6 +158,7 @@ func TestAResetRefusesADirectoryMovedBeforeItWrites(t *testing.T) {
 	s := openFloored(t, dir, f)
 	mustCreate(t, s, "k", 0, storeRecord(t, "token"))
 	closeStore(t, s)
+	before := fileOf(t, dir)
 	f.beforeReserve = func() {
 		if err := os.Rename(dir, dir+".old"); err != nil {
 			t.Errorf("Setup: %v", err)
@@ -167,18 +169,40 @@ func TestAResetRefusesADirectoryMovedBeforeItWrites(t *testing.T) {
 	}
 	var published int
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
-			if name == fileName {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
+			out, err := real(lease, name, data, maxBytes)
+			if name == fileName && out != credfile.Unpublished {
 				published++
 			}
-			return real(d, name, data, maxBytes)
+			return out, err
 		}
 	})
 	if err := ResetFileStore(dir, f); !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrRaced) {
 		t.Errorf("ResetFileStore = %v, want ErrStorageFailed carrying filesafe.ErrRaced", err)
 	}
 	if published != 0 {
-		t.Errorf("the refused reset wrote the credential file %d times, want none", published)
+		t.Errorf("the refused reset published the credential file %d times, want none", published)
+	}
+	assertUnchanged(t, dir+".old", before)
+	assertEntries(t, dir+".old", fileName, lockName)
+	assertEntries(t, dir)
+}
+
+// assertEntries fails unless dir holds exactly the entries named, sorted: a
+// staged temp left behind is one more.
+func assertEntries(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	got := make([]string, 0, len(entries))
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("%s holds %q, want %q", dir, got, want)
 	}
 }
 
@@ -196,15 +220,15 @@ func TestEachFloorMoveReadsAndPublishesUnderTheLock(t *testing.T) {
 		}
 	}
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			held("publish " + name)
-			return real(d, name, data, maxBytes)
+			return real(lease, name, data, maxBytes)
 		}
 	})
 	realRead := readFile
-	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	readFile = func(ctx context.Context, lease *credfile.Lease, name string, maxBytes int64) ([]byte, bool, error) {
 		held("read " + name)
-		return realRead(ctx, d, name, maxBytes)
+		return realRead(ctx, lease, name, maxBytes)
 	}
 	t.Cleanup(func() { readFile = realRead })
 	f := openFloor(t, dir)

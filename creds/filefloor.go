@@ -10,13 +10,13 @@ import (
 )
 
 // FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory this
-// process owns. That directory must sit outside the credential directory and
-// every backup that restores it: a floor restored with the file passes the
-// file as the present. Load, Reserve, Settle and Abandon answer
-// [ErrFloorFailed] for a directory the path no longer names, or a directory
-// or file another user owns. The last three read and write under floor.lock,
-// [ErrFloorFailed] while another floor holds it, and answer a write once it
-// is proved durable. It is safe for concurrent use.
+// process owns, outside the credential directory and every backup that
+// restores it: a floor restored with the file passes the file as the present.
+// Its calls answer [ErrFloorFailed], carrying the cause's sentinel, for a
+// directory the path no longer names or a directory or file another user
+// owns. Reserve, Settle and Abandon read and write under floor.lock, and also
+// answer it while another floor holds the lock or once it is replaced; they
+// answer a write once it is proved durable. It is safe for concurrent use.
 type FileFloor struct {
 	dir    *credfile.Dir
 	mu     sync.Mutex
@@ -28,13 +28,13 @@ var _ Floor = (*FileFloor)(nil)
 const floorLockName = "floor.lock"
 
 // OpenFileFloor opens the floor in dir, creating that directory level at
-// 0700 and an empty floor where absent. Under floor.lock, [ErrWriterHeld]
-// while another floor holds it, it writes the state again: [ErrNotDurable]
-// unless the medium proves that durable. A directory, file or floor.lock it
-// can open that another user owns is [ErrDirNotPrivate], a floor that does
-// not decode [ErrFloorFailed], never rewritten, a failed step
-// [ErrStorageFailed]. A directory others can reach is warned of once through
-// [WithLogger]'s logger, naming no path; only that option applies.
+// 0700 and an empty floor where absent, and writes the state again under
+// floor.lock: [ErrWriterHeld] while another floor holds it, [ErrNotDurable]
+// unless the medium proves the write durable, [ErrNotAcknowledged] for a
+// first floor that may not have landed (opening again finishes it). Another
+// user's directory, file or floor.lock is [ErrDirNotPrivate], a floor that
+// does not decode [ErrFloorFailed], a failed step [ErrStorageFailed]. Only
+// [WithLogger] applies: the one warning of a directory others can reach.
 func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
@@ -54,15 +54,12 @@ func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error) {
 }
 
 func (f *FileFloor) prove() error {
-	release, err := f.lease()
+	l, err := f.dir.TakeLease(floorLockName)
 	if err != nil {
 		return leaseRefused(err)
 	}
-	defer release()
-	if err = f.dir.Held(); err != nil {
-		return custodyFailure(err)
-	}
-	data, found, err := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
+	defer unlock(l)
+	data, found, err := readFile(context.Background(), l, floorFileName, maxFloorBytes)
 	switch {
 	case credfile.TooLarge(err):
 		return ErrFloorFailed
@@ -75,21 +72,30 @@ func (f *FileFloor) prove() error {
 			return invalid
 		}
 	}
-	durable, err := publish(f.dir, floorFileName, data, maxFloorBytes)
+	out, err := publish(l, floorFileName, data, maxFloorBytes)
 	switch {
-	case err != nil:
+	case out == credfile.Durable:
+		return nil
+	case out == credfile.Unpublished:
 		return failure(ErrStorageFailed, err)
-	case !durable:
-		return ErrNotDurable
+	case out == credfile.Unknown && !found:
+		return failure(ErrNotAcknowledged, err)
 	}
-	return nil
+	return ErrNotDurable
 }
 
-// Load answers the floor's state.
+// Load answers the floor's state. It takes no file lock and checks the
+// directory alone.
 func (f *FileFloor) Load() (FloorState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	held, _, err := f.state()
+	if f.closed {
+		return FloorState{}, ErrClosed
+	}
+	if err := f.dir.Private(); err != nil {
+		return FloorState{}, failure(ErrFloorFailed, err)
+	}
+	held, _, err := decodeHeld(f.dir.ReadHeld(context.Background(), floorFileName, maxFloorBytes))
 	return held, err
 }
 
@@ -101,12 +107,12 @@ func (f *FileFloor) Load() (FloorState, error) {
 func (f *FileFloor) Reserve(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	release, err := f.move()
+	l, err := f.move()
 	if err != nil {
 		return err
 	}
-	defer release()
-	held, _, err := f.state()
+	defer unlock(l)
+	held, _, err := f.state(l)
 	if err != nil {
 		return err
 	}
@@ -119,7 +125,7 @@ func (f *FileFloor) Reserve(step Step) error {
 	if _, known := held.Settled.Keys[step.Key]; !step.Reset && !known && worstFloorBytes(&held.Settled, step.Key) > maxFloorBytes {
 		return ErrStoreFull
 	}
-	return f.write(&FloorState{Settled: held.Settled, Pending: &step})
+	return f.write(l, &FloorState{Settled: held.Settled, Pending: &step})
 }
 
 // Settle applies step where it is the pending step. A retry after a reply
@@ -129,42 +135,44 @@ func (f *FileFloor) Reserve(step Step) error {
 func (f *FileFloor) Settle(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	release, err := f.move()
+	l, err := f.move()
 	if err != nil {
 		return err
 	}
-	defer release()
-	held, data, err := f.state()
+	defer unlock(l)
+	held, data, err := f.state(l)
 	switch {
 	case err != nil:
 		return err
 	case held.Pending != nil && *held.Pending == step:
-		return f.write(&FloorState{Settled: held.Settled.apply(&step)})
+		return f.write(l, &FloorState{Settled: held.Settled.apply(&step)})
 	case held.Pending == nil && held.Settled.applied(&step):
-		return f.put(data)
+		return f.put(l, data)
 	}
 	return ErrFloorSuperseded
 }
 
-// Abandon clears the pending step where it is step.
+// Abandon clears the pending step where it is step. With no step pending, a
+// retry after a reply that was lost, it writes the floor's file again to
+// prove it durable.
 //
 //nolint:gocritic // hugeParam: the step by value is the Floor interface's own parameter
 func (f *FileFloor) Abandon(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	release, err := f.move()
+	l, err := f.move()
 	if err != nil {
 		return err
 	}
-	defer release()
-	held, _, err := f.state()
+	defer unlock(l)
+	held, data, err := f.state(l)
 	switch {
 	case err != nil:
 		return err
 	case held.Pending == nil:
-		return nil
+		return f.put(l, data)
 	case *held.Pending == step:
-		return f.write(&FloorState{Settled: held.Settled})
+		return f.write(l, &FloorState{Settled: held.Settled})
 	}
 	return ErrFloorSuperseded
 }
@@ -183,59 +191,63 @@ func (f *FileFloor) Close() error {
 	return nil
 }
 
-func (f *FileFloor) move() (release func(), err error) {
+func (f *FileFloor) move() (*credfile.Lease, error) {
 	if f.closed {
 		return nil, ErrClosed
 	}
-	if release, err = f.lease(); err != nil {
-		return nil, failure(ErrFloorFailed, err)
-	}
-	return release, nil
-}
-
-func (f *FileFloor) lease() (release func(), err error) {
 	l, err := f.dir.TakeLease(floorLockName)
 	if err != nil {
-		return nil, err
+		return nil, failure(ErrFloorFailed, err)
 	}
-	return func() { _ = l.Close() }, nil
+	return l, nil
 }
 
-func (f *FileFloor) state() (FloorState, []byte, error) {
-	if f.closed {
-		return FloorState{}, nil, ErrClosed
-	}
-	if same, err := f.dir.Same(); err != nil || !same {
-		return FloorState{}, nil, ErrFloorFailed
-	}
+func unlock(l *credfile.Lease) { _ = l.Close() }
+
+func (f *FileFloor) state(l *credfile.Lease) (FloorState, []byte, error) {
 	if err := f.dir.Private(); err != nil {
-		return FloorState{}, nil, ErrFloorFailed
+		return FloorState{}, nil, failure(ErrFloorFailed, err)
 	}
-	data, found, err := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
-	if err != nil || !found {
+	return decodeHeld(readFile(context.Background(), l, floorFileName, maxFloorBytes))
+}
+
+// decodeHeld answers the state a read of floor.json found: a refused read is
+// [ErrFloorFailed] carrying its cause's sentinel, as is a missing file.
+func decodeHeld(data []byte, found bool, err error) (FloorState, []byte, error) {
+	switch {
+	case err != nil:
+		return FloorState{}, nil, failure(ErrFloorFailed, err)
+	case !found:
 		return FloorState{}, nil, ErrFloorFailed
 	}
 	held, err := decodeFloor(data)
 	return held, data, err
 }
 
-func (f *FileFloor) write(state *FloorState) error { return f.put(encodeFloor(state)) }
+func (f *FileFloor) write(l *credfile.Lease, state *FloorState) error {
+	return f.put(l, encodeFloor(state))
+}
 
-// put replaces the floor's file with data, inside the caller's hold of
-// floor.lock. A replace whose outcome is unknown is read back: the bytes
-// there prove the contents only, so they are written again to prove them
-// durable.
-func (f *FileFloor) put(data []byte) error {
-	durable, err := publish(f.dir, floorFileName, data, maxFloorBytes)
-	if credfile.RenameUnknown(err) {
-		back, found, readErr := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
-		if readErr != nil || !found || !bytes.Equal(back, data) {
-			return ErrFloorFailed
+// put replaces the floor's file with data under the move's lease l. A
+// replace whose outcome is unknown is read back: the bytes there prove the
+// contents only, so they are published again to prove them durable.
+func (f *FileFloor) put(l *credfile.Lease, data []byte) error {
+	out, err := publish(l, floorFileName, data, maxFloorBytes)
+	if out == credfile.Unknown {
+		back, found, readErr := readFile(context.Background(), l, floorFileName, maxFloorBytes)
+		switch {
+		case readErr != nil:
+			return failure(ErrFloorFailed, readErr)
+		case !found || !bytes.Equal(back, data):
+			return failure(ErrFloorFailed, err)
 		}
-		durable, err = publish(f.dir, floorFileName, data, maxFloorBytes)
+		out, err = publish(l, floorFileName, data, maxFloorBytes)
 	}
-	if err != nil || !durable {
-		return ErrFloorFailed
+	switch out {
+	case credfile.Durable:
+		return nil
+	case credfile.Published:
+		return wrap(ErrFloorFailed, ErrNotDurable)
 	}
-	return nil
+	return failure(ErrFloorFailed, err)
 }

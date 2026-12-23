@@ -214,13 +214,13 @@ func TestTheLeaseIsTakenBeforeTheFirstRead(t *testing.T) {
 	dir := storeDir(t)
 	free := false
 	real := readFile
-	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	readFile = func(ctx context.Context, lease *credfile.Lease, name string, maxBytes int64) ([]byte, bool, error) {
 		readFile = real
 		if l, err := filesafe.TryLease(filepath.Join(dir, lockName)); err == nil {
 			free = true
 			_ = l.Close()
 		}
-		return real(ctx, d, name, maxBytes)
+		return real(ctx, lease, name, maxBytes)
 	}
 	t.Cleanup(func() { readFile = real })
 	openStore(t, dir)

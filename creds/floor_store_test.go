@@ -20,12 +20,12 @@ func failStaging(t *testing.T) {
 	t.Helper()
 	failed := false
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			if name != fileName || failed {
-				return real(d, name, data, maxBytes)
+				return real(lease, name, data, maxBytes)
 			}
 			failed = true
-			return false, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.ENOSPC)
+			return credfile.Unpublished, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.ENOSPC)
 		}
 	})
 }
@@ -41,8 +41,8 @@ func removeFile(t *testing.T, dir string) {
 // a test sets, or runs a hook first.
 type faultFloor struct {
 	*FileFloor
-	reserve, settle, abandon    error
-	beforeReserve, beforeSettle func()
+	reserve, settle, abandon                error
+	beforeLoad, beforeReserve, beforeSettle func()
 }
 
 var _ Floor = (*faultFloor)(nil)
@@ -58,6 +58,11 @@ func takeHook(h *func()) {
 		*h = nil
 		f()
 	}
+}
+
+func (f *faultFloor) Load() (FloorState, error) {
+	takeHook(&f.beforeLoad)
+	return f.FileFloor.Load()
 }
 
 func (f *faultFloor) Reserve(step Step) error {
@@ -138,14 +143,15 @@ type medium struct {
 func (m *medium) install(t *testing.T) {
 	t.Helper()
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
-			if _, err := real(d, name, data, maxBytes); err != nil || name != fileName {
-				return err == nil, err
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
+			if out, err := real(lease, name, data, maxBytes); err != nil || name != fileName {
+				return out, err
 			}
-			if m.flushes {
-				m.flushed = bytes.Clone(data)
+			if !m.flushes {
+				return credfile.Published, nil
 			}
-			return m.flushes, nil
+			m.flushed = bytes.Clone(data)
+			return credfile.Durable, nil
 		}
 	})
 }

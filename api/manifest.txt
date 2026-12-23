@@ -1307,10 +1307,10 @@ Entry.Unopenable: creds.Snapshot.Load
 ErrClosed: creds.FileFloor.Close
 ErrDirNotPrivate: creds.custodyFailure
 ErrFileInvalid: creds.ReadOnlyFileStore.Snapshot
-ErrFloorFailed: creds.FileFloor.Reserve
+ErrFloorFailed: creds.FileFloor.Load
 ErrFloorSuperseded: creds.FileFloor.Abandon
 ErrNoSealer: creds.FileStore.PendingCount
-ErrNotAcknowledged: creds.fileStore.acknowledge
+ErrNotAcknowledged: creds.FileFloor.prove
 ErrNotDurable: creds.FileFloor.prove
 ErrRecordInvalid: creds.NewSettings
 ErrRefreshInFlight: creds.replaceRefused
@@ -1323,11 +1323,11 @@ ErrWriterLost: creds.fileStore.floorRefused
 Events: creds.DeviceGrant
 Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
-FileFloor.Abandon: creds.TestAFloorRefusesWhileAnotherFloorMovesIt (test)
+FileFloor.Abandon: creds.TestAFloorMoveRefusesACustodyLostBeforeItPublishes (test)
 FileFloor.Close: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
 FileFloor.Load: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
-FileFloor.Reserve: creds.TestAFloorRefusesADirectoryMovedAsideForACopy (test)
-FileFloor.Settle: creds.TestAFloorRefusesWhileAnotherFloorMovesIt (test)
+FileFloor.Reserve: creds.TestAFloorMoveRefusesACustodyLostBeforeItPublishes (test)
+FileFloor.Settle: creds.TestAFloorMoveRefusesACustodyLostBeforeItPublishes (test)
 FileStore: creds.OpenFileStore
 FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 FileStore.Close: creds.resealIn

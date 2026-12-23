@@ -165,8 +165,8 @@ func TestAFailedStagingPublishesNothing(t *testing.T) {
 	mustCreate(t, s, "a", 0, storeRecord(t, "token"))
 	before, mark := fileOf(t, dir), s.Mark()
 	once(t, func(publishFunc) publishFunc {
-		return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-			return false, filesafetest.WriteError(filesafe.PhaseTempWrite,
+		return func(_ *credfile.Lease, name string, _ []byte, _ int64) (credfile.Outcome, error) {
+			return credfile.Unpublished, filesafetest.WriteError(filesafe.PhaseTempWrite,
 				&fs.PathError{Op: "write", Path: filepath.Join(dir, name), Err: syscall.ENOSPC})
 		}
 	})
@@ -193,7 +193,7 @@ func TestAFailedStagingPublishesNothing(t *testing.T) {
 func TestAnUnreadableFileIsStorageFailed(t *testing.T) {
 	refuse := func(t *testing.T) {
 		real := readFile
-		readFile = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
+		readFile = func(context.Context, *credfile.Lease, string, int64) ([]byte, bool, error) {
 			return nil, false, &fs.PathError{Op: "open", Path: "x", Err: fs.ErrPermission}
 		}
 		t.Cleanup(func() { readFile = real })
@@ -223,11 +223,14 @@ func TestAnUnreadableFileIsStorageFailed(t *testing.T) {
 
 func TestAReadRefusedForTheFilesOwnerIsNotPrivate(t *testing.T) {
 	refuse := func(t *testing.T) {
-		real := readFile
-		readFile = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
+		real, realSnapshot := readFile, readSnapshot
+		readFile = func(context.Context, *credfile.Lease, string, int64) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("check the data file x: %w", filesafe.ErrNotOwned)
 		}
-		t.Cleanup(func() { readFile = real })
+		readSnapshot = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
+			return nil, false, fmt.Errorf("check the data file x: %w", filesafe.ErrNotOwned)
+		}
+		t.Cleanup(func() { readFile, readSnapshot = real, realSnapshot })
 	}
 	notPrivate := func(t *testing.T, call string, err error) {
 		t.Helper()
@@ -275,8 +278,8 @@ func TestASymlinkRefusedAtTheReplaceIsWriterLost(t *testing.T) {
 	mustCreate(t, s, "k", 0, storeRecord(t, "token"))
 	before := fileOf(t, dir)
 	once(t, func(publishFunc) publishFunc {
-		return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-			return false, fmt.Errorf("%w: %s", filesafe.ErrSymlinkTarget, name)
+		return func(_ *credfile.Lease, name string, _ []byte, _ int64) (credfile.Outcome, error) {
+			return credfile.Unpublished, fmt.Errorf("%w: %s", filesafe.ErrSymlinkTarget, name)
 		}
 	})
 	if _, ok, err := s.Create("j", 0, storeRecord(t, "token")); !errors.Is(err, ErrWriterLost) || ok {

@@ -168,15 +168,15 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 	pinned, holding, landed := r.dir, make(chan struct{}), make(chan struct{})
 	var hold, land sync.Once
 	var seamReads atomic.Int64
-	real := readFile
-	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	real := readSnapshot
+	readSnapshot = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
 		if d == pinned {
 			seamReads.Add(1)
 			hold.Do(func() { close(holding); <-landed })
 		}
 		return real(ctx, d, name, maxBytes)
 	}
-	t.Cleanup(func() { readFile = real })
+	t.Cleanup(func() { readSnapshot = real })
 	var commits atomic.Int64
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -212,7 +212,7 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", i, err)
 		}
 		if seamReads.Load() == seen {
-			t.Fatalf("Snapshot %d did not read the store's file through readFile", i)
+			t.Fatalf("Snapshot %d did not read the store's file through readSnapshot", i)
 		}
 		if tok := snap.Load("k").Record.Token.Reveal(); !slices.Contains(tokens[before:last+1], tok) {
 			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", i, tok, before, last)
@@ -333,16 +333,16 @@ func TestAReaderRefuses(t *testing.T) {
 		dir := storeDir(t)
 		mustCreate(t, openStore(t, dir), "k", 0, storeRecord(t, "token"))
 		r := openReader(t, dir)
-		real := readFile
-		readFile = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
+		real := readSnapshot
+		readSnapshot = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
 			return nil, false, &fs.PathError{Op: "open", Path: dir, Err: fs.ErrPermission}
 		}
-		t.Cleanup(func() { readFile = real })
+		t.Cleanup(func() { readSnapshot = real })
 		_, err := r.Snapshot(t.Context())
 		if !errors.Is(err, ErrStorageFailed) || !errors.Is(err, fs.ErrPermission) || err.Error() != ErrStorageFailed.Error() {
 			t.Errorf("Snapshot = %v, want ErrStorageFailed carrying fs.ErrPermission, its text alone", err)
 		}
-		readFile = real
+		readSnapshot = real
 		if e := snapshotOf(t, r).Load("k"); !e.Present {
 			t.Error("the next Snapshot does not answer the record")
 		}

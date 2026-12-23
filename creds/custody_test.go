@@ -52,8 +52,8 @@ func markedOf(claim *Record, u Usability) Record {
 
 // refused is a publication that fails before anything is written.
 func refused(publishFunc) publishFunc {
-	return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-		return false, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.EIO)
+	return func(_ *credfile.Lease, name string, _ []byte, _ int64) (credfile.Outcome, error) {
+		return credfile.Unpublished, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.EIO)
 	}
 }
 
@@ -73,7 +73,7 @@ func watchPhases(t *testing.T, dir, key string) *phaseLog {
 	t.Helper()
 	l := &phaseLog{dir: dir, key: key, fail: map[string]func(publishFunc) publishFunc{}}
 	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			tag := l.tag(data)
 			l.mu.Lock()
 			l.tags = append(l.tags, tag)
@@ -81,9 +81,9 @@ func watchPhases(t *testing.T, dir, key string) *phaseLog {
 			delete(l.fail, tag)
 			l.mu.Unlock()
 			if swap != nil {
-				return swap(real)(d, name, data, maxBytes)
+				return swap(real)(lease, name, data, maxBytes)
 			}
-			return real(d, name, data, maxBytes)
+			return real(lease, name, data, maxBytes)
 		}
 	})
 	return l

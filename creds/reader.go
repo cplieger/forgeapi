@@ -62,6 +62,13 @@ func openReadOnly(dir string, key opener, opts ...Option) (*ReadOnlyFileStore, e
 	return r, nil
 }
 
+// readSnapshot is the reader's read of the file, which checks no custody: a
+// reader keeps the directory it opened. A seam for the tests of a read the
+// operating system refuses.
+var readSnapshot = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	return d.Read(ctx, name, maxBytes)
+}
+
 // pin holds the directory at r.path once one exists; only the call that
 // holds it answers its reach. Once r is shared, its caller holds r.mu.
 func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
@@ -101,7 +108,7 @@ func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err = r.dir.Private(); err != nil {
 		return Snapshot{}, custodyFailure(err)
 	}
-	data, found, err := readFile(ctx, r.dir, fileName, maxFileBytes)
+	data, found, err := readSnapshot(ctx, r.dir, fileName, maxFileBytes)
 	switch {
 	case ctx.Err() != nil:
 		return Snapshot{}, ctx.Err()

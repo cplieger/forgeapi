@@ -1,6 +1,8 @@
 // Package credfile keeps files in one private directory held open as a
 // root: the custody the credential store's file needs, and the one package
-// of this module that names the atomic-file dependency.
+// of this module that names the atomic-file dependency. Only a [Lease]
+// publishes, and it checks the custody before each publication and each of
+// its reads.
 //
 // Its errors are the dependency's, for the store to classify with [Cause]
 // and [NotPrivate]; the store answers its own fixed text, never theirs,
@@ -21,11 +23,16 @@ import (
 )
 
 // openRegular and checkFile are the dependency's open and owner check of a
-// file Read reads, seams for the tests of a refusal no unprivileged test can
-// make the operating system answer.
+// file a read reads, stage and commit the two halves of a publication, and
+// lstat the custody check's stat of the path: seams for the tests of a
+// refusal or outcome the operating system cannot be made to answer, or of a
+// custody lost between two I/O calls.
 var (
 	openRegular = filesafe.OpenRegularInRootNoFollow
 	checkFile   = filesafe.CheckDataFile
+	stage       = stageFile
+	commit      = func(p *filesafe.PendingFile) (filesafe.Result, error) { return p.Commit(context.Background()) }
+	lstat       = os.Lstat
 )
 
 // discard receives the dependency's log lines, which name paths, and its
@@ -33,10 +40,11 @@ var (
 var discard = slog.New(slog.DiscardHandler)
 
 // causes are the sentinels a store's error may carry, so errors.Is tells
-// them apart without the text of the error beneath them.
+// them apart without the text of the error beneath them. A race outranks the
+// target refusal it caused: a lock file replaced by a symlink matches both.
 var causes = []error{
-	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned,
-	filesafe.ErrSymlinkTarget, filesafe.ErrNotRegular, filesafe.ErrRaced,
+	filesafe.ErrLeaseHeld, filesafe.ErrNotOwned, filesafe.ErrRaced,
+	filesafe.ErrSymlinkTarget, filesafe.ErrNotRegular,
 	fs.ErrNotExist, fs.ErrPermission,
 }
 
@@ -53,13 +61,14 @@ func Cause(err error) error {
 // NotPrivate reports whether err refuses a directory or file another user owns.
 func NotPrivate(err error) bool { return errors.Is(err, filesafe.ErrNotOwned) }
 
-// RenameUnknown reports whether err is a write's replace whose outcome is
-// unknown: the rename can fail after it took effect, so the file may hold
-// the new bytes or the old.
-func RenameUnknown(err error) bool {
-	we, ok := errors.AsType[*filesafe.WriteError](err)
-	return ok && we.Phase == filesafe.PhaseRename
-}
+// errLost is a custody proved gone: the path names another directory, or
+// the lock file is no longer the one the lease locked.
+var errLost = fmt.Errorf("%w: custody lost", filesafe.ErrRaced)
+
+// Lost reports whether err is a custody [Lease.Check] proved gone. It also
+// matches [filesafe.ErrRaced], as a read's race the retries did not outlast
+// does; only this one is proof.
+func Lost(err error) bool { return errors.Is(err, errLost) }
 
 // Replaced reports whether err refuses what is at the name itself, a symlink
 // or something other than a regular file, before a write staged anything.
@@ -119,7 +128,7 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	d := &Dir{root: root, path: path}
 	reach, err := filesafe.CheckDataDirInRoot(root, ".")
 	if err == nil {
-		err = d.Held()
+		err = d.held()
 	}
 	if err != nil {
 		_ = root.Close()
@@ -186,18 +195,18 @@ func (d *Dir) Private() error {
 	return err
 }
 
-// Same reports whether the path still names the directory the root holds.
+// same reports whether the path still names the directory the root holds.
 // The root follows a directory moved aside, so a copy restored at the path
 // is seen only here. It compares with Lstat: Open refused a symlink at the
 // path, so one found there later is itself a replacement. Nothing at the
 // path, or a file in place of a directory on it, is false; any other stat
 // that fails is its error, proof of neither.
-func (d *Dir) Same() (bool, error) {
+func (d *Dir) same() (bool, error) {
 	here, err := d.root.Stat(".")
 	if err != nil {
 		return false, err
 	}
-	there, err := os.Lstat(d.path)
+	there, err := lstat(d.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return false, nil
@@ -207,17 +216,17 @@ func (d *Dir) Same() (bool, error) {
 	return os.SameFile(here, there), nil
 }
 
-// Held answers nil where [Dir.Same] is true, [filesafe.ErrRaced] where it is
-// false, else the stat's error.
-func (d *Dir) Held() error {
-	same, err := d.Same()
+// held answers nil where same is true, a [Lost] error where it is false,
+// else the stat's error.
+func (d *Dir) held() error {
+	same, err := d.same()
 	if err == nil && !same {
-		err = fmt.Errorf("%w: the path no longer names the directory held", filesafe.ErrRaced)
+		err = fmt.Errorf("%w: the path no longer names the directory held", errLost)
 	}
 	return err
 }
 
-// readRetries bounds the opens Read tries while a writer's rename keeps
+// readRetries bounds the opens a read retries while a writer's rename keeps
 // replacing the file between filesafe's check and its open.
 const readRetries = 16
 
@@ -225,16 +234,34 @@ const readRetries = 16
 // the directory holds no such file. A symlink at name is refused, never
 // followed, and a FIFO never blocks the open. A file another user owns is
 // refused, as [NotPrivate], on the descriptor the bytes are read from; its
-// reach is not raised, as for [Dir.Write]. A rename landing between the
+// reach is not raised, as for [Lease.Publish]. A rename landing between the
 // check and the open is opened again, so a reader beside a committing writer
-// reads one of the files it published.
+// reads one of the files it published. It checks no custody: it is the read
+// of a reader that keeps the directory it opened.
 func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
-	f, _, err := openRegular(d.root, name)
-	for range readRetries {
+	return d.read(ctx, name, maxBytes, nil)
+}
+
+// ReadHeld is [Dir.Read] refused, as [Lost], where the path no longer names
+// the directory held, checked before each open: the read of a reader that
+// takes no lock.
+func (d *Dir) ReadHeld(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
+	return d.read(ctx, name, maxBytes, d.held)
+}
+
+// read is [Dir.Read] with check, where set, run before each open.
+func (d *Dir) read(ctx context.Context, name string, maxBytes int64, check func() error) (data []byte, found bool, err error) {
+	var f *os.File
+	for range readRetries + 1 {
+		if check != nil {
+			if refused := check(); refused != nil {
+				return nil, false, refused
+			}
+		}
+		f, _, err = openRegular(d.root, name)
 		if !errors.Is(err, filesafe.ErrRaced) || ctx.Err() != nil {
 			break
 		}
-		f, _, err = openRegular(d.root, name)
 	}
 	// A race the retries did not outlast may carry the open's fs.ErrNotExist:
 	// it is no proof the file is absent.
@@ -259,38 +286,126 @@ func (d *Dir) Sweep() {
 	_, _ = filesafe.CleanupStaleTempsInRoot(context.Background(), d.root, staleTempAge, filesafe.WithLogger(discard))
 }
 
-// Write replaces name with data atomically at mode 0600 and reports whether
-// the write was proved durable. The file's own reach is not raised: it
-// matters only where others can search the directory, which Open reports.
-func (d *Dir) Write(name string, data []byte, maxBytes int64) (durable bool, err error) {
-	res, err := filesafe.WriteFileInRoot(context.Background(), d.root, name, data,
-		filesafe.WithMode(0o600), filesafe.WithMaxBytes(maxBytes), filesafe.WithLogger(discard))
-	return res.Durable, err
-}
-
 // Close releases the root.
 func (d *Dir) Close() error { return d.root.Close() }
 
-// Lease is an exclusive hold on a lock file in a [Dir].
-type Lease struct{ l *filesafe.Lease }
+// Lease is an exclusive hold on a lock file in a [Dir], and the custody its
+// files are read under and published through.
+type Lease struct {
+	l *filesafe.Lease
+	d *Dir
+}
 
 // TakeLease takes an exclusive lease on name, creating it at 0600 where
-// absent, or answers at once where another holder has it.
+// absent, or answers at once where another holder has it. The lease taken
+// is checked as [Lease.Check] checks it, and released and refused where that
+// fails, so no lease is held over a custody already gone.
 func (d *Dir) TakeLease(name string) (*Lease, error) {
 	l, err := filesafe.TryLeaseInRoot(d.root, name)
 	if err != nil {
 		return nil, err
 	}
-	return &Lease{l: l}, nil
+	lease := &Lease{l: l, d: d}
+	if err = lease.Check(); err != nil {
+		_ = l.Close()
+		return nil, err
+	}
+	return lease, nil
 }
 
 // Held reports whether err is a lease another holder has.
 func Held(err error) bool { return errors.Is(err, filesafe.ErrLeaseHeld) }
 
-// Covers reports whether the lock file locked is still the one at its name.
-// Nothing at the name is false; any other stat that fails is its error,
-// proof of neither.
-func (l *Lease) Covers() (bool, error) { return l.l.Covers() }
+// Check answers nil while the path names the directory held and the lock
+// file locked is still the one at its name, a [Lost] error where either is
+// proved gone, and a stat's own error otherwise, proof of neither.
+func (l *Lease) Check() error {
+	if err := l.d.held(); err != nil {
+		return err
+	}
+	covers, err := l.l.Covers()
+	switch {
+	case err != nil:
+		return err
+	case !covers:
+		return fmt.Errorf("%w: the lock file is no longer the one locked", errLost)
+	}
+	return nil
+}
+
+// Read is [Dir.Read] under the lease: [Lease.Check] runs before each open,
+// the retry of an open a rename raced included.
+func (l *Lease) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
+	return l.d.read(ctx, name, maxBytes, l.Check)
+}
+
+// Outcome is what a publication left at its name.
+type Outcome uint8
+
+const (
+	// Unpublished is the file as it was: staging failed, what is at the name
+	// was refused, or [Lease.Check] refused.
+	Unpublished Outcome = iota
+	// Unknown is a rename that failed and may have taken effect: the file may
+	// hold the new bytes or the old.
+	Unknown
+	// Published is the new bytes in place, not proved durable: the
+	// directory's sync failed.
+	Published
+	// Durable is the new bytes in place and proved durable.
+	Durable
+)
+
+// Publish replaces name with data at mode 0600 and at most maxBytes: it
+// stages and syncs the bytes in the held directory, runs [Lease.Check], then
+// commits (filesafe's barrier, the rename, the directory's sync). Unpublished
+// and Unknown carry the error, Published and Durable none. A refusal after
+// staging removes the staged file, joining a removal that fails. A symlink or
+// non-regular file at the name is refused before staging, as [Replaced]. The
+// file's own reach is not raised: Open reports the directory's.
+func (l *Lease) Publish(name string, data []byte, maxBytes int64) (Outcome, error) {
+	p, err := stage(l.d.root, name, data, maxBytes)
+	if err != nil {
+		return Unpublished, err
+	}
+	if err = l.Check(); err != nil {
+		if cleanup := p.Cleanup(); cleanup != nil {
+			err = errors.Join(err, cleanup)
+		}
+		return Unpublished, err
+	}
+	res, err := commit(p)
+	switch {
+	case err == nil && res.Durable:
+		return Durable, nil
+	case err == nil:
+		return Published, nil
+	}
+	if we, ok := errors.AsType[*filesafe.WriteError](err); ok && we.Phase == filesafe.PhaseRename {
+		return Unknown, err
+	}
+	return Unpublished, err
+}
+
+// stageFile stages data for name in root at mode 0600 and syncs it: the half
+// of a publication before the custody check.
+func stageFile(root *os.Root, name string, data []byte, maxBytes int64) (*filesafe.PendingFile, error) {
+	p, err := filesafe.NewPendingFileInRoot(context.Background(), root, name,
+		filesafe.WithMode(0o600), filesafe.WithMaxBytes(maxBytes), filesafe.WithLogger(discard))
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.Write(data); err == nil {
+		err = filesafe.ReduceOSError(p.Sync())
+	}
+	if err != nil {
+		if cleanup := p.Cleanup(); cleanup != nil {
+			err = errors.Join(err, cleanup)
+		}
+		return nil, err
+	}
+	return p, nil
+}
 
 // Close releases the lease; the lock file stays.
 func (l *Lease) Close() error { return l.l.Close() }
