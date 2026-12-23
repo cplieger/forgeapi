@@ -45,13 +45,13 @@ var readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes 
 var lstatOld = os.Lstat
 
 // FileStore is the writer over one credential directory: one file,
-// credentials.sealed.json at mode 0600, in a directory at mode 0700 this
-// process owns, which no other process writes in. It is safe for concurrent use, and
-// its counters and log line run once the call that reported them has released
-// its locks, so they may call it. Every write is conditional on what the
-// caller read, writing nothing and answering false where that no longer holds.
-// Every call serves the file only as this store last committed it, in the
-// directory and lock file it opened, or answers [ErrWriterLost] from then on.
+// credentials.sealed.json at mode 0600, in a directory this process owns,
+// made at 0700 where absent, which no other process writes in. It is safe for
+// concurrent use; its counters and log line run with its locks released, so
+// they may call it. A write is conditional on what the caller read: false,
+// nothing written, where that no longer holds. A call serves the file only as
+// this store last committed it, in the directory and lock file it opened:
+// either replaced latches [ErrWriterLost]; a check it cannot make is [ErrStorageFailed].
 type FileStore struct {
 	core   *fileStore
 	events *Events
@@ -216,7 +216,8 @@ func (s *fileStore) openPending(pending *Step, data []byte) error {
 }
 
 // reset writes the empty state at seq 1 under the store's identity and,
-// with a floor, settles it over settled.
+// with a floor, settles it over settled. Once the new file may be in place,
+// a failure is [ErrNotAcknowledged], as a commit's is.
 func (s *fileStore) reset(settled *Generations) error {
 	st := s.emptyState()
 	st.seq = 1
@@ -224,20 +225,29 @@ func (s *fileStore) reset(settled *Generations) error {
 	if err != nil {
 		return err
 	}
-	if s.floor == nil {
-		if _, err := publish(s.dir, fileName, data, maxFileBytes); err != nil {
-			return failure(ErrStorageFailed, err)
+	step := Step{Over: overOf(settled), Store: s.id, Reset: true, NextBinding: 1}
+	if s.floor != nil {
+		if refused := s.floor.Reserve(step); refused != nil {
+			return openRefused(refused)
 		}
-	} else {
-		step := Step{Over: overOf(settled), Store: s.id, Reset: true, NextBinding: 1}
-		if err := s.floor.Reserve(step); err != nil {
-			return openRefused(err)
+	}
+	durable, err := s.write(data)
+	switch {
+	case credfile.RenameUnknown(err):
+		return failure(ErrNotAcknowledged, err)
+	case err != nil:
+		return failure(ErrStorageFailed, err)
+	}
+	if s.floor != nil {
+		if !durable {
+			return wrap(ErrNotAcknowledged, ErrNotDurable)
 		}
-		if err := s.prove(data); err != nil {
-			return err
-		}
-		if err := s.floor.Settle(step); err != nil {
-			return openRefused(err)
+		if refused := s.floor.Settle(step); refused != nil {
+			cause := ErrFloorFailed
+			if errors.Is(refused, ErrFloorSuperseded) {
+				cause = ErrFloorSuperseded
+			}
+			return wrap(ErrNotAcknowledged, cause)
 		}
 		s.gens = settled.apply(&step)
 	}
@@ -245,11 +255,20 @@ func (s *fileStore) reset(settled *Generations) error {
 	return nil
 }
 
+// write replaces the store's file at open or reset once the path still
+// names the directory held, as a commit's replace is checked right before it.
+func (s *fileStore) write(data []byte) (bool, error) {
+	if err := s.dir.Held(); err != nil {
+		return false, err
+	}
+	return publish(s.dir, fileName, data, maxFileBytes)
+}
+
 // prove writes data again in place of the file and refuses a medium that
 // does not prove the write durable, so a floored store never opens where
 // every commit would stay unacknowledged.
 func (s *fileStore) prove(data []byte) error {
-	durable, err := publish(s.dir, fileName, data, maxFileBytes)
+	durable, err := s.write(data)
 	switch {
 	case err != nil:
 		return failure(ErrStorageFailed, err)
@@ -272,11 +291,10 @@ func openRefused(err error) error {
 // ResetFileStore starts the store in dir again empty, under a fresh identity
 // with bindings drawn from 1, discarding every record: the way back from
 // [ErrRolledBack], [ErrStoreFull] of removed keys, [ErrStoreExhausted] or
-// [ErrFileInvalid]. With f, nil for none, it settles f at the empty state,
-// and answers [ErrNotDurable], the step left pending, unless the medium
-// proves the write durable. It takes the directory as [OpenFileStore] does,
-// warning of who else can reach it through [WithLogger]'s logger; of the
-// options, only [WithLogger] applies.
+// [ErrFileInvalid]. With f, nil for none, it settles f at the empty state.
+// [ErrNotAcknowledged] is an empty file that may be in place and, with f, a
+// step not confirmed: once its cause is gone, calling again finishes it. It
+// takes dir as [OpenFileStore] does; of the options, only [WithLogger] applies.
 func ResetFileStore(dir string, f Floor, opts ...Option) error {
 	path, err := filepath.Abs(dir)
 	if err != nil {

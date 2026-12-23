@@ -28,8 +28,8 @@ var ErrWriterLost = errors.New("creds: writer lost")
 // ErrWriterHeld is an [OpenFileStore] or [ResetFileStore] whose directory
 // another open store holds, or whose floor another writer is moving, and an
 // [OpenFileFloor] while another floor holds floor.lock, in this process or
-// another on this host. Nothing is opened; the open succeeds once that
-// store is closed or that floor's call ends.
+// another on this host. Nothing is opened, and the credential file keeps its
+// contents.
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 
 // ErrDirNotPrivate is a credential directory, its file or its lock file,
@@ -41,8 +41,8 @@ var ErrWriterHeld = errors.New("creds: credential directory held by another writ
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 
 // ErrStorageFailed is an operating-system step of a store that failed and
-// published nothing, such as a refused permission or a full volume. The next
-// call tries again.
+// left its credential file as it was, such as a refused permission or a full
+// volume. The next call tries again.
 var ErrStorageFailed = errors.New("creds: storage failed")
 
 // ErrNotAcknowledged is a write that may have published and was not
@@ -74,20 +74,21 @@ var ErrRolledBack = errors.New("creds: credential store rolled back")
 
 // ErrNotDurable is, with a floor, a write the medium did not prove durable,
 // or an open, a floor or a reset that could not prove its medium flushes. A
-// write answers it inside [ErrNotAcknowledged] and the next call retries; at
-// open, nothing is opened.
+// write, and a reset's empty file, answer it inside [ErrNotAcknowledged] and
+// the next call retries; at open, nothing is opened.
 var ErrNotDurable = errors.New("creds: write not proved durable")
 
 // ErrFloorFailed is a floor that failed to load, reserve, settle or abandon
-// a step, or whose file does not decode. Before a publication nothing is
-// written; after one, the write answers it inside [ErrNotAcknowledged] and
-// the next call retries.
+// a step, or whose file does not decode. Before a publication the credential
+// file is not written; after one, the write answers it inside
+// [ErrNotAcknowledged] and the next call retries.
 var ErrFloorFailed = errors.New("creds: floor failed")
 
 // ErrFloorSuperseded is a floor refusing a transition it was not asked for:
 // a step over a settled state it has left, or one that is not its pending
 // step. Another writer moved the floor; the store answers it latched as
-// [ErrWriterLost], or at open as [ErrWriterHeld].
+// [ErrWriterLost], at open as [ErrWriterHeld], and after a reset's empty file
+// inside [ErrNotAcknowledged].
 var ErrFloorSuperseded = errors.New("creds: floor superseded")
 
 // ErrRefreshInFlight is a Replace keeping the secret of a record whose
