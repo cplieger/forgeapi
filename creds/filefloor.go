@@ -125,7 +125,7 @@ func (f *FileFloor) Reserve(step Step) error {
 	if _, known := held.Settled.Keys[step.Key]; !step.Reset && !known && worstFloorBytes(&held.Settled, step.Key) > maxFloorBytes {
 		return ErrStoreFull
 	}
-	return f.write(l, &FloorState{Settled: held.Settled, Pending: &step})
+	return replaceFloor(l, encodeFloor(&FloorState{Settled: held.Settled, Pending: &step}))
 }
 
 // Settle applies step where it is the pending step. A retry after a reply
@@ -145,9 +145,9 @@ func (f *FileFloor) Settle(step Step) error {
 	case err != nil:
 		return err
 	case held.Pending != nil && *held.Pending == step:
-		return f.write(l, &FloorState{Settled: held.Settled.apply(&step)})
+		return replaceFloor(l, encodeFloor(&FloorState{Settled: held.Settled.apply(&step)}))
 	case held.Pending == nil && held.Settled.applied(&step):
-		return f.put(l, data)
+		return replaceFloor(l, data)
 	}
 	return ErrFloorSuperseded
 }
@@ -170,9 +170,9 @@ func (f *FileFloor) Abandon(step Step) error {
 	case err != nil:
 		return err
 	case held.Pending == nil:
-		return f.put(l, data)
+		return replaceFloor(l, data)
 	case *held.Pending == step:
-		return f.write(l, &FloorState{Settled: held.Settled})
+		return replaceFloor(l, encodeFloor(&FloorState{Settled: held.Settled}))
 	}
 	return ErrFloorSuperseded
 }
@@ -224,14 +224,10 @@ func decodeHeld(data []byte, found bool, err error) (FloorState, []byte, error) 
 	return held, data, err
 }
 
-func (f *FileFloor) write(l *credfile.Lease, state *FloorState) error {
-	return f.put(l, encodeFloor(state))
-}
-
-// put replaces the floor's file with data under the move's lease l. A
-// replace whose outcome is unknown is read back: the bytes there prove the
+// replaceFloor replaces the floor's file with data under the move's lease l.
+// A replace whose outcome is unknown is read back: the bytes there prove the
 // contents only, so they are published again to prove them durable.
-func (f *FileFloor) put(l *credfile.Lease, data []byte) error {
+func replaceFloor(l *credfile.Lease, data []byte) error {
 	out, err := publish(l, floorFileName, data, maxFloorBytes)
 	if out == credfile.Unknown {
 		back, found, readErr := readFile(context.Background(), l, floorFileName, maxFloorBytes)

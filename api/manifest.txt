@@ -1490,7 +1490,7 @@ appIdentity: creds.AppSource.facts
 custodial: creds.fileStore.owe
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
-encodeFloor: creds.FileFloor.prove
+encodeFloor: creds.FileFloor.Abandon
 fileStore.acquire: creds.StoredSource.token
 fileStore.claim: creds.StoredSource.refresh
 fileStore.isClosing: creds.fileStore.load
