@@ -54,7 +54,7 @@ A GitHub connection reads `GET /versions` once before its first REST request and
 
 `creds.OpenFileStore(dir, creds.WithSealer(sealer), opts...)` opens a credential directory as its one writer. The directory holds one file, `credentials.sealed.json`, at mode 0600, and the lock file `credentials.sealed.lock`. The directory is created at mode 0700 where it is absent.
 
-A directory, file or lock file another user owns is refused with `creds.ErrDirNotPrivate`. Every open, read and write checks the directory. Every read of the store's file checks the file, and a floor's open checks the floor's file. The writer's open checks the lock file. An open floor's operations answer `creds.ErrFloorFailed` for a floor directory or file another user owns.
+A directory, file or lock file another user owns is refused with `creds.ErrDirNotPrivate`. Every open, read and write checks the directory. Every read of the store's file checks the file, and a floor's open checks the floor's file. The writer's open checks the lock file, and a floor's open checks `floor.lock`. An open floor's `Load` answers `creds.ErrFloorFailed` for a floor directory or file another user owns, and its moves for `floor.lock` too.
 
 A credential or floor file the store's user cannot open at all is refused when it is opened, before its owner is checked, as a refused permission. The store answers `creds.ErrStorageFailed` carrying `fs.ErrPermission`, and an open floor `creds.ErrFloorFailed`. Neither refusal is latched: the next call checks again. Keep every parent of the directory writable only by the store's user or root: whoever can change a parent chooses which directory the path names.
 
@@ -86,11 +86,15 @@ Every case not detected is a caller error: two writers on one directory can eras
 
 The lease holds only where nothing else of the same user writes in the directory and no other user can list it. Keep the directory for the store alone: no other process creates, removes or lists entries in it. An access-control entry that grants another user listing or changing the directory's entries is yours to remove; the open's warning counts it.
 
-Moving the directory aside and putting a copy at its path, or restoring its files over it, stops the running writer: its next write, read or `Sync` answers `creds.ErrWriterLost`, latched, and you close the store and open it again. A reader keeps reading the directory it opened.
+Moving the directory aside and putting a copy at its path, or restoring its files over it, stops the running writer: its next write, read or `Sync` answers `creds.ErrWriterLost`, latched, and you close the store and open it again. A check of the path that cannot be made at all, for example while a parent directory is not searchable, answers `creds.ErrStorageFailed` instead and latches nothing. A reader keeps reading the directory it opened.
 
 ### A restored backup
 
 Without a floor, a store opened over a restored file accepts it, and the restored records are served until each is saved over or removed. With `creds.WithFloor(floor)`, the store acknowledges a commit only once the floor settled it, and an open over a file that is neither the settled state nor that state with its pending step applied answers `creds.ErrRolledBack`; `creds.ResetFileStore(dir, floor)` starts the store again empty, and every connection is checked and saved again. `creds.OpenFileFloor(dir)` keeps a floor as `floor.json` in a directory the process's user owns, created at mode 0700 where it is absent and opened with the same warning where others can reach it, which must sit outside the credential directory and outside every backup that restores it, or a restore brings the floor back with the file.
+
+A floor's open rewrites `floor.json`, and `Reserve`, `Settle` and `Abandon` read and write it, each holding the lock file `floor.lock` in that directory, so two floors on one directory never write over each other. An open of a floor, or of a store with a floor, while another floor holds the lock answers `creds.ErrWriterHeld`, and a move `creds.ErrFloorFailed`; retry each a few times. An open floor whose path names another directory than the one it opened, for example after the directory was moved aside for a copy, answers `creds.ErrFloorFailed` until the path names it again.
+
+`floor.lock` follows the rules of the store's lock file above: never remove or replace it, and keep the floor where the filesystem's locks reach every process that opens it. It is created at mode 0600 where it is absent, which needs a filesystem that supports hard links; on one that does not, create it yourself, owned by the store's user.
 
 ### Starting empty
 

@@ -3,6 +3,7 @@ package credfile
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -120,12 +121,89 @@ func TestReadAnswersNoBytesOfAFileTheOwnerCheckRefuses(t *testing.T) {
 	if _, err := d.Write("f", []byte("x"), 64); err != nil {
 		t.Fatalf("Setup: Write = %v", err)
 	}
-	real := checkFile
-	checkFile = func(*os.File) (*filesafe.Reach, error) { return nil, fmt.Errorf("check: %w", filesafe.ErrNotOwned) }
-	t.Cleanup(func() { checkFile = real })
+	realOpen, realCheck := openRegular, checkFile
+	t.Cleanup(func() { openRegular, checkFile = realOpen, realCheck })
+	var opened, checked *os.File
+	offset := int64(-1)
+	var seekErr error
+	openRegular = func(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+		f, info, err := realOpen(root, name)
+		opened = f
+		return f, info, err
+	}
+	checkFile = func(f *os.File) (*filesafe.Reach, error) {
+		checked = f
+		offset, seekErr = f.Seek(0, io.SeekCurrent)
+		return nil, fmt.Errorf("check: %w", filesafe.ErrNotOwned)
+	}
 	if data, found, err := d.Read(t.Context(), "f", 64); !NotPrivate(err) || found || data != nil {
 		t.Errorf("Read = %q, %v, %v, want a refusal NotPrivate reports and no bytes", data, found, err)
 	}
+	if checked == nil || checked != opened || seekErr != nil || offset != 0 {
+		t.Errorf("the owner check got %p at offset %d (%v), want the read's open descriptor %p before any read", checked, offset, seekErr, opened)
+	}
+}
+
+func TestSameTellsAMoveFromAStatItCannotMake(t *testing.T) {
+	held := func(t *testing.T) (*Dir, string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "d")
+		d, _, err := Open(path)
+		if err != nil {
+			t.Fatalf("Setup: Open = %v", err)
+		}
+		t.Cleanup(func() { _ = d.Close() })
+		return d, path
+	}
+	t.Run("the_held_directory", func(t *testing.T) {
+		d, _ := held(t)
+		if same, err := d.Same(); !same || err != nil {
+			t.Errorf("Same = %v, %v, want true", same, err)
+		}
+	})
+	t.Run("moved_aside", func(t *testing.T) {
+		d, path := held(t)
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if same, err := d.Same(); same || err != nil {
+			t.Errorf("Same with nothing at the path = %v, %v, want false with no error", same, err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if same, err := d.Same(); same || err != nil {
+			t.Errorf("Same with another directory at the path = %v, %v, want false with no error", same, err)
+		}
+	})
+	t.Run("a_file_in_place_of_its_parent", func(t *testing.T) {
+		d, path := held(t)
+		parent := filepath.Dir(path)
+		if err := os.Rename(parent, parent+".old"); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Remove(parent); _ = os.Rename(parent+".old", parent) })
+		if err := os.WriteFile(parent, nil, 0o600); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if same, err := d.Same(); same || err != nil {
+			t.Errorf("Same = %v, %v, want false with no error", same, err)
+		}
+	})
+	t.Run("a_stat_it_cannot_make", func(t *testing.T) {
+		d, path := held(t)
+		parent := filepath.Dir(path)
+		if err := os.Chmod(parent, 0); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+		if _, err := os.Lstat(path); err == nil {
+			t.Skip("this user reads a directory its mode refuses (root): no stat of the path fails")
+		}
+		if same, err := d.Same(); same || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("Same = %v, %v, want false with the stat's fs.ErrPermission", same, err)
+		}
+	})
 }
 
 func TestARaceTheRetriesDoNotOutlastIsNoProofOfAbsence(t *testing.T) {

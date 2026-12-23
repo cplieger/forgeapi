@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A floor locks each move and checks its directory on every call
+
+A floor now holds the lock file `floor.lock` in its directory while `creds.OpenFileFloor` rewrites `floor.json` and while `Reserve`, `Settle` or `Abandon` read and write it. Two floors on one directory, in one process or two, could write over each other's step before. An open of a floor, or of a store with a floor, while another floor holds the lock now answers `creds.ErrWriterHeld`, and a move `creds.ErrFloorFailed`.
+
+An open floor also answers `creds.ErrFloorFailed` while its path names another directory than the one it opened, as the writer answers `creds.ErrWriterLost`. A writer whose check of its path or lock file cannot be made at all, for example while a parent directory is not searchable, now answers `creds.ErrStorageFailed` and goes on once the check works, instead of latching `creds.ErrWriterLost`.
+
+### Edits, in order
+
+1. Retry `creds.ErrWriterHeld` from `creds.OpenFileFloor` or from a `creds.OpenFileStore` with a floor, and `creds.ErrFloorFailed` from a floor's `Reserve`, `Settle` or `Abandon`, a few times: another floor on the same directory was moving it. A refusal that persists is no contention: check the floor's directory and its files.
+2. Where every call of an open floor answers `creds.ErrFloorFailed` after its directory was moved or restored, close the store and the floor, then open the floor at its path and the store over it again.
+
 ## A reader, a floor and a reset log through WithLogger
 
 `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` take options, of which only `creds.WithLogger` applies: their one warning of a credential directory others can reach goes through that logger, as the writer's does. `creds.ResealHook` now gives its options' logger to the reader it opens to count what is pending too. Without the option each logs through `slog.Default()` as before.
