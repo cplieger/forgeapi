@@ -1396,8 +1396,8 @@ NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
 OpenFileStore: creds.resealIn
-OpenFileStoreReadOnly: creds.TestOpenReadOnlyWithoutAKeyIsRefused (test)
-Option: creds.OpenFileStore
+OpenFileStoreReadOnly: creds.TestEachOpenWarnsOnceOfADirectoryOthersCanReach (test)
+Option: creds.OpenFileFloor
 ParseAppKeyPEM: seam.AppKeyValid
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
 ReadOnlyFileStore.Close: creds.pendingIn

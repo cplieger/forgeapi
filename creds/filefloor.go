@@ -12,11 +12,10 @@ import (
 // FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory this
 // process owns. That directory must sit outside the credential directory and
 // outside every backup that restores it: a floor restored with the file
-// passes the file as the present. Each floor operation reads the file, and
-// refuses a directory or file another user owns as [ErrFloorFailed]; one
-// that moves the floor compares the transition it is asked for and answers
-// only once the file it wrote is proved durable, else [ErrFloorFailed]. It
-// is safe for concurrent use.
+// passes the file as the present. Load, Reserve, Settle and Abandon each read
+// the file, refusing a directory or file another user owns as
+// [ErrFloorFailed]; a call that writes the file answers once that write is
+// proved durable, else [ErrFloorFailed]. It is safe for concurrent use.
 type FileFloor struct {
 	dir    *credfile.Dir
 	mu     sync.Mutex
@@ -30,9 +29,10 @@ var _ Floor = (*FileFloor)(nil)
 // and answers [ErrNotDurable] unless the medium proves that write durable,
 // so no store reserves on a floor a power loss could take back. A directory,
 // or a floor file it can open, that another user owns is [ErrDirNotPrivate],
-// a file that does not decode [ErrFloorFailed], never rewritten. A directory others can reach is
-// opened with one warning through slog.Default(), naming no path.
-func OpenFileFloor(dir string) (*FileFloor, error) {
+// a file that does not decode [ErrFloorFailed], never rewritten. A directory
+// others can reach is opened with one warning through [WithLogger]'s logger,
+// naming no path; of the options, only [WithLogger] applies.
+func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, ErrStorageFailed
@@ -41,7 +41,7 @@ func OpenFileFloor(dir string) (*FileFloor, error) {
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
-	reach.Warn(nil)
+	reach.Warn(resolve(opts).logger)
 	f := &FileFloor{dir: d}
 	if err := f.prove(); err != nil {
 		_ = d.Close()

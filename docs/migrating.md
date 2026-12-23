@@ -2,13 +2,26 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A reader, a floor and a reset log through WithLogger
+
+`creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` take options, of which only `creds.WithLogger` applies: their one warning of a credential directory others can reach goes through that logger, as the writer's does. `creds.ResealHook` now gives its options' logger to the reader it opens to count what is pending too. Without the option each logs through `slog.Default()` as before.
+
+### Edits, in order
+
+1. Where you pass `creds.WithLogger` to `creds.OpenFileStore`, pass it to `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` too, so their warning reaches your logger.
+
 ## A credential or floor file another user owns refuses the read
 
-Every read of a credential store's file, `credentials.sealed.json`, and of a floor's file, `floor.json`, now checks on the descriptor it reads from that the process's effective user owns the file. `creds.OpenFileStore`, every read and write of an open writer, `creds.ReadOnlyFileStore.Snapshot` and `creds.OpenFileFloor` refuse a file another user owns with `creds.ErrDirNotPrivate`, carrying `filesafe.ErrNotOwned`, where they read it before: a user who could write in a credential directory others can reach could put a file of their own in its place. A file the store's user cannot open at all is refused at the open, before its owner is checked, as a refused permission, as before. An open floor's operations now check the floor's directory as the store's reads do, and answer `creds.ErrFloorFailed` for a floor directory or file another user owns. An open of a store, a reader, a floor or a reset that sees its path stop naming the directory it holds, such as a path swapped for a symlink while it opens, answers `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`: retry the call. The checks of the lock file are unchanged, and who else can reach the file is not warned of: the directory's warning covers it.
+Every read of a credential store's file, `credentials.sealed.json`, and of a floor's file, `floor.json`, now checks on the descriptor it reads from that the process's effective user owns the file. A user who could write in a credential directory others can reach could put a file of their own in its place.
+
+`creds.OpenFileStore`, every read and write of an open writer, `creds.ReadOnlyFileStore.Snapshot` and `creds.OpenFileFloor` refuse a file another user owns with `creds.ErrDirNotPrivate`, carrying `filesafe.ErrNotOwned`, where they read it before. A credential or floor file the store's user cannot open at all is refused when it is opened, before its owner is checked, as a refused permission, as before. An open floor's operations now check the floor's directory as the store's reads do, and answer `creds.ErrFloorFailed` for a floor directory or file another user owns.
+
+An open of a store, a reader, a floor or a reset that sees its path stop naming the directory it holds, such as a path swapped for a symlink while it opens, answers `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`: retry the call. The checks of the lock file are unchanged, and who else can reach the file is not warned of: the reach warning describes the directory alone.
 
 ### Edits, in order
 
 1. Read `creds.ErrDirNotPrivate` as the directory, its file or its lock file belonging to another user, for example after a restore made by another account. Check that the file is the one you restored, then give it back to the store's user. `creds.ResetFileStore` is not a repair: it starts the store again empty, every connection is reconnected, and it cannot take over a floor, lock file or directory another user owns.
+2. Read `creds.ErrFloorFailed` from an open floor's `Load`, `Reserve`, `Settle` or `Abandon` as possibly the floor's directory or `floor.json` belonging to another user, or one the store's user cannot read. Give back what another user owns, give the store's user search on the directory and read on the file again where a restore took them, and call again: the refusal is not latched.
 
 ## GitLab ids are read only in the form GitLab writes them
 

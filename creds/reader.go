@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 type ReadOnlyFileStore struct {
 	dir    *credfile.Dir
 	key    opener
+	logger *slog.Logger
 	path   string
 	mu     sync.Mutex
 	closed bool
@@ -29,11 +31,11 @@ type ReadOnlyFileStore struct {
 // values with key, from [sealed.OpenKeyFileReadOnly]; a nil key, or one
 // holding no key, answers [ErrNoSealer]. It creates, sweeps and locks
 // nothing; a missing directory or file reads as no record. It holds the
-// first directory it finds at dir, warning through slog.Default(), naming no
-// path, where others can reach it. It serves whatever file is committed, one
-// restored from an earlier state included, until the writer replaces or
-// removes each record or [ResetFileStore] replaces the file.
-func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error) {
+// first directory it finds at dir, warning through [WithLogger]'s logger,
+// naming no path, where others can reach it; of the options, only
+// [WithLogger] applies. It serves whatever file is committed, a restored one
+// included.
+func OpenFileStoreReadOnly(dir string, key *sealed.Opener, opts ...Option) (*ReadOnlyFileStore, error) {
 	if key == nil {
 		return nil, ErrNoSealer
 	}
@@ -41,22 +43,22 @@ func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, 
 	if _, _, err := key.OpenAtRest(sealed.Purpose(""), ""); errors.Is(err, sealed.ErrNoKey) {
 		return nil, ErrNoSealer
 	}
-	return openReadOnly(dir, key)
+	return openReadOnly(dir, key, opts...)
 }
 
 // openReadOnly opens a reader on dir; key must not be nil, or the first
 // sealed field panics.
-func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
+func openReadOnly(dir string, key opener, opts ...Option) (*ReadOnlyFileStore, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, ErrStorageFailed
 	}
-	r := &ReadOnlyFileStore{key: key, path: path}
+	r := &ReadOnlyFileStore{key: key, logger: resolve(opts).logger, path: path}
 	reach, err := r.pin()
 	if err != nil {
 		return nil, err
 	}
-	reach.Warn(nil)
+	reach.Warn(r.logger)
 	return r, nil
 }
 
@@ -86,7 +88,7 @@ func (r *ReadOnlyFileStore) pin() (credfile.Reach, error) {
 func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	var reach credfile.Reach
 	// Runs after the unlock below, so a log handler may call the reader.
-	defer func() { reach.Warn(nil) }()
+	defer func() { reach.Warn(r.logger) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {

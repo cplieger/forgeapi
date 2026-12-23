@@ -1441,9 +1441,9 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 func NewSettings(data []byte) (Settings, error)
 func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error)
 func OnlyInstallation() Installation
-func OpenFileFloor(dir string) (*FileFloor, error)
+func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error)
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
-func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error)
+func OpenFileStoreReadOnly(dir string, key *sealed.Opener, opts ...Option) (*ReadOnlyFileStore, error)
 type Option interface {
 	// contains unexported members
 }
@@ -1482,7 +1482,7 @@ const RepositoriesUnknown RepositorySelection = iota
 type RepositorySelection int
 func (r RepositorySelection) String() string
 func ResealHook(dir string, opts ...Option) sealed.ResealHook
-func ResetFileStore(dir string, f Floor) error
+func ResetFileStore(dir string, f Floor, opts ...Option) error
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error
 type Settings struct {
 	// contains unexported members
