@@ -260,8 +260,11 @@ func (s *fileStore) prove(data []byte) error {
 }
 
 func openRefused(err error) error {
-	if errors.Is(err, ErrFloorSuperseded) {
+	switch {
+	case errors.Is(err, ErrFloorSuperseded):
 		return wrap(ErrWriterHeld, ErrFloorSuperseded)
+	case credfile.Held(err):
+		return failure(ErrWriterHeld, err)
 	}
 	return ErrFloorFailed
 }
@@ -769,12 +772,20 @@ func (s *fileStore) floorRefused(err error) error {
 
 // observe refuses a store latched lost, or one whose path no longer names
 // the directory it opened, or whose lock file is no longer the one it
-// locked, so that another writer may hold another.
+// locked, so that another writer may hold another. A check that cannot stat
+// is [ErrStorageFailed] and latches nothing.
 func (s *fileStore) observe() error {
 	if s.lost {
 		return ErrWriterLost
 	}
-	if !s.dir.Same() || !s.lease.Covers() {
+	held, err := s.dir.Same()
+	if err == nil && held {
+		held, err = s.lease.Covers()
+	}
+	switch {
+	case err != nil:
+		return failure(ErrStorageFailed, err)
+	case !held:
 		return s.lose()
 	}
 	return nil
@@ -822,8 +833,8 @@ func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family f
 			return s.floorRefused(refused)
 		}
 	}
-	if lost := s.observe(); lost != nil {
-		return lost
+	if refused := s.observe(); refused != nil {
+		return refused
 	}
 	// Recorded before the replace starts, so a replace that never returns
 	// leaves the next call to learn whether it landed.

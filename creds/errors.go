@@ -25,10 +25,11 @@ var ErrNoSealer = errors.New("creds: no sealing key")
 // credential, until the store is closed and opened again.
 var ErrWriterLost = errors.New("creds: writer lost")
 
-// ErrWriterHeld is an [OpenFileStore] whose directory another open
-// store holds, in this process or another on this host, or an open whose
-// floor another writer is moving. Nothing is opened; the open succeeds once
-// that store is closed.
+// ErrWriterHeld is an [OpenFileStore] or [ResetFileStore] whose directory
+// another open store holds, or whose floor another writer is moving, and an
+// [OpenFileFloor] while another floor holds floor.lock, in this process or
+// another on this host. Nothing is opened; the open succeeds once that
+// store is closed or that floor's call ends.
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 
 // ErrDirNotPrivate is a credential directory, its file or its lock file,

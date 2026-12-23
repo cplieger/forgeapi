@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/cplieger/go/filesafe"
@@ -117,8 +118,8 @@ func hold(path string, created *filesafe.Reach) (*Dir, Reach, error) {
 	}
 	d := &Dir{root: root, path: path}
 	reach, err := filesafe.CheckDataDirInRoot(root, ".")
-	if err == nil && !d.Same() {
-		err = fmt.Errorf("%w: the path no longer names the directory held", filesafe.ErrRaced)
+	if err == nil {
+		err = d.Held()
 	}
 	if err != nil {
 		_ = root.Close()
@@ -188,14 +189,32 @@ func (d *Dir) Private() error {
 // Same reports whether the path still names the directory the root holds.
 // The root follows a directory moved aside, so a copy restored at the path
 // is seen only here. It compares with Lstat: Open refused a symlink at the
-// path, so one found there later is itself a replacement.
-func (d *Dir) Same() bool {
+// path, so one found there later is itself a replacement. Nothing at the
+// path, or a file in place of a directory on it, is false; any other stat
+// that fails is its error, proof of neither.
+func (d *Dir) Same() (bool, error) {
 	here, err := d.root.Stat(".")
 	if err != nil {
-		return false
+		return false, err
 	}
 	there, err := os.Lstat(d.path)
-	return err == nil && os.SameFile(here, there)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return os.SameFile(here, there), nil
+}
+
+// Held answers nil where [Dir.Same] is true, [filesafe.ErrRaced] where it is
+// false, else the stat's error.
+func (d *Dir) Held() error {
+	same, err := d.Same()
+	if err == nil && !same {
+		err = fmt.Errorf("%w: the path no longer names the directory held", filesafe.ErrRaced)
+	}
+	return err
 }
 
 // readRetries bounds the opens Read tries while a writer's rename keeps
@@ -268,12 +287,10 @@ func (d *Dir) TakeLease(name string) (*Lease, error) {
 // Held reports whether err is a lease another holder has.
 func Held(err error) bool { return errors.Is(err, filesafe.ErrLeaseHeld) }
 
-// Covers reports whether the lock file locked is still the one at its name;
-// a stat that fails is no proof that it is.
-func (l *Lease) Covers() bool {
-	ok, err := l.l.Covers()
-	return ok && err == nil
-}
+// Covers reports whether the lock file locked is still the one at its name.
+// Nothing at the name is false; any other stat that fails is its error,
+// proof of neither.
+func (l *Lease) Covers() (bool, error) { return l.l.Covers() }
 
 // Close releases the lease; the lock file stays.
 func (l *Lease) Close() error { return l.l.Close() }

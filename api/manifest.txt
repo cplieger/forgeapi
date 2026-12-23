@@ -1318,16 +1318,16 @@ ErrRolledBack: creds.fileStore.openFloor
 ErrStorageFailed: creds.FileFloor.Close
 ErrStoreExhausted: creds.fileStore.commit
 ErrStoreFull: creds.FileFloor.Reserve
-ErrWriterHeld: creds.fileStore.takeLease
+ErrWriterHeld: creds.leaseRefused
 ErrWriterLost: creds.fileStore.floorRefused
 Events: creds.DeviceGrant
 Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
-FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
+FileFloor.Abandon: creds.TestAFloorRefusesWhileAnotherFloorMovesIt (test)
 FileFloor.Close: creds.TestAFileOfAnotherOwnerIsNotPrivate (test)
 FileFloor.Load: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
-FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
-FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
+FileFloor.Reserve: creds.TestAFloorRefusesADirectoryMovedAsideForACopy (test)
+FileFloor.Settle: creds.TestAFloorRefusesWhileAnotherFloorMovesIt (test)
 FileStore: creds.OpenFileStore
 FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 FileStore.Close: creds.resealIn
@@ -1430,7 +1430,7 @@ RepositoriesUnknown: creds.RepositorySelection.String
 RepositorySelection: creds.InstallationToken
 RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
-ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
+ResetFileStore: creds.TestAFloorRefusesWhileAnotherFloorMovesIt (test)
 RevokeRecord: creds.TestRevokeRecordEndsAGitLabTokenByItsSelfRoute (test)
 Settings: creds.NewSettings
 Settings.Equal: creds.Record.sameStoredState
@@ -1501,6 +1501,7 @@ fileStore.peek: creds.StoredSource.Kind
 issuer.Close: creds.StoredSource.openIssuer
 issuer.refresh: creds.StoredSource.refresh
 jwtIdentity: creds.NewAppJWTSource
+leaseRefused: creds.FileFloor.prove
 newAcquisition: creds.AppJWTSource.Acquire
 newIssuer: creds.StoredSource.openIssuer
 openReadOnly: creds.OpenFileStoreReadOnly

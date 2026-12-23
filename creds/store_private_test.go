@@ -116,10 +116,25 @@ func TestAFileOfAnotherOwnerIsNotPrivate(t *testing.T) {
 			t.Error("OpenFileFloor answered a floor")
 		}
 	})
+	t.Run("at_the_floors_lock_file", func(t *testing.T) {
+		dir := floorDir(t)
+		if err := openFloor(t, dir).Close(); err != nil {
+			t.Fatalf("Setup: Close = %v", err)
+		}
+		give(t, filepath.Join(dir, floorLockName))
+		f, err := OpenFileFloor(dir)
+		notPrivate(t, "OpenFileFloor", err)
+		if f != nil {
+			t.Error("OpenFileFloor answered a floor")
+		}
+	})
 	t.Run("under_a_floor", func(t *testing.T) {
 		dir := floorDir(t)
 		f := openFloor(t, dir)
 		give(t, filepath.Join(dir, floorFileName))
+		if _, err := os.ReadFile(filepath.Join(dir, floorFileName)); err != nil {
+			t.Fatalf("Setup: the floor's file is unreadable after the chown (%v), so the row cannot isolate the owner check", err)
+		}
 		if _, err := f.Load(); !errors.Is(err, ErrFloorFailed) {
 			t.Errorf("Load = %v, want ErrFloorFailed", err)
 		}
