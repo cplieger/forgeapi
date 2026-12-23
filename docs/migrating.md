@@ -2,6 +2,24 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A credential writer checks its directory and lock file before each read and write
+
+A credential store, a reset and a floor's open and moves now check that the path still names the directory they opened and that the lock file is still the one they locked: once they hold the lock file, right before each read they decide on, before each move of a floor, and before each write, once its new bytes are staged and synced and before the commit renames them into place. A directory moved, or a lock file replaced, during that commit itself is not seen. A floor's `Load` takes no lock and checks the directory alone. The answers change in these cases:
+
+- `creds.OpenFileStore` and `creds.ResetFileStore` answer `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`, and write nothing, where the lock file is replaced, by a symlink included, while they open or before a reset writes, as they already did for a moved directory.
+- An open store whose directory moves, or whose lock file is replaced, right before a recovery write or a move of its floor answers `creds.ErrWriterLost`, latched, instead of writing through the old directory or moving the floor.
+- A reset whose check fails after its empty file was written, right before it settles its floor, answers `creds.ErrNotAcknowledged` carrying that refusal, `creds.ErrStorageFailed` with `filesafe.ErrRaced`: the empty file may be in place.
+- A floor's `Reserve`, `Settle` or `Abandon` whose `floor.lock` is replaced while it holds it answers `creds.ErrFloorFailed`. A floor's refusals now carry the sentinel of their cause, such as `filesafe.ErrRaced` for a moved directory or a replaced lock file and `creds.ErrNotDurable` for a write the medium did not prove durable.
+- `creds.OpenFileFloor` creating its first `floor.json` with a rename of unknown outcome answers `creds.ErrNotAcknowledged` where it answered `creds.ErrStorageFailed`: open it again to finish. Rewriting an existing floor's file, or a floored store's open rewriting its credential file, with a rename of unknown outcome answers `creds.ErrNotDurable` where it answered `creds.ErrStorageFailed`: the bytes were the file's own, so the file holds them either way.
+- A floor's `Abandon` with no step pending, a retry after a reply that was lost, writes `floor.json` again to prove it durable, as `Settle`'s retry does, and answers `creds.ErrFloorFailed` carrying `creds.ErrNotDurable` where the medium does not prove it.
+
+Two costs come with it on the ordinary path. Every write of `credentials.sealed.json` and of `floor.json` syncs its staged bytes before the check, and the commit syncs them again: one more `fsync` per credential write and per floor move. Writes happen at a sign-in, a refresh and a floor move, never per request. A floor's `Abandon` now rewrites and syncs `floor.json` whenever no step is pending; a store calls `Abandon` only for a pending step it found at open.
+
+### Edits, in order
+
+1. Read `creds.ErrNotAcknowledged` from `creds.OpenFileFloor` as a first floor that may be in place, and call it again once its cause is gone.
+2. Where you test for `creds.ErrStorageFailed` from `creds.OpenFileFloor` over an existing floor, or from a `creds.OpenFileStore` with a floor over an existing credential file, after a rename the operating system could not acknowledge, test for `creds.ErrNotDurable` instead.
+
 ## A reset that may have written its empty file answers ErrNotAcknowledged
 
 `creds.ResetFileStore`, and the first `creds.OpenFileStore` of a new store over an empty floor, now answer `creds.ErrNotAcknowledged` once the empty file may be in place. That covers a write the operating system could not acknowledge, a write the medium did not prove durable, and a floor that did not confirm the step. Beneath it they carry `creds.ErrNotDurable`, `creds.ErrFloorFailed` or `creds.ErrFloorSuperseded` where one of them is the cause, so `errors.Is(err, creds.ErrNotDurable)` still holds where it did. Such a reset answered `creds.ErrWriterHeld`, `creds.ErrFloorFailed`, `creds.ErrStorageFailed` or a bare `creds.ErrNotDurable` before, as if nothing had been written.

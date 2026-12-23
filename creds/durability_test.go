@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/go/filesafe/filesafetest"
 )
 
-type publishFunc = func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error)
+type publishFunc = func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error)
 
 // swapPublish replaces the store's publication for the rest of the test;
 // next is handed the real one.
@@ -32,21 +32,24 @@ func swapPublish(t *testing.T, next func(real publishFunc) publishFunc) {
 // lands is true.
 func renameUnknown(lands bool) func(publishFunc) publishFunc {
 	return func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			if lands {
-				if _, err := real(d, name, data, maxBytes); err != nil {
-					return false, err
+				if out, err := real(lease, name, data, maxBytes); err != nil {
+					return out, err
 				}
 			}
-			return false, filesafetest.WriteError(filesafe.PhaseRename, syscall.EIO)
+			return credfile.Unknown, filesafetest.WriteError(filesafe.PhaseRename, syscall.EIO)
 		}
 	}
 }
 
 func notDurable(real publishFunc) publishFunc {
-	return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
-		_, err := real(d, name, data, maxBytes)
-		return false, err
+	return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
+		out, err := real(lease, name, data, maxBytes)
+		if out == credfile.Durable {
+			out = credfile.Published
+		}
+		return out, err
 	}
 }
 
@@ -54,9 +57,9 @@ func notDurable(real publishFunc) publishFunc {
 func once(t *testing.T, swap func(publishFunc) publishFunc) {
 	t.Helper()
 	real := publish
-	publish = func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+	publish = func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 		publish = real
-		return swap(real)(d, name, data, maxBytes)
+		return swap(real)(lease, name, data, maxBytes)
 	}
 	t.Cleanup(func() { publish = real })
 }

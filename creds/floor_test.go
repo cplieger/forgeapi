@@ -271,9 +271,9 @@ func TestReserveOverAnotherStateIsSuperseded(t *testing.T) {
 		}
 		writes := 0
 		swapPublish(t, func(real publishFunc) publishFunc {
-			return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+			return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 				writes++
-				return real(d, name, data, maxBytes)
+				return real(lease, name, data, maxBytes)
 			}
 		})
 		before := floorBytes(t, dir)

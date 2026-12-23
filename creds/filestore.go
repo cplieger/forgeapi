@@ -30,15 +30,15 @@ const (
 	publicFileBytes = 3 << 20
 )
 
-// publish replaces the store's file, a seam for the tests of a publication
-// that fails or is not durable.
-var publish = (*credfile.Dir).Write
-
-// readFile reads the store's file, a seam for the tests of a read the
-// operating system refuses.
-var readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
-	return d.Read(ctx, name, maxBytes)
-}
+// publish and readFile are the publication and the read of a custody file
+// under its lease, the store's and the floor's, seams for the tests of a
+// publication or read that fails or of a custody lost around one.
+var (
+	publish  = (*credfile.Lease).Publish
+	readFile = func(ctx context.Context, l *credfile.Lease, name string, maxBytes int64) ([]byte, bool, error) {
+		return l.Read(ctx, name, maxBytes)
+	}
+)
 
 // lstatOld looks for the earlier release's file, a seam so a test sees
 // whether it ran.
@@ -74,11 +74,14 @@ type fileStore struct {
 	mu        sync.Mutex
 	// cmu guards custodies, owners and closing. A holder of mu may take it;
 	// a holder of cmu never takes mu.
-	cmu     sync.Mutex
-	owners  int
-	id      [16]byte
-	scope   [16]byte
-	lost    bool
+	cmu    sync.Mutex
+	owners int
+	id     [16]byte
+	scope  [16]byte
+	lost   bool
+	// opened is set once OpenFileStore returns the store: from then on a
+	// custody proved gone latches ErrWriterLost.
+	opened  bool
 	closed  bool
 	closing bool
 	oldSeen bool
@@ -128,12 +131,13 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 		_ = s.release()
 		return nil, err
 	}
+	s.opened = true
 	return &FileStore{core: s}, nil
 }
 
 func (s *fileStore) open(oldDir string) error {
 	s.dir.Sweep()
-	data, found, err := readFile(context.Background(), s.dir, fileName, maxFileBytes)
+	data, found, err := readFile(context.Background(), s.lease, fileName, maxFileBytes)
 	if err != nil {
 		if credfile.TooLarge(err) {
 			return ErrFileInvalid
@@ -196,6 +200,9 @@ func (s *fileStore) openFloor(st *fileState, data []byte) error {
 // pending step that never landed.
 func (s *fileStore) openSettled(pending *Step, data []byte) error {
 	if pending != nil {
+		if refused := s.guard(); refused != nil {
+			return refused
+		}
 		if err := s.floor.Abandon(*pending); err != nil {
 			return openRefused(err)
 		}
@@ -208,6 +215,9 @@ func (s *fileStore) openSettled(pending *Step, data []byte) error {
 func (s *fileStore) openPending(pending *Step, data []byte) error {
 	if err := s.prove(data); err != nil {
 		return err
+	}
+	if refused := s.guard(); refused != nil {
+		return refused
 	}
 	if err := s.floor.Settle(*pending); err != nil {
 		return openRefused(err)
@@ -227,20 +237,25 @@ func (s *fileStore) reset(settled *Generations) error {
 	}
 	step := Step{Over: overOf(settled), Store: s.id, Reset: true, NextBinding: 1}
 	if s.floor != nil {
+		if refused := s.guard(); refused != nil {
+			return refused
+		}
 		if refused := s.floor.Reserve(step); refused != nil {
 			return openRefused(refused)
 		}
 	}
-	durable, err := s.write(data)
+	out, err := publish(s.lease, fileName, data, maxFileBytes)
 	switch {
-	case credfile.RenameUnknown(err):
+	case out == credfile.Unpublished:
+		return s.refused(err)
+	case out == credfile.Unknown:
 		return failure(ErrNotAcknowledged, err)
-	case err != nil:
-		return failure(ErrStorageFailed, err)
-	}
-	if s.floor != nil {
-		if !durable {
-			return wrap(ErrNotAcknowledged, ErrNotDurable)
+	case s.floor == nil:
+	case out == credfile.Published:
+		return wrap(ErrNotAcknowledged, ErrNotDurable)
+	default:
+		if refused := s.guard(); refused != nil {
+			return wrap(ErrNotAcknowledged, refused)
 		}
 		if refused := s.floor.Settle(step); refused != nil {
 			cause := ErrFloorFailed
@@ -255,27 +270,39 @@ func (s *fileStore) reset(settled *Generations) error {
 	return nil
 }
 
-// write replaces the store's file at open or reset once the path still
-// names the directory held, as a commit's replace is checked right before it.
-func (s *fileStore) write(data []byte) (bool, error) {
-	if err := s.dir.Held(); err != nil {
-		return false, err
-	}
-	return publish(s.dir, fileName, data, maxFileBytes)
-}
-
 // prove writes data again in place of the file and refuses a medium that
 // does not prove the write durable, so a floored store never opens where
-// every commit would stay unacknowledged.
+// every commit would stay unacknowledged. The bytes are the file's own, so a
+// rename of unknown outcome left them in place either way.
 func (s *fileStore) prove(data []byte) error {
-	durable, err := s.write(data)
-	switch {
-	case err != nil:
-		return failure(ErrStorageFailed, err)
-	case !durable:
-		return ErrNotDurable
+	out, err := publish(s.lease, fileName, data, maxFileBytes)
+	switch out {
+	case credfile.Unpublished:
+		return s.refused(err)
+	case credfile.Durable:
+		return nil
+	}
+	return ErrNotDurable
+}
+
+// guard checks the store's custody right before a move of its floor: a
+// refusal is answered as [fileStore.refused] answers it.
+func (s *fileStore) guard() error {
+	if err := s.lease.Check(); err != nil {
+		return s.refused(err)
 	}
 	return nil
+}
+
+// refused answers err, a custody check or publication that published
+// nothing. Once the store is open, a custody proved gone, or a file replaced
+// at its name, latches ErrWriterLost; before, either is ErrStorageFailed
+// carrying its cause, as is any other refusal, which latches nothing.
+func (s *fileStore) refused(err error) error {
+	if s.opened && (credfile.Lost(err) || credfile.Replaced(err)) {
+		return s.lose()
+	}
+	return failure(ErrStorageFailed, err)
 }
 
 func openRefused(err error) error {
@@ -688,16 +715,16 @@ func (s *fileStore) served(settle bool, key string) (*fileState, error) {
 	if s.closed {
 		return nil, ErrClosed
 	}
-	if err := s.observe(); err != nil {
-		return nil, err
+	if s.lost {
+		return nil, ErrWriterLost
 	}
 	if err := s.dir.Private(); err != nil {
 		return nil, custodyFailure(err)
 	}
-	data, found, err := readFile(context.Background(), s.dir, fileName, maxFileBytes)
+	data, found, err := readFile(context.Background(), s.lease, fileName, maxFileBytes)
 	st, read := s.emptyState(), Mark{}
 	switch {
-	case credfile.Replaced(err):
+	case credfile.Lost(err), credfile.Replaced(err):
 		return nil, s.lose()
 	case credfile.TooLarge(err):
 		return nil, ErrFileInvalid
@@ -750,20 +777,22 @@ func (s *fileStore) check(read Mark) error {
 
 // settle finishes an unacknowledged write the file is known to hold, with a
 // floor: its bytes written again until the medium proves them durable, then
-// its step settled. Only then does the store take it as committed.
+// its step settled. Only then does the store take it as committed. A
+// refusal that latches nothing keeps what is known of the write.
 func (s *fileStore) settle() error {
 	o := s.out
 	if !o.durable {
-		durable, err := publish(s.dir, fileName, o.data, maxFileBytes)
-		switch {
-		case credfile.Replaced(err):
-			return s.lose()
-		case err != nil && !credfile.RenameUnknown(err):
-			return wrap(ErrNotAcknowledged, failure(ErrStorageFailed, err))
-		case err != nil || !durable:
+		out, err := publish(s.lease, fileName, o.data, maxFileBytes)
+		switch out {
+		case credfile.Unpublished:
+			return unacknowledged(s.refused(err))
+		case credfile.Unknown, credfile.Published:
 			return wrap(ErrNotAcknowledged, ErrNotDurable)
 		}
 		o.durable = true
+	}
+	if refused := s.guard(); refused != nil {
+		return unacknowledged(refused)
 	}
 	if err := s.floor.Settle(o.step); err != nil {
 		if refused := s.floorRefused(err); errors.Is(refused, ErrWriterLost) {
@@ -788,25 +817,13 @@ func (s *fileStore) floorRefused(err error) error {
 	return ErrFloorFailed
 }
 
-// observe refuses a store latched lost, or one whose path no longer names
-// the directory it opened, or whose lock file is no longer the one it
-// locked, so that another writer may hold another. A check that cannot stat
-// is [ErrStorageFailed] and latches nothing.
-func (s *fileStore) observe() error {
-	if s.lost {
-		return ErrWriterLost
+// unacknowledged answers err, a refusal of a write that may be in place:
+// ErrWriterLost as it latched, else ErrNotAcknowledged carrying it.
+func unacknowledged(err error) error {
+	if errors.Is(err, ErrWriterLost) {
+		return err
 	}
-	held, err := s.dir.Same()
-	if err == nil && held {
-		held, err = s.lease.Covers()
-	}
-	switch {
-	case err != nil:
-		return failure(ErrStorageFailed, err)
-	case !held:
-		return s.lose()
-	}
-	return nil
+	return wrap(ErrNotAcknowledged, err)
 }
 
 func (s *fileStore) lose() error {
@@ -847,29 +864,25 @@ func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family f
 	if s.floor != nil {
 		g := gensOf(next)
 		o.step = Step{Over: overOf(&s.gens), Store: s.id, Key: key, Gen: g.Keys[key], NextBinding: g.NextBinding}
+		if refused := s.guard(); refused != nil {
+			return refused
+		}
 		if refused := s.floor.Reserve(o.step); refused != nil {
 			return s.floorRefused(refused)
 		}
 	}
-	if refused := s.observe(); refused != nil {
-		return refused
-	}
 	// Recorded before the replace starts, so a replace that never returns
 	// leaves the next call to learn whether it landed.
 	s.out = o
-	durable, err := publish(s.dir, fileName, data, maxFileBytes)
-	switch {
-	case err == nil:
-	case credfile.RenameUnknown(err):
+	out, err := publish(s.lease, fileName, data, maxFileBytes)
+	switch out {
+	case credfile.Unpublished:
+		s.out = nil
+		return s.refused(err)
+	case credfile.Unknown:
 		return failure(ErrNotAcknowledged, err)
-	case credfile.Replaced(err):
-		s.out = nil
-		return s.lose()
-	default:
-		s.out = nil
-		return failure(ErrStorageFailed, err)
 	}
-	o.published, o.durable = true, durable
+	o.published, o.durable = true, out == credfile.Durable
 	return s.acknowledge(b, family)
 }
 

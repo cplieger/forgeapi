@@ -73,9 +73,7 @@ func TestReadRefusesAFileAnotherUserOwns(t *testing.T) {
 		t.Fatalf("Setup: Open = %v", err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	if _, err := d.Write("f", []byte("x"), 64); err != nil {
-		t.Fatalf("Setup: Write = %v", err)
-	}
+	putFile(t, d, "f", "x")
 	if data, found, err := d.Read(t.Context(), "f", 64); err != nil || !found || string(data) != "x" {
 		t.Fatalf("Read of the own file = %q, %v, %v, want its bytes", data, found, err)
 	}
@@ -101,6 +99,14 @@ func TestAHoldRefusesAPathThatNamesAnotherDirectory(t *testing.T) {
 	}
 }
 
+// putFile writes data at name in d's directory at mode 0600, as setup.
+func putFile(t *testing.T, d *Dir, name, data string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(d.path, name), []byte(data), 0o600); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+}
+
 // ownDir is an owner-only directory held as Open holds it.
 func ownDir(t *testing.T) *Dir {
 	t.Helper()
@@ -118,9 +124,7 @@ func ownDir(t *testing.T) *Dir {
 
 func TestReadAnswersNoBytesOfAFileTheOwnerCheckRefuses(t *testing.T) {
 	d := ownDir(t)
-	if _, err := d.Write("f", []byte("x"), 64); err != nil {
-		t.Fatalf("Setup: Write = %v", err)
-	}
+	putFile(t, d, "f", "x")
 	realOpen, realCheck := openRegular, checkFile
 	t.Cleanup(func() { openRegular, checkFile = realOpen, realCheck })
 	var opened, checked *os.File
@@ -157,8 +161,8 @@ func TestSameTellsAMoveFromAStatItCannotMake(t *testing.T) {
 	}
 	t.Run("the_held_directory", func(t *testing.T) {
 		d, _ := held(t)
-		if same, err := d.Same(); !same || err != nil {
-			t.Errorf("Same = %v, %v, want true", same, err)
+		if same, err := d.same(); !same || err != nil {
+			t.Errorf("same = %v, %v, want true", same, err)
 		}
 	})
 	t.Run("moved_aside", func(t *testing.T) {
@@ -166,14 +170,14 @@ func TestSameTellsAMoveFromAStatItCannotMake(t *testing.T) {
 		if err := os.Rename(path, path+".old"); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if same, err := d.Same(); same || err != nil {
-			t.Errorf("Same with nothing at the path = %v, %v, want false with no error", same, err)
+		if same, err := d.same(); same || err != nil {
+			t.Errorf("same with nothing at the path = %v, %v, want false with no error", same, err)
 		}
 		if err := os.Mkdir(path, 0o700); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if same, err := d.Same(); same || err != nil {
-			t.Errorf("Same with another directory at the path = %v, %v, want false with no error", same, err)
+		if same, err := d.same(); same || err != nil {
+			t.Errorf("same with another directory at the path = %v, %v, want false with no error", same, err)
 		}
 	})
 	t.Run("a_file_in_place_of_its_parent", func(t *testing.T) {
@@ -186,22 +190,15 @@ func TestSameTellsAMoveFromAStatItCannotMake(t *testing.T) {
 		if err := os.WriteFile(parent, nil, 0o600); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		if same, err := d.Same(); same || err != nil {
-			t.Errorf("Same = %v, %v, want false with no error", same, err)
+		if same, err := d.same(); same || err != nil {
+			t.Errorf("same = %v, %v, want false with no error", same, err)
 		}
 	})
 	t.Run("a_stat_it_cannot_make", func(t *testing.T) {
-		d, path := held(t)
-		parent := filepath.Dir(path)
-		if err := os.Chmod(parent, 0); err != nil {
-			t.Fatalf("Setup: %v", err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
-		if _, err := os.Lstat(path); err == nil {
-			t.Skip("this user reads a directory its mode refuses (root): no stat of the path fails")
-		}
-		if same, err := d.Same(); same || !errors.Is(err, fs.ErrPermission) {
-			t.Errorf("Same = %v, %v, want false with the stat's fs.ErrPermission", same, err)
+		d, _ := held(t)
+		refuseLstat(t)
+		if same, err := d.same(); same || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("same = %v, %v, want false with the stat's fs.ErrPermission", same, err)
 		}
 	})
 }
@@ -226,9 +223,7 @@ func TestARaceTheRetriesDoNotOutlastIsNoProofOfAbsence(t *testing.T) {
 
 func TestAReadOpensAgainAfterARacedOpen(t *testing.T) {
 	d := ownDir(t)
-	if _, err := d.Write("f", []byte("x"), 64); err != nil {
-		t.Fatalf("Setup: Write = %v", err)
-	}
+	putFile(t, d, "f", "x")
 	var opens int
 	real := openRegular
 	openRegular = func(root *os.Root, name string) (*os.File, os.FileInfo, error) {

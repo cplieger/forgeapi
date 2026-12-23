@@ -198,12 +198,12 @@ func TestAReSealWaitsForAnUnsettledWrite(t *testing.T) {
 	in := inputOf(kf.Sealer())
 	swapPublish(t, func(real publishFunc) publishFunc {
 		done := false
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+		return func(lease *credfile.Lease, name string, data []byte, maxBytes int64) (credfile.Outcome, error) {
 			if name != fileName || done {
-				return real(d, name, data, maxBytes)
+				return real(lease, name, data, maxBytes)
 			}
 			done = true
-			return notDurable(real)(d, name, data, maxBytes)
+			return notDurable(real)(lease, name, data, maxBytes)
 		}
 	})
 	if _, ok, err := s.Replace("b", b, withSettings(t, b, `{"slot":2}`)); !ok || !errors.Is(err, ErrNotAcknowledged) {
