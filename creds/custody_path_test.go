@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -76,52 +77,136 @@ func TestAFloorRefusesWhileAnotherFloorMovesIt(t *testing.T) {
 	}
 }
 
-func TestAFloorOpenRefusesADirectoryMovedWhileItOpens(t *testing.T) {
-	dir := floorDir(t)
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatalf("Setup: %v", err)
+func TestEveryOpenThatTakesALeaseRefusesADirectoryMovedWhileItOpens(t *testing.T) {
+	withRecord := func(t *testing.T, dir string) {
+		t.Helper()
+		s := openStore(t, dir)
+		mustCreate(t, s, "k", 0, storeRecord(t, "token"))
+		closeStore(t, s)
 	}
-	if err := os.WriteFile(filepath.Join(dir, floorFileName), []byte(floorEmpty), 0o600); err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	aside := dir + ".old"
-	// The open warns of the reach after its hold and before its rewrite.
-	h := &records{then: func() {
-		if err := os.Rename(dir, aside); err != nil {
-			t.Errorf("Setup: %v", err)
-		}
-		copyFloor(t, aside, dir)
-	}}
-	var published int
-	swapPublish(t, func(real publishFunc) publishFunc {
-		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
-			published++
-			return real(d, name, data, maxBytes)
-		}
-	})
-	f, err := OpenFileFloor(dir, WithLogger(slog.New(h)))
-	if !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrRaced) || f != nil {
-		t.Errorf("OpenFileFloor = %v, %v, want ErrStorageFailed carrying filesafe.ErrRaced", f, err)
-	}
-	if published != 0 {
-		t.Errorf("the refused open published %d times, want none", published)
+	for _, c := range []struct {
+		name, lock string
+		setup      func(t *testing.T, dir string)
+		open       func(dir string, opts ...Option) (opened bool, err error)
+	}{
+		{"store", lockName, withRecord, func(dir string, opts ...Option) (bool, error) {
+			s, err := OpenFileStore(dir, append(opts, WithSealer(codecSealer()))...)
+			if s != nil {
+				_ = s.Close()
+			}
+			return s != nil, err
+		}},
+		{"reset", lockName, withRecord, func(dir string, opts ...Option) (bool, error) {
+			return false, ResetFileStore(dir, nil, opts...)
+		}},
+		{"floor", floorLockName, func(t *testing.T, dir string) { putFloor(t, dir, floorEmpty) }, func(dir string, opts ...Option) (bool, error) {
+			f, err := OpenFileFloor(dir, opts...)
+			if f != nil {
+				_ = f.Close()
+			}
+			return f != nil, err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "held")
+			c.setup(t, dir)
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			// Each open warns of the reach after its hold and before its lease.
+			h := &records{then: func() {
+				if err := os.Rename(dir, dir+".old"); err != nil {
+					t.Errorf("Setup: %v", err)
+				}
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Errorf("Setup: %v", err)
+				}
+			}}
+			var published, read int
+			swapPublish(t, func(real publishFunc) publishFunc {
+				return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+					published++
+					return real(d, name, data, maxBytes)
+				}
+			})
+			realRead := readFile
+			readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+				read++
+				return realRead(ctx, d, name, maxBytes)
+			}
+			t.Cleanup(func() { readFile = realRead })
+			opened, err := c.open(dir, WithLogger(slog.New(h)))
+			if !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrRaced) || opened {
+				t.Errorf("the open = %v, opened %v, want ErrStorageFailed carrying filesafe.ErrRaced and nothing opened", err, opened)
+			}
+			if published != 0 || read != 0 {
+				t.Errorf("the refused open published %d times and read %d times, want neither", published, read)
+			}
+			if l, err := otherFloor(t, dir+".old").TakeLease(c.lock); err != nil {
+				t.Errorf("TakeLease of %s after the refused open = %v, want it released", c.lock, err)
+			} else {
+				_ = l.Close()
+			}
+		})
 	}
 }
 
-func TestEveryFloorPublicationHoldsTheLock(t *testing.T) {
-	dir := floorDir(t)
-	other := otherFloor(t, dir)
-	var unheld []string
-	probe := func(real publishFunc) publishFunc {
+func TestAResetRefusesADirectoryMovedBeforeItWrites(t *testing.T) {
+	f := newFaultFloor(t, floorDir(t))
+	dir := storeDir(t)
+	s := openFloored(t, dir, f)
+	mustCreate(t, s, "k", 0, storeRecord(t, "token"))
+	closeStore(t, s)
+	f.beforeReserve = func() {
+		if err := os.Rename(dir, dir+".old"); err != nil {
+			t.Errorf("Setup: %v", err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Errorf("Setup: %v", err)
+		}
+	}
+	var published int
+	swapPublish(t, func(real publishFunc) publishFunc {
 		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
-			if l, err := other.TakeLease(floorLockName); err == nil {
-				_ = l.Close()
-				unheld = append(unheld, name)
+			if name == fileName {
+				published++
 			}
 			return real(d, name, data, maxBytes)
 		}
+	})
+	if err := ResetFileStore(dir, f); !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrRaced) {
+		t.Errorf("ResetFileStore = %v, want ErrStorageFailed carrying filesafe.ErrRaced", err)
 	}
-	swapPublish(t, probe)
+	if published != 0 {
+		t.Errorf("the refused reset wrote the credential file %d times, want none", published)
+	}
+}
+
+func TestEachFloorMoveReadsAndPublishesUnderTheLock(t *testing.T) {
+	dir := floorDir(t)
+	other := otherFloor(t, dir)
+	var unheld []string
+	held := func(what string) {
+		l, err := other.TakeLease(floorLockName)
+		if err == nil {
+			_ = l.Close()
+		}
+		if !errors.Is(err, filesafe.ErrLeaseHeld) {
+			unheld = append(unheld, fmt.Sprintf("%s: %v", what, err))
+		}
+	}
+	swapPublish(t, func(real publishFunc) publishFunc {
+		return func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error) {
+			held("publish " + name)
+			return real(d, name, data, maxBytes)
+		}
+	})
+	realRead := readFile
+	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+		held("read " + name)
+		return realRead(ctx, d, name, maxBytes)
+	}
+	t.Cleanup(func() { readFile = realRead })
 	f := openFloor(t, dir)
 	step := Step{Over: overOf(&Generations{}), Store: counting(1), Reset: true, NextBinding: 1}
 	once(t, renameUnknown(true))
@@ -138,7 +223,7 @@ func TestEveryFloorPublicationHoldsTheLock(t *testing.T) {
 		t.Fatalf("Settle = %v", err)
 	}
 	if len(unheld) != 0 {
-		t.Errorf("publications of %q ran without floor.lock held", unheld)
+		t.Errorf("floor.lock was not held at %q", unheld)
 	}
 }
 

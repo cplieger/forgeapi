@@ -2,15 +2,25 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A reset that may have written its empty file answers ErrNotAcknowledged
+
+`creds.ResetFileStore`, and the first `creds.OpenFileStore` of a new store over an empty floor, now answer `creds.ErrNotAcknowledged` once the empty file may be in place. That covers a write the operating system could not acknowledge, a write the medium did not prove durable, and a floor that did not confirm the step. Beneath it they carry `creds.ErrNotDurable`, `creds.ErrFloorFailed` or `creds.ErrFloorSuperseded` where one of them is the cause, so `errors.Is(err, creds.ErrNotDurable)` still holds where it did. Such a reset answered `creds.ErrWriterHeld`, `creds.ErrFloorFailed`, `creds.ErrStorageFailed` or a bare `creds.ErrNotDurable` before, as if nothing had been written.
+
+`creds.OpenFileStore` and `creds.ResetFileStore` also check that the path still names the directory they opened, once they hold the store's lock file and again right before they write the credential file, as a floor's open does. Where it does not, they answer `creds.ErrStorageFailed` carrying `filesafe.ErrRaced` and write no credential file.
+
+### Edits, in order
+
+1. Read `creds.ErrNotAcknowledged` from `creds.ResetFileStore` as a reset that may have discarded the records without finishing. Call it again once its cause is gone. Do the same for the first `creds.OpenFileStore` of a new store over an empty floor.
+
 ## A floor locks each move and checks its directory on every call
 
-A floor now holds the lock file `floor.lock` in its directory while `creds.OpenFileFloor` rewrites `floor.json` and while `Reserve`, `Settle` or `Abandon` read and write it. Two floors on one directory, in one process or two, could write over each other's step before. An open of a floor, or of a store with a floor, while another floor holds the lock now answers `creds.ErrWriterHeld`, and a move `creds.ErrFloorFailed`.
+A floor now holds the lock file `floor.lock` in its directory while `creds.OpenFileFloor` rewrites `floor.json` and while `Reserve`, `Settle` or `Abandon` read and write it. Two floors on one directory, in one process or two, could write over each other's step before. While another floor holds the lock, an open of a floor now answers `creds.ErrWriterHeld`, as does an open of a store or a reset that must move its floor, before it writes: a store opening over a pending step, a new store over an empty floor, or a reset. A move answers `creds.ErrFloorFailed`.
 
 An open floor also answers `creds.ErrFloorFailed` while its path names another directory than the one it opened, as the writer answers `creds.ErrWriterLost`. A writer whose check of its path or lock file cannot be made at all, for example while a parent directory is not searchable, now answers `creds.ErrStorageFailed` and goes on once the check works, instead of latching `creds.ErrWriterLost`.
 
 ### Edits, in order
 
-1. Retry `creds.ErrWriterHeld` from `creds.OpenFileFloor` or from a `creds.OpenFileStore` with a floor, and `creds.ErrFloorFailed` from a floor's `Reserve`, `Settle` or `Abandon`, a few times: another floor on the same directory was moving it. A refusal that persists is no contention: check the floor's directory and its files.
+1. Retry `creds.ErrWriterHeld` from `creds.OpenFileFloor` or from a `creds.OpenFileStore` with a floor, and `creds.ErrFloorFailed` from a floor's `Reserve`, `Settle` or `Abandon`: another floor on the same directory moving it is one cause. Where the refusal persists, check what holds `floor.lock`, and the floor's directory and files.
 2. Where every call of an open floor answers `creds.ErrFloorFailed` after its directory was moved or restored, close the store and the floor, then open the floor at its path and the store over it again.
 
 ## A reader, a floor and a reset log through WithLogger

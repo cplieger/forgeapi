@@ -390,8 +390,8 @@ func TestAMediumThatNeverFlushesIsRefusedAtOpen(t *testing.T) {
 		dir := storeDir(t)
 		f := openFloor(t, floorDir(t))
 		(&medium{}).install(t)
-		if err := tryFloored(dir, f); !errors.Is(err, ErrNotDurable) {
-			t.Errorf("OpenFileStore = %v, want ErrNotDurable", err)
+		if err := tryFloored(dir, f); !errors.Is(err, ErrNotDurable) || !errors.Is(err, ErrNotAcknowledged) {
+			t.Errorf("OpenFileStore = %v, want ErrNotDurable inside ErrNotAcknowledged: its empty file was written", err)
 		}
 		if fs := settledOf(t, f); !fs.Settled.empty() {
 			t.Errorf("the floor settled %+v, want it empty", fs.Settled)
@@ -410,8 +410,8 @@ func TestAMediumThatNeverFlushesIsRefusedAtOpen(t *testing.T) {
 		mustCreate(t, s, "k", 0, storeRecord(t, "token"))
 		closeStore(t, s)
 		(&medium{}).install(t)
-		if err := ResetFileStore(dir, f); !errors.Is(err, ErrNotDurable) {
-			t.Errorf("ResetFileStore = %v, want ErrNotDurable", err)
+		if err := ResetFileStore(dir, f); !errors.Is(err, ErrNotDurable) || !errors.Is(err, ErrNotAcknowledged) {
+			t.Errorf("ResetFileStore = %v, want ErrNotDurable inside ErrNotAcknowledged", err)
 		}
 		if fs := settledOf(t, f); fs.Pending == nil || !fs.Pending.Reset {
 			t.Errorf("the floor holds %+v, want the reset pending", fs.Pending)
@@ -552,6 +552,111 @@ func TestResetFileStoreStartsAFreshIdentity(t *testing.T) {
 			t.Fatalf("ResetFileStore = %v", err)
 		}
 		openFloored(t, dir, f)
+	})
+}
+
+func TestAResetThatMayHaveWrittenItsFileAnswersNotAcknowledged(t *testing.T) {
+	open := func(t *testing.T, dir string, f Floor) *FileStore {
+		t.Helper()
+		if f == nil {
+			return openStore(t, dir)
+		}
+		return openFloored(t, dir, f)
+	}
+	withRecord := func(t *testing.T, f Floor) string {
+		t.Helper()
+		dir := storeDir(t)
+		s := open(t, dir, f)
+		mustCreate(t, s, "k", 0, storeRecord(t, "token"))
+		closeStore(t, s)
+		return dir
+	}
+	finished := func(t *testing.T, dir string, f Floor) {
+		t.Helper()
+		if err := ResetFileStore(dir, f); err != nil {
+			t.Fatalf("ResetFileStore again = %v, want the reset finished", err)
+		}
+		if keys, err := open(t, dir, f).Keys(); err != nil || len(keys) != 0 {
+			t.Errorf("Keys after the reset = %v, %v, want none", keys, err)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		lands bool
+	}{{"a_rename_of_unknown_outcome_that_landed", true}, {"a_rename_of_unknown_outcome_that_did_not_land", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := withRecord(t, nil)
+			once(t, renameUnknown(c.lands))
+			if err := ResetFileStore(dir, nil); !errors.Is(err, ErrNotAcknowledged) || errors.Is(err, ErrStorageFailed) {
+				t.Errorf("ResetFileStore = %v, want ErrNotAcknowledged, not ErrStorageFailed", err)
+			}
+			s := openStore(t, dir)
+			if e := mustLoad(t, s, "k"); e.Present == c.lands {
+				t.Errorf("Load(k) after the reset = %+v, want the record present only where the rename did not land", e)
+			}
+			closeStore(t, s)
+			finished(t, dir, nil)
+		})
+	}
+	t.Run("a_first_open_whose_settle_is_refused", func(t *testing.T) {
+		f := newFaultFloor(t, floorDir(t))
+		dir := storeDir(t)
+		f.settle = ErrFloorFailed
+		if err := tryFloored(dir, f); !errors.Is(err, ErrNotAcknowledged) || !errors.Is(err, ErrFloorFailed) {
+			t.Errorf("OpenFileStore = %v, want ErrNotAcknowledged carrying ErrFloorFailed", err)
+		}
+		if keys, err := openFloored(t, dir, f).Keys(); err != nil || len(keys) != 0 {
+			t.Errorf("Keys after the open again = %v, %v, want none", keys, err)
+		}
+		if fs := settledOf(t, f); fs.Pending != nil {
+			t.Errorf("the floor holds %+v pending, want the open again to settle it", fs.Pending)
+		}
+	})
+	t.Run("a_write_that_failed_before_its_rename", func(t *testing.T) {
+		dir := withRecord(t, nil)
+		failStaging(t)
+		if err := ResetFileStore(dir, nil); !errors.Is(err, ErrStorageFailed) || errors.Is(err, ErrNotAcknowledged) {
+			t.Errorf("ResetFileStore = %v, want ErrStorageFailed, not ErrNotAcknowledged", err)
+		}
+		if e := mustLoad(t, openStore(t, dir), "k"); !e.Present {
+			t.Errorf("Load(k) = %+v, want the record the refused reset kept", e)
+		}
+	})
+	t.Run("a_settle_while_another_floor_holds_the_lock", func(t *testing.T) {
+		fd := floorDir(t)
+		f := newFaultFloor(t, fd)
+		dir := withRecord(t, f)
+		var lock *credfile.Lease
+		f.beforeSettle = func() {
+			l, err := otherFloor(t, fd).TakeLease(floorLockName)
+			if err != nil {
+				t.Fatalf("Setup: TakeLease = %v", err)
+			}
+			lock = l
+		}
+		err := ResetFileStore(dir, f)
+		if !errors.Is(err, ErrNotAcknowledged) || !errors.Is(err, ErrFloorFailed) || errors.Is(err, ErrWriterHeld) {
+			t.Errorf("ResetFileStore = %v, want ErrNotAcknowledged carrying ErrFloorFailed, not ErrWriterHeld", err)
+		}
+		if fs := settledOf(t, f); fs.Pending == nil || !fs.Pending.Reset {
+			t.Errorf("the floor holds %+v, want the reset pending", fs.Pending)
+		}
+		if lock == nil {
+			t.Fatal("Setup: the reset never reached Settle")
+		}
+		if err := lock.Close(); err != nil {
+			t.Fatalf("Setup: Close = %v", err)
+		}
+		finished(t, dir, f)
+	})
+	t.Run("a_superseded_settle", func(t *testing.T) {
+		f := newFaultFloor(t, floorDir(t))
+		dir := withRecord(t, f)
+		f.settle = ErrFloorSuperseded
+		if err := ResetFileStore(dir, f); !errors.Is(err, ErrNotAcknowledged) || !errors.Is(err, ErrFloorSuperseded) || errors.Is(err, ErrWriterHeld) {
+			t.Errorf("ResetFileStore = %v, want ErrNotAcknowledged carrying ErrFloorSuperseded", err)
+		}
+		finished(t, dir, f)
 	})
 }
 
