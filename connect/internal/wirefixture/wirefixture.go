@@ -44,13 +44,18 @@ const (
 // scope.
 var Access = httpwire.Access{Class: httpwire.Scoped, Scope: "admin", Schemes: []string{SessionScheme, KeyScheme}}
 
-// codeAuthRequired is the fixture guard's one refusal.
-const codeAuthRequired errcode.Code = "auth_required"
+// The fixture guard's refusals: a request with no credential, and the
+// step-up a person action asks for, which only a 403 may carry after admission.
+const (
+	CodeSignIn errcode.Code = "auth_required"
+	CodeStepUp errcode.Code = "auth_recent_auth_required"
+)
 
 // Table answers the fixture table, mounting every row of a.
 func Table(a *httpwire.Adapter) (*httpwire.Table, error) {
 	c, err := httpwire.NewCatalog(map[errcode.Code]httpwire.Spec{
-		codeAuthRequired: {Status: http.StatusUnauthorized, Remediation: "Sign in, then resend the request.", NoEffect: true, PreLookup: true},
+		CodeSignIn: {Status: http.StatusUnauthorized, Remediation: "Sign in, then resend the request.", NoEffect: true, PreLookup: true},
+		CodeStepUp: {Status: http.StatusForbidden, Remediation: "Sign in again, then resend the request.", NoEffect: true, PreLookup: true},
 	})
 	if err != nil {
 		return nil, err
@@ -69,12 +74,16 @@ func Table(a *httpwire.Adapter) (*httpwire.Table, error) {
 	}, nil
 }
 
-// GuardCodes are the fixture guard's codes.
+// GuardCodes are the fixture guard's codes: none on a public row, the
+// step-up only on the access of a person action that asks for it.
 func GuardCodes(a httpwire.Access) []errcode.Code {
-	if a.Class == httpwire.Public {
+	switch {
+	case a.Class == httpwire.Public:
 		return nil
+	case a.RecentAuth != 0:
+		return []errcode.Code{CodeSignIn, CodeStepUp}
 	}
-	return []errcode.Code{codeAuthRequired}
+	return []errcode.Code{CodeSignIn}
 }
 
 // Registry answers the wiregen registry of d, connect's enums registered.

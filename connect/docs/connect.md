@@ -72,7 +72,7 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `outcome_unknown` | 502 | on `forge.connect` and `forge.delete`, the write may have landed; send the same request again |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |
-| `forge_device_busy` | 429 | too many sign-ins are in progress |
+| `forge_device_busy` | 429 | the caller holds 16 sign-ins or the process 256, each held until it is cancelled or a minute after its code expires; `Retry-After` 60 s |
 | `forge_device_unsupported` | 400 | the forge offers no device sign-in here, or the app names no OAuth application |
 | `forge_device_expired` | 410 | the sign-in expired |
 | `forge_device_denied` | 409 | the person declined the sign-in |
@@ -81,7 +81,7 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `forge_app_key_invalid` | 400 | the App key, its id or its installation was refused |
 | `forge_unknown_product` | 400 | the address names no forge connect can connect |
 | `forge_unreachable` | 502 | the forge did not answer |
-| `forge_rate_limited` | 429 | the forge or a hold limits the credential's requests; `Retry-After` is the stated wait |
+| `forge_rate_limited` | 429 | the forge or a hold limits the credential's requests; `Retry-After` is the stated wait, at least 1 s |
 | `forge_refused` | 422 | the forge refused a request the check needs; `reason` is forgeapi's code |
 | `not_found` | 404 | no device sign-in of this caller has the handle |
 

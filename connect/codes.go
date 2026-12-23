@@ -38,6 +38,10 @@ const (
 	actionRetarget = "secret_retarget"
 	reasonDraft    = "draft"
 	busyRetry      = time.Second
+	// deviceBusyRetry is forge_device_busy's wait: a place frees when a
+	// sign-in is cancelled or a minute after its code expires, and the first
+	// is no time an answer can name.
+	deviceBusyRetry = time.Minute
 )
 
 // CapsDetail is forge_caps_insufficient's detail: the grant keys the forge
@@ -56,7 +60,7 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeStoreFailed:       {Status: http.StatusServiceUnavailable, Remediation: "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.", NoEffect: true},
 		codeConsumed:          {Status: http.StatusConflict, Remediation: "Read the connection: an earlier request saved this sign-in.", NoEffect: true},
 		codeDevicePending:     {Status: http.StatusConflict, Remediation: "Approve the sign-in on the forge, then send the request again.", NoEffect: true},
-		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Finish a sign-in in progress, or wait for one to expire, then start another.", NoEffect: true},
+		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Cancel a sign-in you no longer need, or start again after the Retry-After delay.", NoEffect: true, RetryAfter: deviceBusyRetry},
 		codeDeviceUnsupported: {Status: http.StatusBadRequest, Remediation: "Connect this forge with a token: it offers no device sign-in here.", NoEffect: true},
 		codeDeviceExpired:     {Status: http.StatusGone, Remediation: "Start the sign-in again.", NoEffect: true},
 		codeDeviceDenied:      {Status: http.StatusConflict, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
@@ -65,7 +69,7 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key, its App id or its installation, then check it again.", NoEffect: true},
 		codeUnknownProduct:    {Status: http.StatusBadRequest, Remediation: "Check the address: it names no forge this app can connect.", NoEffect: true},
 		codeUnreachable:       {Status: http.StatusBadGateway, Remediation: "Check that the forge is reachable from the app, then send the request again.", NoEffect: true},
-		codeRateLimited:       {Status: http.StatusTooManyRequests, Remediation: "The forge limits this credential's requests; send the request again after the Retry-After delay.", NoEffect: true},
+		codeRateLimited:       {Status: http.StatusTooManyRequests, Remediation: "The forge limits this credential's requests; send the request again after the Retry-After delay.", NoEffect: true, RetryAfter: time.Second},
 		codeRefused:           {Status: http.StatusUnprocessableEntity, Remediation: "The forge refused the request the reason names; fix the credential's access, then check it again.", NoEffect: true},
 		codeForbidden:         {Status: http.StatusForbidden, Remediation: "Ask an account that may change the app's forge connections to make this change.", NoEffect: true},
 	}
