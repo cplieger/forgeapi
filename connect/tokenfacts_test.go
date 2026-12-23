@@ -42,8 +42,14 @@ func (w *gitlabWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	if status == 0 {
 		status = http.StatusOK
 	}
+	h := http.Header{"Content-Type": {"application/json"}, "X-Gitlab-Meta": {`{"cid":"x"}`}}
+	if strings.HasPrefix(body, "[") {
+		// GitLab's offset pagination names the next page on every list page,
+		// blank on the last (lib/gitlab/pagination/offset_header_builder.rb).
+		h.Set("X-Next-Page", "")
+	}
 	return &http.Response{
-		StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}, "X-Gitlab-Meta": {`{"cid":"x"}`}},
+		StatusCode: status, Header: h,
 		Body: io.NopCloser(strings.NewReader(body)), Request: r, ContentLength: -1,
 	}, nil
 }

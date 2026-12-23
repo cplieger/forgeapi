@@ -37,26 +37,33 @@ const (
 )
 
 // rowsGuard admits a key where the request names X-Key, else a session
-// named by X-Session. step, when set, refuses every person action with
-// auth_required, the fixture's step-up stand-in.
+// named by X-Session, and asks a request naming neither on a row that is
+// not public to sign in. step, when set, refuses every person action with
+// the fixture's step-up code.
 type rowsGuard struct{ step *atomic.Bool }
+
+// signIn is the challenge the fixture guard's 401 carries.
+const signIn = `APIKey realm="fixture"`
 
 func (rowsGuard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	if k := r.Header.Get("X-Key"); k != "" {
 		return httpwire.Admitted(r.Context(), httpwire.KeyPrincipal("key:"+k, nil), wirefixture.KeyScheme)
 	}
-	s := r.Header.Get("X-Session")
-	if s == "" || a.Class == httpwire.Public {
+	switch s := r.Header.Get("X-Session"); {
+	case a.Class == httpwire.Public:
 		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
+	case s == "":
+		return httpwire.Refuse(httpwire.Anonymous(), &httpwire.Error{Code: wirefixture.CodeSignIn}, signIn)
+	default:
+		return httpwire.Admitted(r.Context(), httpwire.SessionPrincipal("session:"+s, hint, nil), wirefixture.SessionScheme)
 	}
-	return httpwire.Admitted(r.Context(), httpwire.SessionPrincipal("session:"+s, hint, nil), wirefixture.SessionScheme)
 }
 
 func (rowsGuard) Codes(a httpwire.Access) []errcode.Code { return wirefixture.GuardCodes(a) }
 
 func (g rowsGuard) Person(context.Context, string) error {
 	if g.step.Load() {
-		return &httpwire.Error{Code: "auth_required"}
+		return &httpwire.Error{Code: wirefixture.CodeStepUp}
 	}
 	return nil
 }
@@ -185,9 +192,10 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, log
 	return rc
 }
 
-// answer is one row's answer: its status, its decoded body and, for a
-// refusal, its envelope.
+// answer is one row's answer: its status, header and decoded body and, for
+// a refusal, its envelope.
 type answer struct {
+	header http.Header
 	body   []byte
 	env    httpwire.Envelope
 	status int
@@ -215,7 +223,7 @@ func (rc *rowsCase) send(t *testing.T, method, target, body, s, k string) answer
 	}
 	rec := httptest.NewRecorder()
 	rc.api.ServeHTTP(rec, r)
-	a := answer{status: rec.Code, body: rec.Body.Bytes()}
+	a := answer{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
 	if rec.Code >= 400 {
 		env, err := httpwire.DecodeEnvelope(a.body)
 		if err != nil {
@@ -430,7 +438,7 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 		rc.step.Store(true)
 		defer rc.step.Store(false)
 		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
-		if a.env.Code != "auth_required" || len(other.Requests()) != 0 {
+		if a.status != http.StatusForbidden || a.env.Code != wirefixture.CodeStepUp || len(other.Requests()) != 0 {
 			t.Errorf("forge.check = %d %s after %d request(s), want the step-up refusal and none", a.status, a.body, len(other.Requests()))
 		}
 	})
@@ -609,6 +617,14 @@ func TestEveryDraftRowRefusesANilDraft(t *testing.T) {
 				t.Errorf("%s = %d %s, want connection_invalid for the draft", row, a.status, a.body)
 			}
 		})
+	}
+}
+
+func TestARequestWithNoCredentialIsAskedToSignIn(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	a := rc.send(t, http.MethodPost, "/api/forges/detect", `{"connection":{"web_base_url":"`+rc.web+`","family":"unknown"}}`, "", "")
+	if a.status != http.StatusUnauthorized || a.env.Code != wirefixture.CodeSignIn || a.header.Get("WWW-Authenticate") != signIn {
+		t.Errorf("forge.detect with no credential = %d %s, WWW-Authenticate %q, want the guard's 401 and its challenge", a.status, a.body, a.header.Get("WWW-Authenticate"))
 	}
 }
 
