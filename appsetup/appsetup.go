@@ -6,15 +6,18 @@
 // them. An App that all installations shared would let whoever controls it
 // into the repositories of everybody who installed it.
 //
-//	start := setups.Start(appsetup.Ask{...})  // a call with a grave permission
-//	form, err := setups.Form(start.Link)      // a page with one button, opened by a person
-//	p, err := setups.Return(ctx, state, code) // GitHub sends the person back here
-//	app, err := setups.Accept(p.ID)           // a call with the same permission: store app now
+//	start, err := setups.Start(appsetup.Ask{...})  // a call with a grave permission
+//	form, err := setups.Form(start.Link)           // a page with one button, opened by a person
+//	p, err := setups.Return(ctx, state, code)      // GitHub sends the person back here
+//	err = setups.Accept(p.ID, store)               // a call with the same permission
 //
-// The way back proves nothing about who came: whoever got hold of the link
-// could bring an App they own, and keep a key to it. So [Setups.Return] only
-// keeps a proposal, and a person or agent with the permission accepts it,
-// after reading whose App it is and what it may do.
+// The way back proves nothing about who came. So the ask names the account
+// the App is for, an App of any other account is refused, and what comes back
+// is only a proposal until somebody with the permission accepts it.
+//
+// The address of the page and the one GitHub comes back to are as good as a
+// key while they are open: log neither, and answer the person who comes back
+// with a fixed sentence, not with the proposal or the text of an error.
 //
 // Everything open is kept in memory, for an hour, and is gone after a restart.
 package appsetup
@@ -41,7 +44,7 @@ const (
 	// openFor is how long a start or a proposal lasts, GitHub's own limit for
 	// the whole way.
 	openFor = time.Hour
-	// most bounds what is kept at once.
+	// most bounds what is open at once.
 	most = 20
 )
 
@@ -49,10 +52,14 @@ var (
 	// ErrNotOpen is a link, a state or a proposal that was never given out, was
 	// used already, or has ended. The person starts again.
 	ErrNotOpen = errors.New("appsetup: not open any more")
-	// ErrTooMany is a start while 20 others are open.
+	// ErrTooMany is a start while 20 proposals wait for a yes.
 	ErrTooMany = errors.New("appsetup: too many are open")
 	// ErrAsk is an [Ask] that GitHub's form cannot take: a mistake of the app.
 	ErrAsk = errors.New("appsetup: the ask is not complete")
+	// ErrOtherAccount is an App of another account than the one asked for. The
+	// person chose it by mistake, or somebody else came back. It is dropped
+	// with its key; its owner deletes it at GitHub.
+	ErrOtherAccount = errors.New("appsetup: the App belongs to another account")
 	// ErrOtherApp is a key that belongs to another App.
 	ErrOtherApp = errors.New("appsetup: the key belongs to another App")
 )
@@ -62,10 +69,13 @@ type Ask struct { //nolint:govet // fieldalignment: in reading order
 	// Site is the GitHub server: its web address, and what a server of one's
 	// own needs beside it, such as its certificate. No credential.
 	Site forgeapi.Connection
-	// Organization is the login of the organisation to own the App; empty for
-	// the person who presses the button. A private App can be installed on its
-	// owner's account alone, so each account needs one.
-	Organization string
+	// Account is the login of the person or organisation to own the App. A
+	// private App can be installed on its owner's account alone, so each
+	// account needs one.
+	Account string
+	// Organization says that Account is an organisation. The person who presses
+	// the button has to be one of its owners, or named by one.
+	Organization bool
 	// AnyAccount lets the App be installed on any account. Then anybody may do
 	// that and put their texts before the app, so take only accounts the
 	// person named.
@@ -76,7 +86,8 @@ type Ask struct { //nolint:govet // fieldalignment: in reading order
 	// Homepage is the app's own page for people, such as its repository.
 	Homepage string
 	// ReturnURL is the app's address that calls [Setups.Return]. The person's
-	// browser goes there, so an address only their home network knows will do.
+	// browser goes there, so an address only their home network knows will do;
+	// https, since what comes there can be changed for the App's key.
 	ReturnURL string
 	// InstalledURL is where GitHub sends the person once the App is installed;
 	// empty for GitHub's own page.
@@ -113,22 +124,17 @@ type App struct {
 	Slug        string            // its name in addresses
 	Name        string
 	OwnerLogin  string
-	InstallURL  string // where the person installs it and chooses repositories
+	InstallURL  string // where the person installs it and chooses repositories; empty if GitHub named none
 	ID          int64
 	OwnerID     int64
 	OwnerIsOrg  bool
 }
 
 // Proposal is an App that somebody brought back from GitHub. It shows no key.
-type Proposal struct { //nolint:govet // fieldalignment: in reading order
+type Proposal struct {
 	Ends time.Time
 	ID   string
 	By   string // who started
-	// Asked is the organisation that was asked for, empty for a person.
-	Asked string
-	// OtherOwner reports that the App belongs to another account than Asked:
-	// the person chose it, or somebody else came back.
-	OtherOwner bool
 	// Missing are the permissions asked for that it does not have, and Beyond
 	// those it has beyond.
 	Missing []string
@@ -141,6 +147,7 @@ type Setups struct { //nolint:govet // fieldalignment: in reading order
 	opts      []forgeapi.Option
 	starts    map[string]*start // by link
 	proposals map[string]*proposal
+	busy      int // ways back and accepts under way
 	mu        sync.Mutex
 }
 
@@ -160,7 +167,8 @@ func New(opts ...forgeapi.Option) *Setups {
 	return &Setups{opts: slices.Clone(opts), starts: map[string]*start{}, proposals: map[string]*proposal{}}
 }
 
-// Start opens a way for ask.
+// Start opens a way for ask. While 20 are open the oldest one nobody has come
+// back from gives way.
 func (s *Setups) Start(ask Ask) (Start, error) { //nolint:gocritic // hugeParam: an ask is written in place
 	if err := ask.check(); err != nil {
 		return Start{}, err
@@ -169,7 +177,7 @@ func (s *Setups) Start(ask Ask) (Start, error) { //nolint:gocritic // hugeParam:
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep()
-	if len(s.starts)+len(s.proposals) >= most {
+	if len(s.starts)+len(s.proposals)+s.busy >= most && !s.dropOldest() {
 		return Start{}, ErrTooMany
 	}
 	link := rand.Text()
@@ -178,15 +186,36 @@ func (s *Setups) Start(ask Ask) (Start, error) { //nolint:gocritic // hugeParam:
 	return Start{Link: link, Ends: st.ends}, nil
 }
 
+// dropOldest ends the start that ends first, if there is one; the caller holds mu.
+func (s *Setups) dropOldest() bool {
+	oldest := ""
+	for link, st := range s.starts {
+		if oldest == "" || st.ends.Before(s.starts[oldest].ends) {
+			oldest = link
+		}
+	}
+	delete(s.starts, oldest)
+	return oldest != ""
+}
+
 func (a *Ask) check() error {
-	web, err := url.Parse(a.Site.WebBaseURL)
+	for _, address := range []string{a.Site.WebBaseURL, a.ReturnURL} {
+		if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return fmt.Errorf("%w: the site and the way back are https addresses", ErrAsk)
+		}
+	}
+	for name, level := range a.Permissions {
+		if !slices.Contains(levels, level) {
+			return fmt.Errorf("%w: the level of %q is none GitHub has", ErrAsk, name)
+		}
+	}
 	switch {
-	case err != nil || web.Scheme != "https" || web.Host == "" || a.Site.Credential != nil:
-		return fmt.Errorf("%w: the site is an https address without a credential", ErrAsk)
-	case a.Name == "" || a.Homepage == "" || a.ReturnURL == "" || len(a.Permissions) == 0:
-		return fmt.Errorf("%w: a name, a homepage, a way back and permissions are needed", ErrAsk)
-	case strings.Trim(strings.ToLower(a.Organization), "abcdefghijklmnopqrstuvwxyz0123456789-") != "":
-		return fmt.Errorf("%w: this is no organisation's login", ErrAsk)
+	case a.Site.Credential != nil:
+		return fmt.Errorf("%w: the site comes without a credential", ErrAsk)
+	case a.Name == "" || a.Homepage == "" || len(a.Permissions) == 0:
+		return fmt.Errorf("%w: a name, a homepage and permissions are needed", ErrAsk)
+	case a.Account == "" || strings.Trim(strings.ToLower(a.Account), "abcdefghijklmnopqrstuvwxyz0123456789-_") != "":
+		return fmt.Errorf("%w: the login of the account is needed", ErrAsk)
 	}
 	return nil
 }
@@ -212,8 +241,8 @@ func (s *Setups) Form(link string) (Form, error) {
 		return Form{}, fmt.Errorf("appsetup: %w", err)
 	}
 	to := strings.TrimSuffix(st.ask.Site.WebBaseURL, "/")
-	if st.ask.Organization != "" {
-		to += "/organizations/" + st.ask.Organization
+	if st.ask.Organization {
+		to += "/organizations/" + st.ask.Account
 	}
 	return Form{To: to + "/settings/apps/new?state=" + st.state, Fields: map[string]string{"manifest": string(text)}}, nil
 }
@@ -221,42 +250,68 @@ func (s *Setups) Form(link string) (Form, error) {
 // Return takes state and code from the address GitHub sent the person back
 // to, gets the new App and its key from GitHub, and keeps a proposal. The
 // state is used up, whatever comes of it: after an error the person starts
-// again. An App that GitHub made although the answer was lost stays at GitHub
-// without anybody holding its key; the person deletes it there.
+// again. An App that GitHub made although its answer was lost, or that was
+// refused here, stays at GitHub; its owner deletes it there.
 func (s *Setups) Return(ctx context.Context, state, code string) (Proposal, error) {
-	st, ok := s.take(state)
-	if !ok || code == "" {
+	if code == "" {
 		return Proposal{}, ErrNotOpen
 	}
+	st, ok := s.take(state)
+	if !ok {
+		return Proposal{}, ErrNotOpen
+	}
+	p, err := s.fetch(ctx, st, code)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy--
+	if err != nil {
+		return Proposal{}, err
+	}
+	s.proposals[p.shown.ID] = p
+	return p.shown.clone(), nil
+}
+
+// fetch changes code for the App and holds it to st's ask.
+func (s *Setups) fetch(ctx context.Context, st *start, code string) (*proposal, error) {
 	site := st.ask.Site
 	site.Family, site.Anonymous = forgeapi.FamilyGitHub, true
 	client, err := forgeapi.Open(ctx, site, s.opts...)
 	if err != nil {
-		return Proposal{}, err
+		return nil, err
 	}
 	defer client.Close()
 	made, err := apps.ConvertManifest(ctx, client, masked.NewSecret(code))
 	if err != nil {
-		return Proposal{}, err
+		return nil, err
+	}
+	owner := made.App.Owner
+	if !strings.EqualFold(owner.Login, st.ask.Account) || (owner.Kind == forgeapi.OwnerOrg) != st.ask.Organization {
+		return nil, ErrOtherAccount
+	}
+	install := made.App.InstallURL
+	if !strings.HasPrefix(install, strings.TrimSuffix(site.WebBaseURL, "/")+"/") {
+		install = ""
 	}
 	p := &proposal{key: made.Key, shown: Proposal{
-		ID: rand.Text(), By: st.ask.By, Asked: st.ask.Organization, Ends: st.ends,
+		ID: rand.Text(), By: st.ask.By, Ends: time.Now().Add(openFor),
 		App: App{
-			ID: made.App.ID, ClientID: made.App.ClientID, Slug: made.App.Slug, Name: made.App.Name, InstallURL: made.App.InstallURL,
+			ID: made.App.ID, ClientID: made.App.ClientID, Slug: made.App.Slug, Name: made.App.Name, InstallURL: install,
 			WebBaseURL: site.WebBaseURL, Permissions: made.App.Permissions,
-			OwnerID: made.App.Owner.ForgeID, OwnerLogin: made.App.Owner.Login, OwnerIsOrg: made.App.Owner.Kind == forgeapi.OwnerOrg,
+			OwnerID: owner.ForgeID, OwnerLogin: owner.Login, OwnerIsOrg: st.ask.Organization,
 		},
 	}}
 	p.shown.Missing, p.shown.Beyond = Compare(st.ask.Permissions, made.App.Permissions)
-	p.shown.OtherOwner = p.shown.App.OwnerIsOrg != (st.ask.Organization != "") ||
-		st.ask.Organization != "" && !strings.EqualFold(st.ask.Organization, p.shown.App.OwnerLogin)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.proposals[p.shown.ID] = p
-	return p.shown, nil
+	return p, nil
 }
 
-// take ends the start of state and answers it.
+// clone is p with nothing its reader could change for others.
+func (p *Proposal) clone() Proposal {
+	out := *p
+	out.Missing, out.Beyond, out.App.Permissions = slices.Clone(p.Missing), slices.Clone(p.Beyond), maps.Clone(p.App.Permissions)
+	return out
+}
+
+// take ends the start of state and answers it, counted as busy.
 func (s *Setups) take(state string) (*start, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -264,6 +319,7 @@ func (s *Setups) take(state string) (*start, bool) {
 	for link, st := range s.starts {
 		if st.state == state {
 			delete(s.starts, link)
+			s.busy++
 			return st, true
 		}
 	}
@@ -277,26 +333,39 @@ func (s *Setups) Proposals() []Proposal {
 	s.sweep()
 	out := make([]Proposal, 0, len(s.proposals))
 	for _, p := range s.proposals {
-		out = append(out, p.shown)
+		out = append(out, p.shown.clone())
 	}
 	slices.SortFunc(out, func(a, b Proposal) int { return a.Ends.Compare(b.Ends) })
 	return out
 }
 
-// Accept ends the proposal and answers its App with the key, once: store it
-// before anything else. Refuse an account you hold an App of already.
-func (s *Setups) Accept(id string) (App, error) {
+// Accept hands the App of the proposal, with its key, to store, which puts it
+// into the app's own database and refuses an account it holds an App of
+// already. The proposal ends once store answers nil; after an error it waits
+// on, and Accept answers that error.
+func (s *Setups) Accept(id string, store func(App) error) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.sweep()
 	p, ok := s.proposals[id]
 	if !ok {
-		return App{}, ErrNotOpen
+		s.mu.Unlock()
+		return ErrNotOpen
 	}
-	delete(s.proposals, id)
-	app := p.shown.App
+	delete(s.proposals, id) // a second accept at the same time finds nothing
+	s.busy++
+	s.mu.Unlock()
+
+	app := p.shown.clone().App
 	app.Key = p.key
-	return app, nil
+	err := store(app)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy--
+	if err != nil {
+		s.proposals[id] = p
+	}
+	return err
 }
 
 // Drop ends the proposal with its key. The App stays at GitHub until the

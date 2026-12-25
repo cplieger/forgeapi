@@ -35,9 +35,9 @@ func newKey(t *testing.T) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
 }
 
-func ask(site *forgeapi.Connection, org string) appsetup.Ask {
+func ask(site *forgeapi.Connection, account string, org bool) appsetup.Ask {
 	return appsetup.Ask{
-		Site: *site, Organization: org, Name: "scout-home", Homepage: "https://example.org", By: "ann",
+		Site: *site, Account: account, Organization: org, Name: "scout-home", Homepage: "https://example.org", By: "ann",
 		ReturnURL: "https://scout.home.example/api/github/return", Permissions: asked,
 	}
 }
@@ -70,7 +70,7 @@ func TestTheWholeWay(t *testing.T) {
 	key := newKey(t)
 	site, opts, _ := github(t, key, octo, map[string]string{"pull_requests": "read", "contents": "write", "metadata": "read"})
 	s := appsetup.New(opts...)
-	begun, err := s.Start(ask(&site, "Octo-Org"))
+	begun, err := s.Start(ask(&site, "Octo-Org", true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestTheWholeWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.By != "ann" || p.OtherOwner || !slices.Equal(p.Missing, []string{"checks: read", "pull_requests: write"}) || !slices.Equal(p.Beyond, []string{"contents: write"}) {
+	if p.By != "ann" || !slices.Equal(p.Missing, []string{"checks: read", "pull_requests: write"}) || !slices.Equal(p.Beyond, []string{"contents: write"}) {
 		t.Errorf("proposal = %+v", p)
 	}
 	text, err := json.Marshal(p)
@@ -105,11 +105,18 @@ func TestTheWholeWay(t *testing.T) {
 		t.Error("the proposal shows the key")
 	}
 
-	app, err := s.Accept(p.ID)
-	if err != nil || app.Key.Reveal() != key || app.ID != 11 || app.OwnerID != 7 || !app.OwnerIsOrg || app.ClientID != "Iv23abc" || app.InstallURL == "" {
+	p.App.Permissions["contents"] = "none" // a reader's copy
+	full := errors.New("the disk is full")
+	if err := s.Accept(p.ID, func(appsetup.App) error { return full }); !errors.Is(err, full) || len(s.Proposals()) != 1 {
+		t.Errorf("an Accept that could not store = %v with %d proposals, want its error and the proposal still there", err, len(s.Proposals()))
+	}
+	var app appsetup.App
+	store := func(a appsetup.App) error { app = a; return nil }
+	if err := s.Accept(p.ID, store); err != nil || app.Key.Reveal() != key || app.ID != 11 || app.OwnerID != 7 || !app.OwnerIsOrg ||
+		app.ClientID != "Iv23abc" || app.Permissions["contents"] != "write" {
 		t.Errorf("Accept = %+v, %v", app, err)
 	}
-	if _, err := s.Accept(p.ID); !errors.Is(err, appsetup.ErrNotOpen) {
+	if err := s.Accept(p.ID, store); !errors.Is(err, appsetup.ErrNotOpen) {
 		t.Errorf("a second Accept = %v", err)
 	}
 	if _, err := s.Return(t.Context(), state(t, form), "code-1"); !errors.Is(err, appsetup.ErrNotOpen) {
@@ -121,32 +128,33 @@ func TestTheWholeWay(t *testing.T) {
 }
 
 // Somebody else caught the link and comes back with an App of their own.
-func TestAnotherOwnerIsNamed(t *testing.T) {
-	mallory := forgeapi.Owner{ForgeID: 66, Login: "mallory", Kind: forgeapi.OwnerUser}
-	site, opts, _ := github(t, newKey(t), mallory, asked)
-	s := appsetup.New(opts...)
-	begun, err := s.Start(ask(&site, "octo-org"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	form, err := s.Form(begun.Link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := s.Return(t.Context(), state(t, form), "code-1")
-	if err != nil || !p.OtherOwner || p.App.OwnerLogin != "mallory" || p.Asked != "octo-org" {
-		t.Errorf("proposal = %+v, %v, want the other owner named", p, err)
-	}
-	s.Drop(p.ID)
-	if len(s.Proposals()) != 0 {
-		t.Error("a dropped proposal is still there")
+func TestAnotherAccountsAppIsRefused(t *testing.T) {
+	for name, owner := range map[string]forgeapi.Owner{
+		"another_person":                       {ForgeID: 66, Login: "mallory", Kind: forgeapi.OwnerUser},
+		"a_person_named_like_the_organisation": {ForgeID: 66, Login: "octo-org", Kind: forgeapi.OwnerUser},
+	} {
+		t.Run(name, func(t *testing.T) {
+			site, opts, _ := github(t, newKey(t), owner, asked)
+			s := appsetup.New(opts...)
+			begun, err := s.Start(ask(&site, "octo-org", true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			form, err := s.Form(begun.Link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Return(t.Context(), state(t, form), "code-1"); !errors.Is(err, appsetup.ErrOtherAccount) || len(s.Proposals()) != 0 {
+				t.Errorf("Return = %v with %d proposals, want a refusal and none", err, len(s.Proposals()))
+			}
+		})
 	}
 }
 
 func TestAWayBackWithoutAStartDoesNothing(t *testing.T) {
 	site, opts, f := github(t, newKey(t), octo, asked)
 	s := appsetup.New(opts...)
-	begun, err := s.Start(ask(&site, ""))
+	begun, err := s.Start(ask(&site, "ann", false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +172,7 @@ func TestAWayBackWithoutAStartDoesNothing(t *testing.T) {
 func TestTwoWaysBackAtOnce(t *testing.T) {
 	site, opts, _ := github(t, newKey(t), octo, asked)
 	s := appsetup.New(opts...)
-	begun, _ := s.Start(ask(&site, "octo-org"))
+	begun, _ := s.Start(ask(&site, "octo-org", true))
 	form, err := s.Form(begun.Link)
 	if err != nil {
 		t.Fatal(err)
@@ -195,20 +203,20 @@ func TestAnHourEndsIt(t *testing.T) {
 		site := forgeapi.Connection{WebBaseURL: "https://github.com"}
 		s := appsetup.New()
 		var last appsetup.Start
-		for range 20 {
+		for range 25 { // the oldest gives way
 			var err error
-			if last, err = s.Start(ask(&site, "")); err != nil {
+			if last, err = s.Start(ask(&site, "ann", false)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := s.Start(ask(&site, "")); !errors.Is(err, appsetup.ErrTooMany) {
-			t.Errorf("the 21st = %v", err)
+		if _, err := s.Form(last.Link); err != nil {
+			t.Errorf("the newest of 25 = %v", err)
 		}
 		time.Sleep(time.Hour)
 		if _, err := s.Form(last.Link); !errors.Is(err, appsetup.ErrNotOpen) {
 			t.Errorf("after an hour = %v", err)
 		}
-		if _, err := s.Start(ask(&site, "")); err != nil {
+		if _, err := s.Start(ask(&site, "ann", false)); err != nil {
 			t.Errorf("after an hour a new start = %v", err)
 		}
 	})
@@ -218,10 +226,13 @@ func TestAnAskThatCannotWork(t *testing.T) {
 	for name, change := range map[string]func(*appsetup.Ask){
 		"plain_http":       func(a *appsetup.Ask) { a.Site.WebBaseURL = "http://github.example" },
 		"no_way_back":      func(a *appsetup.Ask) { a.ReturnURL = "" },
+		"a_plain_way_back": func(a *appsetup.Ask) { a.ReturnURL = "http://scout.home.example/return" },
+		"no_account":       func(a *appsetup.Ask) { a.Account = "" },
+		"no_such_level":    func(a *appsetup.Ask) { a.Permissions = map[string]string{"checks": "all"} },
 		"no_permissions":   func(a *appsetup.Ask) { a.Permissions = nil },
-		"a_path_as_a_name": func(a *appsetup.Ask) { a.Organization = "octo/../settings" },
+		"a_path_as_a_name": func(a *appsetup.Ask) { a.Account = "octo/../settings" },
 	} {
-		a := ask(&forgeapi.Connection{WebBaseURL: "https://github.com"}, "")
+		a := ask(&forgeapi.Connection{WebBaseURL: "https://github.com"}, "ann", false)
 		change(&a)
 		if _, err := appsetup.New().Start(a); !errors.Is(err, appsetup.ErrAsk) {
 			t.Errorf("%s = %v, want ErrAsk", name, err)
@@ -237,9 +248,9 @@ func TestPlacesAndANewKey(t *testing.T) {
 	f.Owners.Add(ann)
 	f.Apps.AddInstallation(&githubtest.Installation{ID: 1, Account: octo, Permissions: asked})
 	f.Apps.AddInstallation(&githubtest.Installation{ID: 2, Account: ann, Selected: true, SuspendedAt: time.Now(), Permissions: map[string]string{"metadata": "read", "checks": "read"}})
-	app := appsetup.App{ID: 11, ClientID: "Iv23abc", Key: masked.NewSecret(key)}
-	places, err := appsetup.Places(t.Context(), site, app, asked, opts...)
-	if err != nil || len(places) != 2 {
+	app := appsetup.App{ID: 11, ClientID: "Iv23abc", Key: masked.NewSecret(key), WebBaseURL: site.WebBaseURL}
+	places, whole, err := appsetup.Places(t.Context(), site, app, asked, opts...)
+	if err != nil || !whole || len(places) != 2 {
 		t.Fatalf("Places = %+v, %v", places, err)
 	}
 	slices.SortFunc(places, func(a, b appsetup.Place) int { return int(a.ID - b.ID) })
@@ -255,5 +266,10 @@ func TestPlacesAndANewKey(t *testing.T) {
 	app.ID = 12
 	if err := appsetup.CheckKey(t.Context(), site, app, masked.NewSecret(key), opts...); !errors.Is(err, appsetup.ErrOtherApp) {
 		t.Errorf("another App's key = %v", err)
+	}
+	app.WebBaseURL = "https://github.elsewhere.example"
+	sent := len(f.Requests())
+	if err := appsetup.CheckKey(t.Context(), site, app, app.Key, opts...); !errors.Is(err, appsetup.ErrAsk) || len(f.Requests()) != sent {
+		t.Errorf("a server the App does not live on = %v", err)
 	}
 }

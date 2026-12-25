@@ -2,6 +2,7 @@ package appsetup
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -23,7 +24,8 @@ func Compare(asked, held map[string]string) (missing, beyond []string) {
 		}
 	}
 	for name, level := range held {
-		if name != "metadata" && slices.Index(levels, level) > slices.Index(levels, asked[name]) {
+		// A level GitHub adds one day counts as beyond every one we know.
+		if name != "metadata" && (!slices.Contains(levels, level) || slices.Index(levels, level) > slices.Index(levels, asked[name])) {
 			beyond = append(beyond, name+": "+level)
 		}
 	}
@@ -43,12 +45,17 @@ type Place struct { //nolint:govet // fieldalignment: in reading order
 	Suspended   bool
 }
 
+// mostPlaces bounds [Places]: an App for any account can be installed by
+// anybody.
+const mostPlaces = 500
+
 // Places answers where app is installed and what it may do there, against
-// asked. An App nobody installed yet has none. site is as in [Ask].
-func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) ([]Place, error) { //nolint:gocritic // hugeParam: an App is a value the app stores
-	client, err := open(ctx, site, app.ClientID, app.Key, opts)
+// asked. An App nobody installed yet has none. whole is false where there are
+// more than the 500 answered. site is as in [Ask], and the server app lives on.
+func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) (places []Place, whole bool, err error) { //nolint:gocritic // hugeParam: an App is a value the app stores
+	client, err := open(ctx, site, &app, app.Key, opts)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer client.Close()
 	var out []Place
@@ -60,7 +67,7 @@ func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[st
 		}
 		page, err := apps.ListInstallations(ctx, client, list...)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for i := range page.Items {
 			in := &page.Items[i]
@@ -68,8 +75,8 @@ func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[st
 			p.Missing, p.Beyond = Compare(asked, in.Permissions)
 			out = append(out, p)
 		}
-		if page.Next == "" {
-			return out, nil
+		if page.Next == "" || len(out) >= mostPlaces {
+			return out, page.Next == "" && page.Partial == nil, nil
 		}
 		after = page.Next
 	}
@@ -79,7 +86,7 @@ func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[st
 // place of the stored one: nil if it does, [ErrOtherApp] if it is another
 // App's.
 func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked.Secret, opts ...forgeapi.Option) error { //nolint:gocritic // hugeParam: as Places
-	client, err := open(ctx, site, app.ClientID, key, opts)
+	client, err := open(ctx, site, &app, key, opts)
 	if err != nil {
 		return err
 	}
@@ -94,9 +101,13 @@ func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked
 	return nil
 }
 
-// open answers a client that calls as the App itself.
-func open(ctx context.Context, site forgeapi.Connection, issuer string, key masked.Secret, opts []forgeapi.Option) (*forgeapi.Client, error) { //nolint:gocritic // hugeParam: as DestinationOf
-	k, err := creds.ParseAppKeyPEM(issuer, []byte(key.Reveal()))
+// open answers a client that calls as app itself, with key, and only on the
+// server app lives on: another one could use what it is sent there.
+func open(ctx context.Context, site forgeapi.Connection, app *App, key masked.Secret, opts []forgeapi.Option) (*forgeapi.Client, error) { //nolint:gocritic // hugeParam: as DestinationOf
+	if site.WebBaseURL != app.WebBaseURL {
+		return nil, fmt.Errorf("%w: the App lives on another server", ErrAsk)
+	}
+	k, err := creds.ParseAppKeyPEM(app.ClientID, []byte(key.Reveal()))
 	if err != nil {
 		return nil, err
 	}

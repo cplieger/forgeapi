@@ -300,12 +300,12 @@ CommitChecks.Unknown: forgeapi.ActionState.setChecks
 CommitChecks.countContexts: forgeapi.giteaClient.foldAt
 Connection: appsetup.Ask
 Connection.APIBaseURL: forgeapi.Connection.view
-Connection.Anonymous: appsetup.Setups.Return
+Connection.Anonymous: appsetup.Setups.fetch
 Connection.CABytes: forgeapi.Connection.snapshot
 Connection.ClientCert: forgeapi.Connection.snapshot
 Connection.ClientKey: forgeapi.Connection.view
 Connection.Credential: appsetup.Ask.check
-Connection.Family: appsetup.Setups.Return
+Connection.Family: appsetup.Setups.fetch
 Connection.Format: the standard library's Format
 Connection.Headers: forgeapi.Connection.snapshot
 Connection.LogValue: the standard library's LogValue
@@ -427,7 +427,7 @@ EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: forgeapi.giteaVersionPlaced
 Family: creds.NewStoredSource
 Family.String: creds.AppSource.outcome
-FamilyGitHub: appsetup.Setups.Return
+FamilyGitHub: appsetup.Setups.fetch
 FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
@@ -662,15 +662,15 @@ NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
 NewStaticSource: giteatest.Fake.Client
-Open: appsetup.Setups.Return
+Open: appsetup.Setups.fetch
 Option: appsetup.CheckKey
 Owner: apps.App
-Owner.ForgeID: appsetup.Setups.Return
-Owner.Kind: appsetup.Setups.Return
-Owner.Login: appsetup.Setups.Return
+Owner.ForgeID: appsetup.Setups.fetch
+Owner.Kind: appsetup.Setups.fetch
+Owner.Login: appsetup.Setups.fetch
 Owner.WebURL: forgeapi.giteaClient.normalizeRepo
 OwnerKind: forgeapi.Owner
-OwnerOrg: appsetup.Setups.Return
+OwnerOrg: appsetup.Setups.fetch
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownerOf
 PRRef: forgeapi.Client.CancelAutoMerge
@@ -1341,7 +1341,7 @@ App.Permissions: apps.app
 App.Slug: apps.app
 App.UpdatedAt: apps.app
 App.WebURL: apps.app
-ConvertManifest: appsetup.Setups.Return
+ConvertManifest: appsetup.Setups.fetch
 Feature: apps.FeatureUnknown
 FeatureApp: apps.Offered
 FeatureInstallations: apps.Offered

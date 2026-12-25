@@ -1104,7 +1104,8 @@ type App struct {
 }
 type Ask struct {
 	Site forgeapi.Connection
-	Organization string
+	Account string
+	Organization bool
 	AnyAccount bool
 	Name string
 	Homepage string
@@ -1117,6 +1118,7 @@ func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked
 func Compare(asked, held map[string]string) (missing, beyond []string)
 var ErrAsk = errors.New("appsetup: the ask is not complete")
 var ErrNotOpen = errors.New("appsetup: not open any more")
+var ErrOtherAccount = errors.New("appsetup: the App belongs to another account")
 var ErrOtherApp = errors.New("appsetup: the key belongs to another App")
 var ErrTooMany = errors.New("appsetup: too many are open")
 type Form struct {
@@ -1133,13 +1135,11 @@ type Place struct {
 	All bool
 	Suspended bool
 }
-func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) ([]Place, error)
+func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) (places []Place, whole bool, err error)
 type Proposal struct {
 	Ends time.Time
 	ID string
 	By string
-	Asked string
-	OtherOwner bool
 	Missing []string
 	Beyond []string
 	App App
@@ -1147,7 +1147,7 @@ type Proposal struct {
 type Setups struct {
 	// contains unexported members
 }
-func (s *Setups) Accept(id string) (App, error)
+func (s *Setups) Accept(id string, store func(App) error) error
 func (s *Setups) Drop(id string)
 func (s *Setups) Form(link string) (Form, error)
 func (s *Setups) Proposals() []Proposal
