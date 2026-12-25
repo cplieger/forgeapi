@@ -13,15 +13,12 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	gtactions "github.com/cplieger/forgeapi/v3/gitea/actions"
 	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
 	ghactions "github.com/cplieger/forgeapi/v3/github/actions"
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	ghmerge "github.com/cplieger/forgeapi/v3/github/merge"
-	"github.com/cplieger/forgeapi/v3/github/owners"
 	ghsecurity "github.com/cplieger/forgeapi/v3/github/security"
-	"github.com/cplieger/forgeapi/v3/gitlab/ci"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 	glmerge "github.com/cplieger/forgeapi/v3/gitlab/merge"
 	glsecurity "github.com/cplieger/forgeapi/v3/gitlab/security"
@@ -277,12 +274,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.Whoami(ctx)
 		return err
 	},
-	"./gitea/actions ApproveRun": func(ctx context.Context, c *forgeapi.Client) error {
-		return gtactions.ApproveRun(ctx, c, forgeapi.RepoRef{}, 0)
-	},
-	"./gitea/actions RerunRun": func(ctx context.Context, c *forgeapi.Client) error {
-		return gtactions.RerunRun(ctx, c, forgeapi.RepoRef{}, 0)
-	},
 	"./github/actions AddRunnerGroupRunner": func(ctx context.Context, c *forgeapi.Client) error {
 		return ghactions.AddRunnerGroupRunner(ctx, c, "", ghactions.GroupRunner{})
 	},
@@ -514,14 +505,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghmerge.Status(ctx, c, forgeapi.RepoRef{}, 0, 0, forgeapi.MergeTicket(""))
 		return err
 	},
-	"./github/owners ReadByID": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := owners.ReadByID(ctx, c, 0)
-		return err
-	},
-	"./github/owners ReadPlan": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := owners.ReadPlan(ctx, c, "")
-		return err
-	},
 	"./github/security Assign": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.Assign(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "", nil)
 		return err
@@ -552,10 +535,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./github/security SetValidity": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.SetValidity(ctx, c, forgeapi.RepoRef{}, "", ghsecurity.Validity(0))
-		return err
-	},
-	"./gitlab/ci PlayManualJobs": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ci.PlayManualJobs(ctx, c, forgeapi.RepoRef{}, 0)
 		return err
 	},
 	"./gitlab/merge ListCompleted": func(ctx context.Context, c *forgeapi.Client) error {

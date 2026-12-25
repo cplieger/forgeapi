@@ -686,11 +686,6 @@ func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
 	return ownerAndName(forgeapi.FamilyGitHub, repo)
 }
 
-// GiteaRepoSegments is [RepoSegments] for a Gitea or Forgejo repository.
-func GiteaRepoSegments(repo forgeapi.RepoRef) ([]string, error) {
-	return ownerAndName(forgeapi.FamilyGitea, repo)
-}
-
 func ownerAndName(f forgeapi.Family, repo forgeapi.RepoRef) ([]string, error) {
 	if err := familyRepo(f, repo); err != nil {
 		return nil, err

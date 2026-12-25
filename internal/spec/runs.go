@@ -247,3 +247,16 @@ func runWritesEntries() []Entry {
 		},
 	}
 }
+
+// The first releases serving a Gitea-family route, which the driver answers
+// the lock and the re-run from. Read 14 Dec 2026 in
+// the document each Gitea tag ships: the lock absent at v1.23.8 and present at
+// v1.24.0, both run re-runs absent at v1.25.0 and present at v1.26.0.
+// Forgejo's lock and re-run are absent from its v16.0 branch's document and
+// present in v17.0's, read 13 Dec 2026.
+const (
+	FloorGiteaLock    = "1.24"
+	FloorGiteaRerun   = "1.26"
+	FloorForgejoLock  = "17"
+	FloorForgejoRerun = "17"
+)

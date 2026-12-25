@@ -1409,16 +1409,6 @@ type Find func(ctx context.Context, ask Ask) (Answer, bool, error)
 func Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer, find Find) error
 func Username(family forgeapi.Family, account string) string
 
-## package actions (./gitea/actions)
-
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
-type Feature int
-const FeatureApproveRun Feature = iota + 2
-const FeatureRerunRun Feature = iota + 1
-const FeatureUnknown Feature = iota
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
-
 ## package giteatest (./gitea/giteatest)
 
 type Asset struct {
@@ -2581,19 +2571,6 @@ type Target struct {
 	Queue bool
 }
 
-## package owners (./github/owners)
-
-type Feature int
-const FeatureByID Feature = iota + 1
-const FeaturePlan Feature = iota + 2
-const FeatureUnknown Feature = iota
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-type Plan struct {
-	Name string
-}
-func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (_ forgeapi.Owner, err error)
-func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (_ Plan, err error)
-
 ## package security (./github/security)
 
 type Advisory struct {
@@ -2886,21 +2863,6 @@ type Vulnerability struct {
 type Weakness struct {
 	ID, Name string
 }
-
-## package ci (./gitlab/ci)
-
-type Feature int
-const FeatureManualJobs Feature = iota + 1
-const FeatureUnknown Feature = iota
-type Job struct {
-	Name string
-	Stage string
-	WebURL string
-	ID int64
-	Trigger bool
-}
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pipelineID int64) (_ []Job, err error)
 
 ## package gitlabtest (./gitlab/gitlabtest)
 

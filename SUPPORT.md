@@ -76,13 +76,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ArchiveRepo` | supported | supported | supported | supported |
 | `Client.UnarchiveRepo` | supported | supported | supported | supported |
 
-## Extension `github/owners`
-
-| Operation | GitHub | GitLab | Gitea | Forgejo |
-| --- | --- | --- | --- | --- |
-| `owners.ReadByID` | supported | unsupported | unsupported | unsupported |
-| `owners.ReadPlan` | supported | unsupported | unsupported | unsupported |
-
 ## Extension `github/actions`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -175,12 +168,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `security.ListInstances` | supported | unsupported | unsupported | unsupported |
 | `security.ListLocations` | supported | unsupported | unsupported | unsupported |
 
-## Extension `gitlab/ci`
-
-| Operation | GitHub | GitLab | Gitea | Forgejo |
-| --- | --- | --- | --- | --- |
-| `ci.PlayManualJobs` | unsupported | supported | unsupported | unsupported |
-
 ## Extension `gitlab/merge`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -198,13 +185,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `security.ListFindings` | unsupported | supported | unsupported | unsupported |
 | `security.ConfirmFinding` | unsupported | supported | unsupported | unsupported |
 | `security.SetState` | unsupported | supported | unsupported | unsupported |
-
-## Extension `gitea/actions`
-
-| Operation | GitHub | GitLab | Gitea | Forgejo |
-| --- | --- | --- | --- | --- |
-| `actions.RerunRun` | unsupported | unsupported | supported | supported |
-| `actions.ApproveRun` | unsupported | unsupported | supported | unsupported |
 
 ## Rate-limit pools
 
@@ -224,8 +204,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `Open` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `GrantCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `owners.ReadByID` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
-| `owners.ReadPlan` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ListIssues` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadIssue` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListMyIssues:credential` | without WithOwner | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -388,7 +366,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ClearValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `security.ListInstances` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ListLocations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.Merge` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
@@ -403,8 +380,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.SetState:resolve` | StateResolved | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.SetState:dismiss` | StateDismissed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.SetState:revert` | StateOpen | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
-| `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 
 ## Published pacing
 

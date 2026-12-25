@@ -20,6 +20,27 @@ const (
 	trainAdd     = "POST /projects/{id}/merge_trains/merge_requests/{merge_request_iid}"
 )
 
+// The page keys of a GitLab offset-paged list.
+const (
+	queryPage    = "page"
+	queryPerPage = "per_page"
+)
+
+// gitlabOnly is a GitLab extension operation's four entries: g on GitLab,
+// and the operation unsupported on every other product.
+func gitlabOnly(pkg, method string, g *Entry) []Entry {
+	out := make([]Entry, 0, len(Products))
+	for _, p := range Products {
+		e := Entry{Method: method, Package: pkg, Product: p, Support: Unsupported}
+		if p == GitLab {
+			e = *g
+			e.Method, e.Package, e.Product, e.Support = method, pkg, GitLab, Supported
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // gitlabMergeTrainEntries is gitlab/merge's operations on every product.
 func gitlabMergeTrainEntries() []Entry {
 	floored := func(row Row) Row {

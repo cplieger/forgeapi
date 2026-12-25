@@ -1210,69 +1210,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			},
 		},
 	},
-	{
-		Method:   "owners.ReadByID",
-		Package:  "github/owners",
-		Product:  GitHub,
-		Variants: []Variant{{Name: "owners.ReadByID", Row: "GET /user/{account_id}"}},
-		Rows: []Row{
-			{Name: "GET /user/{account_id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.9"},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /user/{account_id}, which answers a user or an organization by its account id, on GHES from 3.9; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: GitLab,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: Gitea,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: Forgejo,
-		Support: Unsupported,
-	},
-	{
-		Method:   "owners.ReadPlan",
-		Package:  "github/owners",
-		Product:  GitHub,
-		Variants: []Variant{{Name: "owners.ReadPlan", Row: "GET /orgs/{org}"}},
-		Rows: []Row{
-			{Name: "GET /orgs/{org}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.0", Needs: []string{"organization_plan"}},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /orgs/{org}, whose plan object GitHub answers only to the organization's owner or an App holding the organization plan permission; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: GitLab,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: Gitea,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: Forgejo,
-		Support: Unsupported,
-	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), repoReadsEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), repoReadsEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

@@ -1786,18 +1786,6 @@ Target.Queue: merge.Merge
 Target.Stack: merge.CancelAutoMerge
 Target.State: merge.Merge
 
-## package owners (github.com/cplieger/forgeapi/v3/github/owners)
-
-Feature: owners.FeatureUnknown
-FeatureByID: owners.Offered
-FeaturePlan: owners.Offered
-FeatureUnknown: owners.Offered
-Offered: owners.TestAVersionHeldAnswerCarriesItsState (test)
-Plan: owners.ReadPlan
-Plan.Name: owners.ReadPlan
-ReadByID: owners.TestAVersionHeldAnswerCarriesItsState (test)
-ReadPlan: owners.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
-
 ## package security (github.com/cplieger/forgeapi/v3/github/security)
 
 Advisory: security.Finding
