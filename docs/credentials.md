@@ -87,7 +87,7 @@ A credential that no longer authenticates answers nil. It refuses every other re
 
 ## GitHub App sources
 
-Everybody who runs your app should have an App of their own, whose key stays with them. [`appsetup`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3/appsetup) makes one on GitHub's filled-in form and hands you the App and its key to store. An App that all your users share would let whoever controls it into the repositories of all of them.
+Everybody who runs your app should have an App of their own, whose key stays with them. [`appsetup`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3/appsetup) makes one on GitHub's filled-in form and hands you the App and its key to store. [`connect`](https://pkg.go.dev/github.com/cplieger/forgeapi/connect) brings the same as ready calls for an app built on `api`. An App that all your users share would let whoever controls it into the repositories of all of them.
 
 `creds.ParseAppKeyPEM(issuer, pem)` or `creds.NewAppKey(issuer, signer)` holds an App's private key, the issuer being its numeric App id or its client id. `(*AppKey).JWT(ctx)` answers a fresh JWT as a `masked.Secret`. An `AppKey` prints and logs as the fixed text `creds.AppKey{[redacted]}`, naming neither its key nor its issuer.
 

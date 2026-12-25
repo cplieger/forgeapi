@@ -1,299 +1,88 @@
 package connect
 
 import (
-	"slices"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/jsonx/v2"
+	"github.com/cplieger/forgeapi/v3/appsetup"
 )
 
-// unknown is every wire enum's member for a value the forge left untold.
-const unknown = "unknown"
+// GitHubAppWant is what a person says about the App they want.
+type GitHubAppWant struct {
+	// The GitHub server, such as https://github.example; left out for github.com.
+	Server string `json:"server,omitempty" max:"300"`
+	// The login of the person or organisation that shall own the App. It can be
+	// installed there alone, so every account needs an App of its own.
+	Account string `json:"account" min:"1" max:"100"`
+	// The account is an organisation. Then one of its owners presses the button.
+	Organization bool `json:"organization,omitempty"`
+	// The App can be installed on any account: for somebody who may not make
+	// one in their organisation, and asks its owners to install this one. Not
+	// every app offers it.
+	AnyAccount bool `json:"any_account,omitempty"`
+	// What the App shall be able to do beyond reading, in the app's own words.
+	Wishes []string `json:"wishes,omitempty" max:"20"`
+}
 
-// enumOf answers s as a member of E's closed list, unknown where the list
-// lacks it, so a value a later forgeapi adds never escapes the list.
-func enumOf[E interface {
-	~string
-	Values() []string
-}](s string) E {
-	var e E
-	if slices.Contains(e.Values(), s) {
-		return E(s)
+// GitHubAppByHand is an App made by hand, with the same wishes as before.
+type GitHubAppByHand struct {
+	GitHubAppWant
+	App string `json:"app" min:"1" max:"100"`   // Its number or its client ID, from its page at GitHub.
+	Key string `json:"key" min:"1" max:"20000"` // The whole content of the key file GitHub gave.
+}
+
+// GitHubAppLink is a link for the person who makes the App. It is as good as a
+// key while it is open: give it to nobody else.
+type GitHubAppLink struct {
+	Link string     `json:"link"`
+	Ends *time.Time `json:"ends,omitempty"` // Left out for a link that does not end.
+}
+
+// GitHubAppWaiting is an App that waits for a yes, without its key.
+type GitHubAppWaiting struct {
+	ID         string    `json:"id"`
+	By         string    `json:"by"`   // Who began it.
+	Ends       time.Time `json:"ends"` // Then it is dropped.
+	Name       string    `json:"name"`
+	Number     int64     `json:"number"`
+	Server     string    `json:"server"`
+	Owner      string    `json:"owner"`        // The login of the account it belongs to.
+	OwnerIsOrg bool      `json:"owner_is_org"` // That account is an organisation.
+	// Where its owner installs it and chooses the repositories.
+	InstallLink string            `json:"install_link,omitempty"`
+	Permissions map[string]string `json:"permissions"` // What it may do, as GitHub says it.
+	Missing     []string          `json:"missing"`     // Asked for, but not given.
+	Beyond      []string          `json:"beyond"`      // Given, but not asked for.
+}
+
+// GitHubAppList is every App that waits, the one that ends first in front.
+type GitHubAppList struct {
+	Items []GitHubAppWaiting `json:"items"`
+}
+
+// GitHubAppAccepted is an App the app works with from now on.
+type GitHubAppAccepted struct {
+	Number int64  `json:"number"`
+	Server string `json:"server"`
+	Owner  string `json:"owner"`
+	// Where its owner installs it and chooses the repositories. Until then it
+	// reaches none.
+	InstallLink string `json:"install_link,omitempty"`
+}
+
+func waiting(p *appsetup.Proposal) GitHubAppWaiting {
+	out := GitHubAppWaiting{
+		ID: p.ID, By: p.By, Ends: p.Ends, Name: p.App.Name, Number: p.App.ID, Server: p.App.WebBaseURL,
+		Owner: p.App.OwnerLogin, OwnerIsOrg: p.App.OwnerIsOrg, InstallLink: p.App.InstallURL,
+		Permissions: p.App.Permissions, Missing: p.Missing, Beyond: p.Beyond,
 	}
-	return E(unknown)
-}
-
-// Support is a verdict on the wire: "yes", "no" or "unknown".
-type Support string
-
-// Values answers the verdicts, in the document's order.
-func (Support) Values() []string { return []string{unknown, "yes", "no"} }
-
-// TokenKind is what the forge calls the checked token, on the wire.
-type TokenKind string
-
-// Values answers the token kinds, in the document's order.
-func (TokenKind) Values() []string {
-	return []string{unknown, "classic", "fine_grained", "oauth", "app_user", "app_installation"}
-}
-
-// EvidenceSource is where a verdict's evidence came from, on the wire.
-type EvidenceSource string
-
-// Values answers the evidence sources, in the document's order.
-func (EvidenceSource) Values() []string {
-	return []string{unknown, "default", "metadata", "probe", "response-body", "response-header", "swagger", "version"}
-}
-
-// OwnerKind is what an owner is on its forge, on the wire.
-type OwnerKind string
-
-// Values answers the owner kinds, in the document's order.
-func (OwnerKind) Values() []string { return []string{unknown, "user", "org"} }
-
-// Family is a forge's family on the wire.
-type Family string
-
-// Values answers the families, in the document's order.
-func (Family) Values() []string { return []string{unknown, "github", "gitlab", "gitea"} }
-
-// Product is a forge's product on the wire.
-type Product string
-
-// Values answers the products, in the document's order.
-func (Product) Values() []string {
-	return []string{unknown, "github.com", "ghes", "gitlab", "gitea", "forgejo"}
-}
-
-// DeviceStatus is how far a device sign-in got, on the wire.
-type DeviceStatus string
-
-// Values answers the device sign-in states, in the document's order.
-func (DeviceStatus) Values() []string { return []string{"polling", "granted", "saved", "ended"} }
-
-// ForgeID is an owner's numeric id on its forge.
-type ForgeID int64
-
-// Range bounds a ForgeID.
-func (ForgeID) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
-
-// Millis is a duration in milliseconds.
-type Millis int64
-
-// Range bounds a Millis.
-func (Millis) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
-
-// Evidence is what a verdict rests on: its source, the library's own words
-// for it, the version floor it names and the permissions it says are
-// needed.
-type Evidence struct {
-	Source EvidenceSource `json:"source"`
-	Detail string         `json:"detail"`
-	Floor  string         `json:"floor"`
-	Needs  []string       `json:"needs"`
-}
-
-// Owner is an account or organization the checked account reaches.
-type Owner struct {
-	Login   string    `json:"login"`
-	WebURL  string    `json:"web_url"`
-	Kind    OwnerKind `json:"kind"`
-	ForgeID ForgeID   `json:"forge_id"`
-}
-
-// Key is a connection's key, 1 to 256 bytes.
-type Key string
-
-// Bytes bounds a Key.
-func (Key) Bytes() (lo, hi int) { return 1, 256 }
-
-// Token is a token the person pastes, 1 to 8 KiB.
-type Token string
-
-// Bytes bounds a Token.
-func (Token) Bytes() (lo, hi int) { return 1, 8192 }
-
-// Handle names a device sign-in, as forge.device.begin answered it.
-type Handle string
-
-// Bytes bounds a Handle.
-func (Handle) Bytes() (lo, hi int) { return 1, 64 }
-
-// Ticket is forge.check's sealed ticket, which forge.connect takes back.
-type Ticket string
-
-// Bytes bounds a Ticket.
-func (Ticket) Bytes() (lo, hi int) { return 1, 2048 }
-
-// Login is an owner's login a probe names.
-type Login string
-
-// Bytes bounds a Login.
-func (Login) Bytes() (lo, hi int) { return 1, 255 }
-
-// Need is one permission or scope a probe asks for, as the forge spells it.
-type Need string
-
-// Bytes bounds a Need.
-func (Need) Bytes() (lo, hi int) { return 1, 128 }
-
-// Needs are a probe's permissions, in request order.
-type Needs []Need
-
-// Count bounds a Needs.
-func (Needs) Count() (lo, hi int) { return 0, 32 }
-
-// ProbeRequest asks whether the credential reaches Owner and holds each of
-// Needs there.
-type ProbeRequest struct {
-	Owner Login `json:"owner"`
-	Needs Needs `json:"needs,omitempty"`
-}
-
-// DetectRequest is forge.detect's body: the connection to read the forge of.
-type DetectRequest[D any] struct {
-	Connection D `json:"connection"`
-}
-
-// DraftRequest is forge.check's body: the connection, the credential it
-// carries and the probe. A draft with no token and no device sign-in keeps
-// the saved credential, or carries an App key in Connection.
-type DraftRequest[D any] struct {
-	Connection D             `json:"connection"`
-	Probe      *ProbeRequest `json:"probe,omitempty"`
-	Token      *Token        `json:"token,omitempty"`
-	Device     *Handle       `json:"device,omitempty"`
-	Key        Key           `json:"key"`
-}
-
-// SaveRequest is forge.connect's body: the draft forge.check was answered for,
-// with the ticket it answered.
-type SaveRequest[D any] struct {
-	Connection D             `json:"connection"`
-	Probe      *ProbeRequest `json:"probe,omitempty"`
-	Token      *Token        `json:"token,omitempty"`
-	Device     *Handle       `json:"device,omitempty"`
-	Key        Key           `json:"key"`
-	Ticket     Ticket        `json:"check_ticket"`
-}
-
-// StartRequest is forge.device.begin's body: the connection a device
-// sign-in is for.
-type StartRequest[D any] struct {
-	Connection D   `json:"connection"`
-	Key        Key `json:"key"`
-}
-
-// KeyParams names a connection in a path.
-type KeyParams struct {
-	Key Key `json:"key"`
-}
-
-// HandleParams names a device sign-in in a path.
-type HandleParams struct {
-	Handle Handle `json:"handle"`
-}
-
-// RemoveQuery is forge.delete's query: the version the person confirmed.
-type RemoveQuery struct {
-	Version Version `json:"version"`
-}
-
-// DetectResult is forge.detect's answer.
-type DetectResult struct {
-	WebBaseURL string  `json:"web_base_url"`
-	APIBaseURL string  `json:"api_base_url"`
-	Version    string  `json:"version"`
-	Family     Family  `json:"family"`
-	Product    Product `json:"product"`
-}
-
-// SaveResult is forge.connect's answer: the saved connection's version.
-type SaveResult struct {
-	Version Version `json:"version"`
-}
-
-// RemoveResult is forge.delete's answer: whether the forge ended the
-// removed token.
-type RemoveResult struct {
-	Revoked bool `json:"revoked"`
-}
-
-// DeviceResult is a device sign-in as forge.device.begin and
-// forge.device.read answer it.
-type DeviceResult struct {
-	// Version is the saved connection's, once State is "saved".
-	Version *Version `json:"version,omitempty"`
-	// Ended is the code of the error that ended the sign-in, once State is
-	// "ended".
-	Ended                   string       `json:"ended,omitempty"`
-	ExpiresAt               time.Time    `json:"expires_at"`
-	Handle                  string       `json:"handle"`
-	UserCode                string       `json:"user_code"`
-	VerificationURI         string       `json:"verification_uri"`
-	VerificationURIComplete string       `json:"verification_uri_complete,omitempty"`
-	State                   DeviceStatus `json:"state"`
-	Interval                Millis       `json:"interval_ms"`
-}
-
-// evidenceOf answers e on the wire.
-func evidenceOf(e forgeapi.Evidence) Evidence {
-	src := enumOf[EvidenceSource](e.Source.String())
-	needs := e.Needs
-	if needs == nil {
-		needs = []string{}
+	if out.Permissions == nil {
+		out.Permissions = map[string]string{}
 	}
-	return Evidence{Source: src, Detail: e.Detail, Floor: e.Floor, Needs: append([]string(nil), needs...)}
-}
-
-// ownersOf answers owners on the wire, never nil.
-func ownersOf(owners []forgeapi.Owner) []Owner {
-	out := make([]Owner, 0, len(owners))
-	for _, o := range owners {
-		out = append(out, Owner{Login: o.Login, WebURL: o.WebURL, ForgeID: ForgeID(o.ForgeID), Kind: ownerKindOf(o.Kind)})
+	if out.Missing == nil {
+		out.Missing = []string{}
+	}
+	if out.Beyond == nil {
+		out.Beyond = []string{}
 	}
 	return out
-}
-
-func ownerKindOf(k forgeapi.OwnerKind) OwnerKind {
-	switch k {
-	case forgeapi.OwnerUser:
-		return "user"
-	case forgeapi.OwnerOrg:
-		return "org"
-	case forgeapi.OwnerUnknown:
-	}
-	return unknown
-}
-
-// deviceResult answers dev on the wire.
-func deviceResult(dev *Device) DeviceResult {
-	r := DeviceResult{
-		Handle: dev.Handle, UserCode: dev.UserCode, VerificationURI: dev.VerificationURI,
-		VerificationURIComplete: dev.VerificationURIComplete, ExpiresAt: dev.Expires,
-		Interval: Millis(dev.Interval.Milliseconds()), State: deviceStatusOf(dev.State),
-	}
-	switch dev.State {
-	case DeviceSaved:
-		v := dev.Version
-		r.Version = &v
-	case DeviceEnded:
-		r.Ended = endedCode(dev.Err)
-	case DevicePolling, DeviceGranted:
-	}
-	return r
-}
-
-func deviceStatusOf(s DeviceState) DeviceStatus {
-	switch s {
-	case DeviceGranted:
-		return "granted"
-	case DeviceSaved:
-		return "saved"
-	case DeviceEnded:
-		return "ended"
-	case DevicePolling:
-	}
-	return "polling"
 }
