@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"reflect"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -230,3 +231,30 @@ var WireTap func(tap func(transport.WireRecord)) any
 // resolve to, the logger [slog.Default] where none is set, for a package
 // that opens no connection. The root sets it at init.
 var Observers func(opts any) (*slog.Logger, transport.Counters)
+
+// CredsPath is package creds' import path. The root reads an Acquisition's
+// token, and a source's account before any token, only from a type declared
+// there.
+const CredsPath = "github.com/cplieger/forgeapi/v3/creds"
+
+// Sealed reports whether v is package creds' unexported acquisition, the one
+// Acquisition whose token a client or a git credential helper reads: no other
+// package can name, build or embed it, so renaming the type ends every client
+// of a creds source.
+func Sealed(v any) bool {
+	t := reflect.TypeOf(v)
+	return t != nil && t.PkgPath() == CredsPath && t.Name() == "acquisition"
+}
+
+// AppJWTSealed is a creds acquisition: AppJWT reports whether its token is a
+// GitHub App's own JWT, which authenticates to the API alone.
+type AppJWTSealed interface {
+	AppJWT() bool
+}
+
+// IsAppJWT reports whether v, a [Sealed] acquisition, holds a GitHub App's own
+// JWT.
+func IsAppJWT(v any) bool {
+	j, ok := v.(AppJWTSealed)
+	return ok && j.AppJWT()
+}

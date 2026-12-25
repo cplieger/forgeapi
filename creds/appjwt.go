@@ -78,7 +78,7 @@ func (s *AppJWTSource) Token(ctx context.Context) (string, error) {
 func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
 	if link.Peeked(ctx) {
 		if s.app > 0 {
-			return newAcquisition(masked.Secret{}, s.facts()), nil
+			return newJWTAcquisition(masked.Secret{}, s.facts()), nil
 		}
 		return nil, nil
 	}
@@ -86,7 +86,7 @@ func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error
 	if err != nil {
 		return nil, err
 	}
-	return newAcquisition(jwt, s.facts()), nil
+	return newJWTAcquisition(jwt, s.facts()), nil
 }
 
 func (s *AppJWTSource) facts() forgeapi.SourceFacts {

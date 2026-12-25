@@ -40,13 +40,6 @@ func adapt(conn *Connection, opts []Option, p transport.Product) (transport.Cred
 	return a, nil
 }
 
-// admittedName names the one [Acquisition] type the adapter reads: package
-// creds' unexported acquisition. Renaming either breaks every creds source.
-const (
-	admittedPath = "github.com/cplieger/forgeapi/v3/creds"
-	admittedName = "acquisition"
-)
-
 // sourceAdapter masks each token src answers before the transport sees it,
 // answers src's failures as a [transport.SourceRefusal], and holds its client
 // to one credential: the first token src answers, or, where that came in an
@@ -126,7 +119,7 @@ var peekedSources = []string{"AppSource", "AppJWTSource"}
 // the client's destination.
 func namedAccount(src CredentialSource, acq Acquirer) (kind transport.QuotaKind, id int64) {
 	t := reflect.TypeOf(src)
-	if t.Kind() != reflect.Pointer || t.Elem().PkgPath() != admittedPath || !slices.Contains(peekedSources, t.Elem().Name()) {
+	if t.Kind() != reflect.Pointer || t.Elem().PkgPath() != link.CredsPath || !slices.Contains(peekedSources, t.Elem().Name()) {
 		return transport.QuotaPending, 0
 	}
 	got, err := acq.Acquire(link.Peeking(context.Background()))
@@ -153,10 +146,7 @@ func (a *sourceAdapter) refusal(ctx context.Context, err error) error {
 // admitted is got's token and facts where got is a creds acquisition, the
 // facts the transport reads beside the token, and false for any other value.
 func admitted(got Acquisition) (transport.Acquired, SourceFacts, bool) {
-	if got == nil {
-		return transport.Acquired{}, SourceFacts{}, false
-	}
-	if t := reflect.TypeOf(got); t.PkgPath() != admittedPath || t.Name() != admittedName {
+	if !link.Sealed(got) {
 		return transport.Acquired{}, SourceFacts{}, false
 	}
 	f := got.Facts()

@@ -172,7 +172,8 @@ type Counters struct {
 	// HelperDecline fires for each get the git credential helper declines, by
 	// reason: unowned_origin, input_invalid, path_required, ambiguous_owner,
 	// expired, refreshing, reconnect_required, spent, no_account or
-	// store_unreadable. It names no family: an unowned remote has none.
+	// store_unreadable, and for a token helper source_failed, app_jwt or
+	// other_destination. It names no family: an unowned remote has none.
 	HelperDecline func(reason string)
 	// HelperErase fires for each erase git sends the credential helper for a
 	// remote a record owns, by that record's family. git sends one after any

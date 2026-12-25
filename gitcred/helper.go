@@ -27,6 +27,9 @@ const (
 	reasonSpent             = "spent"
 	reasonNoAccount         = "no_account"
 	reasonStoreUnreadable   = "store_unreadable"
+	reasonSourceFailed      = "source_failed"
+	reasonAppJWT            = "app_jwt"
+	reasonOtherDestination  = "other_destination"
 )
 
 // The usernames GitHub and GitLab are answered with. GitHub takes any username
@@ -41,13 +44,16 @@ var (
 	errDiagUnwritten   = errors.New("gitcred: the decline could not be written to the diagnostic stream")
 )
 
-// Helper answers git's credential-helper protocol from a [creds.ReadOnlyFileStore]
-// and is safe for concurrent use. A get's owner is the record whose web base
-// has the remote's scheme, host and effective port and the longest path the
-// remote's path starts with, decided over one [creds.Snapshot] whatever the
-// key order. It writes nothing to the store and never renews a token.
+// Helper answers git's credential-helper protocol and is safe for concurrent
+// use. [New]'s reads a [creds.ReadOnlyFileStore]: a get's owner is the record
+// whose web base has the remote's scheme, host and effective port and the
+// longest path the remote's path starts with, decided over one
+// [creds.Snapshot] whatever the key order. [NewTokenHelper]'s owns its one
+// connection's web base by the same rule. Neither writes anything or renews a
+// token.
 type Helper struct {
 	store    *creds.ReadOnlyFileStore
+	token    *tokenSource
 	logger   *slog.Logger
 	counters transport.Counters
 }
@@ -61,10 +67,11 @@ func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper {
 
 // Serve answers one git invocation: action is git's operation argument, in its
 // attribute block, out what git reads back, diag one line for a person. A get
-// answers username, password and, where the record expires, password_expiry_utc.
-// A decline writes no password, is counted through
+// answers username, password and, where a stored record expires,
+// password_expiry_utc. A decline writes no password, is counted through
 // [forgeapi.Counters.HelperDecline] and writes quit=1 unless the input was
-// refused or a store it could read has no record owning the remote. An erase is
+// refused or nothing the helper serves owns the remote: a store it could read
+// with no record owning it, or a connection whose base does not. An erase is
 // counted through [forgeapi.Counters.HelperErase]. Serve fails only where in
 // exceeds 64 KiB or cannot be read, ctx is done, or a write to out or diag fails.
 func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error {
@@ -93,6 +100,9 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 	if refused != "" {
 		h.logger.WarnContext(ctx, "forgeapi git credential input refused", "attribute", refused)
 		return h.decline(reasonInputInvalid, inputLine(refused), nil, diag)
+	}
+	if h.token != nil {
+		return h.tokenGet(ctx, &r, out, diag)
 	}
 	snap, err := h.store.Snapshot(ctx)
 	if err != nil {
@@ -137,6 +147,9 @@ func (h *Helper) erase(ctx context.Context, attrs attributes) error {
 	r, refused := remoteOf(attrs)
 	if refused != "" {
 		return nil
+	}
+	if h.token != nil {
+		return h.tokenErase(ctx, &r)
 	}
 	snap, err := h.store.Snapshot(ctx)
 	if err != nil {
