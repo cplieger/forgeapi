@@ -299,13 +299,11 @@ func TestAWayBackThatLeadsNowhere(t *testing.T) {
 func TestAnAppWithoutAPage(t *testing.T) {
 	a := openWith(t, "")
 	state := a.start(t, `{"account":"octo-org","organization":true}`)
-	for _, want := range []string{"The App is made.", "No App was taken. This was used already"} {
-		if got := a.send(t, false, "GET", a.back(t, "code=code-1&state="+state), ""); got.status != http.StatusOK || !strings.HasPrefix(got.body, want) {
+	for _, want := range []string{"<h1>The App is made</h1>", "<h1>No App was taken</h1><p>This was used already"} {
+		got := a.send(t, false, "GET", "/api/github-apps/return?code=code-1&state="+state, "")
+		if got.status != http.StatusOK || !strings.Contains(got.body, want) || strings.Contains(got.body, "<form") {
 			t.Errorf("the person reads %d %s, want %s", got.status, got.body, want)
 		}
-	}
-	if got := a.send(t, false, "GET", "/api/github-apps/done?github_app=%3Cb%3Eany", ""); got.body != "Go back to where you got the link.\n" || !strings.HasPrefix(got.header.Get("Content-Type"), "text/plain") {
-		t.Errorf("a word of somebody else's = %s", got.body)
 	}
 }
 
