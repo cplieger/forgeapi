@@ -292,8 +292,9 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 // any request, and the Gitea family's document probe carries no credential.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	anonymous := map[string][]Product{
-		"Open":            Products[:],
-		"Client.ReadRepo": Products[:],
+		"Open":                   Products[:],
+		"Client.ReadRepo":        Products[:],
+		"actions.InboundDomains": {GitHub},
 		// A public repository's releases and tags answer an anonymous
 		// caller: GitLab's lib/api/releases.rb:111 and tags.rb:54
 		// allow_public_access, the Gitea family's reqRepoReader groups

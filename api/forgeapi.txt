@@ -1551,12 +1551,17 @@ func (a Attempts) String() string
 const AttemptsAll Attempts = iota + 2
 const AttemptsLatest Attempts = iota + 1
 const AttemptsUnknown Attempts = iota
+type Domains struct {
+	Full []string
+	Wildcard []string
+}
 type Feature int
 const FeatureQueue Feature = iota + 1
 const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
 const FeatureUnknown Feature = iota
 const FeatureWorkflows Feature = iota + 4
+func InboundDomains(ctx context.Context, c *forgeapi.Client) (_ Domains, err error)
 type Job struct {
 	CreatedAt time.Time
 	StartedAt time.Time

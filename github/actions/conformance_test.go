@@ -61,6 +61,10 @@ func every() []call {
 			_, err := actions.ReadWorkflow(ctx, c, octoRepo, "161335")
 			return err
 		}},
+		{name: "actions.InboundDomains", run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := actions.InboundDomains(ctx, c)
+			return err
+		}},
 	}
 }
 
@@ -189,6 +193,9 @@ func TestEveryFunctionIsServedOnGitHubComAndGHES320(t *testing.T) {
 			f.SetInstalledVersion("3.20.0")
 			c := f.Client(t, token, forgeapi.WithMutationInterval(0))
 			for _, fn := range every() {
+				if fn.name == "actions.InboundDomains" { // its route is the metadata read, which the client sends for itself too
+					continue
+				}
 				n := len(f.Requests())
 				err := fn.run(t.Context(), c)
 				if e, ok := errors.AsType[*forgeapi.Error](err); ok && e.Kind == forgeapi.KindUnsupported {
@@ -211,6 +218,9 @@ func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
 	f.SetInstalledVersion("2.22.0")
 	c := f.Client(t, token)
 	for _, fn := range every() {
+		if fn.name == "actions.InboundDomains" { // every edition has the metadata route
+			continue
+		}
 		n := len(f.Requests())
 		e := asError(t, fn.run(t.Context(), c))
 		if e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported || e.Evidence.Floor != "3.0" {

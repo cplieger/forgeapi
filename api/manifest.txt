@@ -152,7 +152,7 @@ CheckSkipped: actions.jobConclusions
 CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
-Client: actions.ListJobs
+Client: actions.InboundDomains
 Client.AddLabels: conformance.workItemOperations (test)
 Client.BudgetState: conformance.deferral (test)
 Client.CancelAutoMerge: conformance.mergeOperations (test)
@@ -210,7 +210,7 @@ CodeAppKeyInvalid: apps.ConvertManifest
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
-CodeCapabilityUnsupported: forgeapi.Codes
+CodeCapabilityUnsupported: actions.InboundDomains
 CodeChecksPending: forgeapi.Codes
 CodeConnectionInvalid: creds.NewAppJWTSource
 CodeCredentialChanged: creds.AppSource.installation
@@ -1206,12 +1206,16 @@ Attempts.String: actions.ListJobs
 AttemptsAll: actions.Attempts.String
 AttemptsLatest: actions.Attempts.String
 AttemptsUnknown: actions.Attempts.String
+Domains: actions.InboundDomains
+Domains.Full: actions.InboundDomains
+Domains.Wildcard: actions.InboundDomains
 Feature: actions.FeatureUnknown
 FeatureQueue: actions.Offered
 FeatureRunnerGroups: actions.Offered
 FeatureRunners: actions.Offered
 FeatureUnknown: actions.Offered
 FeatureWorkflows: actions.Offered
+InboundDomains: actions.TestInboundDomainsAnswersAnAbsentListEmpty (test)
 Job: actions.ListJobs
 Job.CompletedAt: actions.job
 Job.Conclusion: actions.job

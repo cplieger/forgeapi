@@ -1,5 +1,8 @@
 package spec
 
+// metaRow is GitHub's metadata read.
+const metaRow = "GET /meta"
+
 // The rows of the GitHub extension packages, each operation's four entries
 // built by [githubOnly] from its GitHub entry.
 
@@ -161,6 +164,10 @@ func actionsEntries() []Entry {
 		entry("actions.ListRunnerGroupRepos", list, repoList(paged("GET "+group+"/repositories")), ""),
 		entry("actions.ListWorkflows", list, paged("GET "+workflows), ""),
 		entry("actions.ReadWorkflow", one, read()("GET "+workflow), ", the workflow named by its id or its file name"),
+		entry("actions.InboundDomains", one, Row{
+			Name: metaRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional,
+			Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow,
+		}, ", the domains.actions_inbound lists of the instance's metadata, answered to an anonymous client too"),
 	}
 	out := make([]Entry, 0, len(ops)*len(Products))
 	for i := range ops {

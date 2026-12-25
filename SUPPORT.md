@@ -61,6 +61,7 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `actions.ListRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
 | `actions.ListWorkflows` | supported | unsupported | unsupported | unsupported |
 | `actions.ReadWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.InboundDomains` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `github/apps`
 
@@ -173,6 +174,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `actions.ListRunnerGroupRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListWorkflows` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ReadWorkflow` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.InboundDomains` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
 | `apps.ReadApp` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ListInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ReadInstallation` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
