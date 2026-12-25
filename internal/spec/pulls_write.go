@@ -50,6 +50,7 @@ func pullAnswer(p Product) []Departure {
 				{Field: "ClosedAt", Kind: DiffersInShape, Says: "zero on a merged merge request: GitLab sets closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)"},
 				{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)"},
 				{Field: fieldLabelDesc, Kind: CannotSupply, Says: "empty: the write answers its labels as names"},
+				{Field: "Reviewers", Kind: CannotSupply, Says: "empty: the record names its reviewers with no review state, so who still has to review is not told; ReadPR reads it"},
 			})
 	default:
 		own := issueGitea

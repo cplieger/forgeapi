@@ -126,6 +126,15 @@ func (c *giteaClient) normalizeIssue(r *giteawire.Issue, repo RepoRef) Issue {
 		Locked:    r.IsLocked,
 	}
 	out.Author, out.AuthorKind = c.author(r.User)
+	out.Assignees = giteaLogins(r.Assignees)
+	return out
+}
+
+// giteaLogins are the logins of users.
+func giteaLogins(users []giteawire.User) (out []string) {
+	for i := range users {
+		out = append(out, users[i].Login)
+	}
 	return out
 }
 

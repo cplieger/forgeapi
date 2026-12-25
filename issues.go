@@ -164,6 +164,8 @@ type Issue struct { //nolint:govet // fieldalignment: field order is the reading
 	AuthorKind AccountKind
 	// WebURL is its page on the instance.
 	WebURL string
+	// Assignees are the logins of the accounts it is assigned to.
+	Assignees []string
 	// Labels are the labels on it.
 	Labels []Label
 	// Comments is the number of comments people wrote on it, system notes
@@ -466,9 +468,9 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //
 // Pools and prices, by the variant [Attempt.Variant] names:
 //
-//	ListMyIssues:credential  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
-//	ListMyIssues:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
-//	ListMyIssues:digitowner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//	ListMyIssues:credential  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyIssues:owner  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyIssues:digitowner  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //

@@ -89,6 +89,7 @@ const (
 	keyOwner       = "owner"
 	keyMerged      = "merged"
 	keyMergedAt    = "merged_at"
+	keyAssignees   = "assignees"
 	keyComments    = "comments"
 	keyClosedAt    = "closed_at"
 	keyDraft       = "draft"
@@ -769,6 +770,15 @@ func (f *Fake) person(login string) map[string]any {
 		return f.userRecord(u)
 	}
 	return map[string]any{keyID: 0, keyLogin: login, keyFullName: login, keyWebURL: f.WebURL() + "/" + login}
+}
+
+// people are the users of logins, as [Fake.person] answers each.
+func (f *Fake) people(logins []string) []map[string]any {
+	out := make([]map[string]any, 0, len(logins))
+	for _, login := range logins {
+		out = append(out, f.person(login))
+	}
+	return out
 }
 
 // login is the fake's user's login, empty before [Fake.SetUser].

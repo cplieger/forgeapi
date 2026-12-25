@@ -263,6 +263,11 @@ type PullRequest struct { //nolint:govet // fieldalignment: field order is the r
 	State PRState
 	// Draft reports a draft.
 	Draft bool
+	// Assignees are the logins of the accounts it is assigned to.
+	Assignees []string
+	// Reviewers are the logins of the users whose review is asked for and
+	// not given yet. A request to a team names no user and is not here.
+	Reviewers []string
 	// ReviewRequested reports that the connection's account is a requested
 	// reviewer by name, a request to a team it belongs to not read; false on
 	// an anonymous connection ([FieldReviewRequested]).
@@ -458,7 +463,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //
 // Pools and prices, by the variant [Attempt.Variant] names:
 //
-//	ListPRs  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//	ListPRs  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
 // GitHub departs from the normalized contract:
 //
@@ -593,9 +598,9 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 // Pools and prices, by the variant [Attempt.Variant] names:
 //
-//	ListMyPRs:credential  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
-//	ListMyPRs:owner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
-//	ListMyPRs:digitowner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//	ListMyPRs:credential  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyPRs:owner  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyPRs:digitowner  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
@@ -625,6 +630,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested    cannot supply     CountUnknown: the row carries no reviews
 //	Items[].Action.MergeBlocked                                  differs in shape  the detailed_merge_status the merge request last stored, which a list read does not recheck (doc/api/merge_requests.md, single merge request response notes)
 //	Items[].ReviewRequested                                      differs in shape  the token's user among the row's reviewers, which a list row names with no review state, so a reviewer who already reviewed still reads asked
+//	Items[].Reviewers                                            differs in shape  every reviewer of the row, those who already reviewed among them, since a list row names no review state; ListPRs reads who is still asked
 //
 // Gitea departs from the normalized contract:
 //
@@ -640,6 +646,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
 //	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
+//	Items[].Reviewers                                                                     cannot supply  empty: the issue search's row names no requested reviewer; ListPRs reads them
 //
 // Forgejo departs from the normalized contract:
 //
@@ -655,6 +662,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
 //	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
+//	Items[].Reviewers                                                                     cannot supply  empty: the issue search's row names no requested reviewer; ListPRs reads them
 func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
 	v, err := c.d.listMyPRs(ctx, opts...)
 	return v, c.errOf(err)

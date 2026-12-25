@@ -47,7 +47,7 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 	})
 	requested := func(viewer int) []string {
 		return rowsOf(10, func(i int) string {
-			return `{"requestedReviewer":{"__typename":"User","isViewer":` + strconv.FormatBool(i == viewer) + `}}`
+			return `{"requestedReviewer":{"__typename":"User","isViewer":` + strconv.FormatBool(i == viewer) + `,"login":"` + requests(viewer)[i] + `"}}`
 		})
 	}
 	t.Run("PRRead", func(t *testing.T) {

@@ -127,6 +127,7 @@ func (c *githubClient) normalizeRESTPull(r *githubwire.RestPull, repo RepoRef) P
 			out.RepoForgeID = r.Base.Repo.ID
 		}
 	}
+	out.Assignees, out.Reviewers = githubUserLogins(r.Assignees), githubUserLogins(r.Reviewers)
 	return out
 }
 

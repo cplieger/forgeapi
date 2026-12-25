@@ -177,6 +177,7 @@ func (c *githubClient) normalizeIssue(r *githubwire.RestIssue, repo RepoRef) Iss
 	if r.Type != nil {
 		out.TypeName = r.Type.Name
 	}
+	out.Assignees = githubUserLogins(r.Assignees)
 	return out
 }
 
@@ -191,6 +192,14 @@ func (c *githubClient) restAuthor(u *githubwire.RestUser) (string, AccountKind) 
 // githubMapped is [memberOf] over GitHub's folded spelling.
 func githubMapped[T ~int](c *githubClient, field, raw string, table map[string]T) T {
 	return memberOf(c.core, field, githubMember(raw), table)
+}
+
+// githubUserLogins are the logins of users.
+func githubUserLogins(users []githubwire.RestUser) (out []string) {
+	for i := range users {
+		out = append(out, users[i].Login)
+	}
+	return out
 }
 
 // githubLabels is the REST label normalizer.

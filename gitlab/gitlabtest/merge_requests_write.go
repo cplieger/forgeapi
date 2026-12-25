@@ -144,7 +144,7 @@ func (s *MergeRequests) entity(p project, mr *MergeRequest) map[string]any {
 	return map[string]any{
 		keyIID: mr.IID, keyProjectID: p.id, "source_project_id": source, "target_project_id": p.id,
 		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
-		keyAuthor:    map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
+		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, keyAssignees: usernames(mr.Assignees),
 		"web_url":    s.f.WebURL() + "/" + p.path + "/-/merge_requests/" + iid,
 		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), keyMergedAt: stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),

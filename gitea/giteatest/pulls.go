@@ -49,6 +49,8 @@ type PullRequest struct {
 	// Requested is the logins of the users asked to review it whose request
 	// stands (services/convert/pull.go:121-132).
 	Requested []string
+	// Assignees is the logins of the users it is assigned to.
+	Assignees []string
 	// Labels is the ids of the labels it carries.
 	Labels  []int64
 	Reviews []Review
@@ -229,17 +231,14 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	branch := func(ref, sha string) map[string]any {
 		return map[string]any{"label": ref, "ref": ref, "sha": sha, "repo_id": repoID, "repo": repoRec}
 	}
-	requested := make([]map[string]any, 0, len(pr.Requested))
-	for _, login := range pr.Requested {
-		requested = append(requested, s.f.person(login))
-	}
+	requested := s.f.people(pr.Requested)
 	return map[string]any{
 		keyID: int64(pr.Number) + 1000, keyURL: s.f.APIURL() + "/repos/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyNumber: pr.Number,
 		keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyUser: s.f.person(pr.Author),
 		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyDraft: pr.Draft,
 		keyComments: pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, keyMerged: pr.Merged,
 		"base": branch(pr.BaseRef, pr.BaseSHA), "head": branch(pr.HeadRef, pr.HeadSHA), "merge_base": pr.MergeBase,
-		"requested_reviewers": requested, keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
+		"requested_reviewers": requested, keyAssignees: s.f.people(pr.Assignees), keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
 		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 		"merge_commit_sha": nullString(pr.MergeCommit), "merged_by": s.mergedBy(pr),
 	}
@@ -273,7 +272,7 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 			page := s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number)
 			meta := map[string]any{keyMerged: pr.Merged, keyMergedAt: stamp(pr.MergedAt), keyDraft: pr.Draft, keyWebURL: page}
 			rows = append(rows, map[string]any{
-				keyID: int64(pr.Number) + 1000, keyNumber: pr.Number, keyUser: s.f.person(pr.Author), keyTitle: pr.Title, keyBody: pr.Body,
+				keyID: int64(pr.Number) + 1000, keyNumber: pr.Number, keyUser: s.f.person(pr.Author), keyAssignees: s.f.people(pr.Assignees), keyTitle: pr.Title, keyBody: pr.Body,
 				keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyComments: pr.Comments,
 				keyWebURL: page, keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt), keyClosedAt: stamp(pr.ClosedAt),
 				keyDueDate: stamp(pr.DueDate), "pull_request": meta,

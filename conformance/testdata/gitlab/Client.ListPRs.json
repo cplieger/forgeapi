@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list-prs response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; measured: this product's GraphQL endpoint does send a weak validator, and replaying it on the identical POST answers 200, because a POST is not a conditional GET; the userNotesCount key cut from a recorded ListPRs response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRList response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select; mergedAt, closedAt, preparedAt and mergeAfter added from GitLab's MergeRequestType at v19.6.3-ee with the canonical subject's prepared and merge-after times, each reviewer's id added, a third reviewer, the credential's account, awaiting review as MergeRequestReviewState's UNREVIEWED, and the query's currentUser from QueryType; the project read by its id is ReadRepo's project response, without merge_trains_enabled, which a project without merged results pipelines does not answer (GitLab's Enterprise project entity at v19.6.3-ee), read 2026-12-13",
+  "//": "cut from a recorded list-prs response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; measured: this product's GraphQL endpoint does send a weak validator, and replaying it on the identical POST answers 200, because a POST is not a conditional GET; the userNotesCount key cut from a recorded ListPRs response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRList response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select; mergedAt, closedAt, preparedAt and mergeAfter added from GitLab's MergeRequestType at v19.6.3-ee with the canonical subject's prepared and merge-after times, each reviewer's id added, a third reviewer, the credential's account, awaiting review as MergeRequestReviewState's UNREVIEWED, and the query's currentUser from QueryType; the project read by its id is ReadRepo's project response, without merge_trains_enabled, which a project without merged results pipelines does not answer (GitLab's Enterprise project entity at v19.6.3-ee), read 2026-12-13; the reviewers' usernames added as the MergeRequestReviewer object of GitLab's public GraphQL schema declares them, read 2026-12-25, the credential's account the only one whose review is still asked",
   "routes": [
     {
       "graphql": true,
@@ -70,25 +70,29 @@
                         "mergeRequestInteraction": {
                           "reviewState": "APPROVED"
                         },
-                        "id": "gid://gitlab/User/100"
+                        "id": "gid://gitlab/User/100",
+                        "username": "example-reviewer-100"
                       },
                       {
                         "mergeRequestInteraction": {
                           "reviewState": "REQUESTED_CHANGES"
                         },
-                        "id": "gid://gitlab/User/101"
+                        "id": "gid://gitlab/User/101",
+                        "username": "example-reviewer-101"
                       },
                       {
                         "mergeRequestInteraction": {
-                          "reviewState": "UNREVIEWED"
+                          "reviewState": "REVIEWED"
                         },
-                        "id": "gid://gitlab/User/102"
+                        "id": "gid://gitlab/User/102",
+                        "username": "example-reviewer-102"
                       },
                       {
                         "id": "gid://gitlab/User/42",
                         "mergeRequestInteraction": {
                           "reviewState": "UNREVIEWED"
-                        }
+                        },
+                        "username": "example-user"
                       }
                     ]
                   },

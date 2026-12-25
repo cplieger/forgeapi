@@ -23,6 +23,7 @@ type (
 		WebURL    string     `json:"html_url"`
 		Number    int        `json:"number"`
 		User      *User      `json:"user"`
+		Assignees []User     `json:"assignees"`
 		Title     string     `json:"title"`
 		Body      string     `json:"body"`
 		Labels    []Label    `json:"labels"`

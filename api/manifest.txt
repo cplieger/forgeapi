@@ -459,6 +459,7 @@ IntentDefault: forgeapi.checkMergeRequest
 IntentNoSquash: forgeapi.checkMergeRequest
 IntentSquash: forgeapi.giteaClient.mergeStyle
 Issue: forgeapi.Client.CloseIssue
+Issue.Assignees: forgeapi.giteaClient.normalizeIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
 Issue.Body: forgeapi.giteaClient.normalizeIssue
@@ -735,6 +736,7 @@ ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
 PullRequest.Action: forgeapi.giteaClient.applyReviews
+PullRequest.Assignees: forgeapi.giteaClient.normalizePull
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull
@@ -758,6 +760,7 @@ PullRequest.Ref: forgeapi.giteaClient.applyReviews
 PullRequest.Repo: forgeapi.giteaClient.normalizePull
 PullRequest.RepoForgeID: forgeapi.giteaClient.normalizePull
 PullRequest.ReviewRequested: forgeapi.giteaClient.listMyPRs
+PullRequest.Reviewers: forgeapi.giteaClient.normalizePull
 PullRequest.SourceBranch: forgeapi.giteaClient.normalizePull
 PullRequest.SourceRepo: forgeapi.giteaClient.normalizePull
 PullRequest.State: forgeapi.giteaClient.normalizePull

@@ -55,6 +55,8 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels         []string
 	Reviewers      []Reviewer
+	// Assignees are the usernames of the users it is assigned to.
+	Assignees []string
 	// SourceProjectID is the fork it is opened from, zero for its own
 	// project.
 	SourceProjectID int64
@@ -73,12 +75,13 @@ type MergeRequest struct {
 	SquashOnMerge bool
 }
 
-// Reviewer is one reviewer of a merge request: its user id and its
+// Reviewer is one reviewer of a merge request: its user id, its username and its
 // MergeRequestReviewState member, such as "APPROVED" or "UNREVIEWED"
 // (merge_request_review_state_enum.rb:8-19).
 type Reviewer struct {
-	State  string
-	UserID int64
+	State    string
+	Username string
+	UserID   int64
 }
 
 // MergeRequests is the merge request state a [Fake] serves, by project id.
@@ -98,12 +101,25 @@ func (s *MergeRequests) Add(projectID int64, mr *MergeRequest) {
 	}
 	held := *mr
 	held.Labels, held.Reviewers = slices.Clone(mr.Labels), slices.Clone(mr.Reviewers)
+	held.Assignees = slices.Clone(mr.Assignees)
 	s.held[projectID] = append(s.held[projectID], held)
 }
 
 // nestedWindow is the first: the PRList and PRRead documents give a merge
 // request's labels and reviewers (internal/gitlabwire mergeRequestFields).
 const nestedWindow = 100
+
+// keyAssignees is the member naming who a record is assigned to.
+const keyAssignees = "assignees"
+
+// usernames are users as a record names them.
+func usernames(names []string) []map[string]any {
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		out = append(out, map[string]any{keyUsername: name})
+	}
+	return out
+}
 
 // node is mr of project p as the PRList and PRRead documents select it.
 // The merge state rides the document's own @include, so a document sent
@@ -139,8 +155,9 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 	heldReviewers := seam.First(mr.Reviewers, nestedWindow)
 	reviewers := make([]map[string]any, 0, len(heldReviewers))
 	for _, r := range heldReviewers {
-		reviewers = append(reviewers, map[string]any{keyID: userGID(r.UserID), "mergeRequestInteraction": map[string]any{"reviewState": r.State}})
+		reviewers = append(reviewers, map[string]any{keyID: userGID(r.UserID), keyUsername: r.Username, "mergeRequestInteraction": map[string]any{"reviewState": r.State}})
 	}
+	node[keyAssignees] = map[string]any{keyNodes: usernames(mr.Assignees)}
 	node["reviewers"] = map[string]any{keyPageInfo: map[string]any{keyHasNextPage: len(reviewers) < len(mr.Reviewers)}, keyNodes: reviewers}
 	if reviews {
 		node["approvedBy"] = map[string]any{keyCount: mr.Approvals}
@@ -320,13 +337,13 @@ func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Labe
 	}
 	reviewers := make([]map[string]any, 0, len(mr.Reviewers))
 	for _, rv := range mr.Reviewers {
-		reviewers = append(reviewers, map[string]any{keyID: rv.UserID})
+		reviewers = append(reviewers, map[string]any{keyID: rv.UserID, keyUsername: rv.Username})
 	}
 	iid := strconv.Itoa(mr.IID)
 	return map[string]any{
 		keyIID: mr.IID, keyProjectID: p.ID, "source_project_id": source, "target_project_id": p.ID,
 		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
-		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers,
+		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers, keyAssignees: usernames(mr.Assignees),
 		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
 		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), keyMergedAt: stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),

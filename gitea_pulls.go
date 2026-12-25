@@ -399,6 +399,7 @@ func (c *giteaClient) normalizePull(r *giteawire.Pull, repo RepoRef) PullRequest
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}
+	out.Assignees, out.Reviewers = giteaLogins(r.Assignees), giteaLogins(r.RequestedReviewers)
 	if r.Merged {
 		out.State = PRStateMerged
 	}
@@ -519,6 +520,7 @@ func (c *giteaClient) normalizeSearchedPull(r *giteawire.Issue) PullRequest {
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}
+	out.Assignees = giteaLogins(r.Assignees)
 	if r.PullRequest.Merged {
 		out.State = PRStateMerged
 	}

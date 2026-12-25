@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded CreatePR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the comments and review_comments keys cut from a recorded single pull-request REST read response, read 2026-11-16, their counts replaced with the canonical subject's; adapted to the pull-request schema of GitHub's REST description for API version 2026-03-10, read 2026-12-12: the user's type, closed_at, merged_at and each side's repository id added, the base repository's being the canonical repository's id; the second route is the label write the creation makes, the creation's own response carrying an empty label array since its route declares no labels parameter, answering the label rows the pull request then holds; the versions route is Open.json's",
+  "//": "cut from a recorded CreatePR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the comments and review_comments keys cut from a recorded single pull-request REST read response, read 2026-11-16, their counts replaced with the canonical subject's; adapted to the pull-request schema of GitHub's REST description for API version 2026-03-10, read 2026-12-12: the user's type, closed_at, merged_at and each side's repository id added, the base repository's being the canonical repository's id; the second route is the label write the creation makes, the creation's own response carrying an empty label array since its route declares no labels parameter, answering the label rows the pull request then holds; the versions route is Open.json's; requested_reviewers added as the pull request record carries it, naming the credential's account",
   "routes": [
     {
       "method": "POST",
@@ -45,7 +45,13 @@
         "auto_merge": null,
         "mergeable": null,
         "mergeable_state": "unknown",
-        "merged": false
+        "merged": false,
+        "requested_reviewers": [
+          {
+            "id": 42,
+            "login": "example-user"
+          }
+        ]
       }
     },
     {
