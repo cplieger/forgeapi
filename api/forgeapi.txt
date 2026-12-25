@@ -144,6 +144,7 @@ type CancelRequest struct {
 }
 const CapCanPush RepoCap = "can_push"
 const CapHasIssues RepoCap = "has_issues"
+const CapHasRuns RepoCap = "has_runs"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"
@@ -2727,6 +2728,8 @@ type Project struct {
 	AccessLevel int
 	Archived bool
 	IssuesEnabled bool
+	NoMergeRequests bool
+	NoBuilds bool
 	MergeTrains bool
 	EmptyRepo bool
 	Mirror bool

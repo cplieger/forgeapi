@@ -25,7 +25,7 @@ type gitlabAcrossPull struct {
 
 // gitlabPullsAcross is the merge request kind of the cross-repository walks.
 func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull] {
-	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
+	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", access: func(p *gitlabwire.RestProjectID) string { return p.MergeRequestsAccessLevel }, normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
 		if home.Selector == "" {
 			home = gitlabReferenced(r.References)
 		}

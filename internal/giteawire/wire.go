@@ -67,6 +67,7 @@ type (
 		DefaultBranch string       `json:"default_branch"`
 		Permissions   *Permissions `json:"permissions"`
 		HasIssues     *bool        `json:"has_issues"`
+		HasActions    *bool        `json:"has_actions"`
 		Private       bool         `json:"private"`
 		Internal      bool         `json:"internal"`
 		Archived      bool         `json:"archived"`

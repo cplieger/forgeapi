@@ -160,6 +160,10 @@ func (s *Pipelines) routes(m *seam.Mux) {
 // created_after (gitlab-src lib/api/ci/pipelines.rb:92,
 // app/finders/concerns/created_at_filter.rb:6).
 func (s *Pipelines) list(w http.ResponseWriter, r *http.Request, p project) {
+	if p.noBuilds {
+		forbidden(w)
+		return
+	}
 	q := r.URL.Query()
 	after, afterErr := time.Parse(time.RFC3339, q.Get("created_after"))
 	s.mu.Lock()

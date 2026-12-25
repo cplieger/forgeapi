@@ -28,6 +28,7 @@ func RepoCapabilities() []RepoCap {
 	return []RepoCap{
 		CapHasIssues,
 		CapCanPush,
+		CapHasRuns,
 	}
 }
 

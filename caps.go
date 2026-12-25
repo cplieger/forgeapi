@@ -125,6 +125,11 @@ const (
 	// a role integer, from which absence of push and absence of visibility are
 	// not the same.
 	CapCanPush RepoCap = "can_push"
+	// CapHasRuns is whether the repository has CI runs: GitLab's CI/CD, Gitea's
+	// and Forgejo's Actions. Where it is no, a run list is refused or not
+	// found, though nothing is wrong with the credential. GitHub's record does
+	// not say.
+	CapHasRuns RepoCap = "has_runs"
 )
 
 // verdict is one support answer held beside the evidence behind it, so the two

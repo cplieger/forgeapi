@@ -175,9 +175,13 @@ type Project struct {
 	AccessLevel   int
 	Archived      bool
 	IssuesEnabled bool
-	MergeTrains   bool
-	EmptyRepo     bool
-	Mirror        bool
+	// NoMergeRequests and NoBuilds switch the feature off, whose list then
+	// answers 403.
+	NoMergeRequests bool
+	NoBuilds        bool
+	MergeTrains     bool
+	EmptyRepo       bool
+	Mirror          bool
 }
 
 // Fake is a self-managed GitLab instance on an [httptest.Server], mounted at
@@ -842,7 +846,8 @@ func (f *Fake) projectRecord(p *Project, withAccess bool) map[string]any {
 		"tag_list": append([]string{}, p.Topics...), "topics": append([]string{}, p.Topics...),
 		"http_url_to_repo": page + ".git", keyWebURL: page, "last_activity_at": stamp(p.LastActivityAt),
 		keyVisibility: p.Visibility, keyNamespace: f.namespaceRecord(&ns), "empty_repo": p.EmptyRepo, "archived": p.Archived,
-		"issues_enabled": p.IssuesEnabled, "issues_access_level": accessLevel(p.IssuesEnabled), "merge_method": p.MergeMethod,
+		"issues_enabled": p.IssuesEnabled, "issues_access_level": accessLevel(p.IssuesEnabled),
+		"merge_requests_access_level": accessLevel(!p.NoMergeRequests), "builds_access_level": accessLevel(!p.NoBuilds), "merge_method": p.MergeMethod,
 		"squash_option": p.SquashOption, "mirror": p.Mirror,
 		keyLinks: map[string]any{keySelf: f.APIURL() + "/projects/" + strconv.FormatInt(p.ID, 10)},
 	}

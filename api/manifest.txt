@@ -130,6 +130,7 @@ CancelRequest.HeadSHA: forgeapi.checkCancelRequest
 CancelRequest.RepoForgeID: forgeapi.checkCancelRequest
 CapCanPush: forgeapi.RepoCapabilities
 CapHasIssues: forgeapi.RepoCapabilities
+CapHasRuns: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities

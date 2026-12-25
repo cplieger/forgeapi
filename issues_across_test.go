@@ -158,8 +158,8 @@ func TestGitLabListMyIssuesAddressesAUserByTheUserIDItsLookupNames(t *testing.T)
 				}
 			}
 			q := h.instance.queries["GET /api/v4/projects/5/issues"]
-			if q.Get("state") != "opened" || q.Get("per_page") != "100" || h.instance.queries[want].Get("simple") != "true" || h.instance.queries[want].Get("per_page") != "20" {
-				t.Errorf("the walk sent %v and %v, want simple projects 20 a page and their open issues 100 a page", h.instance.queries[want], q)
+			if q.Get("state") != "opened" || q.Get("per_page") != "100" || h.instance.queries[want].Has("simple") || h.instance.queries[want].Get("per_page") != "20" {
+				t.Errorf("the walk sent %v and %v, want whole project records, as a simple one leaves out what is switched off, 20 a page and their open issues 100 a page", h.instance.queries[want], q)
 			}
 		})
 	}
