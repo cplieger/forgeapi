@@ -30,7 +30,8 @@ type Workflow struct {
 	ID    int64
 }
 
-// AddWorkflow adds a copy of wf to repository repo, "owner/name".
+// AddWorkflow adds a copy of wf to repository repo, "owner/name", in place of
+// the one it has under wf's ID, as when it is disabled.
 func (a *Actions) AddWorkflow(repo string, wf *Workflow) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -39,7 +40,7 @@ func (a *Actions) AddWorkflow(repo string, wf *Workflow) {
 	}
 	held := *wf
 	held.Billable = maps.Clone(wf.Billable)
-	a.flows[repo] = append(a.flows[repo], held)
+	a.flows[repo] = put(a.flows[repo], held, func(x *Workflow) bool { return x.ID == wf.ID })
 }
 
 // Workflow is workflow id of repo as the fake holds it now, false where it

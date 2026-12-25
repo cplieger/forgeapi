@@ -142,11 +142,7 @@ func (a *Actions) AddRun(r *WorkflowRun) {
 	defer a.mu.Unlock()
 	held := *r
 	held.ReferencedWorkflows = slices.Clone(r.ReferencedWorkflows)
-	if i := slices.IndexFunc(a.runs, func(run WorkflowRun) bool { return run.Repo == r.Repo && run.ID == r.ID }); i >= 0 {
-		a.runs[i] = held
-		return
-	}
-	a.runs = append(a.runs, held)
+	a.runs = put(a.runs, held, func(x *WorkflowRun) bool { return x.Repo == r.Repo && x.ID == r.ID })
 }
 
 // SetRunWindow makes the run list serve at most n rows under a status
