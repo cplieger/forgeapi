@@ -99,7 +99,7 @@ func pullsEntries() []Entry {
 	}
 	entries := make([]Entry, 0, 8)
 	entries = append(entries,
-		entry(methodListPRs, GitHub, "PRList", []Row{doc("PRList", poolGraphQL, 6, 1), doc("PRListEnterprise", poolGraphQL, 6, 1), baseRead(GitHub, githubRepoID), githubVersions},
+		entry(methodListPRs, GitHub, "PRList", []Row{doc("PRList", poolGraphQL, 7, 1), doc("PRListEnterprise", poolGraphQL, 7, 1), baseRead(GitHub, githubRepoID), githubVersions},
 			"the PRList document (PRListEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, a row whose last commit is not its head refused answer_mismatch, a row whose fold an error can reach (one naming no path, the repository, its pull requests, the row, its commits, its head commit or a field at or under its rollup) marked on the row on the terms of CommitStatus with no verdict and no count, the page marked graphql_partial where an error reaches every row or falls beside every fold, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; "+resumesUnderAnyBound+"; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin",
 			Requests{Min: 0, Max: 3, Paged: true}, append([]Departure{
 				{Field: "Items[].Partial", Kind: DiffersInShape, Says: "forbidden with no verdict and no count on a row whose fold only FORBIDDEN errors reached, which GitHub answers a fine-grained token holding no Checks permission"},
@@ -142,8 +142,8 @@ func myPRsEntries() []Entry {
 		giteaSearch = "GET /repos/issues/search"
 		giteaText   = "GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total"
 	)
-	githubEnterprise := Row{Name: search + "Enterprise", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 6, Points: 1, Redirect: RedirectFollow}
-	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 6, Points: 1, Redirect: RedirectFollow}
+	githubEnterprise := Row{Name: search + "Enterprise", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 7, Points: 1, Redirect: RedirectFollow}
+	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 7, Points: 1, Redirect: RedirectFollow}
 	gitlabDoc := Row{Name: ownerLookupRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
 	noReviews := pullNoHead("CountUnknown: the row carries no reviews", "Items[].Action.Approvals", "Items[].Action.ChangesRequested")
 	giteaEntry := func(p Product, own []Departure) Entry {
@@ -152,7 +152,8 @@ func myPRsEntries() []Entry {
 		ds = append(ds, pullNoHead("CheckUnknown with no count: the issue search's row names no head to fold", "Items[].Action.Checks", "Items[].Action.ChecksPassing", "Items[].Action.ChecksTotal")...)
 		ds = append(ds, pullNoHead("unknown: the issue search's row carries no merge state", "Items[].Action.Mergeable", "Items[].Action.AutoMergeArmed", "Items[].Action.MergeBlocked")...)
 		ds = append(ds, noReviews...)
-		ds = append(ds, Departure{Field: "Items[].ReviewRequested", Kind: CannotSupply, Says: "false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true"})
+		ds = append(ds, Departure{Field: "Items[].ReviewRequested", Kind: CannotSupply, Says: "false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true"},
+			Departure{Field: "Items[].Reviewers", Kind: CannotSupply, Says: "empty: the issue search's row names no requested reviewer; ListPRs reads them"})
 		return Entry{
 			Method: methodMyPRs, Product: p, Variants: ownerVariants("ListMyPRs", giteaSearch, giteaSearch, giteaSearch),
 			Rows:      []Row{baseRead(p, giteaSearch, "page", "limit", "type", "state", "created", "owner", "review_requested"), baseRead(p, "GET /settings/api")},
@@ -171,7 +172,8 @@ func myPRsEntries() []Entry {
 	gitlabDs = append(gitlabDs, noReviews...)
 	gitlabDs = append(gitlabDs,
 		Departure{Field: "Items[].Action.MergeBlocked", Kind: DiffersInShape, Says: "the detailed_merge_status the merge request last stored, which a list read does not recheck (doc/api/merge_requests.md, single merge request response notes)"},
-		Departure{Field: "Items[].ReviewRequested", Kind: DiffersInShape, Says: "the token's user among the row's reviewers, which a list row names with no review state, so a reviewer who already reviewed still reads asked"})
+		Departure{Field: "Items[].ReviewRequested", Kind: DiffersInShape, Says: "the token's user among the row's reviewers, which a list row names with no review state, so a reviewer who already reviewed still reads asked"},
+		Departure{Field: "Items[].Reviewers", Kind: DiffersInShape, Says: "every reviewer of the row, those who already reviewed among them, since a list row names no review state; ListPRs reads who is still asked"})
 	return []Entry{
 		{
 			Method: methodMyPRs, Product: GitHub, Variants: ownerVariants("ListMyPRs", search, search, search),

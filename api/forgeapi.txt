@@ -498,6 +498,7 @@ type Issue struct {
 	Author string
 	AuthorKind AccountKind
 	WebURL string
+	Assignees []string
 	Labels []Label
 	Comments int
 	CreatedAt time.Time
@@ -817,6 +818,8 @@ type PullRequest struct {
 	FirstDeployedToProductionAt time.Time
 	State PRState
 	Draft bool
+	Assignees []string
+	Reviewers []string
 	ReviewRequested bool
 	Action ActionState
 	Partial *Partial
@@ -1371,6 +1374,7 @@ type Issue struct {
 	Body string
 	State string
 	Author string
+	Assignees []string
 	Labels []int64
 	ID int64
 	Number int
@@ -1429,6 +1433,7 @@ type PullRequest struct {
 	MergedBy string
 	MergeCommit string
 	Requested []string
+	Assignees []string
 	Labels []int64
 	Reviews []Review
 	Number int
@@ -1860,6 +1865,7 @@ type Issue struct {
 	Type string
 	Author string
 	AuthorType string
+	Assignees []string
 	Labels []Label
 	ID int64
 	Number int
@@ -1962,6 +1968,7 @@ type PullRequest struct {
 	ArmMethod string
 	Labels []Label
 	Reviews []string
+	Assignees []string
 	Requested []string
 	Number int
 	Comments int
@@ -2599,6 +2606,7 @@ type Issue struct {
 	State string
 	IssueType string
 	Author string
+	Assignees []string
 	Labels []string
 	ID int64
 	MovedToID int64
@@ -2663,6 +2671,7 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels []string
 	Reviewers []Reviewer
+	Assignees []string
 	SourceProjectID int64
 	IID int
 	Notes int
@@ -2759,6 +2768,7 @@ type Request struct {
 }
 type Reviewer struct {
 	State string
+	Username string
 	UserID int64
 }
 type Security struct {

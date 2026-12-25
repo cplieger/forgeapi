@@ -10,7 +10,8 @@ import (
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
-// reviewer, and labels(first: 100) is GitHub's per-row label limit. A
+// reviewer, labels(first: 100) is GitHub's per-row label limit, and
+// assignees(first: 10) the most accounts it assigns. A
 // review request leaves reviewRequests once its reviewer reviews. stack is
 // the stack selection, which only github.com's schema defines.
 func pullRequestFields(contextsPage, stack string) string {
@@ -25,7 +26,8 @@ func pullRequestFields(contextsPage, stack string) string {
         labels(first: 100) { totalCount nodes { name color description } }
         totalCommentsCount
         latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
-        reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { isViewer } } } }
+        assignees(first: 10) { nodes { login } }
+        reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { login isViewer } } } }
         commits(last: 1) {
           nodes {
             commit {
@@ -164,6 +166,8 @@ type (
 		MergedAt       *time.Time   `json:"merged_at"`
 		Draft          bool         `json:"draft"`
 		Labels         []RestLabel  `json:"labels"`
+		Assignees      []RestUser   `json:"assignees"`
+		Reviewers      []RestUser   `json:"requested_reviewers"`
 		Head           *RestPullRef `json:"head"`
 		Base           *RestPullRef `json:"base"`
 		Comments       *int         `json:"comments"`
@@ -276,6 +280,7 @@ type (
 		Labels           *DocLabels      `json:"labels"`
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
+		Assignees        *DocUsers       `json:"assignees"`
 		ReviewRequests   *DocRequests    `json:"reviewRequests"`
 		Commits          *DocPullCommits `json:"commits"`
 	}
@@ -320,6 +325,7 @@ type (
 	// the credential's own account.
 	DocReviewer struct {
 		Typename string `json:"__typename"`
+		Login    string `json:"login"`
 		IsViewer bool   `json:"isViewer"`
 	}
 

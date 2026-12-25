@@ -202,7 +202,7 @@ func myIssuesEntries() []Entry {
 		}
 	}
 	gitlabDoc := Row{Name: ownerLookupRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
-	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 2, Points: 1, Redirect: RedirectFollow}
+	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 3, Points: 1, Redirect: RedirectFollow}
 	return []Entry{
 		{
 			Method: methodMyIssues, Product: GitHub, Variants: ownerVariants("ListMyIssues", search, search, search),

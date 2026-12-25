@@ -274,6 +274,12 @@ func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *git
 			out.AuthorKind = AccountKindBot
 		}
 	}
+	if n.Assignees != nil {
+		for _, u := range n.Assignees.Nodes {
+			out.Assignees = append(out.Assignees, u.Username)
+		}
+	}
+	out.Reviewers = gitlabAsked(n.Reviewers)
 	if n.SourceProject != nil && n.SourceProject.FullPath != "" {
 		out.SourceRepo = gitlabRepoRef(n.SourceProject.FullPath)
 	}
@@ -319,6 +325,20 @@ func gitlabOmitted(count, read int, info relay.PageInfo) int {
 		return 1
 	}
 	return 0
+}
+
+// gitlabAsked are the usernames of in's reviewers whose review is still asked
+// for.
+func gitlabAsked(in *gitlabwire.DocReviewers) (out []string) {
+	if in == nil {
+		return nil
+	}
+	for _, r := range in.Nodes {
+		if r.Interaction != nil && gitlabAwaiting[r.Interaction.ReviewState] {
+			out = append(out, r.Username)
+		}
+	}
+	return out
 }
 
 // gitlabReviewRequested reports whether viewer is among in's reviewers whose

@@ -49,11 +49,13 @@ type Issue struct {
 	// other Actor types.
 	Author     string
 	AuthorType string
-	Labels     []Label
-	ID         int64
-	Number     int
-	Comments   int
-	Locked     bool
+	// Assignees are the logins of the users it is assigned to.
+	Assignees []string
+	Labels    []Label
+	ID        int64
+	Number    int
+	Comments  int
+	Locked    bool
 	// PullRequest makes the record a pull request's.
 	PullRequest bool
 }
@@ -87,7 +89,7 @@ func (s *Issues) Add(repo string, issue *Issue) {
 		s.held = map[string][]Issue{}
 	}
 	held := *issue
-	held.Labels = slices.Clone(issue.Labels)
+	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
 	s.held[repo] = append(s.held[repo], held)
 	s.lastID = max(s.lastID, issue.ID)
 }
@@ -371,7 +373,8 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	rec := map[string]any{
-		keyID: is.ID, keyNumber: is.Number, keyState: is.State, keyTitle: is.Title, keyBody: is.Body,
+		keyAssignees: restUsers(is.Assignees),
+		keyID:        is.ID, keyNumber: is.Number, keyState: is.State, keyTitle: is.Title, keyBody: is.Body,
 		keyUser:      map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
@@ -506,7 +509,7 @@ func issueNode(web, repo string, is *Issue) map[string]any {
 		keyURL: web + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyCreatedDoc: stamp(is.CreatedAt), keyUpdatedDoc: stamp(is.UpdatedAt),
 		"closedAt": stamp(is.ClosedAt), "lastEditedAt": nil, "publishedAt": stamp(is.CreatedAt),
 		keyState: upper(is.State), "stateReason": nullable(enumOf(is.StateReason)), "locked": is.Locked,
-		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil,
+		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil, keyAssignees: loginNodes(is.Assignees),
 		keyAuthor:     map[string]any{typename: is.AuthorType, keyLogin: is.Author},
 		keyLabels:     map[string]any{keyNodes: labels},
 		keyComments:   map[string]any{keyTotalCount: is.Comments},

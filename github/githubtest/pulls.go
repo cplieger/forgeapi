@@ -56,6 +56,8 @@ type PullRequest struct {
 	// Reviews are the latest opinionated review states, one per reviewer:
 	// "APPROVED" or "CHANGES_REQUESTED".
 	Reviews []string
+	// Assignees are the logins of the users it is assigned to.
+	Assignees []string
 	// Requested are the logins of the users asked to review it, the fake's
 	// own user answered isViewer true.
 	Requested []string
@@ -122,6 +124,7 @@ func (s *Pulls) Set(repo string, pr *PullRequest) {
 func copyPull(pr *PullRequest) PullRequest {
 	held := *pr
 	held.Labels, held.Reviews, held.Requested = slices.Clone(pr.Labels), slices.Clone(pr.Reviews), slices.Clone(pr.Requested)
+	held.Assignees = slices.Clone(pr.Assignees)
 	if pr.QueueEntry != nil {
 		entry := *pr.QueueEntry
 		held.QueueEntry = &entry
@@ -139,6 +142,27 @@ const (
 	topicsWindow   = 20
 )
 
+// keyAssignees is the member naming who a record is assigned to.
+const keyAssignees = "assignees"
+
+// loginNodes is a connection of users as a document selects it, by login.
+func loginNodes(logins []string) map[string]any {
+	nodes := make([]map[string]any, 0, len(logins))
+	for _, login := range logins {
+		nodes = append(nodes, map[string]any{keyLogin: login})
+	}
+	return map[string]any{keyNodes: nodes}
+}
+
+// restUsers are users as a REST record names them.
+func restUsers(logins []string) []map[string]any {
+	out := make([]map[string]any, 0, len(logins))
+	for _, login := range logins {
+		out = append(out, map[string]any{keyID: int64(1), keyLogin: login, keyType: typeUser})
+	}
+	return out
+}
+
 // node is pr as the PRList and PRRead documents select it in repo of id
 // repoID, its head's rollup a page of contexts under v.
 func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables) map[string]any {
@@ -153,7 +177,7 @@ func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables
 	}
 	requests := make([]map[string]any, 0, len(heldRequests))
 	for _, login := range heldRequests {
-		requests = append(requests, map[string]any{"requestedReviewer": map[string]any{typename: typeUser, "isViewer": login == s.f.login()}})
+		requests = append(requests, map[string]any{"requestedReviewer": map[string]any{typename: typeUser, keyLogin: login, "isViewer": login == s.f.login()}})
 	}
 	var head, auto any
 	if pr.HeadRepo != "" {
@@ -169,6 +193,7 @@ func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables
 		keyNumber: pr.Number, keyTitle: pr.Title, keyBody: pr.Body, keyURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number),
 		keyCreatedDoc: stamp(pr.CreatedAt), keyUpdatedDoc: stamp(pr.UpdatedAt), "isDraft": pr.Draft, keyState: pr.State,
 		"mergedAt": stamp(pr.MergedAt), "closedAt": stamp(pr.ClosedAt), "lastEditedAt": stamp(pr.EditedAt), "publishedAt": stamp(pr.PublishedAt),
+		keyAssignees:     loginNodes(pr.Assignees),
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, keyBaseRefName: pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
@@ -372,7 +397,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	}
 	return map[string]any{
 		keyNumber: pr.Number, keyNodeID: nodeID(repo, pr), keyState: state, keyTitle: pr.Title, keyBody: pr.Body,
-		keyUser:   map[string]any{keyLogin: pr.Author, keyType: pr.AuthorType},
+		keyUser: map[string]any{keyLogin: pr.Author, keyType: pr.AuthorType}, keyAssignees: restUsers(pr.Assignees), "requested_reviewers": restUsers(pr.Requested),
 		keyWebURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number), keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 		"closed_at": stamp(pr.ClosedAt), "merged_at": stamp(pr.MergedAt), keyMerged: pr.State == docMerged, "draft": pr.Draft,
 		keyLabels: labels, keyComments: pr.Comments, "review_comments": 0, "head": side(pr.HeadRef, pr.HeadSHA, pr.HeadRepo),

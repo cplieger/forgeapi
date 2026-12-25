@@ -33,8 +33,10 @@ type Issue struct {
 	IssueType string
 	// Author is the author's username.
 	Author string
-	Labels []string
-	ID     int64
+	// Assignees are the usernames of the users it is assigned to.
+	Assignees []string
+	Labels    []string
+	ID        int64
 	// MovedToID is the issue it moved to, zero answered as null.
 	MovedToID int64
 	IID       int
@@ -64,7 +66,7 @@ type Issues struct {
 // Add adds a copy of issue to project projectID.
 func (s *Issues) Add(projectID int64, issue *Issue) {
 	held := *issue
-	held.Labels = slices.Clone(issue.Labels)
+	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.held == nil {
@@ -435,7 +437,7 @@ func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyIID: is.IID, keyProjectID: p.id, keyTitle: is.Title, keyDescription: is.Description, keyState: is.State,
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), keyClosedAt: stamp(is.ClosedAt),
-		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyNotes: is.Notes,
+		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyAssignees: usernames(is.Assignees), keyNotes: is.Notes,
 		"due_date": nullable(is.DueDate), "discussion_locked": is.Locked, "issue_type": is.IssueType,
 		keyType: upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
 		keyLinks: map[string]any{keySelf: self, "notes": self + "/notes", "closed_as_duplicate_of": nil},

@@ -35,6 +35,7 @@ func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, git
 		}
 		for _, u := range r.Reviewers {
 			out.reviewers = append(out.reviewers, u.ID)
+			out.item.Reviewers = append(out.item.Reviewers, u.Username)
 		}
 		return out
 	}}
@@ -177,6 +178,7 @@ func (c *gitlabClient) normalizeRESTPull(r *gitlabwire.RestPullRow, repo RepoRef
 	if r.Author != nil {
 		out.Author, out.AuthorKind = r.Author.Username, gitlabAccountKind(r.Author.Bot)
 	}
+	out.Assignees = gitlabUsernames(r.Assignees)
 	if r.SourceProjectID != nil && *r.SourceProjectID == r.TargetProjectID {
 		out.SourceRepo = repo
 	}

@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list-my-prs-scope-viewer-bot response beside a recorded list-my-prs-scope-owner-group response, read 2026-10-01; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a list row carries no head_pipeline, mergeable or auto_merge_enabled key under either scope, its auto-merge flag arrives as merge_when_pipeline_succeeds, and its labels arrive as objects where the label detail parameter is sent; the user_notes_count key cut from a recorded project merge-request list response, read anonymously 2026-11-16, whose rows the API description gives the schema this route's rows have, its count replaced with the canonical subject's; adapted to this tag: project_id, source_project_id and target_project_id set to the canonical repository id 3, the author's bot key, closed_at, prepared_at, merge_after and reviewers added as GitLab's MergeRequestBasic entity at v19.6.3-ee exposes them, with the canonical subject's prepared and merge-after times and the credential's account as its reviewer, the X-Total header added as the route sets it, and the identity route Client.Whoami.json's; X-Next-Page blank, as GitLab's offset pagination answers a list's last page",
+  "//": "cut from a recorded list-my-prs-scope-viewer-bot response beside a recorded list-my-prs-scope-owner-group response, read 2026-10-01; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a list row carries no head_pipeline, mergeable or auto_merge_enabled key under either scope, its auto-merge flag arrives as merge_when_pipeline_succeeds, and its labels arrive as objects where the label detail parameter is sent; the user_notes_count key cut from a recorded project merge-request list response, read anonymously 2026-11-16, whose rows the API description gives the schema this route's rows have, its count replaced with the canonical subject's; adapted to this tag: project_id, source_project_id and target_project_id set to the canonical repository id 3, the author's bot key, closed_at, prepared_at, merge_after and reviewers added as GitLab's MergeRequestBasic entity at v19.6.3-ee exposes them, with the canonical subject's prepared and merge-after times and the credential's account as its reviewer, the X-Total header added as the route sets it, and the identity route Client.Whoami.json's; X-Next-Page blank, as GitLab's offset pagination answers a list's last page; the reviewer's username added as GitLab's UserBasic record carries it, read 2026-12-25",
   "routes": [
     {
       "method": "GET",
@@ -49,7 +49,8 @@
           "merge_after": "2026-01-20T00:00:00Z",
           "reviewers": [
             {
-              "id": 42
+              "id": 42,
+              "username": "example-user"
             }
           ]
         }

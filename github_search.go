@@ -134,6 +134,7 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	if n.Labels != nil {
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
+	out.Assignees = githubLogins(n.Assignees)
 	if n.Comments != nil {
 		out.Comments = n.Comments.TotalCount
 	}

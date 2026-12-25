@@ -133,6 +133,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	ClosedAt                                                 differs in shape  zero on a merged merge request: GitLab sets closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Labels[].Color                                           cannot supply     empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)
 //	Labels[].Description                                     cannot supply     empty: the write answers its labels as names
+//	Reviewers                                                cannot supply     empty: the record names its reviewers with no review state, so who still has to review is not told; ReadPR reads it
 //
 // Gitea departs from the normalized contract:
 //
@@ -218,6 +219,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	ClosedAt                                                 differs in shape  zero on a merged merge request: GitLab sets closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Labels[].Color                                           cannot supply     empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)
 //	Labels[].Description                                     cannot supply     empty: the write answers its labels as names
+//	Reviewers                                                cannot supply     empty: the record names its reviewers with no review state, so who still has to review is not told; ReadPR reads it
 //
 // Gitea departs from the normalized contract:
 //
@@ -299,6 +301,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	ClosedAt                                                 differs in shape  zero on a merged merge request: GitLab sets closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Labels[].Color                                           cannot supply     empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)
 //	Labels[].Description                                     cannot supply     empty: the write answers its labels as names
+//	Reviewers                                                cannot supply     empty: the record names its reviewers with no review state, so who still has to review is not told; ReadPR reads it
 //
 // Gitea departs from the normalized contract:
 //

@@ -26,6 +26,8 @@ type Issue struct {
 	State string
 	// Author is the author's login.
 	Author string
+	// Assignees is the logins of the users it is assigned to.
+	Assignees []string
 	// Labels is the ids of the labels it carries.
 	Labels      []int64
 	ID          int64
@@ -59,7 +61,7 @@ type Issues struct {
 // Add adds a copy of issue to repository repo, "owner/name".
 func (s *Issues) Add(repo string, issue *Issue) {
 	held := *issue
-	held.Labels = slices.Clone(issue.Labels)
+	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.held == nil {
@@ -416,7 +418,7 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
-		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
+		keyUser: s.f.person(is.Author), keyAssignees: s.f.people(is.Assignees), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
 		"is_locked": is.Locked, keyComments: is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
 		keyClosedAt: stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
 	}

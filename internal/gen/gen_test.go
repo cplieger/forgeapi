@@ -323,8 +323,8 @@ func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
 
 // TestAPullRequestPageCountsItsReviewRequests holds the PRList document to
 // GitHub's request count: a page of 25 rows asks pullRequests once and, per
-// row, labels, reviews, review requests, the last commit and its one
-// context, 126 requests, which GitHub's rule rounds to 1 point
+// row, labels, reviews, assignees, review requests, the last commit and its one
+// context, 151 requests, which GitHub's rule rounds to 2 points
 // (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit).
 func TestAPullRequestPageCountsItsReviewRequests(t *testing.T) {
 	toks := tokens(strings.Replace(documents["PRList"], "first: $first", "first: 25", 1))
@@ -336,8 +336,8 @@ func TestAPullRequestPageCountsItsReviewRequests(t *testing.T) {
 		}
 		i = next
 	}
-	if w.requests != 126 || (w.requests+50)/100 != 1 {
-		t.Errorf("PRList at 25 rows counts %d requests, want 126 at 1 point", w.requests)
+	if w.requests != 151 || (w.requests+50)/100 != 2 {
+		t.Errorf("PRList at 25 rows counts %d requests, want 151 at 2 points", w.requests)
 	}
 }
 
