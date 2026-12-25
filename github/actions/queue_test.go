@@ -142,14 +142,15 @@ func TestListQueuedRunsAnswersEveryRunThatHasNotFinished(t *testing.T) {
 			t.Errorf("run %d = %v, want %v", r.Run.Ref.ID, got, want[r.Run.Ref.ID])
 		}
 	}
-	first := page.Items[0]
+	first := page.Items[slices.IndexFunc(page.Items, func(r actions.QueuedRun) bool { return r.Run.Ref.ID == 30433642 })]
 	if first.Run.Ref.ID != 30433642 || first.RepoID != 1296269 || first.Run.WorkflowPath != ".github/workflows/build.yml" ||
 		!slices.Equal(first.ReferencedOwners, []string{"octocat", "octo-org"}) || first.Run.Repo.Selector != "octocat/Hello-World" {
 		t.Errorf("the documented run = %+v, want its id, repository id, workflow path and the two referenced owners", first)
 	}
+	// What waits before what runs, or a run let go between two walks is in neither.
 	wantSent := []string{
-		"queued per_page=100", "requested per_page=100", "pending per_page=100",
-		"in_progress per_page=100", "waiting per_page=100", "action_required per_page=100",
+		"requested per_page=100", "action_required per_page=100", "waiting per_page=100",
+		"pending per_page=100", "queued per_page=100", "in_progress per_page=100",
 	}
 	if got := statuses(f); !slices.Equal(got, wantSent) {
 		t.Errorf("sent %q, want one walk per unfinished status %q", got, wantSent)

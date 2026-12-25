@@ -135,7 +135,7 @@ func actionsEntries() []Entry {
 			Variants: []Variant{{Name: "actions.ListQueuedRuns", Row: "GET /repos/{owner}/{repo}/actions/runs"}},
 			Rows:     []Row{githubRead("GET /repos/{owner}/{repo}/actions/runs", floorEvery, "status", "page", "per_page")},
 			Exercises: "GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds " +
-				"(queued, requested, pending, in_progress, waiting, action_required), each to its end, the union answered as one page",
+				"(requested, action_required, waiting, pending, queued, in_progress), each to its end, the union answered as one page",
 			Requests: Requests{Min: 6, Max: 7, Paged: true},
 		}},
 		{"actions.ListJobs", Entry{
