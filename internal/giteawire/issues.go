@@ -40,16 +40,6 @@ type (
 		Repository *RepositoryMeta `json:"repository"`
 	}
 
-	// Comment is an issue comment record (modules/structs/issue_comment.go).
-	Comment struct {
-		CreatedAt time.Time `json:"created_at"`
-		UpdatedAt time.Time `json:"updated_at"`
-		User      *User     `json:"user"`
-		Body      string    `json:"body"`
-		WebURL    string    `json:"html_url"`
-		ID        int64     `json:"id"`
-	}
-
 	// PullMeta is what an issue record states of the pull request it is
 	// (modules/structs/issue.go:31-37 PullRequestMeta).
 	PullMeta struct {

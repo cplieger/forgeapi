@@ -10,7 +10,7 @@ import (
 // retryable, since the same body comes again; the next read inside the window
 // sends nothing.
 func TestAVersionReadTheValidationRefusesIsHeldFailedForGood(t *testing.T) {
-	over := `[` + strings.Repeat(`"x",`, 100_000) + `"x"]`
+	over := `[` + strings.Repeat(`"x",`, 300_000) + `"x"]`
 	t.Run("gitlab", func(t *testing.T) {
 		f := newVersionFake(t, gitlabVersionRoute, versionReply{body: over})
 		c := gitlabVersionClient(t, f, newVersionClock())

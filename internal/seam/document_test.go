@@ -63,7 +63,7 @@ func init() {
 	}
 	write := doc("DocWrite", `mutation DocWrite { change(input: {{node}}) { errors } }`, spec.ScopeNone, spec.ExchangeWrite, spec.PoolGitLabAPI)
 	write.Points = 0
-	write.Slots = []spec.Slot{{Name: "node", Arg: "id", GlobalID: "gid://gitlab/Thing/"}}
+	write.Slots = []spec.Slot{{Name: "node", Arg: "kind", Members: []string{"A", "B"}}}
 	entry := func(method string, p spec.Product, rows ...spec.Row) spec.Entry {
 		_, op, _ := strings.Cut(method, ".")
 		return spec.Entry{
@@ -515,9 +515,6 @@ func TestASlotValueItsTypeDoesNotTakeIsRefusedBeforeAnyRequest(t *testing.T) {
 		{name: "outside_the_members", op: opDocSlots, slots: map[string][]string{"state": {"OPEN", "open"}}},
 		{name: "two_for_one", op: opDocSlots, slots: map[string][]string{"kind": {"A", "B"}}},
 		{name: "an_undeclared_slot", op: opDocSlots, slots: map[string][]string{"other": {"A"}}},
-		{name: "another_type_of_id", op: opDocWrite, slots: map[string][]string{"node": {"gid://gitlab/Project/1"}}},
-		{name: "an_id_with_a_quote", op: opDocWrite, slots: map[string][]string{"node": {`gid://gitlab/Thing/1") { x } #`}}},
-		{name: "a_zero_id", op: opDocWrite, slots: map[string][]string{"node": {"gid://gitlab/Thing/0"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: `{"data":{}}`}})
@@ -529,36 +526,6 @@ func TestASlotValueItsTypeDoesNotTakeIsRefusedBeforeAnyRequest(t *testing.T) {
 			}
 			if n := len(f.arrivals()) - before; n != 0 {
 				t.Errorf("sent %d requests, want none", n)
-			}
-		})
-	}
-}
-
-// GitLab raises these at a mutation's field before its resolver runs
-// (lib/gitlab/graphql/authorize/authorize_resource.rb:10-11,
-// app/graphql/mutations/base_mutation.rb:10,24-31,55-57 at v19.6.3-ee),
-// so the write is refused, never an unknown outcome; any other error beside
-// data may have run.
-func TestAGitLabMutationRefusedBeforeItRanIsARefusal(t *testing.T) {
-	entry := func(message string) string {
-		return `{"data":{"change":null},"errors":[{"message":"` + message + `","path":["change"]}]}`
-	}
-	for _, tc := range []struct {
-		name, body, code string
-		kind             forgeapi.ErrorKind
-	}{
-		{name: "resource", body: entry("The resource that you are attempting to access does not exist or you don't have permission to perform this action"), code: forgeapi.CodeAnswerAmbiguous, kind: forgeapi.KindNotFound},
-		{name: "read_only", body: entry("You cannot perform write operations on a read-only instance"), kind: forgeapi.KindUpstream},
-		{name: "granular", body: entry("Access denied: This operation requires a fine-grained personal access token with the following project permissions: [Thing: Update]."), code: forgeapi.CodeScopeInsufficient, kind: forgeapi.KindForbidden},
-		{name: "another_error", body: entry("Internal server error"), code: forgeapi.CodeOutcomeUnknown, kind: forgeapi.KindTransient},
-		{name: "resource_with_data_at_its_path", body: `{"data":{"change":{"errors":[]}},"errors":[{"message":"The resource that you are attempting to access does not exist or you don't have permission to perform this action","path":["change"]}]}`, code: forgeapi.CodeOutcomeUnknown, kind: forgeapi.KindTransient},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: tc.body}})
-			conn, _ := open(t, f, forgeapi.FamilyGitLab)
-			_, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocWrite), &seam.Doc{Slots: map[string][]string{"node": {"gid://gitlab/Thing/5"}}}, &json.RawMessage{})
-			if e := asError(t, err); e.Code != tc.code || e.Kind != tc.kind {
-				t.Errorf("Document = %v (%v), want %q, %v", e, e.Kind, tc.code, tc.kind)
 			}
 		})
 	}

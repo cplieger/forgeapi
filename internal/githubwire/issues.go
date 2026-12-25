@@ -44,17 +44,6 @@ type (
 		// PullRequest is the key that makes a record a pull request.
 		PullRequest *struct{} `json:"pull_request"`
 	}
-
-	// RestComment is an issue comment record
-	// (https://docs.github.com/en/rest/issues/comments?apiVersion=2026-03-10).
-	RestComment struct {
-		CreatedAt time.Time `json:"created_at"`
-		UpdatedAt time.Time `json:"updated_at"`
-		User      *RestUser `json:"user"`
-		Body      string    `json:"body"`
-		WebURL    string    `json:"html_url"`
-		ID        int64     `json:"id"`
-	}
 )
 
 // RepoLabels is one page of a repository's labels, decoded into

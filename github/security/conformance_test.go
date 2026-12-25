@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/github/security"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // call is one function of this package on one class, with inputs every
@@ -23,14 +23,6 @@ import (
 type call struct {
 	run  func(ctx context.Context, c *forgeapi.Client, class security.Class) error
 	name string
-	// code and secret mark a function of that class alone, which ignores
-	// the class it is passed.
-	code, secret bool
-}
-
-// of reports whether fn serves class.
-func (fn call) of(class security.Class) bool {
-	return !fn.code && !fn.secret || fn.code && class == security.ClassCode || fn.secret && class == security.ClassSecret
 }
 
 func every() []call {
@@ -41,30 +33,6 @@ func every() []call {
 		}},
 		{name: "security.ConfirmFinding", run: func(ctx context.Context, c *forgeapi.Client, class security.Class) error {
 			_, err := security.ConfirmFinding(ctx, c, widgetRef, class, "1")
-			return err
-		}},
-		{name: "security.SetState", run: func(ctx context.Context, c *forgeapi.Client, class security.Class) error {
-			_, err := security.SetState(ctx, c, widgetRef, class, "1", security.StateChange{State: security.StateOpen})
-			return err
-		}},
-		{name: "security.Assign", run: func(ctx context.Context, c *forgeapi.Client, class security.Class) error {
-			_, err := security.Assign(ctx, c, widgetRef, class, "1", nil)
-			return err
-		}},
-		{name: "security.SetValidity", secret: true, run: func(ctx context.Context, c *forgeapi.Client, _ security.Class) error {
-			_, err := security.SetValidity(ctx, c, widgetRef, "1", security.ValidityActive)
-			return err
-		}},
-		{name: "security.ClearValidity", secret: true, run: func(ctx context.Context, c *forgeapi.Client, _ security.Class) error {
-			_, err := security.ClearValidity(ctx, c, widgetRef, "1")
-			return err
-		}},
-		{name: "security.ListInstances", code: true, run: func(ctx context.Context, c *forgeapi.Client, _ security.Class) error {
-			_, err := security.ListInstances(ctx, c, widgetRef, "1", security.InstanceFilter{})
-			return err
-		}},
-		{name: "security.ListLocations", secret: true, run: func(ctx context.Context, c *forgeapi.Client, _ security.Class) error {
-			_, err := security.ListLocations(ctx, c, widgetRef, "1")
 			return err
 		}},
 	}
@@ -222,9 +190,6 @@ func TestOfferedAnswersEachClassOnEachProduct(t *testing.T) {
 				}
 				n := len(f.Requests())
 				for _, fn := range every() {
-					if !fn.of(classes[i]) {
-						continue
-					}
 					if e := asError(t, fn.run(t.Context(), c, classes[i])); e.Code != forgeapi.CodeCapabilityUnsupported {
 						t.Errorf("%s(%d) = %q, want capability_unsupported", fn.name, classes[i], e.Code)
 					}

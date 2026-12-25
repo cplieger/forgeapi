@@ -231,12 +231,6 @@ type wireSecretAlert struct {
 	MoreLocations     bool                `json:"has_more_locations"`
 }
 
-// wireLocation is one place a secret stands, its kind named.
-type wireLocation struct {
-	Type    string             `json:"type"`
-	Details wireSecretLocation `json:"details"`
-}
-
 // wireInstance is one place a code-scanning alert stands.
 type wireInstance struct {
 	Ref         string `json:"ref"`

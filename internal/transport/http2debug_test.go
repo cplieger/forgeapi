@@ -22,7 +22,7 @@ import (
 	"testing"
 
 	_ "github.com/cplieger/forgeapi/v3/internal/transport/internal/cleargodebug"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (

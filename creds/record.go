@@ -1,115 +1,79 @@
 package creds
 
 import (
-	"fmt"
-	"slices"
+	"errors"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
-// Usability is what a refresh learned about a record's stored pair that the
-// record's other fields cannot say. Every reader of the record honours it, in
-// any process: a marked record is never handed over and never refreshed.
-type Usability int
+// ErrRecordInvalid is a record that lacks what a call needs of it: a caller's
+// bug, never retried.
+var ErrRecordInvalid = errors.New("creds: record invalid")
 
-// The Usability members.
-const (
-	// UsabilityUnmarked is the zero value: nothing is recorded, so the kind and
-	// the expiry decide. A save writes a record unmarked, which is what clears
-	// a mark.
-	UsabilityUnmarked Usability = iota
-	// UsabilityReconnectRequired is a pair whose refresh the issuer answered
-	// terminally.
-	UsabilityReconnectRequired
-	// UsabilitySpent is a pair the issuer rotated whose successor was lost, so
-	// the stored token is dead upstream while the record still holds it.
-	UsabilitySpent
-	// UsabilityRefreshing is a pair whose refresh is in flight: its access
-	// token is about to be invalidated or may already be. Only the store's own
-	// refresh writes it.
-	UsabilityRefreshing
-)
-
-// String returns the member's spelling: "unmarked", "reconnect_required",
-// "spent" or "refreshing", as the store's file spells it. A value outside the
-// members is spelled reconnect_required, because an unknown mark must not
-// read as usable.
-func (u Usability) String() string {
-	switch u {
-	case UsabilityUnmarked:
-		return "unmarked"
-	case UsabilitySpent:
-		return "spent"
-	case UsabilityRefreshing:
-		return "refreshing"
-	case UsabilityReconnectRequired:
-	}
-	return "reconnect_required"
-}
-
-var _ fmt.Stringer = Usability(0)
-
-// Record is one connection's stored credential and the consumer's
-// configuration of it. The consumer builds it from what a grant answered, or
-// for a personal access token; the store sets Binding, Revision and
-// SettingsRevision. A zero Record has the unknown kind and reads as
-// reconnect-required, never as a static token that needs no refresh.
+// Record is the credential of one connection as the app keeps it. The app
+// builds it from what a [DeviceGrant] answered, or for a pasted token, and
+// stores every field: Token and RefreshToken sealed, the rest as it likes. A
+// zero Record has the unknown kind and never reads as usable.
 type Record struct { //nolint:govet // fieldalignment: the fields are in a record's reading order, where it is addressed first
-	// Family and WebBaseURL name the connection the credential was saved
-	// for, WebBaseURL as [forgeapi.Destination.Web] spells it: a stored
-	// source refuses a record whose two are not its own, and the git
-	// credential helper matches an origin against WebBaseURL.
-	Family        forgeapi.Family
-	WebBaseURL    string
+	// Family, WebBaseURL and Destination name the connection the credential
+	// was saved for: WebBaseURL as [forgeapi.Destination.Web] spells it,
+	// Destination from [DigestDestination]. A source refuses a record whose
+	// three are not its own, so a changed address never gets the old token.
+	Family      forgeapi.Family
+	WebBaseURL  string
+	Destination DestinationDigest
+
 	Kind          forgeapi.CredKind
 	Token         masked.Secret
-	Issued        time.Time // the local instant the grant or the last rotation answered
+	Issued        time.Time // the local instant the sign-in or the last refresh answered
 	IssuerCreated time.Time // the issuer's own minting instant, zero where its answer stated none
 	Expiry        time.Time // zero where the answer stated none
 	RefreshToken  masked.Secret
 	RefreshExpiry time.Time // zero where the answer stated none
-	ClientID      string    // the OAuth application that minted the grant
+	ClientID      string    // the application that signed in
 	Scopes        []string  // as the answer stated them, where it did
 	Account       string
-	Usability     Usability
-	// Binding names one credential lineage in its store: drawn by the store
-	// at Create and at a Replace passing 0, never drawn twice in one store
-	// history, and 0 only in a record not yet stored.
-	Binding uint64
-	// Revision is set by the store: 1 at Create, one more at every write.
-	Revision uint64
-	// Destination binds the credential to the destination it was saved for.
-	Destination DestinationDigest
-	// GrantDigest is DigestGrant of an App key connection's installation
-	// selector and grant, and 32 zero bytes for every other kind.
-	GrantDigest [32]byte
-	// Settings is the consumer's configuration of the connection, opaque to
-	// this package.
-	Settings Settings
-	// SettingsRevision is set by the store: 1 at Create, one more at every
-	// public Replace, unchanged by a refresh's own writes.
-	SettingsRevision uint64
+	// Refused is set once the issuer refused to refresh the token: the person
+	// has to sign in again.
+	Refused bool
 }
 
-// Equal reports whether r and o are the same record: every field equal, the
-// times as instants with [time.Time.Equal], the secrets with their own Equal
-// and the scopes in order. A conditional write commits by it.
-func (r *Record) Equal(o *Record) bool {
-	return r.Family == o.Family && r.WebBaseURL == o.WebBaseURL && r.Kind == o.Kind &&
-		r.Token.Equal(o.Token) && r.RefreshToken.Equal(o.RefreshToken) &&
-		r.ClientID == o.ClientID && slices.Equal(r.Scopes, o.Scopes) && r.Account == o.Account &&
-		r.Usability == o.Usability && r.sameTimes(o) && r.sameStoredState(o)
+// Same reports whether r and o are one credential at one moment: the same
+// tokens for the same application. A [Keep] saves by it.
+func (r *Record) Same(o *Record) bool {
+	return r.Token.Equal(o.Token) && r.RefreshToken.Equal(o.RefreshToken) && r.ClientID == o.ClientID
 }
 
-func (r *Record) sameTimes(o *Record) bool {
-	return r.Issued.Equal(o.Issued) && r.IssuerCreated.Equal(o.IssuerCreated) &&
-		r.Expiry.Equal(o.Expiry) && r.RefreshExpiry.Equal(o.RefreshExpiry)
+// The bounds of what an issuer's answer may hold.
+const (
+	maxTokenBytes = 8192
+	maxScopeBytes = 4 << 10
+)
+
+func validScope(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; c < 0x21 || c > 0x7E || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
 }
 
-func (r *Record) sameStoredState(o *Record) bool {
-	return r.Binding == o.Binding && r.Revision == o.Revision &&
-		r.Destination == o.Destination && r.GrantDigest == o.GrantDigest &&
-		r.Settings.Equal(o.Settings) && r.SettingsRevision == o.SettingsRevision
+// validToken reports whether b is 1 to 8192 bytes of VSCHAR (RFC 6749
+// appendix A.12), the bound every token an issuer answers is held to.
+func validToken(b []byte) bool {
+	if len(b) == 0 || len(b) > maxTokenBytes {
+		return false
+	}
+	for _, c := range b {
+		if c < 0x20 || c > 0x7E {
+			return false
+		}
+	}
+	return true
 }

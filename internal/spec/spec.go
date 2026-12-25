@@ -67,10 +67,7 @@ type Requests struct {
 	Named string
 	Min   int
 	Max   int
-	// PerItem counts the further requests each row costs: the Gitea family's
-	// folded status, one read per row.
-	PerItem int
-	// PerItemCeiling counts the further requests a row may cost beyond PerItem:
+	// PerItemCeiling counts the further requests a row may cost:
 	// GitLab's fork lookup on its cross-repository list, one per distinct fork.
 	PerItemCeiling int
 	// PerName counts the further requests each name the call names costs:
@@ -166,7 +163,7 @@ type Entry struct {
 }
 
 // Op is the operation's name: a root method's without its receiver, an
-// extension's whole, "owners.ReadByID", so two packages' names never meet.
+// extension's whole, "actions.ListJobs", so two packages' names never meet.
 func (e *Entry) Op() string {
 	if e.Package != "" {
 		return e.Method
@@ -193,7 +190,7 @@ func (e *Entry) Row(name string) (Row, bool) {
 // operation's own name where it has one variant, and "<op>:<alternative>"
 // where its inputs choose between first rows; Selects says which inputs choose
 // it, empty on a sole variant. An extension operation's variant carries its
-// package's name, "owners.ReadByID". Row names the entry's row it starts on.
+// package's name, "actions.ListJobs". Row names the entry's row it starts on.
 type Variant struct {
 	Name    string
 	Selects string
@@ -332,18 +329,16 @@ type Repeat struct {
 
 // Slot is a literal argument at a document row's "{Name}" mark: the seam
 // writes "Arg: " and the call's values, an enum member each, a list where
-// List is set, or one global id of the GlobalID prefix and a positive
-// number, quoted; Default where the call names none, nothing where that is
-// empty too. A GitLab document writes every enum and id as a literal,
-// since a variable of an Enterprise Edition type fails Community Edition's
+// List is set; Default where the call names none, nothing where that is
+// empty too. A GitLab document writes every enum as a literal, since a
+// variable of an Enterprise Edition type fails Community Edition's
 // validation (variableRequiresValidType).
 type Slot struct {
-	Name     string
-	Arg      string
-	GlobalID string
-	Members  []string
-	Default  []string
-	List     bool
+	Name    string
+	Arg     string
+	Members []string
+	Default []string
+	List    bool
 }
 
 // Spans is a GitHub REST list row's owner reach.
@@ -394,8 +389,6 @@ const (
 	selectsNoOwner = "without WithOwner"
 	selectsOwner   = "WithOwner naming a login with a character other than a digit"
 	selectsDigits  = "WithOwner naming a login of digits alone"
-	selectsLogin   = "a login with a character other than a digit"
-	selectsNumeric = "a login of digits alone"
 	selectsByRef   = "a ByRef selector"
 	selectsByID    = "a ByForgeID selector"
 )
@@ -533,8 +526,6 @@ func Physical(p Product, op, name string) (Row, bool) {
 // it to tell a column that departs on every field from one that departs on most.
 var Fields = map[string]int{
 	"Client.Whoami":          6,
-	"Client.ResolveOwner":    4,
-	"Client.ListOwners":      4,
 	"Client.ReadRepo":        19,
 	"Client.ListRepos":       17,
 	"Open":                   4,
@@ -618,122 +609,6 @@ var Table = withRepoFields(slices.Concat([]Entry{
 				Says:  "nil: the user route carries no scope list and its response no scope header",
 			},
 		},
-	},
-	{
-		Method:  "Client.ResolveOwner",
-		Product: GitHub,
-		Variants: []Variant{
-			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /users/{owner}"},
-			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /users/{owner}"},
-		},
-		Rows: []Row{
-			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /users/{owner}, whose type names a user or an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 0, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "Client.ResolveOwner",
-		Product: GitLab,
-		Variants: []Variant{
-			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /namespaces/{owner}"},
-			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "OwnerLookup"},
-		},
-		Rows: []Row{
-			{Name: "GET /namespaces/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
-		},
-		Exercises: "GET /api/v4/namespaces/{owner}, whose kind names a user or a group; a login of digits alone, which that route reads as a numeric id, by name through the OwnerLookup document instead, the group or the user whose path is the login",
-		Requests:  Requests{Min: 1, Max: 1},
-		Support:   Supported,
-	},
-	{
-		Method:  "Client.ResolveOwner",
-		Product: Gitea,
-		Variants: []Variant{
-			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /orgs/{owner}"},
-			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /orgs/{owner}"},
-		},
-		Rows: []Row{
-			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-		},
-		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404; from 28, GET /api/v1/users/{owner} alone, whose type names a user or an organization",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "Client.ResolveOwner",
-		Product: Forgejo,
-		Variants: []Variant{
-			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /orgs/{owner}"},
-			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /orgs/{owner}"},
-		},
-		Rows: []Row{
-			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-		},
-		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:   "Client.ListOwners",
-		Product:  GitHub,
-		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
-		Rows: []Row{
-			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
-			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
-			{Name: "GET /user/installations", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; under a positive page budget, a continuation of an App user token's walk resumed on another kind of token, or of another kind's walk resumed on an App user token, refused cursor_invalid, as is any continuation on a fine-grained token, whose list is one page; on an App user token, an installations page whose reread of GET /user/orgs chains other organization ids than the walk's first list, or the same ids in another order, refused list_changed; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 0, Max: 3, Paged: true, PerNameCeiling: 1, Named: "100 organizations"},
-		Support:   Supported,
-	},
-	{
-		Method:   "Client.ListOwners",
-		Product:  GitLab,
-		Variants: []Variant{{Name: "ListOwners", Row: "CurrentNamespace"}},
-		Rows: []Row{
-			{Name: "CurrentNamespace", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "GET /groups", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "all_available"}},
-		},
-		Exercises: "the CurrentNamespace document for the own namespace on the first page alone, then GET /api/v4/groups with all_available=false, the groups the account belongs to at any level and their descendants and ancestors, never a public group it does not belong to",
-		Requests:  Requests{Min: 1, Max: 2, Paged: true},
-		Support:   Supported,
-		Sends: []Sent{
-			{Field: "all_available", Where: inQuery, Holds: HoldsLiteral, Value: "false", Says: "the groups the account belongs to, never every group an administrator can read"},
-			{Field: "min_access_level", Where: inQuery, Holds: HoldsNothing, Says: "no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup"},
-		},
-	},
-	{
-		Method:   "Client.ListOwners",
-		Product:  Gitea,
-		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
-		Rows: []Row{
-			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
-			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-		},
-		Exercises: "GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
-		Requests:  Requests{Min: 1, Max: 3, Paged: true},
-		Support:   Supported,
-	},
-	{
-		Method:   "Client.ListOwners",
-		Product:  Forgejo,
-		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
-		Rows: []Row{
-			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
-			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
-		},
-		Exercises: "GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
-		Requests:  Requests{Min: 1, Max: 3, Paged: true},
-		Support:   Supported,
 	},
 	{
 		Method:  "Client.ReadRepo",
@@ -1210,69 +1085,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			},
 		},
 	},
-	{
-		Method:   "owners.ReadByID",
-		Package:  "github/owners",
-		Product:  GitHub,
-		Variants: []Variant{{Name: "owners.ReadByID", Row: "GET /user/{account_id}"}},
-		Rows: []Row{
-			{Name: "GET /user/{account_id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.9"},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /user/{account_id}, which answers a user or an organization by its account id, on GHES from 3.9; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: GitLab,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: Gitea,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadByID",
-		Package: "github/owners",
-		Product: Forgejo,
-		Support: Unsupported,
-	},
-	{
-		Method:   "owners.ReadPlan",
-		Package:  "github/owners",
-		Product:  GitHub,
-		Variants: []Variant{{Name: "owners.ReadPlan", Row: "GET /orgs/{org}"}},
-		Rows: []Row{
-			{Name: "GET /orgs/{org}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.0", Needs: []string{"organization_plan"}},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-		},
-		Exercises: "GET /orgs/{org}, whose plan object GitHub answers only to the organization's owner or an App holding the organization plan permission; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Min: 1, Max: 2},
-		Support:   Supported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: GitLab,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: Gitea,
-		Support: Unsupported,
-	},
-	{
-		Method:  "owners.ReadPlan",
-		Package: "github/owners",
-		Product: Forgejo,
-		Support: Unsupported,
-	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), repoReadsEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), setDraftEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the
@@ -1350,7 +1163,7 @@ var Throttles = []Throttle{
 }
 
 // Figure is where one product's answers carry one rate-limit figure, which a
-// failed answer's Error reports and which BudgetState's Pools and PoolOf read
+// failed answer's Error reports and which BudgetState's Pools read
 // from every answer. Says carries the reading and its citation.
 type Figure struct {
 	Product Product

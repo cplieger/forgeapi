@@ -104,7 +104,7 @@ func (f *Filter) states() ([]string, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	security.ListFindings:code  GitLab throttle_authenticated_api, estimate 1 (ClassCode)
 //	security.ListFindings:dependency  GitLab throttle_authenticated_api, estimate 1 (ClassDependency)

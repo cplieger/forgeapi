@@ -1,7 +1,6 @@
 package githubtest
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,35 +14,16 @@ import (
 // route and the CommitRollup document resolve by its id, by a branch of
 // Branches, or by a tag naming it.
 type Commit struct {
-	// AuthoredAt and CommittedAt are the git author's and committer's times.
-	AuthoredAt  time.Time
-	CommittedAt time.Time
-	SHA         string
-	Message     string
-	// Author is the git author's name.
-	Author string
-	// Files is the commit's files by path from the root, whose trees and blobs
-	// the fake answers under git's ids.
-	Files map[string]File
-	tree  seam.Tree
+	SHA string
 	// Branches are branches at the commit: where several commits list one,
 	// it names the last one added, as a push moves it.
 	Branches []string
-	// Parents are the parents' ids, in the order the commit records them.
-	Parents []string
 }
-
-// File is one file of a [Commit]: Mode "100644" or empty is a regular
-// file, "100755" an executable, "120000" a symlink whose Content is its
-// target, and "160000" a submodule whose Content is the 40 hexadecimal
-// digits of the commit it pins.
-type File = seam.File
 
 // Status is one commit status
 // (https://docs.github.com/en/rest/commits/statuses).
 type Status struct {
 	CreatedAt time.Time
-	UpdatedAt time.Time
 	// State is "error", "failure", "pending" or "success".
 	State       string
 	Context     string
@@ -78,12 +58,7 @@ type Commits struct {
 	lastID   int64
 }
 
-// Add adds a copy of c to repository repo, "owner/name". It panics on
-// files no repository holds (a path that is not slash-separated names, a
-// path naming both a file and a directory, a [File] its doc does not
-// admit) and, since git names them by SHA-1, on files under Go's FIPS
-// 140-only mode. A commit list that walks to a parent repo holds no commit
-// of answers 500 naming it.
+// Add adds a copy of c to repository repo, "owner/name".
 func (s *Commits) Add(repo string, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,8 +66,7 @@ func (s *Commits) Add(repo string, c *Commit) {
 		s.commits = map[string][]Commit{}
 	}
 	held := *c
-	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
-	held.tree = seam.NewTree(c.Files)
+	held.Branches = slices.Clone(c.Branches)
 	s.commits[repo] = append(s.commits[repo], held)
 }
 
@@ -124,15 +98,7 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 	return slices.Clone(s.statuses[repo+"@"+sha])
 }
 
-func (s *Commits) routes(m *seam.Mux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits", withRepo(s.list))
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", withRepo(s.read))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", withRepo(s.object))
-	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", writing(s.setStatus))
-	s.treeRoutes(m)
-}
-
-// revisions shares each commit's slices and tree, which nothing edits once
+// revisions shares each commit's slices, which nothing edits once
 // the commit is added. It takes Releases.mu and s.mu one after the other,
 // never both at once.
 func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
@@ -147,164 +113,6 @@ func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
 		Commits: slices.Clone(s.commits[name]), ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
 		Tags: tags, Head: repo.DefaultBranch,
 	}
-}
-
-// holds is the id, lower case, of the commit of the repository r was
-// admitted on whose whole id sha is, in either case, as the git data
-// routes take one; false for none.
-func (s *Commits) holds(r *http.Request, sha string) (string, bool) {
-	repo := admitted(r)
-	c, ok := s.revisions(&repo).Object(sha)
-	return c.SHA, ok
-}
-
-type docPage string
-
-// noCommit answers GitHub's refusal of a ref naming no commit, at the
-// documentation page of the route that read it.
-func noCommit(w http.ResponseWriter, ref string, page docPage) {
-	sendAt(w, http.StatusUnprocessableEntity, map[string]any{keyMessage: "No commit found for SHA: " + ref, "documentation_url": string(page), "status": "422"})
-}
-
-// read answers the commit a revision names, its id alone under [shaMedia],
-// 422 where none (https://docs.github.com/en/rest/commits/commits#get-a-commit).
-func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
-	c, ok := s.revisions(repo).Revision(r.PathValue("ref"))
-	switch {
-	case !ok:
-		noCommit(w, r.PathValue("ref"), "https://docs.github.com/rest/commits/commits#get-a-commit")
-		return
-	case r.Header.Get("Accept") == shaMedia:
-		w.Header().Set("Content-Type", shaMedia)
-		raw(w, http.StatusOK, c.SHA)
-		return
-	}
-	send(w, map[string]any{
-		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA,
-		keyCommit: map[string]any{keyMessage: c.Message},
-	})
-}
-
-// list answers the commit list: the history of the commit sha names, a
-// revision or the default branch where none, under path where one is named,
-// in pages with a next link when another page follows; 404 for a revision
-// naming no commit, 409 for a repository holding none and 500 for a history
-// missing a parent (https://docs.github.com/en/rest/commits/commits#list-commits).
-// The history is git log's default walk ([seam.Revisions.History]); GitHub's
-// own, read past one merge, leaves out the merge as this walk does.
-func (s *Commits) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
-	q := r.URL.Query()
-	ref := q.Get(keySHA)
-	if ref == "" {
-		ref = repo.DefaultBranch
-	}
-	revs := s.revisions(repo)
-	empty := len(revs.Commits) == 0
-	from, ok := revs.Revision(ref)
-	var history []Commit
-	var err error
-	if ok {
-		var at func(*Commit) string
-		if path := q.Get("path"); path != "" {
-			at = func(c *Commit) string { return c.tree.At(path) }
-		}
-		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
-	}
-	switch {
-	case empty:
-		raw(w, http.StatusConflict, `{"message":"Git Repository is empty.","documentation_url":"https://docs.github.com/rest/commits/commits#list-commits","status":"409"}`)
-		return
-	case !ok:
-		raw(w, http.StatusNotFound, notFoundBody)
-		return
-	case err != nil:
-		sendAt(w, http.StatusInternalServerError, map[string]any{keyMessage: "githubtest: " + err.Error()})
-		return
-	}
-	served := paged(w, r, history)
-	rows := make([]map[string]any, len(served))
-	for i := range served {
-		c := &served[i]
-		parents := make([]map[string]any, len(c.Parents))
-		for j, p := range c.Parents {
-			parents[j] = map[string]any{keySHA: p}
-		}
-		rows[i] = map[string]any{
-			keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA, "parents": parents,
-			keyCommit: map[string]any{
-				keyMessage: c.Message, keyAuthor: map[string]any{keyName: c.Author, keyDate: stamp(c.AuthoredAt)},
-				"committer": map[string]any{keyDate: stamp(c.CommittedAt)},
-			},
-		}
-	}
-	send(w, rows)
-}
-
-// object answers the git commit object a commit id names, 404 where the
-// fake holds none (https://docs.github.com/en/rest/git/commits#get-a-commit-object).
-func (s *Commits) object(w http.ResponseWriter, r *http.Request, repo *Repo) {
-	c, ok := s.revisions(repo).Commit(r.PathValue(keySHA))
-	if !ok {
-		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
-		return
-	}
-	parents := make([]map[string]any, len(c.Parents))
-	for j, p := range c.Parents {
-		parents[j] = map[string]any{keySHA: p}
-	}
-	send(w, map[string]any{
-		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA, keyMessage: c.Message,
-		keyAuthor: map[string]any{keyName: c.Author, keyDate: stamp(c.AuthoredAt)}, "committer": map[string]any{keyDate: stamp(c.CommittedAt)},
-		"parents": parents, keyTree: map[string]any{keySHA: c.tree.Root, keyURL: s.f.APIURL() + "/repos/" + repoOf(r) + "/git/trees/" + c.tree.Root},
-	})
-}
-
-// shaMedia is the media type under which the commit route answers the
-// commit's id alone, as text.
-const shaMedia = "application/vnd.github.sha"
-
-// statusStates is the states a status write takes
-// (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).
-var statusStates = []string{"error", "failure", "pending", "success"}
-
-// setStatus adds a status to a commit the fake holds, its context
-// "default" where the body names none, 422 for another state or an
-// unknown commit.
-func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		State       string `json:"state"`
-		TargetURL   string `json:"target_url"`
-		Description string `json:"description"`
-		Context     string `json:"context"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || !slices.Contains(statusStates, body.State) {
-		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-		return
-	}
-	if body.Context == "" {
-		body.Context = keyDefault
-	}
-	now, login, userID := s.f.now(), s.f.login(), s.f.userID()
-	repo, held := repoOf(r), admitted(r)
-	c, ok := s.revisions(&held).Commit(r.PathValue(keySHA))
-	if !ok {
-		noCommit(w, r.PathValue(keySHA), "https://docs.github.com/rest/commits/statuses#create-a-commit-status")
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sha := c.SHA
-	s.lastID++
-	st := Status{ID: s.lastID, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
-	if s.statuses == nil {
-		s.statuses = map[string][]Status{}
-	}
-	s.statuses[repo+"@"+sha] = append(s.statuses[repo+"@"+sha], st)
-	sendAt(w, http.StatusCreated, map[string]any{
-		keyID: st.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/statuses/" + sha, keyState: st.State,
-		keyDescription: st.Description, "target_url": st.TargetURL, "context": st.Context,
-		keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now), "creator": map[string]any{keyLogin: login, keyID: userID, keyType: typeUser},
-	})
 }
 
 // rollup answers the CommitRollup document: the newest status of each
@@ -394,4 +202,17 @@ func counts(by map[string]int) []map[string]any {
 		out = append(out, map[string]any{keyState: k, "count": by[k]})
 	}
 	return out
+}
+
+// upper is s with its ASCII letters upper case, GitHub's folding of a
+// variable name; this package imports no strings, which its match test
+// holds.
+func upper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
 }

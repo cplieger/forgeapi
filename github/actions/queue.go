@@ -30,7 +30,11 @@ type QueuedRun struct {
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository):
 // action_required is the conclusion of a run from a fork waiting for
 // approval, which reads [forgeapi.RunWaiting].
-var unfinished = []string{queued, requested, pending, inProgress, waiting, actionRequired}
+//
+// What runs is read first and last, with what waits between: a run that is let
+// go, or that begins to wait for an approval, between two walks is then in one
+// of them, never in neither.
+var unfinished = []string{inProgress, requested, actionRequired, waiting, pending, queued, inProgress}
 
 // runsPerPage is the page size every walk asks for, GitHub's largest.
 const runsPerPage = 100
@@ -45,12 +49,12 @@ const runsPerPage = 100
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds (queued, requested, pending, in_progress, waiting, action_required), each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 6 to 7 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds (in_progress, requested, action_required, waiting, pending, queued, in_progress again), each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 7 to 8 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ListQueuedRuns  GitHub core, estimate 1, 1 point
 func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (_ forgeapi.Page[QueuedRun], err error) {
@@ -60,26 +64,17 @@ func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 	if err != nil {
 		return forgeapi.Page[QueuedRun]{}, err
 	}
-	u := union{keep: func(s forgeapi.RunState) bool { return s != forgeapi.RunCompleted }}
-	src := runSource{segments: segments, bound: runsPerPage}
-	if err := u.walkEach(ctx, x, &src, unfinished); err != nil {
-		return forgeapi.Page[QueuedRun]{}, err
+	var u union
+	for _, status := range unfinished {
+		if err := u.walk(ctx, x, segments, status); err != nil {
+			return forgeapi.Page[QueuedRun]{}, err
+		}
 	}
 	return forgeapi.Page[QueuedRun]{Items: u.rows, Partial: u.partial(x)}, nil
 }
 
-// runSource is the run list a staged union walks: a workflow's runs or a
-// repository's, below segments, bound rows a page.
-type runSource struct {
-	segments []string
-	bound    int
-	workflow bool
-}
-
 // union is the runs the walks answered and how complete they were.
 type union struct {
-	// keep is whether a run in a state stays in the union.
-	keep func(forgeapi.RunState) bool
 	// held is a page's own marker other than its page cap, the first met.
 	held *forgeapi.Partial
 	rows []QueuedRun
@@ -91,22 +86,12 @@ type union struct {
 	cut     bool
 }
 
-// walkEach walks src once per status, each to its end.
-func (u *union) walkEach(ctx context.Context, x *seam.Conn, src *runSource, statuses []string) error {
-	for _, status := range statuses {
-		if err := u.walk(ctx, x, src, status); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // walk adds every run of one status to the union, page by page.
-func (u *union) walk(ctx context.Context, x *seam.Conn, src *runSource, status string) error {
+func (u *union) walk(ctx context.Context, x *seam.Conn, segments []string, status string) error {
 	var after forgeapi.Cursor
 	read := 0
 	for {
-		page, total, err := runsPage(ctx, x, src, status, after)
+		page, total, err := runsPage(ctx, x, segments, status, after)
 		if err != nil {
 			return err
 		}
@@ -128,15 +113,15 @@ func (u *union) walk(ctx context.Context, x *seam.Conn, src *runSource, status s
 	}
 }
 
-// runsPage is one page of status's walk of src, resumed at after, and the
+// runsPage is one page of status's walk, resumed at after, and the
 // count GitHub states for the whole walk.
-func runsPage(ctx context.Context, x *seam.Conn, src *runSource, status string, after forgeapi.Cursor) (forgeapi.Page[QueuedRun], int, error) {
-	opts := []forgeapi.ListOption{forgeapi.WithPageBound(src.bound)}
+func runsPage(ctx context.Context, x *seam.Conn, segments []string, status string, after forgeapi.Cursor) (forgeapi.Page[QueuedRun], int, error) {
+	opts := []forgeapi.ListOption{forgeapi.WithPageBound(runsPerPage)}
 	if after != "" {
 		opts = append(opts, forgeapi.WithAfter(after))
 	}
 	total := 0
-	call := &seam.Call{Segments: src.segments, Query: url.Values{"status": {status}}}
+	call := &seam.Call{Segments: segments, Query: url.Values{"status": {status}}}
 	decode := func(_ seam.Answer, w *seam.GitHubRuns) (seam.Rows[QueuedRun], error) {
 		rows := make([]QueuedRun, 0, len(w.WorkflowRuns))
 		for i := range w.WorkflowRuns {
@@ -145,20 +130,16 @@ func runsPage(ctx context.Context, x *seam.Conn, src *runSource, status string, 
 		total = w.TotalCount
 		return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Total: &w.TotalCount}, nil
 	}
-	if src.workflow {
-		page, err := seam.List(ctx, x, opListWorkflowRuns, call, opts, decode)
-		return page, total, err
-	}
 	page, err := seam.List(ctx, x, opListQueuedRuns, call, opts, decode)
 	return page, total, err
 }
 
 // add keeps each run once, a run already held replaced by its later answer,
-// and drops one in a state the union does not keep.
+// and drops one that finished.
 func (u *union) add(rows []QueuedRun) {
 	for i := range rows {
 		at := slices.IndexFunc(u.rows, func(r QueuedRun) bool { return r.Run.Ref.ID == rows[i].Run.Ref.ID })
-		kept := u.keep(rows[i].Run.State)
+		kept := rows[i].Run.State != forgeapi.RunCompleted
 		switch {
 		case at >= 0 && !kept:
 			u.rows = slices.Delete(u.rows, at, at+1)

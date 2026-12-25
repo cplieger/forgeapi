@@ -19,8 +19,8 @@ import (
 	"testing/iotest"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/httpcache"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/outbound/httpcache"
 )
 
 // The tests in this file are written from RFC 9110 section 13.1 (the two
@@ -859,50 +859,6 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// A request a rewriter changed leaves without its validators however their lines
-// and names are written: an empty first line hides none (RFC 9110 section 5.6.1),
-// and net/http sends a field under any name.
-func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
-	for _, test := range []struct {
-		change func(h http.Header, lines []string)
-		name   string
-	}{
-		{name: "an_empty_first_line", change: func(h http.Header, lines []string) { h["If-None-Match"] = append([]string{""}, lines...) }},
-		{name: "a_lowercase_name", change: func(h http.Header, lines []string) {
-			h.Del("If-None-Match")
-			h["if-none-match"] = lines
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			change := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if lines := r.Header.Values("If-None-Match"); len(lines) > 0 {
-						r = r.Clone(r.Context())
-						test.change(r.Header, lines)
-					}
-					return next.RoundTrip(r)
-				})
-			}
-			c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, change, nil)
-			for i := range 2 {
-				if got, _, err := read(t, c, nil); err != nil || got.Login != "octo" {
-					t.Fatalf("read %d = %+v, %v, want the instance's answer", i, got, err)
-				}
-			}
-			got := o.requests()
-			if len(got) != 2 {
-				t.Errorf("the instance saw %d request(s), want 2: a changed read is one unconditional attempt", len(got))
-			}
-			for i, header := range got {
-				if lines := header.Values("If-None-Match"); slices.ContainsFunc(lines, func(line string) bool { return line != "" }) {
-					t.Errorf("wire request %d carried If-None-Match %q, want no validator on a changed request", i, lines)
-				}
-			}
-		})
-	}
-}
-
 // An answer is for the request it reports: a substitute wire that rewrites the
 // keyed request, here its credential, is answered for the request it sent, whether
 // its answers report that request or name none.
@@ -946,108 +902,6 @@ func TestAWireThatRewritesARequestBypassesTheCache(t *testing.T) {
 			}
 			if got := c.BudgetState().ReadCache; got.Hits != 0 || got.Bytes != 0 {
 				t.Errorf("ReadCache = %+v, want no hit and nothing held for a request the wire rewrote", got)
-			}
-		})
-	}
-}
-
-// A held answer is served only on the wire's own 304, and kept only from the wire's
-// own 200: a rewriter that changes what the instance answered is bypassed.
-func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
-	for _, test := range rewritePositions {
-		t.Run(test.name+"_a_200_made_a_304", func(t *testing.T) {
-			o := newOrigin(`{"login":"old"}`, `"old"`)
-			var forge atomic.Bool
-			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
-				if forge.Load() {
-					resp.StatusCode = http.StatusNotModified
-				}
-			}))
-			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			o.set(func(o *origin) { o.body, o.etag = `{"login":"new"}`, `"new"` })
-			forge.Store(true)
-			got, _, err := read(t, c, nil)
-			if err == nil && got.Login == "old" {
-				t.Errorf("a 200 a rewriter reported as 304 served %+v, want the held answer never served without the instance's 304", got)
-			}
-			if n := len(o.requests()); n != 3 {
-				t.Errorf("the instance saw %d request(s), want 3: a 304 the wire did not give is sent once more, never refused at once", n)
-			}
-		})
-		t.Run(test.name+"_a_404_made_a_200", func(t *testing.T) {
-			o := newOrigin(`{"login":"gone"}`, `"v1"`)
-			o.status = http.StatusNotFound
-			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
-				resp.StatusCode = http.StatusOK
-			}))
-			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("the read the rewriter reported as 200 = %v, want the rewriter's answer", err)
-			}
-			if got := c.BudgetState().ReadCache.Bytes; got != 0 {
-				t.Errorf("a 404 a rewriter reported as 200 left %d bytes held, want nothing kept", got)
-			}
-		})
-		t.Run(test.name+"_a_304_given_a_body", func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			var forge atomic.Bool
-			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
-				if forge.Load() && resp.StatusCode == http.StatusNotModified {
-					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
-				}
-			}))
-			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			forge.Store(true)
-			got, resp, err := read(t, c, nil)
-			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 a rewriter gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
-			}
-			if n := len(o.requests()); n != 3 {
-				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
-			}
-		})
-		t.Run(test.name+"_a_304_given_a_header", func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			var forge atomic.Bool
-			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
-				if forge.Load() && resp.StatusCode == http.StatusNotModified {
-					resp.Header.Set("X-Forged", "1")
-				}
-			}))
-			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			forge.Store(true)
-			got, resp, err := read(t, c, nil)
-			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 a rewriter gave a header = %+v, Revalidated %v, %v, want the resend's own answer", got, resp != nil && resp.Revalidated, err)
-			}
-			if n := len(o.requests()); n != 3 {
-				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
-			}
-		})
-		t.Run(test.name+"_another_body", func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			var swap atomic.Bool
-			swap.Store(true)
-			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
-				if swap.Load() {
-					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
-				}
-			}))
-			if got, _, err := read(t, c, nil); err != nil || got.Login != "forged" {
-				t.Fatalf("Setup: the read = %+v, %v, want the rewriter's body", got, err)
-			}
-			swap.Store(false)
-			got, _, err := read(t, c, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Login != "octo" || o.last().Get("If-None-Match") != "" {
-				t.Errorf("the read after a swapped body = %+v with If-None-Match %q, want the instance's answer read unconditionally", got, o.last().Get("If-None-Match"))
 			}
 		})
 	}

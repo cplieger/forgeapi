@@ -115,10 +115,6 @@ type AutoMergeRequest struct {
 type BoundSource interface {
 	Destination() Destination
 }
-type BranchUpdate struct {
-	HeadSHA string
-	Rebase bool
-}
 type Budget struct {
 	ListPages int
 	StatusPages int
@@ -148,7 +144,6 @@ type CancelRequest struct {
 }
 const CapCanPush RepoCap = "can_push"
 const CapHasIssues RepoCap = "has_issues"
-const CapLockIssues ConnectionCap = "lock_issues"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"
@@ -174,10 +169,7 @@ const CheckUnknown CheckState = iota
 type Client struct {
 	// contains unexported members
 }
-func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
-func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error)
-func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, error)
 func (c *Client) BudgetState() BudgetState
 func (c *Client) CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req CancelRequest) error
 func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
@@ -187,39 +179,22 @@ func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, r
 func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
-func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
 func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error)
 func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
-func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error)
-func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
-func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) error
-func (c *Client) DeleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
-func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
-func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
-func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
-func (c *Client) EditPR(ctx context.Context, repo RepoRef, pr PRRef, req PREdit) (PullRequest, error)
-func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error)
-func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
-func (c *Client) ListCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error)
-func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
-func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
-func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)
 func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error)
-func (c *Client) PoolOf(v string) (pool string, ok bool)
-func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
@@ -229,17 +204,9 @@ func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTar
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
-func (c *Client) RequestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error
 func (c *Client) RerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
-func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
-func (c *Client) ResolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error)
-func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
 func (c *Client) SetDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
-func (c *Client) SubmitReview(ctx context.Context, repo RepoRef, pr PRRef, req NewReview) error
-func (c *Client) UnarchiveRepo(ctx context.Context, repo RepoRef) (Repository, error)
-func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
-func (c *Client) UpdateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CloseCompleted CloseReason = iota + 1
 const CloseDuplicate CloseReason = iota + 3
@@ -292,7 +259,6 @@ const CodeOutcomeUnknown = "outcome_unknown"
 const CodeOwnerUnresolved = "owner_unresolved"
 const CodePRNotFound = "pr_not_found"
 const CodePageBoundInvalid = "page_bound_invalid"
-const CodePathKindRefused = "path_kind_refused"
 const CodePlaintextRefused = "plaintext_refused"
 const CodePollIntervalHeld = "poll_interval_held"
 const CodePrivateAddressRefused = "private_address_refused"
@@ -333,24 +299,6 @@ const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
 const Codeberg Instance = iota + 3
 func Codes() []string
-type Comment struct {
-	ForgeID int64
-	Body string
-	Author string
-	AuthorKind AccountKind
-	WebURL string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-type Commit struct {
-	SHA string
-	Message string
-	Author string
-	AuthoredAt time.Time
-	CommittedAt time.Time
-	WebURL string
-	Parents []string
-}
 type CommitChecks struct {
 	Ref string
 	Contexts []CheckContext
@@ -409,10 +357,7 @@ type Counters struct {
 	RedirectHopCapExceeded func(family Family)
 	RedirectPortRefused func(family Family)
 	Deferred func(family Family, op string)
-	NonDurableCredentialWrite func(family Family)
 	RefreshOutcome func(family Family, state CredState)
-	HelperDecline func(reason string)
-	HelperErase func(family Family)
 }
 type CredKind int
 func (k CredKind) String() string
@@ -456,13 +401,6 @@ func (d Destination) Digest() [sha256.Size]byte
 func (d Destination) Web() string
 func DestinationOf(conn Connection, opts ...Option) (Destination, error)
 const DiagIDLength = 13
-type DirEntry struct {
-	Name string
-	Path string
-	SHA string
-	Kind EntryKind
-	Size int64
-}
 type Discarder interface {
 	Discard(token string) (retry bool)
 }
@@ -470,13 +408,6 @@ type Dispatch int
 const DispatchAnswered = Dispatch(2)
 const DispatchPossible = Dispatch(0)
 const DispatchUnsent = Dispatch(1)
-const EntryDir EntryKind = iota + 2
-const EntryFile EntryKind = iota + 1
-type EntryKind int
-func (k EntryKind) String() string
-const EntryKindUnknown EntryKind = iota
-const EntrySubmodule EntryKind = iota + 4
-const EntrySymlink EntryKind = iota + 3
 type Error struct {
 	Op string
 	Code string
@@ -534,13 +465,6 @@ const FieldReviewRequested Field = "review_requested"
 const FieldRunCreatedAt Field = "run_created_at"
 const FieldRunWaitingOn Field = "run_waiting_on"
 func Fields() []Field
-type File struct {
-	Path string
-	Ref string
-	SHA string
-	Size int64
-	Content []byte
-}
 const GitHubDotCom Instance = iota + 1
 const GitLabDotCom Instance = iota + 2
 type GrantCap string
@@ -595,17 +519,9 @@ type IssueClose struct {
 	DuplicateOf int64
 	Reason CloseReason
 }
-type IssueEdit struct {
-	Title *string
-	Body *string
-	DueDate *time.Time
-}
 type IssueLink struct {
 	RepoForgeID int64
 	Ref IssueRef
-}
-type IssueLock struct {
-	Reason LockReason
 }
 type IssueRef struct {
 	Number int
@@ -649,13 +565,6 @@ type Label struct {
 	OpenPullRequests int
 	CreatedAt time.Time
 	UpdatedAt time.Time
-}
-type LabelEdit struct {
-	Name *string
-	Color *string
-	Description *string
-	Exclusive *bool
-	Archived *bool
 }
 type LabelTarget struct {
 	PR PRRef
@@ -768,35 +677,10 @@ type Move struct {
 	To *Repository
 }
 const NeedSignIn = "sign-in"
-type NewAsset struct {
-	Name string
-	Content []byte
-	ContentType string
-	Label string
-	URL string
-	DirectPath string
-	LinkType AssetLinkType
-}
-type NewComment struct {
-	Body string
-}
-type NewCommitStatus struct {
-	Context string
-	Description string
-	TargetURL string
-	State StatusState
-}
 type NewIssue struct {
 	Title string
 	Body string
 	Labels []string
-}
-type NewLabel struct {
-	Name string
-	Color string
-	Description string
-	Exclusive bool
-	Archived bool
 }
 type NewPullRequest struct {
 	SourceBranch string
@@ -824,17 +708,7 @@ type NewRelease struct {
 	ReleasedAt time.Time
 	HideArchiveLinks bool
 }
-type NewReview struct {
-	Body string
-	HeadSHA string
-	Event ReviewEvent
-}
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
-type NewTag struct {
-	Name string
-	Target string
-	Message string
-}
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
@@ -849,12 +723,6 @@ type OwnerKind int
 const OwnerOrg OwnerKind = iota + 2
 const OwnerUnknown OwnerKind = iota
 const OwnerUser OwnerKind = iota + 1
-type PREdit struct {
-	Title *string
-	Body *string
-	DueDate *time.Time
-	MergeAfter *time.Time
-}
 type PRRef struct {
 	Number int
 }
@@ -993,19 +861,6 @@ type Release struct {
 	TarDownloads int
 	Assets []Asset
 }
-type ReleaseEdit struct {
-	TagName *string
-	Target *string
-	Name *string
-	Body *string
-	Draft *bool
-	Prerelease *bool
-	DiscussionCategory *string
-	Milestones *[]string
-	ReleasedAt *time.Time
-	HideArchiveLinks *bool
-	MakeLatest LatestMark
-}
 type ReleaseKind int
 func (k ReleaseKind) String() string
 const ReleaseKindCurrent ReleaseKind = iota + 1
@@ -1029,12 +884,6 @@ func (a RepoAffordances) Support(k RepoCap) (Support, Evidence)
 func RepoAt(family Family, selector string) (RepoRef, error)
 type RepoCap string
 func RepoCapabilities() []RepoCap
-type RepoEdit struct {
-	Description *string
-	Visibility *Visibility
-	Topics *[]string
-	DefaultBranch *string
-}
 const RepoIDPrefix = "v1."
 type RepoRef struct {
 	ID string
@@ -1080,12 +929,6 @@ const ResultLost = Result(4)
 const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
-const ReviewApprove ReviewEvent = iota + 1
-const ReviewComment ReviewEvent = iota + 3
-type ReviewEvent int
-func (e ReviewEvent) String() string
-const ReviewEventUnknown ReviewEvent = iota
-const ReviewRequestChanges ReviewEvent = iota + 2
 type ReviewsOption interface {
 	ListOption
 	ReadOption
@@ -1145,17 +988,6 @@ func (s StaticSource) LogValue() slog.Value
 func (s StaticSource) MarshalJSON() ([]byte, error)
 func (StaticSource) State() CredState
 func (s StaticSource) Token(context.Context) (string, error)
-const StatusCanceled StatusState = iota + 7
-const StatusError StatusState = iota + 5
-const StatusFailure StatusState = iota + 4
-const StatusPending StatusState = iota + 1
-const StatusRunning StatusState = iota + 2
-const StatusSkipped StatusState = iota + 8
-type StatusState int
-func (s StatusState) String() string
-const StatusSuccess StatusState = iota + 3
-const StatusUnknown StatusState = iota
-const StatusWarning StatusState = iota + 6
 type Support int
 func (s Support) String() string
 const SupportNo Support = iota + 2
@@ -1189,10 +1021,6 @@ type TokenKind int
 func (k TokenKind) String() string
 const TokenOAuth TokenKind = iota + 3
 const TokenUnknown TokenKind = iota
-type TreePath struct {
-	Ref string
-	Path string
-}
 const TriggerManual RunTrigger = iota + 4
 const TriggerMergeQueue RunTrigger = iota + 6
 const TriggerOther RunTrigger = iota + 5
@@ -1232,7 +1060,6 @@ func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
-func WithMaxBytes(n int64) ReadOption
 func WithMergeState(read bool) ListOption
 func WithMutationConcurrency(n int) Option
 func WithMutationInterval(d time.Duration) Option
@@ -1241,7 +1068,6 @@ func WithMutations(allowed bool) Option
 func WithOperationTimeout(d time.Duration) Option
 func WithOwner(owner string) ListOption
 func WithPageBound(n int) ListOption
-func WithPath(path string) ListOption
 func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
 func WithProbe(owner string, needs ...string) GrantOption
@@ -1260,6 +1086,79 @@ func WithStatusTimePerInterval(d time.Duration) Option
 func WithTagPrefix(prefix string) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
+
+## package appsetup (./appsetup)
+
+type App struct {
+	Key masked.Secret
+	Permissions map[string]string
+	WebBaseURL string
+	ClientID string
+	Slug string
+	Name string
+	OwnerLogin string
+	InstallURL string
+	ID int64
+	OwnerID int64
+	OwnerIsOrg bool
+}
+type Ask struct {
+	Site forgeapi.Connection
+	Account string
+	Organization bool
+	AnyAccount bool
+	Name string
+	Homepage string
+	ReturnURL string
+	InstalledURL string
+	Permissions map[string]string
+	By string
+}
+func ByHand(ask Ask) (string, error)
+func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked.Secret, opts ...forgeapi.Option) error
+func Compare(asked, held map[string]string) (missing, beyond []string)
+var ErrAsk = errors.New("appsetup: the ask is not complete")
+var ErrNotOpen = errors.New("appsetup: not open any more")
+var ErrOtherAccount = errors.New("appsetup: the App belongs to another account")
+var ErrOtherApp = errors.New("appsetup: the key belongs to another App")
+var ErrTooMany = errors.New("appsetup: too many are open")
+type Form struct {
+	Fields map[string]string
+	To string
+}
+func New(opts ...forgeapi.Option) *Setups
+type Place struct {
+	Owner forgeapi.Owner
+	Missing []string
+	Beyond []string
+	SettingsURL string
+	ID int64
+	All bool
+	Suspended bool
+}
+func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) (places []Place, whole bool, err error)
+type Proposal struct {
+	Ends time.Time
+	ID string
+	By string
+	Missing []string
+	Beyond []string
+	App App
+}
+type Setups struct {
+	// contains unexported members
+}
+func (s *Setups) Accept(id string, store func(App) error) error
+func (s *Setups) Bring(ctx context.Context, ask Ask, issuer string, key masked.Secret) (Proposal, error)
+func (s *Setups) Drop(id string)
+func (s *Setups) Form(link string) (Form, error)
+func (s *Setups) Proposals() []Proposal
+func (s *Setups) Return(ctx context.Context, state, code string) (Proposal, error)
+func (s *Setups) Start(ask Ask) (Start, error)
+type Start struct {
+	Ends time.Time
+	Link string
+}
 
 ## package creds (./creds)
 
@@ -1299,14 +1198,6 @@ type AppSourceConfig struct {
 	Installation Installation
 	Grant AppGrant
 }
-type CommittedSource struct {
-	// contains unexported members
-}
-func (c *CommittedSource) Acquire(context.Context) (forgeapi.Acquisition, error)
-func (c *CommittedSource) Destination() forgeapi.Destination
-func (c *CommittedSource) Kind() forgeapi.CredKind
-func (c *CommittedSource) State() forgeapi.CredState
-func (c *CommittedSource) Token(context.Context) (string, error)
 type DestinationDigest struct {
 	// contains unexported members
 }
@@ -1314,11 +1205,11 @@ func (d DestinationDigest) Format(f fmt.State, _ rune)
 func (d DestinationDigest) IsZero() bool
 func (d DestinationDigest) LogValue() slog.Value
 func (d DestinationDigest) MarshalJSON() ([]byte, error)
+func (d DestinationDigest) Reveal() string
 type DeviceGrant struct {
 	// contains unexported members
 }
 func (d *DeviceGrant) Close()
-func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant
 func (d *DeviceGrant) Expires() time.Time
 func (d *DeviceGrant) Interval() time.Duration
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error)
@@ -1333,81 +1224,10 @@ const EndGrantLapsed EndReason = iota + 3
 const EndNone EndReason = iota
 type EndReason int
 func (r EndReason) String() string
-const EndRefused EndReason = iota + 5
-const EndSpent EndReason = iota + 4
-type Entry struct {
-	Record Record
-	AbsentAt uint64
-	Present bool
-	Unopenable bool
-}
-var ErrClosed = errors.New("creds: store closed")
-var ErrDirNotPrivate = errors.New("creds: credential directory not private")
-var ErrFileInvalid = errors.New("creds: credential file invalid")
-var ErrFloorFailed = errors.New("creds: floor failed")
-var ErrFloorSuperseded = errors.New("creds: floor superseded")
-var ErrNoSealer = errors.New("creds: no sealing key")
-var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
-var ErrNotDurable = errors.New("creds: write not proved durable")
+const EndRefused EndReason = iota + 4
+var ErrNoRecord = errors.New("creds: no record")
 var ErrRecordInvalid = errors.New("creds: record invalid")
-var ErrRefreshInFlight = errors.New("creds: refresh in flight")
-var ErrRolledBack = errors.New("creds: credential store rolled back")
-var ErrStorageFailed = errors.New("creds: storage failed")
-var ErrStoreExhausted = errors.New("creds: store exhausted")
-var ErrStoreFull = errors.New("creds: store full")
-var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
-var ErrWriterLost = errors.New("creds: writer lost")
-type Events struct {
-	// contains unexported members
-}
-func (e *Events) Deliver()
-type FileFloor struct {
-	// contains unexported members
-}
-func (f *FileFloor) Abandon(step Step) error
-func (f *FileFloor) Close() error
-func (f *FileFloor) Load() (FloorState, error)
-func (f *FileFloor) Reserve(step Step) error
-func (f *FileFloor) Settle(step Step) error
-type FileStore struct {
-	// contains unexported members
-}
-func (s *FileStore) AwaitRefresh(ctx context.Context, key string) error
-func (s *FileStore) Close() error
-func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error)
-func (s *FileStore) Deferred(e *Events) Store
-func (s *FileStore) ID() [16]byte
-func (s *FileStore) Keys() ([]string, error)
-func (s *FileStore) Load(key string) (Entry, error)
-func (s *FileStore) LoadSettled(key string) (Entry, error)
-func (s *FileStore) Mark() Mark
-func (s *FileStore) OldRecordFile() (path string, present bool)
-func (s *FileStore) PendingCount(ctx context.Context, in sealed.ResealInput) (int, error)
-func (s *FileStore) Remove(key string, prev Record) (bool, error)
-func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
-func (s *FileStore) Scope() [16]byte
-func (s *FileStore) Sync() error
-type Floor interface {
-	Load() (FloorState, error)
-	Reserve(step Step) error
-	Settle(step Step) error
-	Abandon(step Step) error
-}
-type FloorState struct {
-	Pending *Step
-	Settled Generations
-}
 func FullGrant() AppGrant
-type Gen struct {
-	Binding, Revision uint64
-	Absent bool
-	Digest [32]byte
-}
-type Generations struct {
-	Keys map[string]Gen
-	NextBinding uint64
-	Store [16]byte
-}
 type GrantRequest struct {
 	ClientID string
 	Scopes []string
@@ -1430,32 +1250,21 @@ type InstallationToken struct {
 	RepositorySelection RepositorySelection
 	HasMultipleSingleFiles bool
 }
-type Mark struct {
-	Store [16]byte
-	Seq uint64
-	Digest [32]byte
+type Keep interface {
+	Load(ctx context.Context) (Record, error)
+	Save(ctx context.Context, prev, next Record) (bool, error)
 }
 func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Option) (*AppJWTSource, error)
 func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error)
 func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, opts ...forgeapi.Option) (*AppSource, error)
-func NewSettings(data []byte) (Settings, error)
-func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error)
+func NewStoredSource(conn forgeapi.Connection, keep Keep, opts ...forgeapi.Option) (*StoredSource, error)
 func OnlyInstallation() Installation
-func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error)
-func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
-func OpenFileStoreReadOnly(dir string, key *sealed.Opener, opts ...Option) (*ReadOnlyFileStore, error)
-type Option interface {
-	// contains unexported members
-}
 func ParseAppKeyPEM(issuer string, pemBytes []byte) (*AppKey, error)
-type ReadOnlyFileStore struct {
-	// contains unexported members
-}
-func (r *ReadOnlyFileStore) Close() error
-func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error)
+func ParseDestinationDigest(text string) DestinationDigest
 type Record struct {
 	Family forgeapi.Family
 	WebBaseURL string
+	Destination DestinationDigest
 	Kind forgeapi.CredKind
 	Token masked.Secret
 	Issued time.Time
@@ -1466,103 +1275,41 @@ type Record struct {
 	ClientID string
 	Scopes []string
 	Account string
-	Usability Usability
-	Binding uint64
-	Revision uint64
-	Destination DestinationDigest
-	GrantDigest [32]byte
-	Settings Settings
-	SettingsRevision uint64
+	Refused bool
 }
-func (r *Record) Equal(o *Record) bool
+func (r *Record) Same(o *Record) bool
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason)
 const RepositoriesAll RepositorySelection = iota + 1
 const RepositoriesSelected RepositorySelection = iota + 2
 const RepositoriesUnknown RepositorySelection = iota
 type RepositorySelection int
 func (r RepositorySelection) String() string
-func ResealHook(dir string, opts ...Option) sealed.ResealHook
-func ResetFileStore(dir string, f Floor, opts ...Option) error
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error
-type Settings struct {
-	// contains unexported members
-}
-func (s Settings) Equal(o Settings) bool
-func (s Settings) Format(f fmt.State, verb rune)
-func (s Settings) IsZero() bool
-func (s Settings) LogValue() slog.Value
-func (s Settings) MarshalJSON() ([]byte, error)
-func (s Settings) Reveal() []byte
-func (*Settings) UnmarshalJSON([]byte) error
-type Snapshot struct {
-	// contains unexported members
-}
-func (s Snapshot) Keys() []string
-func (s Snapshot) Load(key string) Entry
-func (s Snapshot) Mark() Mark
-func (s Snapshot) Stale() int
 func StartDeviceGrant(ctx context.Context, conn forgeapi.Connection, family forgeapi.Family, req GrantRequest, opts ...forgeapi.Option) (*DeviceGrant, error)
-type Step struct {
-	Key string
-	Gen Gen
-	NextBinding uint64
-	Over [32]byte
-	Store [16]byte
-	Reset bool
-}
-type Store interface {
-	Load(key string) (Entry, error)
-	LoadSettled(key string) (Entry, error)
-	Keys() ([]string, error)
-	Create(key string, absentAt uint64, rec Record) (Record, bool, error)
-	Replace(key string, prev, next Record) (Record, bool, error)
-	Remove(key string, prev Record) (bool, error)
-	AwaitRefresh(ctx context.Context, key string) error
-	Sync() error
-	ID() [16]byte
-	Scope() [16]byte
-	Deferred(e *Events) Store
-	// contains unexported members
-}
 type StoredSource struct {
 	// contains unexported members
 }
 func (s *StoredSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error)
-func (s *StoredSource) Committed() *CommittedSource
 func (s *StoredSource) Destination() forgeapi.Destination
 func (s *StoredSource) Kind() forgeapi.CredKind
 func (s *StoredSource) State() forgeapi.CredState
-func (s *StoredSource) StoredToken() (token masked.Secret, state forgeapi.CredState, err error)
 func (s *StoredSource) Token(ctx context.Context) (string, error)
-type Usability int
-func (u Usability) String() string
-const UsabilityReconnectRequired Usability = iota + 1
-const UsabilityRefreshing Usability = iota + 3
-const UsabilitySpent Usability = iota + 2
-const UsabilityUnmarked Usability = iota
-func WithCounters(c forgeapi.Counters) Option
-func WithFloor(f Floor) Option
-func WithLogger(l *slog.Logger) Option
-func WithOldRecordDir(dir string) Option
-func WithSealer(s *sealed.Sealer) Option
 
 ## package gitcred (./gitcred)
 
-type Helper struct {
-	// contains unexported members
+type Answer struct {
+	Password masked.Secret
+	Username string
+	Expires time.Time
 }
-func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error
-func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
-
-## package actions (./gitea/actions)
-
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
-type Feature int
-const FeatureApproveRun Feature = iota + 2
-const FeatureRerunRun Feature = iota + 1
-const FeatureUnknown Feature = iota
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
+type Ask struct {
+	Scheme string
+	Host string
+	Path string
+}
+type Find func(ctx context.Context, ask Ask) (Answer, bool, error)
+func Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer, find Find) error
+func Username(family forgeapi.Family, account string) string
 
 ## package giteatest (./gitea/giteatest)
 
@@ -1589,18 +1336,10 @@ func (s *Checks) AddCommit(repo string, c *Commit)
 func (s *Checks) AddRun(repo string, run *Run)
 func (s *Checks) AddStatus(repo, sha string, st *Status)
 func (s *Checks) Run(repo string, id int64) (Run, bool)
-func (s *Checks) SetCommitsRangeSize(n int)
 func (s *Checks) Statuses(repo, sha string) []Status
 type Commit struct {
-	AuthoredAt time.Time
-	CommittedAt time.Time
 	SHA string
-	Message string
-	Author string
-	Files map[string]File
 	Branches []string
-	Parents []string
-	// contains unexported members
 }
 type Fake struct {
 	Issues *Issues
@@ -1622,7 +1361,6 @@ func (f *Fake) Sent(route string) int
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersion(v string)
 func (f *Fake) WebURL() string
-type File = seam.File
 type Issue struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -1780,7 +1518,6 @@ type Run struct {
 	Number int64
 	Attempt int64
 	NeedApproval bool
-	Approved bool
 }
 type Status struct {
 	CreatedAt time.Time
@@ -1808,64 +1545,17 @@ type User struct {
 
 ## package actions (./github/actions)
 
-func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error)
-func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error)
-func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error)
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
 type Attempts int
 func (a Attempts) String() string
 const AttemptsAll Attempts = iota + 2
 const AttemptsLatest Attempts = iota + 1
 const AttemptsUnknown Attempts = iota
-func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (_ RunnerGroup, err error)
-func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (err error)
-func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (err error)
-func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (err error)
-type DeploymentReview struct {
-	Comment string
-	EnvironmentIDs []int64
-	Verdict Verdict
-}
-func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error)
-type Dispatch struct {
-	Inputs map[string]string
-	Ref string
-}
-func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (_ Dispatched, err error)
-type Dispatched struct {
-	WebURL string
-	RunID int64
-}
-type Domains struct {
-	Full []string
-	Wildcard []string
-}
-func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error)
-type Enabled int
-func (e Enabled) String() string
-const EnabledAll Enabled = iota + 1
-const EnabledNone Enabled = iota + 3
-const EnabledSelected Enabled = iota + 2
-const EnabledUnknown Enabled = iota
-func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope
 type Feature int
-const FeatureApproveRun Feature = iota + 10
-const FeatureDeploymentReviews Feature = iota + 11
-const FeatureInboundDomains Feature = iota + 5
 const FeatureQueue Feature = iota + 1
-const FeatureRerunRun Feature = iota + 9
 const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
-const FeatureSelfHostedPolicy Feature = iota + 4
 const FeatureUnknown Feature = iota
-const FeatureVariables Feature = iota + 6
-const FeatureWorkflowUsage Feature = iota + 8
-const FeatureWorkflows Feature = iota + 7
-type GroupRunner struct {
-	Group int64
-	Runner int64
-}
-func InboundDomains(ctx context.Context, c *forgeapi.Client) (_ Domains, err error)
+const FeatureWorkflows Feature = iota + 4
 type Job struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -1909,68 +1599,19 @@ const LabelUnknown LabelKind = iota
 func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (_ forgeapi.Page[Job], err error)
 func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (_ forgeapi.Page[QueuedRun], err error)
 func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error)
 func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[RunnerGroup], err error)
 func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error)
-func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Variable], err error)
-func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Run], err error)
 func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (_ forgeapi.Page[Workflow], err error)
-type NewRunnerGroup struct {
-	Name string
-	NetworkConfigurationID string
-	RepoIDs []int64
-	RunnerIDs []int64
-	SelectedWorkflows []string
-	Visibility Visibility
-	AllowsPublicRepos bool
-	RestrictedToWorkflows bool
-}
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
 func OrgScope(org string) Scope
-func OrgVariables(org string) VariableScope
-type PendingDeployment struct {
-	WaitTimerStartedAt time.Time
-	EnvironmentName string
-	EnvironmentURL string
-	Reviewers []Reviewer
-	EnvironmentID int64
-	WaitTimer time.Duration
-	CanApprove bool
-}
-func PendingDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (_ []PendingDeployment, err error)
 type QueuedRun struct {
 	ReferencedOwners []string
 	Run forgeapi.Run
 	RepoID int64
 }
 func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ Runner, err error)
-func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (_ RunnerGroup, err error)
-func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (v Variable, found bool, err error)
 func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Workflow, err error)
-func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ []Label, err error)
-func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error)
-func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) (_ []Label, err error)
-func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error)
 func RepoScope(repo forgeapi.RepoRef) Scope
-func RepoVariables(repo forgeapi.RepoRef) VariableScope
-type Rerun struct {
-	DebugLogging bool
-}
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, r Rerun) (err error)
-func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, review *DeploymentReview) (err error)
-type Reviewer struct {
-	Login string
-	Name string
-	ID int64
-	Kind ReviewerKind
-}
-type ReviewerKind int
-func (k ReviewerKind) String() string
-const ReviewerTeam ReviewerKind = iota + 2
-const ReviewerUnknown ReviewerKind = iota
-const ReviewerUser ReviewerKind = iota + 1
 type Runner struct {
 	Name string
 	OS string
@@ -1997,25 +1638,9 @@ type RunnerGroup struct {
 	RestrictedToWorkflows bool
 	WorkflowRestrictionsReadOnly bool
 }
-type RunnerGroupChange struct {
-	Visibility *Visibility
-	AllowsPublicRepos *bool
-	RestrictedToWorkflows *bool
-	SelectedWorkflows *[]string
-	NetworkConfigurationID *string
-	Name string
-}
 type Scope struct {
 	// contains unexported members
 }
-func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (_ Enabled, err error)
-func SetRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, repoIDs []int64) (err error)
-func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, runnerIDs []int64) (err error)
-func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error)
-func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) (err error)
-func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) (err error)
-func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *VariableValue) (err error)
-func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, repoIDs []int64) (err error)
 type Step struct {
 	StartedAt time.Time
 	CompletedAt time.Time
@@ -2024,30 +1649,6 @@ type Step struct {
 	Status JobStatus
 	Conclusion forgeapi.CheckState
 }
-func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (_ RunnerGroup, err error)
-type Usage struct {
-	Billable map[string]time.Duration
-}
-type Variable struct {
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Name string
-	Value string
-	Visibility Visibility
-}
-type VariableScope struct {
-	// contains unexported members
-}
-type VariableValue struct {
-	Name string
-	Value string
-	RepoIDs []int64
-	Visibility Visibility
-}
-type Verdict int
-const VerdictApproved Verdict = iota + 1
-const VerdictRejected Verdict = iota + 2
-const VerdictUnknown Verdict = iota
 type Visibility int
 func (v Visibility) String() string
 const VisibilityAll Visibility = iota + 1
@@ -2073,11 +1674,9 @@ const WorkflowDisabledManually WorkflowState = iota + 5
 type WorkflowState int
 func (s WorkflowState) String() string
 const WorkflowStateUnknown WorkflowState = iota
-func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Usage, err error)
 
 ## package apps (./github/apps)
 
-func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error)
 type App struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2096,13 +1695,11 @@ type App struct {
 	Enterprise bool
 }
 func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (_ Manifest, err error)
-func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 type Feature int
 const FeatureApp Feature = iota + 1
 const FeatureInstallations Feature = iota + 2
-const FeatureManifestConversion Feature = iota + 4
+const FeatureManifestConversion Feature = iota + 3
 const FeatureUnknown Feature = iota
-const FeatureUserInstallations Feature = iota + 3
 type Installation struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2125,14 +1722,8 @@ type Installation struct {
 	Enterprise bool
 	HasMultipleSingleFiles bool
 }
-type InstallationRepo struct {
-	Installation int64
-	Repo int64
-}
 func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
 func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error)
-func ListUserInstallationRepos(ctx context.Context, c *forgeapi.Client, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error)
 type Manifest struct {
 	Key masked.Secret
 	App App
@@ -2141,9 +1732,6 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error)
 func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (_ Installation, err error)
 func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (_ forgeapi.Repository, err error)
-func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error)
-func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
-func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 
 ## package githubtest (./github/githubtest)
 
@@ -2151,22 +1739,14 @@ type Actions struct {
 	// contains unexported members
 }
 func (a *Actions) AddJob(j *Job)
-func (a *Actions) AddPendingDeployment(repo string, runID int64, d *PendingDeployment)
 func (a *Actions) AddRun(r *WorkflowRun)
 func (a *Actions) AddRunner(scope string, r *Runner)
 func (a *Actions) AddRunnerGroup(org string, g *RunnerGroup)
 func (a *Actions) AddWorkflow(repo string, wf *Workflow)
-func (a *Actions) Dispatches() []Dispatch
-func (a *Actions) Reviews() []DeploymentReview
 func (a *Actions) Run(repo string, id int64) (WorkflowRun, bool)
 func (a *Actions) Runner(scope string, id int64) (Runner, bool)
 func (a *Actions) RunnerGroup(org string, id int64) (RunnerGroup, bool)
-func (a *Actions) SelfHostedPolicy(org string) (enabled string, repoIDs []int64)
-func (a *Actions) SetInboundDomains(full, wildcard []string)
 func (a *Actions) SetRunWindow(n int)
-func (a *Actions) SetSelfHostedPolicy(org, enabled string, repoIDs ...int64)
-func (a *Actions) SetVariable(scope string, v *Variable)
-func (a *Actions) Variable(scope, name string) (Variable, bool)
 func (a *Actions) Workflow(repo string, id int64) (Workflow, bool)
 type AlertClass string
 const AlertCode AlertClass = "code-scanning"
@@ -2212,15 +1792,8 @@ type CheckRun struct {
 	DetailsURL string
 }
 type Commit struct {
-	AuthoredAt time.Time
-	CommittedAt time.Time
 	SHA string
-	Message string
-	Author string
-	Files map[string]File
 	Branches []string
-	Parents []string
-	// contains unexported members
 }
 type Commits struct {
 	// contains unexported members
@@ -2229,18 +1802,6 @@ func (s *Commits) Add(repo string, c *Commit)
 func (s *Commits) AddCheckRun(repo, sha string, run *CheckRun)
 func (s *Commits) AddStatus(repo, sha string, st *Status)
 func (s *Commits) Statuses(repo, sha string) []Status
-type DeploymentReview struct {
-	State string
-	Comment string
-	EnvironmentIDs []int64
-	RunID int64
-}
-type Dispatch struct {
-	Inputs map[string]any
-	Ref string
-	RunID int64
-	WorkflowID int64
-}
 type Effect struct {
 	Reset time.Time
 	Pool string
@@ -2249,7 +1810,6 @@ type Effect struct {
 	Refused bool
 	Attributed bool
 }
-func EnvScope(repo, env string) string
 type Fake struct {
 	Owners *Owners
 	Actions *Actions
@@ -2277,7 +1837,6 @@ func (f *Fake) SetMetaStatus(status int)
 func (f *Fake) SetRetiredPin(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersions(status int, served ...string)
-type File = seam.File
 type Installation struct {
 	CreatedAt time.Time
 	SuspendedAt time.Time
@@ -2377,16 +1936,6 @@ type Owners struct {
 	// contains unexported members
 }
 func (o *Owners) Add(owner forgeapi.Owner)
-func (o *Owners) SetPlan(org, plan string)
-type PendingDeployment struct {
-	WaitTimerStartedAt time.Time
-	Environment string
-	Users []string
-	Teams []string
-	EnvironmentID int64
-	WaitTimer int64
-	CanApprove bool
-}
 type PullRequest struct {
 	QueueEntry *QueueEntry
 	CreatedAt time.Time
@@ -2502,7 +2051,6 @@ type Request struct {
 	Body string
 	Proto string
 	Authorized bool
-	Upload bool
 }
 type Runner struct {
 	Name string
@@ -2539,13 +2087,10 @@ type Security struct {
 	// contains unexported members
 }
 func (s *Security) Add(repo string, class AlertClass, record map[string]any)
-func (s *Security) AddInstance(repo string, num int, record map[string]any)
-func (s *Security) AddLocation(repo string, num int, record map[string]any)
 func (s *Security) FailPage(repo string, class AlertClass, page, status int)
 func (s *Security) SetState(repo string, class AlertClass, num int, state string)
 type Status struct {
 	CreatedAt time.Time
-	UpdatedAt time.Time
 	State string
 	Context string
 	Description string
@@ -2563,7 +2108,6 @@ type Step struct {
 type Tag struct {
 	Name string
 	Commit string
-	Message string
 	Annotated bool
 }
 type User struct {
@@ -2573,14 +2117,6 @@ type User struct {
 	Email string
 	Scopes []string
 	ID int64
-}
-type Variable struct {
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Name string
-	Value string
-	Visibility string
-	RepoIDs []int64
 }
 type Workflow struct {
 	CreatedAt time.Time
@@ -2726,19 +2262,6 @@ type Target struct {
 	Queue bool
 }
 
-## package owners (./github/owners)
-
-type Feature int
-const FeatureByID Feature = iota + 1
-const FeaturePlan Feature = iota + 2
-const FeatureUnknown Feature = iota
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-type Plan struct {
-	Name string
-}
-func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (_ forgeapi.Owner, err error)
-func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (_ Plan, err error)
-
 ## package security (./github/security)
 
 type Advisory struct {
@@ -2761,7 +2284,6 @@ type AdvisoryClass int
 const AdvisoryGeneral AdvisoryClass = iota + 1
 const AdvisoryMalware AdvisoryClass = iota + 2
 const AdvisoryUnknown AdvisoryClass = iota
-func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, logins []string) (_ Finding, err error)
 type Bypass struct {
 	At time.Time
 	By *Person
@@ -2786,7 +2308,6 @@ const ClassificationLibrary Classification = iota + 4
 const ClassificationSource Classification = iota + 1
 const ClassificationTest Classification = iota + 3
 const ClassificationUnknown Classification = iota
-func ClearValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string) (_ Finding, err error)
 type Closure struct {
 	At time.Time
 	By *Person
@@ -2867,10 +2388,6 @@ type Instance struct {
 	Location Location
 	State State
 }
-type InstanceFilter struct {
-	Ref string
-	PR int
-}
 type LinkedIssue struct {
 	Repo string
 	Title string
@@ -2889,8 +2406,6 @@ type LinkedPR struct {
 	Draft bool
 }
 func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Finding], err error)
-func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, filter InstanceFilter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Instance], err error)
-func ListLocations(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, opts ...forgeapi.ListOption) (_ forgeapi.Page[Location], err error)
 type Location struct {
 	Path string
 	CommitSHA string
@@ -2990,8 +2505,6 @@ type SecretFilter struct {
 	PubliclyLeaked bool
 	MultiRepo bool
 }
-func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, change StateChange) (_ Finding, err error)
-func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, v Validity) (_ Finding, err error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -3001,12 +2514,6 @@ const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
 const StateAutoDismissed State = iota + 4
-type StateChange struct {
-	Comment string
-	State State
-	Reason Reason
-	DismissalRequest bool
-}
 const StateDismissed State = iota + 2
 const StateFixed State = iota + 3
 const StateOpen State = iota + 1
@@ -3032,21 +2539,6 @@ type Weakness struct {
 	ID, Name string
 }
 
-## package ci (./gitlab/ci)
-
-type Feature int
-const FeatureManualJobs Feature = iota + 1
-const FeatureUnknown Feature = iota
-type Job struct {
-	Name string
-	Stage string
-	WebURL string
-	ID int64
-	Trigger bool
-}
-func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
-func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pipelineID int64) (_ []Job, err error)
-
 ## package gitlabtest (./gitlab/gitlabtest)
 
 type Car struct {
@@ -3069,10 +2561,8 @@ type Commit struct {
 	Title string
 	Message string
 	Author string
-	Files map[string]File
 	Branches []string
 	Parents []string
-	// contains unexported members
 }
 type Fake struct {
 	Issues *Issues
@@ -3098,7 +2588,6 @@ func (f *Fake) SetMetadata(version, revision string, enterprise bool)
 func (f *Fake) SetMetadataStatus(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) WebURL() string
-type File = seam.File
 type Issue struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -3123,16 +2612,6 @@ func (s *Issues) Add(projectID int64, issue *Issue)
 func (s *Issues) AddLabel(projectID int64, label Label)
 func (s *Issues) Issue(projectID int64, iid int) (Issue, bool)
 func (s *Issues) Labels(projectID int64) []Label
-type Job struct {
-	Name string
-	Stage string
-	Status string
-	ID int64
-	Pipeline int64
-	Trigger bool
-	AllowFailure bool
-	Retried bool
-}
 type Label struct {
 	Name string
 	Color string
@@ -3204,7 +2683,6 @@ type Namespace struct {
 	ID int64
 	UserID int64
 	Kind forgeapi.OwnerKind
-	Outsider bool
 }
 func New(t testing.TB) *Fake
 func NewServer() (*Fake, error)
@@ -3231,9 +2709,7 @@ type Pipelines struct {
 }
 func (s *Pipelines) Add(projectID int64, p *Pipeline)
 func (s *Pipelines) AddCommit(projectID int64, c *Commit)
-func (s *Pipelines) AddJob(projectID int64, j *Job)
 func (s *Pipelines) AddStatus(projectID int64, sha string, st *Status)
-func (s *Pipelines) Job(projectID, id int64) (Job, bool)
 func (s *Pipelines) Pipeline(projectID, id int64) (Pipeline, bool)
 func (s *Pipelines) Statuses(projectID int64, sha string) []Status
 type Project struct {
@@ -3293,7 +2769,6 @@ func (s *Security) SetBelowUltimate(below bool)
 func (s *Security) SetDashboard(paths ...string)
 func (s *Security) SetFineGrained(fineGrained, read bool)
 func (s *Security) SetPageSize(n int)
-func (s *Security) SetWriteGrant(granted bool)
 type Status struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -3561,7 +3036,6 @@ const ReportUnknown ReportType = iota
 type Scope struct {
 	// contains unexported members
 }
-func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateChange) (_ Status, err error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -3570,29 +3044,11 @@ const SeverityLow Severity = iota + 4
 const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
-type StateChange struct {
-	Comment string
-	State State
-	Reason Reason
-}
 const StateConfirmed State = iota + 2
 const StateDismissed State = iota + 4
 const StateOpen State = iota + 1
 const StateResolved State = iota + 3
 const StateUnknown State = iota
-type Status struct {
-	UpdatedAt time.Time
-	ConfirmedAt time.Time
-	ResolvedAt time.Time
-	DismissedAt time.Time
-	ConfirmedBy *Person
-	ResolvedBy *Person
-	DismissedBy *Person
-	ID string
-	StateComment string
-	State State
-	Reason Reason
-}
 type Validity int
 const ValidityActive Validity = iota + 1
 const ValidityInactive Validity = iota + 2

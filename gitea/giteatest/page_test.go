@@ -2,6 +2,7 @@ package giteatest_test
 
 import (
 	"encoding/json"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -35,4 +36,20 @@ func TestAListPageFarPastItsEndHoldsNoRows(t *testing.T) {
 	if status, body := send(t, http.MethodGet, f.APIURL()+"/repos/"+repo+"/issues?page="+strconv.Itoa(math.MaxInt), ""); status != http.StatusOK || string(body) != "[]" {
 		t.Errorf("a list page far past its end = %d %s, want no rows", status, body)
 	}
+}
+
+func fetch(t *testing.T, target string) (int, http.Header, []byte) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	r.Header.Set("Authorization", "token example-token")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatalf("GET %s: %v", target, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, body
 }

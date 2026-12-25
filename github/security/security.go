@@ -1,4 +1,4 @@
-// Package security reads and changes a GitHub repository's security
+// Package security reads a GitHub repository's security
 // findings: code-scanning alerts (CodeQL and every tool uploading to code
 // scanning), Dependabot alerts and secret-scanning alerts, one class per call.
 // It answers github.com and GHES (code scanning on every edition, Dependabot

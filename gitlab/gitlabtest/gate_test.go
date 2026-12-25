@@ -26,8 +26,8 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 	f := New(t)
 	f.AddProject(&Project{ID: 4, Path: "example/private", Name: "private", Visibility: "private", DefaultBranch: "main"})
 	routes := f.mux.Under("/projects/{id}")
-	if len(routes) < 30 {
-		t.Fatalf("Setup: the route table holds %d project routes", len(routes))
+	if len(routes) < 27 {
+		t.Fatalf("Setup: the route table holds %d project routes, want at least 27", len(routes))
 	}
 	type gateCall struct{ method, path, token string }
 	do := func(call gateCall) *httptest.ResponseRecorder {

@@ -36,7 +36,7 @@ func TestALiveRefusalPassesOnlyWhereTheTableBoundsItToTheVersion(t *testing.T) {
 		t.Fatalf("Setup: no Forgejo entry for %s", method)
 		return spec.Entry{}
 	}
-	lock, edit := entry("Client.LockIssue"), entry("Client.EditIssue")
+	rerun, closing := entry("Client.RerunFailedRun"), entry("Client.CloseIssue")
 	refusal := func(c forgeapi.ConnectionCap, status int) error {
 		return &forgeapi.Error{Code: forgeapi.CodeCapabilityUnsupported, Capability: c, Status: status}
 	}
@@ -47,12 +47,12 @@ func TestALiveRefusalPassesOnlyWhereTheTableBoundsItToTheVersion(t *testing.T) {
 		major int
 		want  bool
 	}{
-		{name: "forgejo_16_refusing_the_lock", e: lock, major: 16, err: refusal(forgeapi.CapLockIssues, 0), want: true},
-		{name: "forgejo_17_refusing_the_lock", e: lock, major: 17, err: refusal(forgeapi.CapLockIssues, 0)},
-		{name: "another_capability", e: lock, major: 16, err: refusal(forgeapi.CapRerunChecks, 0)},
-		{name: "a_status", e: lock, major: 16, err: refusal(forgeapi.CapLockIssues, 404)},
-		{name: "another_code", e: lock, major: 16, err: &forgeapi.Error{Code: forgeapi.CodeRepoRefInvalid, Capability: forgeapi.CapLockIssues}},
-		{name: "an_entry_with_no_capability", e: edit, major: 16, err: refusal(forgeapi.CapLockIssues, 0)},
+		{name: "forgejo_16_refusing_the_rerun", e: rerun, major: 16, err: refusal(forgeapi.CapRerunChecks, 0), want: true},
+		{name: "forgejo_17_refusing_the_rerun", e: rerun, major: 17, err: refusal(forgeapi.CapRerunChecks, 0)},
+		{name: "another_capability", e: rerun, major: 16, err: refusal(forgeapi.CapPacing, 0)},
+		{name: "a_status", e: rerun, major: 16, err: refusal(forgeapi.CapRerunChecks, 404)},
+		{name: "another_code", e: rerun, major: 16, err: &forgeapi.Error{Code: forgeapi.CodeRepoRefInvalid, Capability: forgeapi.CapRerunChecks}},
+		{name: "an_entry_with_no_capability", e: closing, major: 16, err: refusal(forgeapi.CapRerunChecks, 0)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := refusedAtVersion(atVersion(c.e, c.major), c.err); got != c.want {

@@ -47,8 +47,8 @@ func TestAWholeBodyIsValidatedBeforeAnythingReadsIt(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "100,001_elements", body: stringArray(100_001)},
-		{name: "a_repeated_member", body: `[{"name":"a","Name":"b"}]`},
+		{name: "too_many_values", body: stringArray(300_001)},
+		{name: "a_repeated_member", body: `[{"name":"a","name":"b"}]`},
 		{name: "trailing_data", body: `[] []`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestABodyAtTheBoundIsAnsweredWhole(t *testing.T) {
 // verdict: a 502 whose body the bound refuses is answered again whatever is
 // resent, so it is attempted once, and its refusal keeps its status.
 func TestARefusedBodyIsNotRetriedOnAGatewayStatus(t *testing.T) {
-	srv, seen, _ := countingServer(t, http.StatusBadGateway, `{"message":"a","Message":"b"}`)
+	srv, seen, _ := countingServer(t, http.StatusBadGateway, `{"message":"a","message":"b"}`)
 	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3))
 	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	var fe *Failure
@@ -136,7 +136,7 @@ func TestABodyThatIsNotJSONKeepsItsStatusMapping(t *testing.T) {
 	}{
 		{name: "an_HTML_404", body: html, status: http.StatusNotFound, sent: 1},
 		{name: "an_HTML_502", body: html, status: http.StatusBadGateway, sent: 3},
-		{name: "a_404_repeating_a_member", body: `{"error":"a","Error":"b"}`, code: codes.Validation, status: http.StatusNotFound, unread: true, sent: 1},
+		{name: "a_404_repeating_a_member", body: `{"error":"a","error":"b"}`, code: codes.Validation, status: http.StatusNotFound, unread: true, sent: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv, seen, _ := countingServer(t, test.status, test.body)

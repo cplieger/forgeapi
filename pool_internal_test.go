@@ -2,12 +2,8 @@ package forgeapi
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"slices"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -78,39 +74,6 @@ func statedValue(t *testing.T, p spec.Product, op, field, value string) {
 // spec table's Sends column: a literal's Value changed in the table is the
 // value the request carries, on the rows whose query takes it alone.
 func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
-	t.Run("list_owners_all_available", func(t *testing.T) {
-		statedValue(t, spec.GitLab, "ListOwners", "all_available", "true")
-		var mu sync.Mutex
-		var asked url.Values
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			body := gitlabCurrentBody
-			if r.URL.Path == "/api/v4/groups" {
-				mu.Lock()
-				asked = r.URL.Query()
-				mu.Unlock()
-				body = gitlabGroups(7)
-			}
-			gitlabLastPage(w.Header(), r, body)
-			if _, err := w.Write([]byte(body)); err != nil {
-				t.Errorf("Setup: %v", err)
-			}
-		}))
-		t.Cleanup(srv.Close)
-		d, err := gitlabOpen(&Connection{WebBaseURL: srv.URL, Credential: tokens("unit-placeholder")}, time.Now,
-			WithWireTransport(srv.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true))
-		if err != nil {
-			t.Fatalf("Setup: %v", err)
-		}
-		if _, err := (&Client{d: d}).ListOwners(t.Context()); err != nil {
-			t.Fatalf("ListOwners = %v", err)
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if got := asked.Get("all_available"); got != "true" {
-			t.Errorf("the groups read sent all_available=%q, want the table's true", got)
-		}
-	})
 	t.Run("list_repos_membership", func(t *testing.T) {
 		statedValue(t, spec.GitLab, "ListRepos", "membership", "false")
 		f := newRepoListForge(map[string]repoListAnswer{repoListGitLab: {body: repoRows(gitlabListRow(3, "public"))}})

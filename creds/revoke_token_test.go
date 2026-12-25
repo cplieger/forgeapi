@@ -15,7 +15,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // tokenWire is a forge in process answering each "METHOD path" from its
@@ -90,7 +90,7 @@ func staticRecord(t *testing.T, conn forgeapi.Connection, token string, opts []f
 	}
 	return creds.Record{
 		Family: conn.Family, WebBaseURL: conn.WebBaseURL, Kind: forgeapi.CredKindStatic,
-		Token: masked.NewSecret(token), Account: "example-user", Destination: d, Binding: 1, Revision: 1,
+		Token: masked.NewSecret(token), Account: "example-user", Destination: d,
 	}
 }
 

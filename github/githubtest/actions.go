@@ -1,7 +1,6 @@
 package githubtest
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,26 +12,18 @@ import (
 
 // Actions is a [Fake]'s GitHub Actions state: workflow runs, their jobs,
 // the self-hosted runners of repositories and organizations, organizations'
-// runner groups and self-hosted runner policies, and the Actions inbound
-// domains, in the shapes GitHub's REST pages document
+// runner groups and repositories' workflows, in the shapes GitHub's REST pages
+// document
 // (https://docs.github.com/en/rest/actions).
 type Actions struct {
-	f          *Fake
-	runners    map[string][]Runner
-	groups     map[string][]RunnerGroup
-	policies   map[string]*policy
-	inbound    *inbound
-	vars       map[string][]Variable
-	flows      map[string][]Workflow
-	runs       []WorkflowRun
-	dispatches []Dispatch
-	jobs       []Job
-	pending    map[string][]PendingDeployment
-	reviews    []DeploymentReview
-	mu         sync.Mutex
-	window     int
-	labelID    int64
-	runID      int64
+	f       *Fake
+	runners map[string][]Runner
+	groups  map[string][]RunnerGroup
+	flows   map[string][]Workflow
+	runs    []WorkflowRun
+	jobs    []Job
+	mu      sync.Mutex
+	window  int
 }
 
 // WorkflowRun is one workflow run an [Actions] serves.
@@ -127,7 +118,6 @@ type RunnerLabel struct {
 }
 
 const (
-	customLabel       = "custom"
 	keyPath           = "path"
 	keyConclusion     = "conclusion"
 	keyLabels         = "labels"
@@ -136,7 +126,6 @@ const (
 	docOpen           = "OPEN"
 	docConvertToDraft = "ConvertToDraft"
 	docMarkReady      = "MarkReady"
-	docUpdateBranch   = "UpdateBranch"
 	keyDocData        = "data"
 	keyTotal          = "total_count"
 	keyStatus         = "status"
@@ -207,10 +196,7 @@ func (a *Actions) runnerAt(scope string, id int64) int {
 
 func (a *Actions) routes(m *seam.Mux) {
 	a.groupRoutes(m)
-	a.policyRoutes(m)
-	a.variableRoutes(m)
 	a.workflowRoutes(m)
-	a.runWriteRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}", authed(a.readRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
@@ -221,13 +207,6 @@ func (a *Actions) routes(m *seam.Mux) {
 		runners := prefix + "/actions/runners"
 		m.HandleFunc("GET "+runners, authed(a.listRunners))
 		m.HandleFunc("GET "+runners+"/{runner_id}", authed(a.readRunner))
-		m.HandleFunc("DELETE "+runners+"/{runner_id}", authed(a.deleteRunner))
-		m.HandleFunc("POST "+runners+"/{runner_id}/labels", authed(a.labelWrite(a.addLabels)))
-		m.HandleFunc("PUT "+runners+"/{runner_id}/labels", authed(a.labelWrite(func(names []string, held []RunnerLabel) []RunnerLabel {
-			return a.addLabels(names, readOnly(held))
-		})))
-		m.HandleFunc("DELETE "+runners+"/{runner_id}/labels", authed(a.labelWrite(func(_ []string, held []RunnerLabel) []RunnerLabel { return readOnly(held) })))
-		m.HandleFunc("DELETE "+runners+"/{runner_id}/labels/{name}", authed(a.removeLabel))
 	}
 }
 
@@ -450,68 +429,4 @@ func (a *Actions) withRunner(w http.ResponseWriter, r *http.Request, do func(sco
 
 func (a *Actions) readRunner(w http.ResponseWriter, r *http.Request) {
 	a.withRunner(w, r, func(scope string, i int) { send(w, runnerRecord(&a.runners[scope][i])) })
-}
-
-func (a *Actions) deleteRunner(w http.ResponseWriter, r *http.Request) {
-	a.withRunner(w, r, func(scope string, i int) {
-		a.runners[scope] = slices.Delete(a.runners[scope], i, i+1)
-		w.WriteHeader(http.StatusNoContent)
-	})
-}
-
-// labelWrite answers a label route: edit's labels from the request body's
-// names and the runner's labels, as GitHub's label list.
-func (a *Actions) labelWrite(edit func(names []string, held []RunnerLabel) []RunnerLabel) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Labels []string `json:"labels"`
-		}
-		if r.Method == http.MethodPost || r.Method == http.MethodPut {
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Labels == nil {
-				raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-				return
-			}
-		}
-		a.withRunner(w, r, func(scope string, i int) {
-			x := &a.runners[scope][i]
-			x.Labels = edit(body.Labels, x.Labels)
-			sendLabels(w, x.Labels)
-		})
-	}
-}
-
-func (a *Actions) removeLabel(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	a.withRunner(w, r, func(scope string, i int) {
-		x := &a.runners[scope][i]
-		at := slices.IndexFunc(x.Labels, func(l RunnerLabel) bool { return l.Name == name && l.Type == customLabel })
-		if at < 0 {
-			raw(w, http.StatusNotFound, notFoundBody)
-			return
-		}
-		x.Labels = slices.Delete(x.Labels, at, at+1)
-		sendLabels(w, x.Labels)
-	})
-}
-
-func sendLabels(w http.ResponseWriter, labels []RunnerLabel) {
-	send(w, map[string]any{keyTotal: len(labels), keyLabels: labelRecords(labels)})
-}
-
-// addLabels is held with each name it lacks added as a custom label; the
-// caller holds the lock.
-func (a *Actions) addLabels(names []string, held []RunnerLabel) []RunnerLabel {
-	out := slices.Clone(held)
-	for _, name := range names {
-		if slices.ContainsFunc(out, func(l RunnerLabel) bool { return l.Name == name }) {
-			continue
-		}
-		a.labelID++
-		out = append(out, RunnerLabel{Name: name, Type: customLabel, ID: 1000 + a.labelID})
-	}
-	return out
-}
-
-func readOnly(held []RunnerLabel) []RunnerLabel {
-	return slices.DeleteFunc(slices.Clone(held), func(l RunnerLabel) bool { return l.Type == customLabel })
 }

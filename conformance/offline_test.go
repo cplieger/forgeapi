@@ -527,7 +527,6 @@ var decides = map[string]bool{
 	"PullRequests.RerunFailedChecks": true,
 	"Checks.ListRuns":                true,
 	"Labels.AddLabels":               true,
-	"Client.ListOwners":              true,
 	"Client.ListRepos":               true,
 	"Client.GrantCaps":               true,
 }
@@ -541,9 +540,9 @@ var decides = map[string]bool{
 // reads carry no secret a parameter withholds.
 var decidesNowhere = map[spec.Product]map[string]bool{
 	spec.GitLab:  {"PullRequests.RerunFailedChecks": true, "Client.GrantCaps": true},
-	spec.GitHub:  {"Client.ListOwners": true},
-	spec.Gitea:   {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
-	spec.Forgejo: {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
+	spec.GitHub:  {},
+	spec.Gitea:   {"Client.ListRepos": true, "Client.GrantCaps": true},
+	spec.Forgejo: {"Client.ListRepos": true, "Client.GrantCaps": true},
 }
 
 // TestEveryRequestDecisionTheDesignNamesIsStated holds the table to the operations
@@ -694,7 +693,7 @@ func checkPrice(t *testing.T, e spec.Entry, op operation, got any, spent int, ar
 	if op.items != nil {
 		items = op.items(got)
 	}
-	low, high := price(&e, items, op.pricedNames(canonicalSubject(e.Product)))
+	low, high := price(&e, items, op.names)
 	if spent < low || spent > high {
 		t.Errorf("%s on %s sent %d request(s), want %d to %d for %d item(s): %v",
 			e.Method, e.Product, spent, low, high, items, arrived)

@@ -1,6 +1,12 @@
-// Package creds holds stored credentials, each a [Record] with the
-// consumer's [Settings] for its connection, and the credential sources whose
-// token rotates inside one client's life. A client opened on one of its
-// sources keeps sending under the identity that source vouches, through each
-// new token, and ends at another identity with [forgeapi.CodeReconnectRequired].
+// Package creds holds the credentials that change while an app runs: a
+// person's sign-in at a site, which is refreshed every few hours, and the
+// short tokens of a GitHub App.
+//
+//   - [DeviceGrant] signs a person in by a code they type at the site.
+//   - [StoredSource] serves and refreshes such a sign-in. The app keeps the
+//     [Record] in its own store, behind the two functions of a [Keep].
+//   - [AppSource] mints the tokens of a GitHub App installation from the App's
+//     key and stores nothing.
+//
+// A client opened on a source keeps working through every new token of it.
 package creds

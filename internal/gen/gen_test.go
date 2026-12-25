@@ -192,7 +192,7 @@ func TestPriceSpellsThePerNameFigures(t *testing.T) {
 		{name: "per_name_alone", requests: spec.Requests{PerName: 1, Named: "label name"}, want: "one request per label name"},
 		{name: "a_ceiling_per_name_alone", requests: spec.Requests{PerNameCeiling: 1, Named: "label name"}, want: "up to one request per label name"},
 		{name: "two_per_name_alone", requests: spec.Requests{PerName: 2, Named: "label name"}, want: "2 requests per label name"},
-		{name: "per_row_and_per_name", requests: spec.Requests{Min: 1, Max: 1, PerItem: 1, PerName: 1, Named: "label name"}, want: "1 request plus one per row plus one per label name"},
+		{name: "up_to_one_per_row_and_one_per_name", requests: spec.Requests{Min: 1, Max: 1, PerItemCeiling: 1, PerName: 1, Named: "label name"}, want: "1 request plus up to one per row plus one per label name"},
 		{name: "nothing", requests: spec.Requests{}, want: "no request"},
 	}
 	for _, tc := range cases {

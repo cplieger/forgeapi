@@ -34,17 +34,14 @@ const (
 	// EndGrantLapsed is a due rotating record whose refresh token is past its
 	// own expiry.
 	EndGrantLapsed
-	// EndSpent is a record marked [UsabilitySpent].
-	EndSpent
-	// EndRefused is a record carrying any other mark but
-	// [UsabilityRefreshing]: a refresh the issuer refused.
+	// EndRefused is a record whose refresh the issuer refused.
 	EndRefused
 )
 
 // String returns the member's spelling: "none", "expired", "cannot_refresh",
-// "grant_lapsed", "spent" or "refused".
+// "grant_lapsed" or "refused".
 func (r EndReason) String() string {
-	names := []string{"none", "expired", "cannot_refresh", "grant_lapsed", "spent", "refused"}
+	names := []string{"none", "expired", "cannot_refresh", "grant_lapsed", "refused"}
 	if r < 0 || int(r) >= len(names) {
 		return names[0]
 	}
@@ -62,8 +59,6 @@ func (r EndReason) text() string {
 		return textKind
 	case EndGrantLapsed:
 		return textLapsed
-	case EndSpent:
-		return textSpent
 	case EndRefused:
 		return textRefusedGrant
 	case EndNone:
@@ -71,21 +66,15 @@ func (r EndReason) text() string {
 	return ""
 }
 
-// Standing answers where r sits at now, read on its own: [forgeapi.CredValid],
+// Standing answers where r sits at now: [forgeapi.CredValid],
 // [forgeapi.CredRefreshDue], or [forgeapi.CredReconnectRequired] with the
-// [EndReason] that ended it, [EndNone] otherwise. It never answers
-// [forgeapi.CredRefreshing], a source's live state: a record under a refresh
-// claim is due, though its source's next [StoredSource.Token] spends one an
-// ended process left. A rotating record is due within its lead (five minutes,
-// or half its lifetime from Issued where shorter), past expiry too, while a
-// refresh can be sent; with no refresh token or grant it is valid until expiry.
+// [EndReason] that ended it, [EndNone] otherwise. A rotating record is due
+// within its lead (five minutes, or half its lifetime from Issued where
+// shorter), past expiry too, while a refresh can be sent; with no refresh
+// token or grant it is valid until expiry.
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason) {
 	switch {
-	case r.Usability == UsabilitySpent:
-		return forgeapi.CredReconnectRequired, EndSpent
-	case r.Usability == UsabilityRefreshing:
-		return forgeapi.CredRefreshDue, EndNone
-	case r.Usability != UsabilityUnmarked:
+	case r.Refused:
 		return forgeapi.CredReconnectRequired, EndRefused
 	case r.Kind == forgeapi.CredKindStatic && expired(r, now):
 		return forgeapi.CredReconnectRequired, EndExpired

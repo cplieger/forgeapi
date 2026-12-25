@@ -21,8 +21,8 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/forgeapi/v3/internal/leaktest"
+	"github.com/cplieger/go/core/masked"
 )
 
 // The conversion's answer is GitHub's "Create a GitHub App from a
@@ -131,7 +131,7 @@ func TestConvertManifestAnswersTheAppAndItsKeyAlone(t *testing.T) {
 			text := strings.Join([]string{fmt.Sprintf("%+v %v", got, spent), spent.Error(), string(value), out.logs.String(), strings.Join(out.labels, " ")}, "\n")
 			out.mu.Unlock()
 			for _, planted := range []string{plantedCode, plantedClientSecret, plantedWebhookSecret, key} {
-				if maskedtest.Leak(text, planted) {
+				if leaktest.Leak(text, planted) {
 					t.Errorf("an output carries %q:\n%s", planted[:20], text)
 				}
 			}
@@ -244,7 +244,7 @@ func TestConvertManifestKeepsItsCodeOutOfGosHTTP2Log(t *testing.T) {
 	if !strings.Contains(stderr.String(), "HTTP/2 is off on this connection") {
 		t.Errorf("the child's standard error names no protected wire:\n%s", stderr.String())
 	}
-	if maskedtest.Leak(stdout.String()+stderr.String(), plantedCode) {
+	if leaktest.Leak(stdout.String()+stderr.String(), plantedCode) {
 		t.Errorf("the child's output carries the code:\n%s\n%s", stdout.String(), stderr.String())
 	}
 }

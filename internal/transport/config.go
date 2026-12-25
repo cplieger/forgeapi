@@ -9,8 +9,8 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
-	"github.com/cplieger/go/httpcache"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/outbound/httpcache"
 )
 
 // Config is the connection one [Conn] reaches, copied from the root's
@@ -175,10 +175,6 @@ type Counters struct {
 	// RefreshOutcome is fired by a credential source at the end of a
 	// renewal, never by the transport; state is the root's CredState.
 	RefreshOutcome func(family Product, state int)
-	// HelperDecline and HelperErase are fired by the git credential helper,
-	// never by the transport.
-	HelperDecline func(reason Quoted)
-	HelperErase   func(family Product)
 }
 
 // Bounds are the per-operation knobs, resolved.
@@ -251,7 +247,6 @@ type ListSettings struct {
 	After         Cursor
 	Owner         string
 	TagPrefix     string
-	Path          string
 	Labels        []string
 	PageBound     int
 	Visibility    Visibility
@@ -264,7 +259,6 @@ type ListSettings struct {
 	LabelsSet     bool
 	SinceSet      bool
 	TagPrefixSet  bool
-	PathSet       bool
 	// SkipMergeState and SkipReviews leave a pull request list's merge
 	// state and review counts unread; neither filters a row, so neither is
 	// in a continuation's digest.

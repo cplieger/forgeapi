@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/jsonx/v2"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
@@ -488,7 +488,7 @@ func resultOf(decl *declared, status int, limited, unread bool, body []byte) Res
 // (https://spec.graphql.org/October2021/#sec-Data).
 func mutationResult(body []byte) Result {
 	var envelope map[string]json.RawMessage
-	if jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil {
+	if jsonx.Unmarshal(body, &envelope, maxDecodeElements) != nil {
 		return ResultOK
 	}
 	errs, data := envelope["errors"], envelope["data"]

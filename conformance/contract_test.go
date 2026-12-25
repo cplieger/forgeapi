@@ -3,7 +3,6 @@ package conformance
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,16 +61,8 @@ type operation struct {
 	// reads them beside the fields expect declares.
 	errorArms []string
 	// names is how many names a per-name price counts: the label names the
-	// case's call names, or the distinct owners its answer's rows name. A
-	// read of a path counts its components instead ([operation.pricedNames]).
+	// case's call names, or the distinct owners its answer's rows name.
 	names int
-	// path is the path a read of the subject's file or directory names, and
-	// nil for an operation naming none. Live, [livePaths] points it before any
-	// setup.
-	path func(s subject) string
-	// holds is what a live answer must hold of the subject it read, one
-	// failure a fact it misses.
-	holds func(e *spec.Entry, s subject, got any) []string
 	// rowArms are row fields the recorded fixture was trimmed of, asserted by a
 	// dedicated test over the fixture's own row carrying the key the product's
 	// published shape names.
@@ -101,15 +92,6 @@ func (op *operation) call(ctx context.Context, c *forgeapi.Client, s subject) (a
 		s.ref = op.offlineRef()
 	}
 	return op.invoke(ctx, c, s)
-}
-
-// pricedNames is how many names op's per-name price counts on s: a path's
-// components, each directory on it one listing page, or op.names.
-func (op *operation) pricedNames(s subject) int {
-	if op.path != nil {
-		return strings.Count(op.path(s), "/") + 1
-	}
-	return op.names
 }
 
 func (op *operation) offlineRef() string {
@@ -199,56 +181,12 @@ var operations = slices.Concat([]operation{
 		},
 	},
 	{
-		method: "Client.ResolveOwner",
-		zero:   forgeapi.Owner{},
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ResolveOwner(ctx, s.owner)
-		},
-		expect: func(_ spec.Product, got any) []check {
-			g := got.(forgeapi.Owner)
-			return []check{
-				eq("ForgeID", g.ForgeID, int64(ownerID)),
-				eq("Login", g.Login, owner),
-				eq("Kind", g.Kind, forgeapi.OwnerOrg),
-				// The Gitea family's organization record carries no page
-				// URL, so its WebURL is the instance's own page of the login.
-				present("WebURL", g.WebURL, ""),
-			}
-		},
-	},
-	{
 		method: "Client.ReadRepo",
 		zero:   forgeapi.Repository{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ReadRepo(ctx, forgeapi.ByRef(s.repo))
 		},
 		expect: func(p spec.Product, got any) []check { return repoChecks(p, got.(forgeapi.Repository)) },
-	},
-	{
-		method: "Client.ListOwners",
-		zero:   forgeapi.Page[forgeapi.Owner]{},
-		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
-			return c.ListOwners(ctx)
-		},
-		expect: func(_ spec.Product, got any) []check {
-			g := got.(forgeapi.Page[forgeapi.Owner])
-			var own, org forgeapi.Owner
-			if len(g.Items) == 2 {
-				own, org = g.Items[0], g.Items[1]
-			}
-			return []check{
-				eq("Items[0].ForgeID", own.ForgeID, int64(accountID)),
-				eq("Items[0].Login", own.Login, author),
-				eq("Items[0].Kind", own.Kind, forgeapi.OwnerUser),
-				eq("Items[0].WebURL", own.WebURL, accountWeb),
-				eq("Items[1].ForgeID", org.ForgeID, int64(ownerID)),
-				eq("Items[1].Login", org.Login, owner),
-				eq("Items[1].Kind", org.Kind, forgeapi.OwnerOrg),
-				present("Items[1].WebURL", org.WebURL, ""),
-				eq("Next", g.Next, forgeapi.Cursor("")),
-				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
-			}
-		},
 	},
 	{
 		method:    "Client.ListRepos",
@@ -353,7 +291,7 @@ var operations = slices.Concat([]operation{
 			}
 		},
 	},
-}, workItemOperations, pullOperations, pullWriteOperations, pullEditOperations, mergeOperations, repoWriteOperations, repoReadOperations)
+}, workItemOperations, pullOperations, pullWriteOperations, pullEditOperations, mergeOperations)
 
 // budgetAfterPrelude is the budget a client reports after the case's prelude,
 // beside the requests that prelude sent.

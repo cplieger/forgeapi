@@ -163,7 +163,7 @@ func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
 	if m, unread := refusalMessage([]byte(`{"message":"a","message":"b"}`)); m != "" || !unread {
 		t.Errorf("refusalMessage(a repeated member) = %q, %t, want unread", m, unread)
 	}
-	if m, unread := refusalMessage([]byte("[" + strings.Repeat("1,", 100_000) + "1]")); m != "" || !unread {
+	if m, unread := refusalMessage([]byte("[" + strings.Repeat("1,", 300_000) + "1]")); m != "" || !unread {
 		t.Errorf("refusalMessage(over the element bound) = %q, %t, want unread", m, unread)
 	}
 	if m, unread := refusalMessage([]byte(`{"message":"\ud800"}`)); m != "" || !unread {

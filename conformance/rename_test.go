@@ -148,7 +148,7 @@ func checkPricedArm(t *testing.T, e spec.Entry, call renamedCall, want int) {
 	}
 	items, names := 1, 0
 	if op, ok := operationFor(e.Method); ok {
-		names = op.pricedNames(canonicalSubject(e.Product))
+		names = op.names
 		if op.items != nil && call.err == nil {
 			items = op.items(call.got)
 		}

@@ -39,77 +39,17 @@ func openOn(t *testing.T, srv *httptest.Server, family forgeapi.Family, apiRoot 
 	return client
 }
 
-// TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer holds PoolOf to the
-// spec on a client that has sent nothing: every variant of every operation on
-// every product answers its row's pool, never empty; a bare name an
-// operation's inputs choose under, every method that sends nothing and a name
-// that is no operation answer no pool.
-func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v4/version" {
-			_, _ = io.WriteString(w, forgejoVersion)
-			return
-		}
-		t.Errorf("PoolOf sent %s %s, want nothing", r.Method, r.URL.Path)
-	}))
-	t.Cleanup(srv.Close)
-	families := map[spec.Product]forgeapi.Family{spec.GitHub: forgeapi.FamilyGitHub, spec.GitLab: forgeapi.FamilyGitLab, spec.Gitea: forgeapi.FamilyGitea}
-	for product, family := range families {
-		client := openOn(t, srv, family, "/api/v4")
-		for _, e := range slices.Concat(spec.Table, spec.Versions) {
-			if e.Product != product {
-				continue
-			}
-			for _, v := range e.Variants {
-				row, _ := e.Row(v.Row)
-				if pool, ok := client.PoolOf(v.Name); !ok || pool == "" || pool != row.Pool {
-					t.Errorf("PoolOf(%q) on %s = (%q, %t), want (%q, true)", v.Name, product, pool, ok, row.Pool)
-				}
-			}
-		}
-		for _, name := range append([]string{"ListRepos", "NoSuchOperation", ""}, localNames...) {
-			if pool, ok := client.PoolOf(name); ok || pool != "" {
-				t.Errorf("PoolOf(%q) on %s = (%q, %t), want no pool", name, product, pool, ok)
-			}
-		}
-	}
-}
-
-// TestPoolOfAnswersOneVersionVariant holds the instance's version reads to the
-// one variant the client sends: instanceVersion answers its row's pool on
-// every family, and instanceVersionPreflight, a write's fresh read no
-// operation sends, answers no pool.
-func TestPoolOfAnswersOneVersionVariant(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v4/version" {
-			_, _ = io.WriteString(w, forgejoVersion)
-			return
-		}
-		t.Errorf("PoolOf sent %s %s, want nothing", r.Method, r.URL.Path)
-	}))
-	t.Cleanup(srv.Close)
-	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea} {
-		client := openOn(t, srv, family, "/api/v4")
-		if pool, ok := client.PoolOf("instanceVersion"); !ok || pool == "" {
-			t.Errorf("PoolOf(instanceVersion) on %v = (%q, %t), want a pool", family, pool, ok)
-		}
-		if pool, ok := client.PoolOf("instanceVersionPreflight"); ok || pool != "" {
-			t.Errorf("PoolOf(instanceVersionPreflight) on %v = (%q, %t), want no pool", family, pool, ok)
-		}
-	}
-}
-
 // localNames is every exported function and Client method that is no operation of
 // its own, so it has no variant: it sends nothing.
 var localNames = []string{
-	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
+	"Client.Caps", "Client.BudgetState", "Client.Close",
 	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
 	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval", "WithStatusTimePerInterval", "WithRotationCursor", "WithMergeState", "WithReviews", "WithReviewRequested",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "WithPath", "WithMaxBytes", "ValidateCursor", "DecodeRepoRef", "RepoAt", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "ValidateCursor", "DecodeRepoRef", "RepoAt", "ValidateSelector", "ValidateRef", "ParseRemote",
 	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",
 }
 

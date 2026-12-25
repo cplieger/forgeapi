@@ -30,7 +30,6 @@ type (
 		Name     string `json:"name"`
 		URL      string `json:"url"`
 		LinkType string `json:"link_type"`
-		ID       int64  `json:"id"`
 	}
 
 	// RestTag is a tag record.

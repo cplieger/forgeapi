@@ -23,7 +23,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Conn is an extension's handle on one client's connection. Only [Of]
@@ -90,10 +90,6 @@ type Call struct {
 	// escaped as one path segment; a count other than the route's is
 	// refused [forgeapi.CodeRequestInvalid] with nothing sent.
 	Segments []string
-	// Names are the indexes of Segments holding a free-form name, such as
-	// a GitHub environment's, each sent percent-escaped as one argument
-	// rather than held to a segment's bytes.
-	Names []int
 	// Refs are the indexes of Segments holding a branch or tag name, each
 	// sent as one argument with its "/" encoded and refused
 	// [forgeapi.CodeRefInvalid] where it is no ref ([IsRef]).
@@ -108,10 +104,6 @@ type Call struct {
 	// Secrets are the values the call carries beyond the credential, in its
 	// path or its body: every text quoted from its answer redacts each.
 	Secrets []masked.Secret
-	// Runs says a [List] call lists workflow runs, so it takes
-	// [forgeapi.WithRunState], folded into its continuation; the call's
-	// Query carries the state as the row spells it.
-	Runs bool
 	// Unsettled says a write's answer of 500 or more, a limit aside, may
 	// follow its effect, since a handler can fail after it: it answers
 	// [forgeapi.CodeOutcomeUnknown], transient and not retryable, rather
@@ -514,9 +506,6 @@ type Rows[T any] struct {
 	// Total is the forge's stated count of the whole list, nil where it
 	// states none.
 	Total *int
-	// Window is the count GitHub states for a route that serves at most a
-	// window of it, where the rows cannot be held to Total.
-	Window *int
 	// Items are the rows the page answers.
 	Items []T
 	// Answered is how many rows the forge's page held before any was
@@ -525,9 +514,9 @@ type Rows[T any] struct {
 }
 
 // List reads one page of op's paged REST read on this client under opts as a
-// base page, which [forgeapi.ListAll] walks. Before any page request, [forgeapi.WithOwner] and
-// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
-// [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
+// base page, which [forgeapi.ListAll] walks. Before any page request, [forgeapi.WithOwner],
+// [forgeapi.WithVisibility] and [forgeapi.WithRunState] are refused
+// [forgeapi.CodeRequestInvalid], and [forgeapi.WithSince]
 // [forgeapi.CodeListSinceInvalid]; a page stating a count below zero is refused
 // [forgeapi.CodeValidation]. The row's query declares per_page and the key its
 // list pages by: page for a page number, after for the forge's cursor.
@@ -538,15 +527,15 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/")+"?"+call.Query.Encode(), call.Runs, opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/")+"?"+call.Query.Encode(), opts, req,
 		func(resp *transport.Response) (link.PageRows, error) {
 			answer := x.answer(ctx, &row, req, resp)
 			var decoded error
 			got, decoded = rows(answer, &held)
-			if decoded == nil && (got.Total != nil && *got.Total < 0 || got.Window != nil && *got.Window < 0) {
+			if decoded == nil && got.Total != nil && *got.Total < 0 {
 				decoded = answer.Refuse(codes.Validation, Say("the list answered a total that is not a count"))
 			}
-			return link.PageRows{Answered: got.Answered, Window: got.Window}, decoded
+			return link.PageRows{Answered: got.Answered}, decoded
 		})
 	if err != nil {
 		return forgeapi.Page[T]{}, errorOf(err)
@@ -554,38 +543,6 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	page := forgeapi.Page[T]{Items: got.Items, Next: forgeapi.Cursor(next), Total: got.Total}
 	page.Partial, _ = partial.(*forgeapi.Partial)
 	return page, nil
-}
-
-// Listing is a list call's options as every list resolves them.
-type Listing struct {
-	// After is the continuation the call resumes at, empty for the first
-	// page.
-	After forgeapi.Cursor
-	// PageBound is the rows a page asks for.
-	PageBound int
-	// State is the run state [forgeapi.WithRunState] names, where StateSet.
-	State    forgeapi.RunState
-	StateSet bool
-}
-
-// Resolve is opts resolved as every list resolves them, or the refusal a
-// list answers them with, with nothing sent; no extension list takes
-// [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
-func Resolve(opts []forgeapi.ListOption) (Listing, error) {
-	set, err := link.ListSettings(opts)
-	if err != nil {
-		return Listing{}, errorOf(err)
-	}
-	if set.SinceSet {
-		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
-	}
-	if set.TagPrefixSet {
-		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
-	}
-	return Listing{
-		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
-		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet,
-	}, nil
 }
 
 // The GitHub wire shapes the base decodes for an extension, named here
@@ -686,11 +643,6 @@ func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
 	return ownerAndName(forgeapi.FamilyGitHub, repo)
 }
 
-// GiteaRepoSegments is [RepoSegments] for a Gitea or Forgejo repository.
-func GiteaRepoSegments(repo forgeapi.RepoRef) ([]string, error) {
-	return ownerAndName(forgeapi.FamilyGitea, repo)
-}
-
 func ownerAndName(f forgeapi.Family, repo forgeapi.RepoRef) ([]string, error) {
 	if err := familyRepo(f, repo); err != nil {
 		return nil, err
@@ -759,8 +711,6 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		switch {
 		case call.Project && next == 0:
 			parts = append(parts, transport.ProjectPath(call.Segments[next]))
-		case slices.Contains(call.Names, next):
-			parts = append(parts, transport.Name(call.Segments[next]))
 		case slices.Contains(call.Refs, next):
 			parts = append(parts, transport.Ref(call.Segments[next]))
 		default:

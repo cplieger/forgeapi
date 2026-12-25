@@ -59,16 +59,6 @@ type (
 		References       *References `json:"references"`
 	}
 
-	// RestNote is a note record (lib/api/entities/note.rb), whose author is a
-	// UserBasic.
-	RestNote struct {
-		CreatedAt time.Time `json:"created_at"`
-		UpdatedAt time.Time `json:"updated_at"`
-		Author    *RestUser `json:"author"`
-		Body      string    `json:"body"`
-		ID        int64     `json:"id"`
-	}
-
 	// References is an issuable's references; Full is "<project path>#<iid>"
 	// (lib/api/entities/issuable_references.rb:14-16).
 	References struct {

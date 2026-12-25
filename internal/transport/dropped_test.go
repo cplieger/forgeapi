@@ -22,9 +22,6 @@ type (
 	droppedLeaf struct {
 		Secret string `json:"secret"`
 	}
-	droppedHidden struct {
-		secret string //nolint:unused // the field the walk must not count
-	}
 	droppedSkipped struct {
 		Secret string `json:"-"`
 	}
@@ -84,9 +81,6 @@ type (
 	droppedConflict struct {
 		droppedUntagged
 		droppedUntaggedTwin
-	}
-	droppedQuotedName struct {
-		Member string `json:"'secret'"`
 	}
 	droppedStrict struct {
 		Member string `json:"Secret,case:strict"`
@@ -176,13 +170,11 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		})).Interface(), dropped: []string{"secret"}, refused: true},
 		{name: "a_strict_tag_of_the_same_case", into: new(droppedStrict), dropped: []string{"Secret"}, refused: true},
 		{name: "an_embed_option", into: new(droppedEmbedOption), dropped: []string{"secret"}, refused: true},
-		{name: "an_unexported_field", into: new(droppedHidden), dropped: []string{"secret"}},
 		{name: "a_field_json_skips", into: new(droppedSkipped), dropped: []string{"secret"}},
 		{name: "a_tag_renaming_the_field", into: new(droppedRenamed), dropped: []string{"secret"}},
 		{name: "a_skipped_field_s_members", into: new(droppedSkippedSubtree), dropped: []string{"secret"}},
 		{name: "two_promoted_names_at_one_depth", into: new(droppedConflict), dropped: []string{"secret"}},
 		{name: "two_embed_options_at_one_depth", into: new(droppedEmbedConflict), dropped: []string{"secret"}},
-		{name: "a_quoted_tag_name", into: new(droppedQuotedName), dropped: []string{"secret"}},
 		{name: "a_strict_tag_of_another_case", into: new(droppedStrict), dropped: []string{"secret"}},
 		{name: "another_method_of_the_v2_name", into: new(droppedOtherFrom), dropped: []string{"secret"}},
 		{name: "times", into: new(droppedTimes), dropped: []string{"secret"}},

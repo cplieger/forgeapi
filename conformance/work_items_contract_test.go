@@ -12,18 +12,15 @@ import (
 
 // The canonical issue every issue fixture carries.
 const (
-	issueNumber  = 1
-	issueForgeID = 11
-	issueTitle   = "Example issue"
-	issueBody    = "Example issue body."
-	issueWebURL  = "https://forge.example/example/example/issues/1"
-	issueType    = "Bug"
-	labelColor   = "#ededed"
-	labelDesc    = "Example label."
-	commentCount = 3
-	// The canonical comment the comment fixtures carry.
-	commentForgeID = 21
-	commentBody    = "Example comment."
+	issueNumber    = 1
+	issueForgeID   = 11
+	issueTitle     = "Example issue"
+	issueBody      = "Example issue body."
+	issueWebURL    = "https://forge.example/example/example/issues/1"
+	issueType      = "Bug"
+	labelColor     = "#ededed"
+	labelDesc      = "Example label."
+	commentCount   = 3
 	labelTextColor = "#333333"
 )
 
@@ -120,57 +117,6 @@ var workItemOperations = []operation{
 		},
 	},
 	{
-		method:   "Client.EditIssue",
-		zero:     forgeapi.Issue{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditIssue(ctx, s.repo, s.issue, forgeapi.IssueEdit{Title: new(s.prefix + issueTitle)})
-		},
-		expect: func(p spec.Product, got any) []check {
-			return issueChecks("", p, got.(forgeapi.Issue))
-		},
-	},
-	{
-		method:   "Client.LockIssue",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			lock := forgeapi.IssueLock{Reason: forgeapi.LockResolved}
-			if s.product == spec.GitLab {
-				lock = forgeapi.IssueLock{}
-			}
-			return nil, c.LockIssue(ctx, s.repo, s.issue, lock)
-		},
-		errorArms: []string{verbAbsentBefore17},
-	},
-	{
-		method:   "Client.UnlockIssue",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.UnlockIssue(ctx, s.repo, s.issue)
-		},
-		errorArms: []string{verbAbsentBefore17},
-	},
-	{
-		method:   "Client.AddComment",
-		zero:     forgeapi.Comment{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.AddComment(ctx, s.repo, s.issue, forgeapi.NewComment{Body: commentBody})
-		},
-		expect: func(_ spec.Product, got any) []check {
-			g := got.(forgeapi.Comment)
-			return []check{
-				eq("ForgeID", g.ForgeID, int64(commentForgeID)),
-				eq("Body", g.Body, commentBody),
-				eq("Author", g.Author, author),
-				eq("AuthorKind", g.AuthorKind, forgeapi.AccountKindUser),
-				eq("WebURL", g.WebURL, issueWebURL+"#issuecomment-21"),
-				eq("CreatedAt", g.CreatedAt, createdAt),
-				eq("UpdatedAt", g.UpdatedAt, updatedAt),
-			}
-		},
-	},
-	{
 		method: "Client.ListLabels",
 		zero:   forgeapi.Page[forgeapi.Label]{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
@@ -204,31 +150,6 @@ var workItemOperations = []operation{
 		},
 	},
 	{
-		method:   "Client.CreateLabel",
-		zero:     forgeapi.Label{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateLabel(ctx, s.repo, forgeapi.NewLabel{Name: s.label, Color: labelColor, Description: labelDesc})
-		},
-		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
-	},
-	{
-		method:   "Client.EditLabel",
-		zero:     forgeapi.Label{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditLabel(ctx, s.repo, s.label, forgeapi.LabelEdit{Description: new(labelDesc)})
-		},
-		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
-	},
-	{
-		method:   "Client.DeleteLabel",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteLabel(ctx, s.repo, s.label)
-		},
-	},
-	{
 		method: "Client.CommitStatus",
 		zero:   forgeapi.CommitChecks{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
@@ -249,17 +170,6 @@ var workItemOperations = []operation{
 				eq("Total", g.Total, 1),
 			}...)
 		},
-	},
-	{
-		method:   "Client.SetCommitStatus",
-		zero:     forgeapi.CheckContext{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.SetCommitStatus(ctx, s.repo, s.ref, forgeapi.NewCommitStatus{
-				Context: statusContext, Description: statusDesc, TargetURL: statusTarget, State: forgeapi.StatusSuccess,
-			})
-		},
-		expect: func(_ spec.Product, got any) []check { return checkChecks("", got.(forgeapi.CheckContext)) },
 	},
 	{
 		method:    "Client.ListRuns",
@@ -365,58 +275,6 @@ var workItemOperations = []operation{
 			}...)
 		},
 	},
-	{
-		method:   "Client.EditRelease",
-		zero:     forgeapi.Release{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditRelease(ctx, s.repo, s.tag, forgeapi.ReleaseEdit{Body: new(releaseBody)})
-		},
-		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
-	},
-	{
-		method:   "Client.DeleteRelease",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteRelease(ctx, s.repo, s.tag)
-		},
-	},
-	{
-		method:   "Client.AddReleaseAsset",
-		zero:     forgeapi.Asset{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			asset := forgeapi.NewAsset{Name: assetName, Content: []byte("example"), ContentType: assetType}
-			if s.product == spec.GitLab {
-				asset = forgeapi.NewAsset{Name: assetName, URL: assetURL, LinkType: forgeapi.AssetLinkPackage}
-			}
-			return c.AddReleaseAsset(ctx, s.repo, s.tag, asset)
-		},
-		expect: func(_ spec.Product, got any) []check { return assetChecks(got.(forgeapi.Asset)) },
-	},
-	{
-		method:   "Client.DeleteReleaseAsset",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteReleaseAsset(ctx, s.repo, s.tag, assetName)
-		},
-	},
-	{
-		method:   "Client.CreateTag",
-		zero:     forgeapi.Tag{},
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateTag(ctx, s.repo, forgeapi.NewTag{Name: s.tag, Target: s.ref, Message: tagMessage})
-		},
-		expect: func(_ spec.Product, got any) []check { return tagChecks("", got.(forgeapi.Tag)) },
-	},
-	{
-		method:   "Client.DeleteTag",
-		mutation: true,
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteTag(ctx, s.repo, s.tag)
-		},
-	},
 }
 
 // tagChecks is the normalized tag every tag fixture carries, its fields
@@ -478,22 +336,6 @@ func releaseChecks(prefix string, g forgeapi.Release) []check {
 		eq(prefix+"Assets[].UpdatedAt", a.UpdatedAt, updatedAt),
 		eq(prefix+"Assets[].LinkType", a.LinkType, forgeapi.AssetLinkPackage),
 		eq(prefix+"Assets[].External", a.External, true),
-	}
-}
-
-// assetChecks is the asset an asset fixture answers as just added: the
-// release fixtures' asset, downloaded no time yet.
-func assetChecks(g forgeapi.Asset) []check {
-	return []check{
-		eq("Name", g.Name, assetName),
-		eq("DownloadURL", g.DownloadURL, assetURL),
-		eq("ContentType", g.ContentType, assetType),
-		eq("Size", g.Size, int64(assetSize)),
-		absent("Downloads", g.Downloads, 0, forgeapi.CountUnknown),
-		eq("CreatedAt", g.CreatedAt, createdAt),
-		eq("UpdatedAt", g.UpdatedAt, updatedAt),
-		eq("LinkType", g.LinkType, forgeapi.AssetLinkPackage),
-		eq("External", g.External, false),
 	}
 }
 

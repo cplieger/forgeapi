@@ -18,7 +18,7 @@ import (
 	"testing/synctest"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // heldCredential is a credential source holding one given token.
@@ -91,36 +91,6 @@ func TestAnAnswersQuotedTextCarriesNoSecretTheRequestHeld(t *testing.T) {
 			}
 			if fe := echoedRefusal(t, test.token, gateway, test.body); fe.Message.String() != RefusedText(fe.Kind) {
 				t.Errorf("Do refused with message %q, want the library's words %q", fe.Message.String(), RefusedText(fe.Kind))
-			}
-		})
-	}
-}
-
-// TestQuotedTextRedactsEveryRuneASecretTouches holds an answer's quoted text to one mark over
-// every rune an occurrence of a secret covers, in the text as sent or as sanitized,
-// so no part of a secret survives beside the mark.
-func TestQuotedTextRedactsEveryRuneASecretTouches(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		token   string
-		gateway string
-		body    string
-		want    string
-	}{
-		{
-			name: "occurrence_the_sanitizer_completes_over_an_earlier_one", token: "a a", gateway: "gateway-secret-0123",
-			body: `{"message":"refused a\ra a"}`,
-			want: "refused [redacted]",
-		},
-		{
-			name: "header_values_JSON_form_overlapping_the_token", token: "key-0123", gateway: `gw"key`,
-			body: `{"message":{"credential":["refused gw\"key-0123"]}}`,
-			want: `{"credential":["refused [redacted]"]}`,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if said := echoedText(t, test.token, test.gateway, test.body).String(); said != test.want {
-				t.Errorf("the quoted text = %q, want %q", said, test.want)
 			}
 		})
 	}

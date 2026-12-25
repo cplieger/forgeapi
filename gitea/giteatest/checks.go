@@ -1,10 +1,7 @@
 package giteatest
 
 import (
-	"cmp"
-	"encoding/json"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,22 +14,10 @@ import (
 // Commit is one commit a [Fake] serves, which the commit and status read
 // routes resolve by its id, a tag at it or a branch of Branches.
 type Commit struct {
-	// AuthoredAt and CommittedAt are the git author's and committer's times.
-	AuthoredAt  time.Time
-	CommittedAt time.Time
-	SHA         string
-	Message     string
-	// Author is the git author's name.
-	Author string
-	// Files is the commit's files by path from the root: the fake answers
-	// their trees under git's ids and their bytes by path.
-	Files map[string]File
-	tree  seam.Tree
+	SHA string
 	// Branches are branches at the commit: where several commits list one,
 	// it names the last one added, as a push moves it.
 	Branches []string
-	// Parents are the parents' ids, in the order the commit records them.
-	Parents []string
 }
 
 // Status is one commit status
@@ -73,8 +58,6 @@ type Run struct {
 	Attempt int64
 	// NeedApproval marks a fork's run waiting on approval.
 	NeedApproval bool
-	// Approved marks a run an approval let start.
-	Approved bool
 }
 
 // Checks is the commit, status and run state a [Fake] serves, by
@@ -85,36 +68,12 @@ type Checks struct {
 	statuses map[string][]Status
 	runs     map[string][]Run
 	mu       sync.Mutex
-	// rangeSize is git.COMMITS_RANGE_SIZE, 0 for its default.
-	rangeSize int
 }
 
-// defaultRangeSize is git.COMMITS_RANGE_SIZE's default (gitea-src
-// modules/setting/git.go).
-const defaultRangeSize = 50
-
-// SetCommitsRangeSize sets the instance's git.COMMITS_RANGE_SIZE, which caps
-// a commit list page's limit and, under a path, strides every page; 0 is its
-// default of 50. It panics on a negative n.
-func (s *Checks) SetCommitsRangeSize(n int) {
-	if n < 0 {
-		panic("giteatest: COMMITS_RANGE_SIZE " + strconv.Itoa(n) + " is below zero")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.rangeSize = n
-}
-
-// AddCommit adds a copy of c to repository repo. It panics on files no
-// repository holds (a path that is not slash-separated names, a path
-// naming both a file and a directory, a [File] its doc does not admit)
-// and, since git names them by SHA-1, on files under Go's FIPS 140-only
-// mode. A commit list that walks to a parent repo holds no commit of
-// answers 500 naming it.
+// AddCommit adds a copy of c to repository repo.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
-	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
-	held.tree = seam.NewTree(c.Files)
+	held.Branches = slices.Clone(c.Branches)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.commits == nil {
@@ -169,39 +128,17 @@ func (s *Checks) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/actions/runs/{run}"
 	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{ref}", in(s.commit))
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits", in(s.listCommits))
-	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(in(s.setStatus)))
 	m.HandleFunc("GET "+runsPath, s.f.from(giteaRuns, always, in(s.list)))
 	m.HandleFunc("GET "+one, in(s.withRun(s.read)))
 	m.HandleFunc("POST "+one+"/cancel", s.f.from(gitea28, always, authed(in(s.withRun(s.cancel)))))
 	m.HandleFunc("POST "+one+"/force-cancel", s.f.from(gitea28, never, authed(in(s.withRun(s.cancel)))))
 	m.HandleFunc("POST "+one+"/rerun", s.f.from(giteaRerun, forgejoRerun, authed(in(s.withRun(s.rerun(false))))))
 	m.HandleFunc("POST "+one+"/rerun-failed-jobs", s.f.from(giteaRerun, never, authed(in(s.withRun(s.rerun(true))))))
-	m.HandleFunc("POST "+one+"/approve", s.f.from(gitea28, never, authed(in(s.withRun(s.approve)))))
-	s.treeRoutes(m)
-}
-
-// approve lets a run awaiting approval start, answering it 200, and a run
-// approved before 200 unchanged; a run that never awaited one answers 409.
-// Gitea serves the route from 28 and Forgejo not at all
-// (gitea-src v28.4.0 routers/api/v1/api.go:1429,
-// routers/api/v1/repo/actions_run.go:160-205; forgejo-src
-// routers/api/v1/api.go:968-976).
-func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
-	switch {
-	case !run.NeedApproval && !run.Approved:
-		apiError(w, http.StatusConflict, "run is not waiting for approval")
-		return
-	case run.NeedApproval:
-		run.NeedApproval, run.Approved, run.UpdatedAt = false, true, s.f.now()
-	}
-	send(w, s.record(repo, run))
 }
 
 // revisions resolves a ref as git's object lookup does
 // (modules/git/repo_commit_nogogit.go ConvertToGitID) and shares each
-// commit's slices and tree, which nothing edits once the commit is added.
+// commit's slices, which nothing edits once the commit is added.
 func (s *Checks) revisions(repo string, refs heads) seam.Revisions[Commit] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -225,28 +162,6 @@ func (f *Fake) headsOf(repo string) heads {
 	return heads{tags: f.Releases.tagCommits(repo), head: x.DefaultBranch}
 }
 
-// commit answers the commit a revision names, 404 where none
-// (routers/api/v1/repo/commits.go GetSingleCommit).
-func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
-	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue("ref"))
-	if !ok {
-		notFound(w)
-		return
-	}
-	send(w, s.commitRecord(repo, &c, s.f.gitea28()))
-}
-
-// giteaBareNoHistory is the first Gitea release whose commit list answers a
-// path no commit touched with the bare not-found message, where Gitea
-// v1.26.0 and Forgejo v17.0.3 name FileCommitsCount
-// (routers/api/v1/repo/commits.go GetAllCommits at v1.26.0 and v1.27.0).
-var giteaBareNoHistory = release{1, 27}
-
-// forgejoRangeCut is the first Forgejo release that cuts a path history's
-// page to its limit, where v15.0.9 and every Gitea serve the whole range
-// (modules/git/repo_commit.go CommitsByFileAndRange at v15.0.9 and v16.0.0).
-var forgejoRangeCut = release{16, 0}
-
 // giteaStatusCommit is the first Gitea release whose combined status names
 // the commit and the count on a page holding no status, where earlier Gitea
 // and every Forgejo answer every field zero with no X-Total-Count, and
@@ -257,135 +172,6 @@ var (
 	giteaStatusCommit = release{1, 25}
 	giteaStatusLink   = release{1, 26}
 )
-
-// commitPaging is the page and limit a commit list request asks for, the
-// limit capped at max_response_items and the range size.
-func commitPaging(q url.Values, rangeSize int) (page, limit int) {
-	page, err := strconv.Atoi(q.Get("page"))
-	if err != nil || page < 1 {
-		page = 1
-	}
-	limit, err = strconv.Atoi(q.Get(keyLimit))
-	if err != nil || limit < 1 {
-		limit = defaultLimit
-	}
-	return page, min(limit, maxResponseItems, rangeSize)
-}
-
-func (s *Checks) commitRecord(repo string, c *Commit, gitea28 bool) map[string]any {
-	parents := make([]map[string]any, len(c.Parents))
-	for i, p := range c.Parents {
-		parents[i] = map[string]any{keySHA: p, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + p}
-	}
-	tree := rootNamed(gitea28, c)
-	return map[string]any{
-		keySHA: c.SHA, keyWebURL: s.f.WebURL() + "/" + repo + "/commit/" + c.SHA, "parents": parents,
-		keyCommit: map[string]any{
-			keyMessage: c.Message, "author": map[string]any{keyName: c.Author, "date": stamp(c.AuthoredAt)},
-			"committer": map[string]any{"date": stamp(c.CommittedAt)},
-			"tree":      map[string]any{keySHA: tree, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/trees/" + tree, keyCreated: stamp(c.CommittedAt)},
-		},
-	}
-}
-
-// rootNamed is the id c's answer names as its root tree, which the tree route
-// also answers for c's own id: the tree's own id from Gitea 28, c's id on
-// Forgejo and earlier Gitea (gitea-src v28.0.0 and v1.27.3, forgejo-src
-// v17.0.3: services/convert/git_commit.go ToCommit,
-// services/repository/files/tree.go GetTreeBySHA).
-func rootNamed(gitea28 bool, c *Commit) string {
-	if gitea28 {
-		return c.tree.Root
-	}
-	return seam.GitID(c.SHA)
-}
-
-// listCommits answers the commit list as each product pages it: the history
-// of the commit sha names, the default branch where none, under path where
-// one is named ([seam.Revisions.History]), in pages of the limit
-// [commitPaging] caps, or under a path page N from row (N-1) times the range
-// size [Checks.SetCommitsRangeSize] sets, that whole range or from
-// [forgejoRangeCut] its first limit rows; X-Total-Count is the history's
-// count, and Link, X-PerPage, X-PageCount and X-HasMore count pages of the
-// limit.
-func (s *Checks) listCommits(w http.ResponseWriter, r *http.Request, repo string) {
-	q := r.URL.Query()
-	owner, name, _ := strings.Cut(repo, "/")
-	if x, _ := s.f.Repo(owner, name); x.Empty {
-		apiError(w, http.StatusConflict, "Git Repository is empty.")
-		return
-	}
-	refs := s.f.headsOf(repo)
-	path := q.Get("path")
-	revs := s.revisions(repo, refs)
-	from, ok := revs.Revision(cmp.Or(q.Get(keySHA), refs.head))
-	var history []Commit
-	var err error
-	if ok {
-		var at func(*Commit) string
-		if path != "" {
-			at = func(c *Commit) string { return c.tree.At(path) }
-		}
-		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
-	}
-	s.mu.Lock()
-	rangeSize := cmp.Or(s.rangeSize, defaultRangeSize)
-	s.mu.Unlock()
-	switch {
-	case !ok:
-		notFound(w)
-		return
-	case err != nil:
-		apiError(w, http.StatusInternalServerError, "giteatest: "+err.Error())
-		return
-	case path != "" && len(history) == 0:
-		s.noHistory(w)
-		return
-	}
-	page, limit := commitPaging(q, rangeSize)
-	start, end := seam.Page{Number: page, Size: limit}.In(len(history))
-	if path != "" {
-		start, end = seam.Page{Number: page, Size: rangeSize}.In(len(history))
-		if s.f.serves(never, forgejoRangeCut) {
-			end = min(end, start+limit)
-		}
-	}
-	pageCount := (len(history) + limit - 1) / limit
-	h := w.Header()
-	h.Set("X-Total-Count", strconv.Itoa(len(history)))
-	h.Set("X-Total", strconv.Itoa(len(history)))
-	h.Set("X-Page", strconv.Itoa(page))
-	h.Set("X-PerPage", strconv.Itoa(limit))
-	h.Set("X-PageCount", strconv.Itoa(pageCount))
-	h.Set("X-HasMore", strconv.FormatBool(page < pageCount))
-	if page < pageCount {
-		q.Set("page", strconv.Itoa(page+1))
-		h.Set("Link", seam.NextLink(r, q))
-	}
-	rows := make([]map[string]any, 0, end-start)
-	gitea28 := s.f.gitea28()
-	for i := range history[start:end] {
-		rows = append(rows, s.commitRecord(repo, &history[start+i], gitea28))
-	}
-	send(w, rows)
-}
-
-// noHistory is each release's 404 for a path no commit touched: the bare
-// not found from Gitea 1.27 ([giteaBareNoHistory]); before it the message
-// FileCommitsCount, its errors null on Gitea and [] on Forgejo
-// (services/context/api.go APIErrorNotFound at v1.26.0, NotFound at v17.0.3).
-func (s *Checks) noHistory(w http.ResponseWriter) {
-	if s.f.serves(giteaBareNoHistory, never) {
-		notFound(w)
-		return
-	}
-	body := errorBody("FileCommitsCount")
-	body["errors"] = []string(nil)
-	if s.f.forgejo() {
-		body["errors"] = []string{}
-	}
-	sendAt(w, http.StatusNotFound, body)
-}
 
 func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 	return map[string]any{
@@ -450,42 +236,6 @@ func combine(statuses []Status) string {
 		return runSuccess
 	}
 	return statePending
-}
-
-// statusStates is the states a status write takes
-// (gitea-src modules/commitstatus/commit_status.go:10-23,
-// forgejo-src modules/structs/commit_status.go:10-23).
-var statusStates = []string{statePending, runSuccess, "error", runFailure, "warning", runSkipped}
-
-// setStatus adds a status to a commit the fake holds and answers it 201;
-// another state answers 422, an unknown commit 404
-// (gitea-src routers/api/v1/api.go:1466-1468, modules/structs/status.go:53-62).
-func (s *Checks) setStatus(w http.ResponseWriter, r *http.Request, repo string) {
-	var body struct {
-		State       string `json:"state"`
-		TargetURL   string `json:"target_url"`
-		Description string `json:"description"`
-		Context     string `json:"context"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || !slices.Contains(statusStates, body.State) {
-		apiError(w, http.StatusUnprocessableEntity, "[State]: Invalid")
-		return
-	}
-	now, id := s.f.now(), s.f.nextID()
-	c, ok := s.revisions(repo, s.f.headsOf(repo)).Revision(r.PathValue(keySHA))
-	if !ok {
-		notFound(w)
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sha := c.SHA
-	st := Status{ID: id, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
-	if s.statuses == nil {
-		s.statuses = map[string][]Status{}
-	}
-	s.statuses[repo+"@"+sha] = append(s.statuses[repo+"@"+sha], st)
-	sendAt(w, http.StatusCreated, s.statusRecord(repo, sha, &st))
 }
 
 // done reports whether a model status has stopped.

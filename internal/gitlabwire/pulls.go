@@ -287,20 +287,6 @@ var (
 }
 `,
 	}
-	RequestChanges = Document{
-		Name: "RequestChanges",
-		Text: `mutation RequestChanges($projectPath: ID!, $iid: String!) {
-  mergeRequestRequestChanges(input: {projectPath: $projectPath, iid: $iid}) { errors }
-}
-`,
-	}
-	AddReviewers = Document{
-		Name: "AddReviewers",
-		Text: `mutation AddReviewers($projectPath: ID!, $iid: String!, $reviewers: [String!]!) {
-  mergeRequestSetReviewers(input: {projectPath: $projectPath, iid: $iid, reviewerUsernames: $reviewers, operationMode: APPEND}) { errors }
-}
-`,
-	}
 )
 
 // MutationPayload is a merge request mutation's data: its one root field's

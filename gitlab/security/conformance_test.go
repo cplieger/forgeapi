@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/gitlab/security"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // call is one function of this package, run on c with inputs every
@@ -34,10 +34,6 @@ func every() []call {
 		}},
 		{name: "security.ConfirmFinding", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := security.ConfirmFinding(ctx, c, "gid://gitlab/Vulnerability/1")
-			return err
-		}},
-		{name: "security.SetState", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := security.SetState(ctx, c, "gid://gitlab/Vulnerability/1", security.StateChange{State: security.StateConfirmed})
 			return err
 		}},
 	}

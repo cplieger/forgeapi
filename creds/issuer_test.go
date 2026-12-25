@@ -4,17 +4,14 @@ import (
 	"bytes"
 	"encoding/pem"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
 )
 
 // fakeIssuer is an OAuth token endpoint over TLS whose answer a test
@@ -69,19 +66,6 @@ func connection(srv *httptest.Server, family forgeapi.Family) forgeapi.Connectio
 	return forgeapi.Connection{WebBaseURL: srv.URL, Family: family, CABytes: ca}
 }
 
-// openIssuerAt opens an issuer over srv with private addresses allowed and
-// opts after them.
-func openIssuerAt(t *testing.T, srv *httptest.Server, family forgeapi.Family, opts ...forgeapi.Option) *issuer {
-	t.Helper()
-	conn := connection(srv, family)
-	i, err := newIssuer(&conn, append([]forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, opts...))
-	if err != nil {
-		t.Fatalf("Setup: newIssuer = %v", err)
-	}
-	t.Cleanup(i.Close)
-	return i
-}
-
 // answerJSON answers status with body as JSON, after header's lines.
 func answerJSON(status int, body string, header ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
@@ -100,20 +84,6 @@ func resetAfterRead(w http.ResponseWriter, _ *http.Request) {
 	conn, _, err := http.NewResponseController(w).Hijack()
 	if err == nil {
 		_ = conn.Close()
-	}
-}
-
-// refreshClaim is a rotating record of family at web, claimed for its refresh.
-func refreshClaim(t *testing.T, family forgeapi.Family, web string) Record {
-	t.Helper()
-	issued := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	return Record{
-		Family: family, WebBaseURL: web, Kind: forgeapi.CredKindRotatingOAuth,
-		Token: masked.NewSecret("access-1"), RefreshToken: masked.NewSecret("refresh-1"),
-		ClientID: "client-1", Scopes: []string{"repo"}, Account: "person",
-		Issued: issued, Expiry: issued.Add(8 * time.Hour), RefreshExpiry: issued.Add(30 * 24 * time.Hour),
-		Destination: DestinationDigest{sum: [32]byte{1}}, Settings: codecSettings(t, `{"slot":1}`),
-		Usability: UsabilityRefreshing, Binding: 3, Revision: 5, SettingsRevision: 2,
 	}
 }
 

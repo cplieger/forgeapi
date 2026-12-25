@@ -84,17 +84,6 @@ const (
 // (app/services/authz/tokens/authorize_granular_scopes_service.rb).
 const deniedPrefix = "Access denied: "
 
-// Unacted is each message GitLab's GraphQL raises at a mutation's field
-// before its resolver changes anything: a resource the credential may not
-// reach or act on, or a token without the mutation's scopes
-// (lib/gitlab/graphql/authorize/authorize_resource.rb:10-11,35-41,
-// app/graphql/mutations/base_mutation.rb:24-31), and a read-only instance
-// (base_mutation.rb:10,55-57), both at v19.6.3-ee.
-var Unacted = []string{
-	"The resource that you are attempting to access does not exist or you don't have permission to perform this action",
-	"You cannot perform write operations on a read-only instance",
-}
-
 // Denied reports whether a GraphQL error entry's message is GitLab's
 // fine-grained denial, and the permissions it names.
 func Denied(message string) (needs []string, ok bool) {

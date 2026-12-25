@@ -41,8 +41,8 @@ func TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo(t *testi
 		f.AddRepo(&Repo{ID: 4, Owner: "example", Name: "private", Private: true, DefaultBranch: "main"})
 		f.AddRepo(&Repo{ID: 5, Owner: "example", Name: "public", DefaultBranch: "main"})
 		routes := f.mux.Under(repoRoot)
-		if len(routes) < 40 {
-			t.Fatalf("Setup: the route table holds %d repository routes", len(routes))
+		if len(routes) < 29 {
+			t.Fatalf("Setup: the route table holds %d repository routes, want at least 29", len(routes))
 		}
 		for _, pattern := range routes {
 			for _, test := range []struct{ caller, repo, token string }{

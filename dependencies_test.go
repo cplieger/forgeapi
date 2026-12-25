@@ -18,34 +18,25 @@ import (
 // dependency type on the exported surface ties this library's next major to that
 // module's, and no release tool reports it. Only [surfaceTypes] modules may appear there.
 var admitted = map[string]string{
-	"github.com/cplieger/forgeapi/v3":      "the main module",
-	"github.com/cplieger/go/httpclient/v2": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
-	"github.com/cplieger/go/httpcache":     "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
-	"github.com/cplieger/go/ssrf/v2":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
-	"github.com/cplieger/go/jsonx/v2":      "bounding what an untrusted response costs to decode",
-	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",
-	"github.com/cplieger/go/urlform":       "one refusal at entry, a pasted instance URL whose browser reading differs from net/url's, and the ASCII-only host gate and case fold an identifier from outside is compared under",
-	"github.com/cplieger/go/masked":        "the secret type every connection and credential secret is kept in",
-	"github.com/cplieger/go/sealed/v2":     "the credential store's secrets sealed at rest under the app's own key",
-	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the credential store's private directory, atomic replace and writer lease",
-	"github.com/cplieger/go/slogx":         "a requirement of sealed, linked into the credential store's builds through it",
-	"pgregory.net/rapid":                   "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
-	"golang.org/x/net":                     "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
-	"golang.org/x/text":                    "the Unicode tables golang.org/x/net's IDNA mapping reads, linked into every build through it",
-	"golang.org/x/crypto":                  "a requirement of golang.org/x/net, in the module graph and in no build of this library",
-	"golang.org/x/sys":                     "a requirement of golang.org/x/net, in the module graph and in no build of this library",
-	"golang.org/x/term":                    "a requirement of golang.org/x/net, in the module graph and in no build of this library",
-	"golang.org/x/mod":                     "a requirement of golang.org/x/text, in the module graph and in no build of this library",
-	"golang.org/x/sync":                    "a requirement of golang.org/x/text, in the module graph and in no build of this library",
-	"golang.org/x/tools":                   "a requirement of golang.org/x/text, in the module graph and in no build of this library",
+	"github.com/cplieger/forgeapi/v3": "the main module",
+	"github.com/cplieger/go/outbound": "requests to other servers: the tries, the cause of a failure, the addresses a connection may reach, and answers kept for a repeated read",
+	"github.com/cplieger/go/core":     "masked secrets, the limit on what an answer costs to decode, clean one-line text, and hosts compared by ASCII letters alone",
+	"pgregory.net/rapid":              "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
+	"golang.org/x/net":                "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
+	"golang.org/x/text":               "the Unicode tables golang.org/x/net's IDNA mapping reads, linked into every build through it",
+	"golang.org/x/crypto":             "a requirement of golang.org/x/net, in the module graph and in no build of this library",
+	"golang.org/x/sys":                "a requirement of golang.org/x/net, in the module graph and in no build of this library",
+	"golang.org/x/term":               "a requirement of golang.org/x/net, in the module graph and in no build of this library",
+	"golang.org/x/mod":                "a requirement of golang.org/x/text, in the module graph and in no build of this library",
+	"golang.org/x/sync":               "a requirement of golang.org/x/text, in the module graph and in no build of this library",
+	"golang.org/x/tools":              "a requirement of golang.org/x/text, in the module graph and in no build of this library",
 }
 
 // surfaceTypes are the dependencies a consumer-facing package may name, each with
 // why its type belongs on this library's surface: its major is adopted on purpose,
 // because translating it at the boundary would defeat what it is for.
 var surfaceTypes = map[string]string{
-	"github.com/cplieger/go/masked":    "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
-	"github.com/cplieger/go/sealed/v2": "the credential store seals with the app's own key, handed over as its Sealer, and joins the app's key rotation through sealed's re-seal hook, so translating either would hand the key or the hook's contract through a copy",
+	"github.com/cplieger/go/core/masked": "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
 }
 
 // TestDependencySetIsTheAdmittedOne holds the module graph to the allowlist above,
@@ -100,6 +91,9 @@ func TestNoDependencyIsLinkedOutsideTheTransport(t *testing.T) {
 // later is covered by its first row.
 func TestTheBaseImportsNoExtension(t *testing.T) {
 	const module = "github.com/cplieger/forgeapi/v3/"
+	// onTop puts creds and github/apps together for an app and is no part of the
+	// base: no package of the module may import it.
+	const onTop = "appsetup"
 	extensions := map[string]bool{}
 	for i := range spec.Table {
 		if pkg := spec.Table[i].Package; pkg != "" {
@@ -118,7 +112,10 @@ func TestTheBaseImportsNoExtension(t *testing.T) {
 			continue
 		}
 		for dep := range strings.FieldsSeq(imports) {
-			if extensions[dep] {
+			if dep == module+onTop && pkg != module+onTop {
+				t.Errorf("package %s or its tests import %s, which stands on top of everything", pkg, dep)
+			}
+			if extensions[dep] && pkg != module+onTop {
 				t.Errorf("package %s or its tests import the extension %s, so the base does not build without it", pkg, dep)
 			}
 		}

@@ -22,7 +22,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // The paths below a fake's mount: GitLab's REST root and its GraphQL
@@ -89,8 +89,6 @@ const (
 	keyMWPS           = "merge_when_pipeline_succeeds"
 	stateClosed       = "closed"
 	levelPublic       = "public"
-	levelPrivate      = "private"
-	levelInternal     = "internal"
 	keyError          = "error"
 	keyNamespace      = "namespace"
 	keyDocWebURL      = "webUrl"
@@ -153,10 +151,6 @@ type Namespace struct {
 	// UserID is a user namespace's user, zero for a group.
 	UserID int64
 	Kind   forgeapi.OwnerKind
-	// Outsider makes the fake's user no member of this group, which GET
-	// /namespaces/{id} then answers 404 while the OwnerLookup document,
-	// every group a fake holds being public, still finds it.
-	Outsider bool
 }
 
 // Project is one project a [Fake] serves. Its namespace is the one whose
@@ -189,8 +183,8 @@ type Project struct {
 // Fake is a self-managed GitLab instance on an [httptest.Server], mounted at
 // a path no other fake of the process has. It answers the metadata, the user
 // and its token, namespaces, groups and projects, the routes [Issues],
-// [Pipelines] and [Releases] serve, and the CurrentNamespace and OwnerLookup
-// documents, from the state a test sets in GitLab's wire shapes, with its
+// [Pipelines] and [Releases] serve, and the OwnerLookup
+// document, from the state a test sets in GitLab's wire shapes, with its
 // witness and RateLimit-* headers on every answer, and records each request.
 // Its setters may be called while a client uses it.
 type Fake struct {
@@ -518,21 +512,15 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /metadata", authed(f.readMetadata))
 	m.HandleFunc("GET /user", authed(f.whoami))
 	m.HandleFunc("GET /personal_access_tokens/self", authed(f.tokenSelf))
-	m.HandleFunc("GET /namespaces/{id}", authed(f.namespace))
-	m.HandleFunc("GET /groups", authed(f.groups))
 	m.HandleFunc("GET /groups/{id}/projects", f.groupProjects)
 	m.HandleFunc("GET /users/{id}/projects", f.userProjects)
 	m.HandleFunc("GET /projects", f.listProjects)
 	m.HandleFunc("GET /projects/{id}", f.withProject(f.readProject))
-	m.HandleFunc("PUT /projects/{id}", f.writing(f.editProject))
-	m.HandleFunc("POST /projects/{id}/archive", authed(f.withProject(f.archive(true))))
-	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
 	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
 	f.MergeRequests.mergeRoutes(m)
 	f.Merge.routes(m)
 	f.MergeRequests.lists(m)
 	f.MergeRequests.writes(m)
-	f.MergeRequests.reviewWrites(m)
 	m.HandleFunc("POST /graphql", f.document)
 	m.HandleFunc("GET /vulnerabilities/{id}", authed(f.Security.readVulnerability))
 	f.Issues.routes(m)
@@ -777,41 +765,6 @@ func (f *Fake) namespaceRecord(ns *Namespace) map[string]any {
 	}
 }
 
-// namespace answers one namespace by path or id, 404 unless the token's
-// user owns it or is a member of the group
-// (gitlab-src lib/api/namespaces.rb:82, lib/api/helpers.rb:290-294,
-// app/policies/namespaces/user_namespace_policy.rb:11-18,
-// app/policies/group_policy.rb:178).
-func (f *Fake) namespace(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	ns, ok := f.namespaceAt(r.PathValue("id"))
-	if ns.Kind == forgeapi.OwnerUser {
-		ok = ok && f.user != nil && ns.UserID == f.user.ID
-	} else {
-		ok = ok && !ns.Outsider
-	}
-	f.mu.Unlock()
-	if !ok {
-		notFound(w, "Namespace")
-		return
-	}
-	send(w, f.namespaceRecord(&ns))
-}
-
-// groups answers every group the fake holds
-// (gitlab-src lib/api/groups.rb:320, lib/api/entities/group.rb:5-40).
-func (f *Fake) groups(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	var rows []map[string]any
-	for i := range f.namespaces {
-		if f.namespaces[i].Kind == forgeapi.OwnerOrg {
-			rows = append(rows, f.namespaceRecord(&f.namespaces[i]))
-		}
-	}
-	f.mu.Unlock()
-	send(w, paged(w, r, rows))
-}
-
 // readable reports whether r may read p: a public project, or any under a
 // token (the fake's user is a member of every project it holds).
 func readable(r *http.Request, p *Project) bool {
@@ -1022,62 +975,6 @@ func (f *Fake) userProjects(w http.ResponseWriter, r *http.Request) {
 	f.sendProjects(w, r, func(p *Project) bool { return inNamespace(p, ns.Path, false) && visible(q, p) })
 }
 
-// editProject writes the fields the body names, the Maintainer role or
-// above required (gitlab-src lib/api/projects.rb:780, doc/api/projects.md:33).
-func (f *Fake) editProject(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Description   *string   `json:"description"`
-		Visibility    *string   `json:"visibility"`
-		DefaultBranch *string   `json:"default_branch"`
-		Topics        *[]string `json:"topics"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil ||
-		body.Visibility != nil && !slices.Contains([]string{levelPublic, levelInternal, levelPrivate}, *body.Visibility) {
-		apiError(w, http.StatusBadRequest, "400 Bad request")
-		return
-	}
-	f.withProject(func(w http.ResponseWriter, _ *http.Request, p *Project) {
-		if p.AccessLevel < 40 {
-			forbidden(w)
-			return
-		}
-		if body.Description != nil {
-			p.Description = *body.Description
-		}
-		if body.Visibility != nil {
-			p.Visibility = *body.Visibility
-		}
-		if body.DefaultBranch != nil {
-			p.DefaultBranch = *body.DefaultBranch
-		}
-		if body.Topics != nil {
-			p.Topics = slices.Clone(*body.Topics)
-		}
-		p.LastActivityAt = f.now()
-		send(w, f.projectRecord(p, false))
-	})(w, r)
-}
-
-// archive archives or unarchives the project, the Owner role required,
-// answering 201 with the project; archiving an archived project answers
-// 400 "Project is already archived."
-// (gitlab-src lib/api/projects.rb:831-863,
-// app/services/projects/archive_service.rb:10-12).
-func (f *Fake) archive(archived bool) func(http.ResponseWriter, *http.Request, *Project) {
-	return func(w http.ResponseWriter, _ *http.Request, p *Project) {
-		switch {
-		case p.AccessLevel < 50:
-			forbidden(w)
-			return
-		case archived && p.Archived:
-			apiError(w, http.StatusBadRequest, "Project is already archived.")
-			return
-		}
-		p.Archived = archived
-		sendAt(w, http.StatusCreated, f.projectRecord(p, false))
-	}
-}
-
 // served answers the documents the fake's areas serve, false for one the
 // base answers itself.
 func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, complexity map[string]any) bool {
@@ -1086,12 +983,10 @@ func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, c
 		f.pullDocument(w, r, &req.Variables, complexity)
 	case req.OperationName == "RerunHead":
 		f.rerunHead(w, r, &req.Variables, complexity)
-	case req.OperationName == docSetDraft, req.OperationName == "AddReviewers":
-		f.mutation(w, r, req.OperationName, &req.Variables)
+	case req.OperationName == docSetDraft:
+		f.setDraft(w, r, &req.Variables)
 	case strings.HasPrefix(req.OperationName, "Findings"):
 		f.Security.document(w, req)
-	case writes[req.OperationName].field != "":
-		f.Security.write(w, req)
 	default:
 		return false
 	}
@@ -1107,24 +1002,21 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	State *string `json:"state"`
-	// Comment is a vulnerability state write's comment.
-	Comment  *string `json:"comment"`
+	State    *string `json:"state"`
 	After    *string `json:"after"`
 	FullPath string  `json:"fullPath"`
 	Username string  `json:"username"`
 	IID      string  `json:"iid"`
-	// ProjectPath, Reviewers and Draft are the mutations' arguments.
-	ProjectPath string   `json:"projectPath"`
-	Reviewers   []string `json:"reviewers"`
-	First       int      `json:"first"`
-	MergeState  bool     `json:"mergeState"`
-	Reviews     bool     `json:"reviews"`
-	Draft       bool     `json:"draft"`
+	// ProjectPath and Draft are the mutations' arguments.
+	ProjectPath string `json:"projectPath"`
+	First       int    `json:"first"`
+	MergeState  bool   `json:"mergeState"`
+	Reviews     bool   `json:"reviews"`
+	Draft       bool   `json:"draft"`
 }
 
-// document answers the base's documents: CurrentNamespace, OwnerLookup,
-// PRList, PRRead, RerunHead and the SetDraft and AddReviewers mutations, each with its query complexity
+// document answers the base's documents: OwnerLookup, PRList, PRRead,
+// RerunHead and the SetDraft mutation, each with its query complexity
 // (https://docs.gitlab.com/api/graphql/reference/#query-type).
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -1139,15 +1031,6 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch req.OperationName {
-	case "CurrentNamespace":
-		var current any
-		if f.user != nil && authorized(r) {
-			current = map[string]any{
-				keyDocWebURL: f.WebURL() + "/" + f.user.Username,
-				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), keyDocPath: f.user.Username},
-			}
-		}
-		send(w, map[string]any{keyData: map[string]any{"currentUser": current, keyComplexity: complexity}})
 	case "OwnerLookup":
 		var group, user any
 		if ns, ok := f.namespaceAt(req.Variables.FullPath); ok && ns.Kind == forgeapi.OwnerOrg && ns.Path == req.Variables.FullPath {
@@ -1161,6 +1044,6 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		}
 		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, keyComplexity: complexity}})
 	default:
-		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList, PRRead, RerunHead, SetDraft and AddReviewers alone"}}})
+		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves OwnerLookup, PRList, PRRead, RerunHead and SetDraft alone"}}})
 	}
 }

@@ -542,56 +542,6 @@ func TestGiteaCommitStatusRefusesAFirstPageNamingAnotherCommitThanAsked(t *testi
 	}
 }
 
-func TestSetCommitStatusSendsEachForgesStateOrRefusesIt(t *testing.T) {
-	takes := map[string]map[StatusState]string{
-		"github": {StatusError: "error", StatusFailure: "failure", StatusPending: "pending", StatusSuccess: "success"},
-		"gitlab": {StatusPending: "pending", StatusRunning: "running", StatusSuccess: "success", StatusFailure: "failed", StatusCanceled: "canceled", StatusSkipped: "skipped"},
-		"gitea":  {StatusPending: "pending", StatusSuccess: "success", StatusError: "error", StatusFailure: "failure", StatusWarning: "warning", StatusSkipped: "skipped"},
-	}
-	const (
-		githubRoute = "POST /api/v3/repos/example/example/statuses/" + githubTestSHA
-		gitlabRoute = "POST /api/v4/projects/" + gitlabTestEncoded + "/statuses/" + githubTestSHA
-		giteaRoute  = "POST /api/v1/repos/example/example/statuses/" + githubTestSHA
-	)
-	for forge, states := range takes {
-		for s := StatusUnknown; s <= StatusSkipped; s++ {
-			t.Run(forge+"_"+s.String(), func(t *testing.T) {
-				req := NewCommitStatus{Context: "ci/build", State: s}
-				var sent func() (string, int)
-				var err error
-				switch forge {
-				case "github":
-					h := githubNewHarness(t, map[string]string{githubRoute: `{"state":"success","context":"ci/build"}`, githubVersionsRoute: githubServedVersions})
-					_, err = h.client.SetCommitStatus(t.Context(), githubTestRef(), githubTestSHA, req)
-					sent = func() (string, int) { return h.instance.bodies[githubRoute], h.instance.count() }
-				case "gitlab":
-					h := gitlabNewHarness(t, map[string]string{gitlabRoute: `{"status":"success","name":"ci/build"}`})
-					_, err = h.client.SetCommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA, req)
-					sent = func() (string, int) { return h.instance.bodies[gitlabRoute], h.instance.count() }
-				default:
-					h := giteaNewHarness(t, map[string]string{giteaRoute: `{"status":"success","context":"ci/build"}`})
-					_, err = h.client.SetCommitStatus(t.Context(), giteaTestRef(), githubTestSHA, req)
-					sent = func() (string, int) { return h.instance.bodies[giteaRoute], len(h.instance.arrived()) }
-				}
-				body, requests := sent()
-				want, ok := states[s]
-				var fe *Error
-				switch {
-				case !ok && (!githubAsError(err, &fe) || fe.Code != CodeRequestInvalid || requests != 0):
-					t.Errorf("SetCommitStatus(%v) = %v after %d request(s), want refused %s with nothing sent", s, err, requests, CodeRequestInvalid)
-				case ok && err != nil:
-					t.Errorf("SetCommitStatus(%v) = %v, want the status set", s, err)
-				case ok:
-					got := sentJSON(t, body)
-					if got["state"] != want || (got["context"] != "ci/build" && got["name"] != "ci/build") {
-						t.Errorf("SetCommitStatus(%v) sent %v, want state %q and the context", s, got, want)
-					}
-				}
-			})
-		}
-	}
-}
-
 // A commit id a status read states must be a full one: the rollup document's
 // oid on GitHub and the combined status's sha on Gitea and Forgejo.
 func TestCommitStatusRefusesAStatedCommitIDThatIsNoFullID(t *testing.T) {
@@ -636,3 +586,13 @@ func (p *giteaPaths) all() []string {
 	defer p.mu.Unlock()
 	return slices.Clone(p.seen)
 }
+
+var fullIDSpellings = func() (out []struct{ asked, id, other string }) {
+	sha256, other256 := strings.Repeat("0123456789abcdef", 4), strings.Repeat("fedcba9876543210", 4)
+	for _, ids := range [][2]string{{"0123456789abcdef0123456789abcdef01234567", "1111111111111111111111111111111111111111"}, {sha256, other256}} {
+		for _, asked := range []string{ids[0], strings.ToUpper(ids[0]), strings.ToUpper(ids[0][:20]) + ids[0][20:]} {
+			out = append(out, struct{ asked, id, other string }{asked, ids[0], ids[1]})
+		}
+	}
+	return out
+}()

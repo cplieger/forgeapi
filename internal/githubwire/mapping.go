@@ -77,8 +77,8 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 // turned off: "Create an issue" documents it, and the other writes list a 410
 // among their answers. The issue reads answer 200 and 404 there instead.
 var issueWrites = map[string]bool{
-	"CreateIssue": true, "CloseIssue": true, "ReopenIssue": true, "EditIssue": true,
-	"LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
+	"CreateIssue": true, "CloseIssue": true, "ReopenIssue": true,
+	"AddLabels": true, "RemoveLabels": true,
 }
 
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and

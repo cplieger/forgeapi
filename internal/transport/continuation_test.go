@@ -80,36 +80,6 @@ func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *test
 	}
 }
 
-func TestPageCall_resumes_a_pinned_position_at_its_bound_alone(t *testing.T) {
-	call := func(repo string, bound int) PageCall {
-		return newPageCall(ProductGitea, pageConnection, CallName{Op: "ListCommits", Scope: pageRepo(repo)}, pageSettings(t, withPageBound(bound)))
-	}
-	minted := call("example/repo", 7).MintPinned("k", "0123abcd", 3, 40)
-	pin, position, err := call("example/repo", 7).ResumePinned(minted, "k", 2)
-	if err != nil || pin != "0123abcd" || !slices.Equal(position, []int{3, 40}) {
-		t.Errorf("ResumePinned(%q) = %q, %v, %v, want the pin 0123abcd and [3 40]", minted, pin, position, err)
-	}
-	for name, c := range map[string]struct {
-		bound  int
-		cursor Cursor
-		says   string
-	}{
-		"another_bound":      {8, minted, "page bound of 7 and this call's is 8"},
-		"no_pin":             {7, "k.." + minted[len("k.0123abcd."):], "not in this list's encoding"},
-		"overlapping_prefix": {7, call("example/repo", 7).MintPinned("kx", "0123abcd", 3, 40), "not in this list's encoding"},
-		"another_call":       {7, call("example/other", 7).MintPinned("k", "0123abcd", 3, 40), "call digest does not match"},
-		"another_count":      {7, call("example/repo", 7).MintPinned("k", "0123abcd", 3), "not in this list's encoding"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, _, err := call("example/repo", c.bound).ResumePinned(c.cursor, "k", 2)
-			var fe *Failure
-			if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !strings.Contains(fe.Message.String(), c.says) {
-				t.Errorf("ResumePinned(%q) under a bound of %d = %v, want code %q saying %q", c.cursor, c.bound, err, codes.CursorInvalid, c.says)
-			}
-		})
-	}
-}
-
 // connectionNamed is the connection a continuation names for one API base as a
 // connection resolved it.
 func connectionNamed(t *testing.T, base string) string {
@@ -206,7 +176,7 @@ func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
 // SHA-256 ids (gitaly-src 19.6.3 get_tree_entries.go, encodePageToken), makes
 // a continuation of 3,886 bytes, within the cap.
 func TestMintUpstreamCarriesTheTokenOfALongPathAndA255ByteName(t *testing.T) {
-	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListDir", Scope: pageRepo("example/repo")}, pageSettings(t))
+	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListRepos", Scope: pageRepo("example/repo")}, pageSettings(t))
 	token, err := json.Marshal(map[string]string{"file_name": strings.Repeat("d", 170) + "/" + strings.Repeat("e", 170) + "/" + strings.Repeat("f", 170) + "/" + strings.Repeat("<", 255), "tree_oid": strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -233,16 +203,15 @@ func TestPageCall_refuses_a_number_past_the_largest_position(t *testing.T) {
 	call := newPageCall(ProductGitLab, pageConnection, CallName{Op: "ListPRs", Scope: pageRepo("example/repo")}, pageSettings(t))
 	for _, n := range []int{MaxPosition, MaxPosition + 1} {
 		got, err := call.Resume(call.Mint("p", 1, n), "p", 2)
-		pin, pinned, pinErr := call.ResumePinned(call.MintPinned("p", "tree", n), "p", 1)
 		if n == MaxPosition {
-			if err != nil || !slices.Equal(got, []int{1, n}) || pinErr != nil || pin != "tree" || !slices.Equal(pinned, []int{n}) {
-				t.Errorf("Resume at %d = (%v, %v), pinned (%q, %v, %v), want the position", n, got, err, pin, pinned, pinErr)
+			if err != nil || !slices.Equal(got, []int{1, n}) {
+				t.Errorf("Resume at %d = (%v, %v), want the position", n, got, err)
 			}
 			continue
 		}
-		var fe, pinFe *Failure
-		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !errors.As(pinErr, &pinFe) || pinFe.Code != codes.CursorInvalid {
-			t.Errorf("Resume at %d = %v, pinned %v, want code %q", n, err, pinErr, codes.CursorInvalid)
+		var fe *Failure
+		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+			t.Errorf("Resume at %d = %v, want code %q", n, err, codes.CursorInvalid)
 		}
 	}
 }
@@ -259,41 +228,21 @@ func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {
 	}
 }
 
-// A call's own arguments ride the digest, so a continuation stays one length
-// whatever they hold and names no position in a call naming others.
-func TestPageCall_names_its_arguments_at_a_fixed_length(t *testing.T) {
-	long := strings.Repeat("a", MaxPathValueBytes)
-	call := func(at CallName) PageCall {
-		at.Op, at.Scope = "ListDir", pageRepo("example/repo")
-		return newPageCall(ProductGitHub, pageConnection, at, pageSettings(t))
-	}
-	short, wide := call(CallName{Ref: "main", Path: "docs"}).MintPosition("d", "7"), call(CallName{Ref: long, Path: long}).MintPosition("d", "7")
-	if len(short) != len(wide) {
-		t.Errorf("a position minted at a ref and path of %d bytes each is %d bytes, want %d as at main and docs", MaxPathValueBytes, len(wide), len(short))
-	}
-	if got, err := call(CallName{Ref: long, Path: long}).ResumePosition(wide, "d", 1); err != nil || !slices.Equal(got, []string{"7"}) {
-		t.Errorf("ResumePosition(%q) at the same arguments = %v, %v, want [7]", wide, got, err)
-	}
-	for name, other := range map[string]PageCall{"another ref": call(CallName{Ref: "next", Path: "docs"}), "another path": call(CallName{Ref: "main", Path: "doc"}), "none": call(CallName{}), "joined": call(CallName{Ref: "main/docs"})} {
-		_, err := other.ResumePosition(short, "d", 1)
-		var fe *Failure
-		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
-			t.Errorf("ResumePosition(%q) at %s = %v, want code %q", short, name, err, codes.CursorInvalid)
-		}
-	}
-}
-
 // The labels are counted, so a call's labels cannot spell another call's
-// labels and arguments.
-func TestPageCall_frames_its_labels_apart_from_its_arguments(t *testing.T) {
-	labels := func(names ...string) *ListSettings {
-		return pageSettings(t, func(s *ListSettings) { s.Labels, s.LabelsSet = names, true })
+// labels and tag prefix.
+func TestPageCall_frames_its_labels_apart_from_its_tag_prefix(t *testing.T) {
+	labels := func(prefix string, names ...string) *ListSettings {
+		return pageSettings(t, func(s *ListSettings) {
+			s.Labels, s.LabelsSet = names, true
+			s.TagPrefix, s.TagPrefixSet = prefix, prefix != ""
+		})
 	}
-	minted := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("example/repo")}, labels("a", "at", "main", "work")).Mint("p", 1)
-	other := newPageCall(ProductGitHub, pageConnection, CallName{Op: "ListIssues", Scope: pageRepo("example/repo"), Ref: "main", Path: "work"}, labels("a"))
+	name := CallName{Op: "ListIssues", Scope: pageRepo("example/repo")}
+	minted := newPageCall(ProductGitHub, pageConnection, name, labels("", "a", "tag_prefix", "v1")).Mint("p", 1)
+	other := newPageCall(ProductGitHub, pageConnection, name, labels("v1", "a"))
 	var fe *Failure
 	if _, err := other.Resume(minted, "p", 1); !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
-		t.Errorf("Resume(%q) by the label a and the arguments main and work = %v, want code %q: it was minted for the labels a, at, main and work", minted, err, codes.CursorInvalid)
+		t.Errorf("Resume(%q) by the label a and the tag prefix v1 = %v, want code %q: it was minted for the labels a, tag_prefix and v1", minted, err, codes.CursorInvalid)
 	}
 }
 

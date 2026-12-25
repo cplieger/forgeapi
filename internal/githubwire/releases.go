@@ -8,13 +8,11 @@ import "time"
 type (
 	// RestRelease is a release record.
 	RestRelease struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
-		ID          int64       `json:"id"`
 		TagName     string      `json:"tag_name"`
 		Target      string      `json:"target_commitish"`
 		Name        string      `json:"name"`
 		Body        string      `json:"body"`
 		WebURL      string      `json:"html_url"`
-		UploadURL   string      `json:"upload_url"`
 		Draft       bool        `json:"draft"`
 		Prerelease  bool        `json:"prerelease"`
 		Immutable   bool        `json:"immutable"`
@@ -32,7 +30,6 @@ type (
 		Name          string    `json:"name"`
 		ContentType   string    `json:"content_type"`
 		DownloadURL   string    `json:"browser_download_url"`
-		ID            int64     `json:"id"`
 		Size          int64     `json:"size"`
 		DownloadCount int       `json:"download_count"`
 	}
@@ -43,14 +40,6 @@ type (
 		Commit struct {
 			SHA string `json:"sha"`
 		} `json:"commit"`
-	}
-
-	// RestTagObject is an annotated tag's tag object as its creation
-	// answers it
-	// (https://docs.github.com/en/rest/git/tags?apiVersion=2026-03-10#create-a-tag-object).
-	RestTagObject struct {
-		SHA     string `json:"sha"`
-		Message string `json:"message"`
 	}
 
 	// RestRef is a git reference, a row of the matching-refs list: its
