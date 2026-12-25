@@ -1396,9 +1396,9 @@ func (s *StoredSource) Token(ctx context.Context) (string, error)
 ## package gitcred (./gitcred)
 
 type Answer struct {
-	Expires time.Time
-	Username string
 	Password masked.Secret
+	Username string
+	Expires time.Time
 }
 type Ask struct {
 	Scheme string

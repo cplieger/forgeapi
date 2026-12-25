@@ -136,7 +136,7 @@ func TestABodyThatIsNotJSONKeepsItsStatusMapping(t *testing.T) {
 	}{
 		{name: "an_HTML_404", body: html, status: http.StatusNotFound, sent: 1},
 		{name: "an_HTML_502", body: html, status: http.StatusBadGateway, sent: 3},
-		{name: "a_404_repeating_a_member", body: `{"error":"a","Error":"b"}`, code: codes.Validation, status: http.StatusNotFound, unread: true, sent: 1},
+		{name: "a_404_repeating_a_member", body: `{"error":"a","error":"b"}`, code: codes.Validation, status: http.StatusNotFound, unread: true, sent: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv, seen, _ := countingServer(t, test.status, test.body)

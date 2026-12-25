@@ -12,7 +12,7 @@ A route cannot be added from outside this module. Every route forgeapi sends is 
 
 ## A vendor SDK behind any client
 
-Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. There are two exceptions. `masked.Secret` holds the secrets of `forgeapi.Connection`, the token `NewStaticSource` takes and the secrets of a stored record, so a consumer passes a secret on still masked. sealed's `*sealed.Sealer`, `ResealHook` and `ResealInput` appear in `creds`, because the credential store seals under the app's own key and joins the app's key rotation, and a copy of either would hand over the key or the hook's contract.
+Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. There is one exception: `masked.Secret` holds the secrets of `forgeapi.Connection`, the token `NewStaticSource` takes and the secrets of a sign-in's record, so a consumer passes a secret on still masked.
 
 ## Receiving webhooks
 

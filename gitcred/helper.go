@@ -29,9 +29,9 @@ type Ask struct {
 
 // Answer is the credential for one [Ask].
 type Answer struct {
-	Expires  time.Time // zero where it has no end
-	Username string    // see [Username]
 	Password masked.Secret
+	Username string    // see [Username]
+	Expires  time.Time // zero where it has no end
 }
 
 // Find answers an [Ask], usually by asking the running app. false means that

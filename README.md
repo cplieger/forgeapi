@@ -4,7 +4,7 @@
 
 forgeapi lets your Go code read and change accounts, owners, repositories, pull requests and their merges, issues, labels, commit statuses, runs, releases and tags on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
 
-It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the owner and repository operations, pull requests and the merge, issues, labels, commit statuses, runs, releases and tags, GitHub's Actions, Apps, merge and security packages, GitLab's CI, merge and security packages and Gitea's and Forgejo's Actions package. It is licensed under Apache-2.0. It depends only on filesafe, httpcache, httpclient, jsonx, masked, sealed, ssrf, textsafe and urlform, nine modules by the same author.
+It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the owner and repository operations, pull requests and the merge, issues, labels, commit statuses, runs, releases and tags, GitHub's Actions, Apps, merge and security packages, GitLab's CI, merge and security packages and Gitea's and Forgejo's Actions package. It is licensed under Apache-2.0. It depends only on core, httpcache, httpclient and ssrf, four modules by the same author.
 
 ## Why use it
 
@@ -64,7 +64,7 @@ repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
 - `PersonAction` marks a call as a person's action: its writes, and the reads around them, pass the mutation reserve. `WithAttemptHook` sees every attempt a client sends, with `Attempt.Write` marking a write and `Attempt.Person` the mark, and may refuse one before it is sent. `BudgetState.Pools` and `Client.PoolOf` report the rate-limit pools a client draws on. [Request prices and the budget](docs/request-prices.md) covers all of these.
 - `forgeapi.ReadLimit` reads a forge answer's rate-limit facts the way the client's `Error` reads them, for a caller with its own wire. `LimitCases` in `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` holds each family's rate-limit answers as cases to run a classifier against. [Request prices and the budget](docs/request-prices.md#reading-a-rate-limit) covers both.
 - `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`. [Connecting to a forge](docs/connecting.md#repository-identifiers) covers it.
-- `creds` keeps credentials in a sealed file store, with a single writer and read-only readers, and holds the sources that rotate a token inside one client's life: the stored source, which refreshes under a claim, the OAuth device sign-in, and GitHub App installation tokens and JWTs. `gitcred` answers git's credential helper protocol from that store. [Credentials](docs/credentials.md) covers both.
+- `creds` holds the sources whose token changes while an app runs: a person's sign-in by a code, which renews itself and which your app keeps in its own store, and the short tokens of a GitHub App. `gitcred` answers git's credential helper protocol from a function of yours. [Credentials](docs/credentials.md) covers both.
 - `github/owners` reads a GitHub owner by its account id and an organization's plan.
 - `github/actions` reads a repository's runs that have not finished and a workflow's runs as `forgeapi.Run`, the latter filtered with `forgeapi.WithRunState`, and a run's jobs. It reads, relabels and deletes self-hosted runners, reads and writes runner groups, the self-hosted runner policy and the variables of a repository, an organization and an environment, lists, reads, enables, disables and dispatches workflows and reads their usage, reads the Actions inbound domains a runner host must reach, starts a whole run again, approves a fork's run and reviews a run's pending deployments.
 - `gitlab/ci` starts the manual jobs a GitLab pipeline waits on.
@@ -114,7 +114,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 ## Documentation
 
 - [Connecting to a forge](docs/connecting.md) covers connections, forge detection, options and capabilities.
-- [Credentials](docs/credentials.md) covers the credential interface, the static source, the credential store, sealed records and key rotation, the stored, device sign-in and GitHub App sources, and the git credential helper.
+- [Credentials](docs/credentials.md) covers the credential interface, the static source, a sign-in that renews itself, GitHub App sources, and the git credential helper.
 - [Pages and continuations](docs/pagination.md) explains paging, resuming a list and walking one whole.
 - [Lists across repositories](docs/cross-repository-lists.md) covers `ListMyPRs` and `ListMyIssues`.
 - [Renamed and moved repositories](docs/renames.md) says what a call answers after a move.

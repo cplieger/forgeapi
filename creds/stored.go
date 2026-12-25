@@ -58,7 +58,7 @@ type Keep interface {
 // pair is stored before anybody gets it. A record saved for another
 // destination is refused before anything is sent. It is safe for concurrent
 // use. Build one source for each connection, and a new one after a new sign-in.
-type StoredSource struct {
+type StoredSource struct { //nolint:govet // fieldalignment: what mu guards stands together
 	keep        Keep
 	unrefreshed error
 	issuer      *issuer
@@ -210,7 +210,7 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 	ctx = observe.With(ctx, &b)
 
 	if s.unsaved != nil {
-		return s.store(ctx, &b, *s.unsaved, 0)
+		return s.store(ctx, &b, s.unsaved, 0)
 	}
 	rec, err := s.read(ctx)
 	if err != nil {
@@ -263,7 +263,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, rec *Recor
 	r := s.issuer.refresh(ctx, rec)
 	switch r.verdict {
 	case verdictRotated:
-		return s.store(ctx, b, r.next, r.status)
+		return s.store(ctx, b, &r.next, r.status)
 	case verdictRefused:
 		ended := *rec
 		ended.Refused = true
@@ -289,18 +289,18 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, rec *Recor
 // store saves next over the record last read and answers its token. A pair
 // the app could not store is held for the next call and given to nobody: a
 // program that ends then would have used a token its store does not know.
-func (s *StoredSource) store(ctx context.Context, b *observe.Batch, next Record, status int) (masked.Secret, error) {
-	stored, err := s.save(ctx, &s.last, &next)
+func (s *StoredSource) store(ctx context.Context, b *observe.Batch, next *Record, status int) (masked.Secret, error) {
+	stored, err := s.save(ctx, &s.last, next)
 	switch {
 	case err != nil:
-		s.keepLast(&s.last, &next)
+		s.keepLast(&s.last, next)
 		s.outcome(b, forgeapi.CredRefreshDue, status, textNotStored)
 		return masked.Secret{}, s.failed(err, textNotStored)
 	case !stored:
 		s.keepLast(&s.last, nil)
 		return masked.Secret{}, s.refusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReplaced)
 	}
-	s.keepLast(&next, nil)
+	s.keepLast(next, nil)
 	s.outcome(b, forgeapi.CredValid, status, "")
 	return next.Token, nil
 }

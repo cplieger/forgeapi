@@ -2,65 +2,21 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
-## A credential writer checks its directory and lock file before each read and write
+## Your app keeps the sign-ins; the credential file is gone
 
-A credential store, a reset and a floor's open and moves now check that the path still names the directory they opened and that the lock file is still the one they locked: once they hold the lock file, right before each read they decide on, before each move of a floor, and before each write, once its new bytes are staged and synced and before the commit renames them into place. A directory moved, or a lock file replaced, during that commit itself is not seen. A floor's `Load` takes no lock and checks the directory alone. The answers change in these cases:
+`creds` no longer stores anything. A sign-in that renews itself is kept by your app, in its own store, behind the two functions of `creds.Keep`, and `gitcred` answers git from a function of yours. The secret type comes from `github.com/cplieger/go/core/masked`. [Credentials](credentials.md#a-sign-in-that-renews-itself) says what your two functions promise.
 
-- `creds.OpenFileStore` and `creds.ResetFileStore` answer `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`, and write nothing, where the lock file is replaced, by a symlink included, while they open or before a reset writes, as they already did for a moved directory.
-- An open store whose directory moves, or whose lock file is replaced, right before a recovery write or a move of its floor answers `creds.ErrWriterLost`, latched, instead of writing through the old directory or moving the floor.
-- A reset whose check fails after its empty file was written, right before it settles its floor, answers `creds.ErrNotAcknowledged` carrying that refusal, `creds.ErrStorageFailed` with `filesafe.ErrRaced`: the empty file may be in place.
-- A floor's `Reserve`, `Settle` or `Abandon` whose `floor.lock` is replaced while it holds it answers `creds.ErrFloorFailed`. A floor's refusals now carry the sentinel of their cause, such as `filesafe.ErrRaced` for a moved directory or a replaced lock file and `creds.ErrNotDurable` for a write the medium did not prove durable.
-- `creds.OpenFileFloor` creating its first `floor.json` with a rename of unknown outcome answers `creds.ErrNotAcknowledged` where it answered `creds.ErrStorageFailed`: open it again to finish. Rewriting an existing floor's file, or a floored store's open rewriting its credential file, with a rename of unknown outcome answers `creds.ErrNotDurable` where it answered `creds.ErrStorageFailed`: the bytes were the file's own, so the file holds them either way.
-- A floor's `Abandon` with no step pending, a retry after a reply that was lost, writes `floor.json` again to prove it durable, as `Settle`'s retry does, and answers `creds.ErrFloorFailed` carrying `creds.ErrNotDurable` where the medium does not prove it.
-
-Two costs come with it on the ordinary path. Every write of `credentials.sealed.json` and of `floor.json` syncs its staged bytes before the check, and the commit syncs them again: one more `fsync` per credential write and per floor move. Writes happen at a sign-in, a refresh and a floor move, never per request. A floor's `Abandon` now rewrites and syncs `floor.json` whenever no step is pending; a store calls `Abandon` only for a pending step it found at open.
+- **Gone:** `FileStore`, `ReadOnlyFileStore`, `Snapshot`, `Entry`, `Store`, `Mark`, `Settings`, `Events` and `DeviceGrant.Deferred`, the floors, `ResetFileStore`, `ResealHook`, `creds.Option` with `WithSealer`, `WithFloor`, `WithCounters`, `WithLogger` and `WithOldRecordDir`, `Purpose`, `Usability` with its members, `EndSpent`, `Record.Equal`, and every error of the file store. `StoredSource.StoredToken`, `Committed` and `CommittedSource` are gone too, as are `gitcred.New` and `gitcred.Helper`, and the counters `NonDurableCredentialWrite`, `HelperDecline` and `HelperErase`.
+- `creds.Record` has no `Binding`, `Revision`, `SettingsRevision`, `Settings`, `GrantDigest` and `Usability`; `Refused` says that the site refused to renew it.
+- A lost answer to a renewal no longer ends the sign-in: the next call asks again.
+- An answer may hold 300,000 values and names together. The limit was 100,000 values, names not counted. A name that a server repeats with other capital letters is refused only where both would fill one field.
 
 ### Edits, in order
 
-1. Read `creds.ErrNotAcknowledged` from `creds.OpenFileFloor` as a first floor that may be in place, and call it again once its cause is gone.
-2. Where you test for `creds.ErrStorageFailed` from `creds.OpenFileFloor` over an existing floor, or from a `creds.OpenFileStore` with a floor over an existing credential file, after a rename the operating system could not acknowledge, test for `creds.ErrNotDurable` instead.
-
-## A reset that may have written its empty file answers ErrNotAcknowledged
-
-`creds.ResetFileStore`, and the first `creds.OpenFileStore` of a new store over an empty floor, now answer `creds.ErrNotAcknowledged` once the empty file may be in place. That covers a write the operating system could not acknowledge, a write the medium did not prove durable, and a floor that did not confirm the step. Beneath it they carry `creds.ErrNotDurable`, `creds.ErrFloorFailed` or `creds.ErrFloorSuperseded` where one of them is the cause, so `errors.Is(err, creds.ErrNotDurable)` still holds where it did. Such a reset answered `creds.ErrWriterHeld`, `creds.ErrFloorFailed`, `creds.ErrStorageFailed` or a bare `creds.ErrNotDurable` before, as if nothing had been written.
-
-`creds.OpenFileStore` and `creds.ResetFileStore` also check that the path still names the directory they opened, once they hold the store's lock file and again right before they write the credential file, as a floor's open does. Where it does not, they answer `creds.ErrStorageFailed` carrying `filesafe.ErrRaced` and write no credential file.
-
-### Edits, in order
-
-1. Read `creds.ErrNotAcknowledged` from `creds.ResetFileStore` as a reset that may have discarded the records without finishing. Call it again once its cause is gone. Do the same for the first `creds.OpenFileStore` of a new store over an empty floor.
-
-## A floor locks each move and checks its directory on every call
-
-A floor now holds the lock file `floor.lock` in its directory while `creds.OpenFileFloor` rewrites `floor.json` and while `Reserve`, `Settle` or `Abandon` read and write it. Two floors on one directory, in one process or two, could write over each other's step before. While another floor holds the lock, an open of a floor now answers `creds.ErrWriterHeld`, as does an open of a store or a reset that must move its floor, before it writes: a store opening over a pending step, a new store over an empty floor, or a reset. A move answers `creds.ErrFloorFailed`.
-
-An open floor also answers `creds.ErrFloorFailed` while its path names another directory than the one it opened, as the writer answers `creds.ErrWriterLost`. A writer whose check of its path or lock file cannot be made at all, for example while a parent directory is not searchable, now answers `creds.ErrStorageFailed` and goes on once the check works, instead of latching `creds.ErrWriterLost`.
-
-### Edits, in order
-
-1. Retry `creds.ErrWriterHeld` from `creds.OpenFileFloor` or from a `creds.OpenFileStore` with a floor, and `creds.ErrFloorFailed` from a floor's `Reserve`, `Settle` or `Abandon`: another floor on the same directory moving it is one cause. Where the refusal persists, check what holds `floor.lock`, and the floor's directory and files.
-2. Where every call of an open floor answers `creds.ErrFloorFailed` after its directory was moved or restored, close the store and the floor, then open the floor at its path and the store over it again.
-
-## A reader, a floor and a reset log through WithLogger
-
-`creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` take options, of which only `creds.WithLogger` applies: their one warning of a credential directory others can reach goes through that logger, as the writer's does. `creds.ResealHook` now gives its options' logger to the reader it opens to count what is pending too. Without the option each logs through `slog.Default()` as before.
-
-### Edits, in order
-
-1. Where you pass `creds.WithLogger` to `creds.OpenFileStore`, pass it to `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` too, so their warning reaches your logger.
-
-## A credential or floor file another user owns refuses the read
-
-Every read of a credential store's file, `credentials.sealed.json`, and of a floor's file, `floor.json`, now checks on the descriptor it reads from that the process's effective user owns the file. A user who could write in a credential directory others can reach could put a file of their own in its place.
-
-`creds.OpenFileStore`, every read and write of an open writer, `creds.ReadOnlyFileStore.Snapshot` and `creds.OpenFileFloor` refuse a file another user owns with `creds.ErrDirNotPrivate`, carrying `filesafe.ErrNotOwned`, where they read it before. A credential or floor file the store's user cannot open at all is refused when it is opened, before its owner is checked, as a refused permission, as before. An open floor's operations now check the floor's directory as the store's reads do, and answer `creds.ErrFloorFailed` for a floor directory or file another user owns.
-
-An open of a store, a reader, a floor or a reset that sees its path stop naming the directory it holds, such as a path swapped for a symlink while it opens, answers `creds.ErrStorageFailed` carrying `filesafe.ErrRaced`: retry the call. The checks of the lock file are unchanged, and who else can reach the file is not warned of: the reach warning describes the directory alone.
-
-### Edits, in order
-
-1. Read `creds.ErrDirNotPrivate` as the directory, its file or its lock file belonging to another user, for example after a restore made by another account. Check that the file is the one you restored, then give it back to the store's user. `creds.ResetFileStore` is not a repair: it starts the store again empty, every connection is reconnected, and it cannot take over a floor, lock file or directory another user owns.
-2. Read `creds.ErrFloorFailed` from an open floor's `Load`, `Reserve`, `Settle` or `Abandon` as possibly the floor's directory or `floor.json` belonging to another user, or one the store's user cannot read. Give back what another user owns, give the store's user search on the directory and read on the file again where a restore took them, and call again: the refusal is not latched.
+1. Import `masked` from `github.com/cplieger/go/core/masked`.
+2. Read what you still need from the old credential file with the version you run now, or let people sign in again. This version never opens the file, and does not delete it: revoke its tokens at the site, then remove it.
+3. Write `Load` and `Save` over your own store, with `Token`, `RefreshToken` and `Destination.Reveal()` sealed, and build the source with `creds.NewStoredSource(conn, keep, opts...)`. Where you compared a `Binding`, build a new source after each new sign-in instead.
+4. Replace `gitcred.New(reader).Serve(...)` by `gitcred.Serve(ctx, action, in, out, diag, find)`, where `find` asks your running app.
 
 ## GitLab ids are read only in the form GitLab writes them
 
@@ -122,15 +78,6 @@ A continuation of `ListCommits` called with `WithPath` on Gitea or Forgejo now c
 1. Discard every stored continuation of a Gitea or Forgejo `ListCommits` called with `WithPath`, and walk that history again from its first page.
 2. Read again any Forgejo 16 or later path history that an earlier version read at a page bound below the instance's `COMMITS_RANGE_SIZE`.
 3. A Forgejo 16 or later path history that now ends with `PartialResultWindow` was read by a client whose `max_response_items` is below the instance's `COMMITS_RANGE_SIZE`. A client keeps the maximum it read, so open a new client first and walk the history again from its first page. If it still ends so, the instance's own `max_response_items` is below its range size: the rest of each range stays out of the API's reach until the administrator raises it to at least the range size, after which a new client walks the whole history.
-
-## A credential directory others can reach is opened with a warning
-
-forgeapi now takes `github.com/cplieger/go/filesafe` `v1.3.0-dev.16`, whose checks never refuse a directory for who else can reach it. `creds.OpenFileStore`, `creds.OpenFileStoreReadOnly`, `creds.OpenFileFloor` and `creds.ResetFileStore` open a credential directory that its group, other users or an access-control entry can reach, where they answered `creds.ErrDirNotPrivate`, and the reads and writes of an open store go on when the directory is widened later. `creds.ErrDirNotPrivate` now means a directory, or on Linux its lock file, that another user owns. Each open of such a directory logs one warning, `forgeapi credential directory reachable by others`, with a `reach` attribute such as `reachable by group bits` or `reachable by the owning group`, or `unproven` where it cannot be shown, followed by `; observed` and the classes seen where there are any, and no path: a writer through `creds.WithLogger`'s logger, and a reader, a floor and `creds.ResetFileStore` through `slog.Default()`. A reader that starts before the directory exists warns at the first `Snapshot` that finds it. The writer's warning names no family. Each warning is logged as the directory is opened, so an open that then fails, on a held lock file, a file that does not decode or a write not proved durable, has logged it too. On every platform but Linux and Windows the reach is unproven, so every open of a credential directory there warns; Windows still refuses the open. On Linux the reach can be unproven too, for example where the directory's access-control list cannot be read. On Linux a lock file others can read no longer refuses the writer's open, and it adds no warning of its own: it matters only where others can search the directory, which the directory's warning reports.
-
-### Edits, in order
-
-1. Where you relied on `creds.ErrDirNotPrivate` to stop a store over a directory others can reach, alert on the warning instead, or check the directory's mode and access-control entries yourself before the open: keeping it closed to others is the operator's call.
-2. In a test or an alert that expected `creds.ErrDirNotPrivate` for a directory at a mode such as 0750 or 0755, expect the open to succeed and the warning; for a lock file at 0644, expect the open to succeed.
 
 ## A status line net/http cannot parse reads transport failure
 
