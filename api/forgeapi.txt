@@ -1087,6 +1087,77 @@ func WithTagPrefix(prefix string) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 
+## package appsetup (./appsetup)
+
+type App struct {
+	Key masked.Secret
+	Permissions map[string]string
+	WebBaseURL string
+	ClientID string
+	Slug string
+	Name string
+	OwnerLogin string
+	InstallURL string
+	ID int64
+	OwnerID int64
+	OwnerIsOrg bool
+}
+type Ask struct {
+	Site forgeapi.Connection
+	Organization string
+	AnyAccount bool
+	Name string
+	Homepage string
+	ReturnURL string
+	InstalledURL string
+	Permissions map[string]string
+	By string
+}
+func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked.Secret, opts ...forgeapi.Option) error
+func Compare(asked, held map[string]string) (missing, beyond []string)
+var ErrAsk = errors.New("appsetup: the ask is not complete")
+var ErrNotOpen = errors.New("appsetup: not open any more")
+var ErrOtherApp = errors.New("appsetup: the key belongs to another App")
+var ErrTooMany = errors.New("appsetup: too many are open")
+type Form struct {
+	Fields map[string]string
+	To string
+}
+func New(opts ...forgeapi.Option) *Setups
+type Place struct {
+	Owner forgeapi.Owner
+	Missing []string
+	Beyond []string
+	SettingsURL string
+	ID int64
+	All bool
+	Suspended bool
+}
+func Places(ctx context.Context, site forgeapi.Connection, app App, asked map[string]string, opts ...forgeapi.Option) ([]Place, error)
+type Proposal struct {
+	Ends time.Time
+	ID string
+	By string
+	Asked string
+	OtherOwner bool
+	Missing []string
+	Beyond []string
+	App App
+}
+type Setups struct {
+	// contains unexported members
+}
+func (s *Setups) Accept(id string) (App, error)
+func (s *Setups) Drop(id string)
+func (s *Setups) Form(link string) (Form, error)
+func (s *Setups) Proposals() []Proposal
+func (s *Setups) Return(ctx context.Context, state, code string) (Proposal, error)
+func (s *Setups) Start(ask Ask) (Start, error)
+type Start struct {
+	Ends time.Time
+	Link string
+}
+
 ## package creds (./creds)
 
 type AppGrant struct {

@@ -91,6 +91,9 @@ func TestNoDependencyIsLinkedOutsideTheTransport(t *testing.T) {
 // later is covered by its first row.
 func TestTheBaseImportsNoExtension(t *testing.T) {
 	const module = "github.com/cplieger/forgeapi/v3/"
+	// onTop puts creds and github/apps together for an app and is no part of the
+	// base: no package of the module may import it.
+	const onTop = "appsetup"
 	extensions := map[string]bool{}
 	for i := range spec.Table {
 		if pkg := spec.Table[i].Package; pkg != "" {
@@ -109,7 +112,10 @@ func TestTheBaseImportsNoExtension(t *testing.T) {
 			continue
 		}
 		for dep := range strings.FieldsSeq(imports) {
-			if extensions[dep] {
+			if dep == module+onTop && pkg != module+onTop {
+				t.Errorf("package %s or its tests import %s, which stands on top of everything", pkg, dep)
+			}
+			if extensions[dep] && pkg != module+onTop {
 				t.Errorf("package %s or its tests import the extension %s, so the base does not build without it", pkg, dep)
 			}
 		}
