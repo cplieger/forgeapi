@@ -28,7 +28,7 @@ type Ask struct {
 }
 
 // Answer is the credential for one [Ask].
-type Answer struct {
+type Answer struct { //nolint:govet // fieldalignment: in reading order
 	Password masked.Secret
 	Username string    // see [Username]
 	Expires  time.Time // zero where it has no end
