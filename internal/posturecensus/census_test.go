@@ -175,6 +175,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.Whoami(ctx)
 		return err
 	},
+	"./github/actions InboundDomains": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.InboundDomains(ctx, c)
+		return err
+	},
 	"./github/actions ListJobs": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListJobs(ctx, c, forgeapi.RepoRef{}, 0, ghactions.Attempts(0))
 		return err

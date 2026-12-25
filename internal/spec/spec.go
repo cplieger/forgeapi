@@ -421,7 +421,7 @@ func versionEntries() []Entry {
 		// instance permission "Metadata: Read" for a fine-grained one
 		// (lib/api/api.rb, lib/api/metadata.rb).
 		{GitLab, Row{Name: "GET /metadata", Pool: PoolGitLabAPI, Needs: []string{NeedReadAPI, NeedMetadataRead}}},
-		{GitHub, Row{Name: "GET /meta", Pool: PoolCore, Points: 1, Needs: []string{NeedSignIn}}},
+		{GitHub, Row{Name: metaRow, Pool: PoolCore, Points: 1, Needs: []string{NeedSignIn}}},
 		{Gitea, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
 		{Forgejo, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
 	}
@@ -814,9 +814,9 @@ var Table = withRepoFields(slices.Concat([]Entry{
 	{
 		Method:   "Open",
 		Product:  GitHub,
-		Variants: []Variant{{Name: "Open", Row: "GET /meta"}},
+		Variants: []Variant{{Name: "Open", Row: metaRow}},
 		Rows: []Row{
-			{Name: "GET /meta", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: metaRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /meta, whose X-GitHub-Request-Id header names the family on every answer including a refusal, then GET /versions, which settles whether this instance serves the version this family pins, both held with the client",

@@ -13,4 +13,5 @@ var (
 	opListRunnerGroupRepos = seam.Lookup("github/actions", "actions.ListRunnerGroupRepos")
 	opListWorkflows        = seam.Lookup("github/actions", "actions.ListWorkflows")
 	opReadWorkflow         = seam.Lookup("github/actions", "actions.ReadWorkflow")
+	opInboundDomains       = seam.Lookup("github/actions", "actions.InboundDomains")
 )
