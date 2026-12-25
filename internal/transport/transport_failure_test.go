@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/ssrf/v2"
+	"github.com/cplieger/go/outbound/ssrf"
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
@@ -104,8 +104,8 @@ func failureCases(t *testing.T) []failureCase {
 	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
 	const outsidePolicy = "the address dialled is outside this connection's address policy"
 	return []failureCase{
-		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), "transport failure"),
-		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), "transport failure"),
+		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), "nothing accepted the connection"),
+		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), "nothing accepted the connection"),
 		unreachable("nothing_listening", unroutable(syscall.ECONNREFUSED), "nothing accepted the connection"),
 		unreachable("a_reset_connection", unroutable(syscall.ECONNRESET), "the connection was closed or reset"),
 		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", lookup), "the host name did not resolve"),
@@ -369,7 +369,7 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 	}{
 		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: codes.ResponseTooLarge, message: "response body exceeds 16 bytes", kind: codes.KindUpstream},
 		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), message: "lost the answer from the forge: the connection was closed or reset", kind: codes.KindTransient, retryable: true},
-		{name: "an_api_answer_whose_route_went", wire: bodyAnswer(http.StatusOK, unrouted), message: "lost the answer from the forge: transport failure", kind: codes.KindTransient, retryable: true},
+		{name: "an_api_answer_whose_route_went", wire: bodyAnswer(http.StatusOK, unrouted), message: "lost the answer from the forge: nothing accepted the connection", kind: codes.KindTransient, retryable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var buf bytes.Buffer

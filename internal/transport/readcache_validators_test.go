@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/outbound/httpcache"
 )
 
 var errCut = errors.New("connection cut")

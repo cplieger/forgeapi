@@ -4,7 +4,7 @@
 
 forgeapi lets your Go code read accounts and repositories, and read and change pull requests and their merges, issues, labels, commit statuses, runs, releases and tags on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
 
-It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the repository operations, pull requests and the merge, issues, labels, commit statuses, runs, releases and tags, GitHub's Actions, Apps, merge and security packages, and GitLab's merge and security packages. It is licensed under Apache-2.0. It depends only on core, httpcache, httpclient and ssrf, four modules by the same author.
+It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the repository operations, pull requests and the merge, issues, labels, commit statuses, runs, releases and tags, GitHub's Actions, Apps, merge and security packages, and GitLab's merge and security packages. It is licensed under Apache-2.0. It depends only on core and outbound, two modules by the same author.
 
 ## Why use it
 

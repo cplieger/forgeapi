@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/outbound/httpcache"
 )
 
 // Config is the connection one [Conn] reaches, copied from the root's

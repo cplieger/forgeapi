@@ -17,7 +17,7 @@ import (
 
 	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/go/core/link"
-	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/outbound/httpclient"
 )
 
 // Product is the product an answer came from. Its members are in the

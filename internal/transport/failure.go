@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/ssrf/v2"
+	"github.com/cplieger/go/outbound/httpclient"
+	"github.com/cplieger/go/outbound/ssrf"
 )
 
 // Retryable is the one rule behind [Failure.Retryable]: another attempt

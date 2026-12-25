@@ -42,9 +42,9 @@ import (
 	"github.com/cplieger/go/core/jsonx"
 	corelink "github.com/cplieger/go/core/link"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/httpcache"
-	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/ssrf/v2"
+	"github.com/cplieger/go/outbound/httpcache"
+	"github.com/cplieger/go/outbound/httpclient"
+	"github.com/cplieger/go/outbound/ssrf"
 )
 
 const (
@@ -283,7 +283,6 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	// answered: a repeated attempt spends the user's quota exactly as an answered
 	// one does.
 	base = pricedTransport{next: base, freeNotModified: opts.FreeNotModified}
-	base = httpcache.Guard(base)
 
 	c := &Conn{
 		logger:     loggerOf(set),
@@ -1429,7 +1428,7 @@ func (r *Response) Quote(text string) Quoted {
 // Do issues one request, maps its outcome and records what it cost, on every
 // arm: a call that sent nothing published 0. With the read cache on, an
 // [ExchangeRead] REST GET naming [Request.Into] and no no-store
-// ([httpcache.Guard]) is revalidated, a vouched 304 served from the held answer.
+// is revalidated, a vouched 304 served from the held answer.
 // A *Response answers a read status line ([DispatchAnswered]); a *Failure
 // carries its latest attempt's [Failure.Dispatch]. An ended context answers its
 // bare sentinel only where nothing sent may have acted: a read, a preflight, or
@@ -1562,7 +1561,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 			return out, &undecodable{cause: err}
 		}
 	}
-	x.Keep(resp, body, func() ([]byte, error) { return ownedBody(req.Into) })
+	x.Keep(resp, func() ([]byte, error) { return ownedBody(req.Into) })
 	return out, nil
 }
 
