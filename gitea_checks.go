@@ -25,6 +25,12 @@ var giteaCheckStates = map[string]CheckState{
 	memberSkipped: CheckSkipped,
 }
 
+// giteaStatusSent is each state the status create takes at both pins.
+var giteaStatusSent = statusSpelling{
+	StatusPending: memberPending, StatusSuccess: memberSuccess, StatusError: memberError,
+	StatusFailure: memberFailure, StatusWarning: memberWarning, StatusSkipped: memberSkipped,
+}
+
 // giteaCheck is one commit status as a check.
 func (c *giteaClient) giteaCheck(row *giteawire.Status) CheckContext {
 	return CheckContext{
@@ -133,4 +139,33 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 func giteaNoStatus(body *giteawire.CombinedStatus, header http.Header) bool {
 	return body.SHA == "" && len(body.Statuses) == 0 && body.TotalCount == 0 &&
 		len(header.Values("X-Total-Count")) == 0 && len(header.Values(headerLink)) == 0
+}
+
+func (c *giteaClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {
+	const op = "SetCommitStatus"
+	ctx = call(ctx, c.core, op, op)
+	if err := checkStatusTarget(repo, sha, giteaCheckRepo); err != nil {
+		return CheckContext{}, err
+	}
+	state, err := giteaStatusSent.spell(req.State)
+	if err != nil {
+		return CheckContext{}, err
+	}
+	body := struct {
+		State       string `json:"state"`
+		TargetURL   string `json:"target_url,omitempty"`
+		Description string `json:"description,omitempty"`
+		Context     string `json:"context,omitempty"`
+	}{state, req.TargetURL, req.Description, req.Context}
+	path, err := transport.BuildPath(transport.Literal("/repos/"+repo.Selector+"/statuses/"), transport.Ref(sha))
+	if err != nil {
+		return CheckContext{}, err
+	}
+	var record giteawire.Status
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/statuses/{sha}", &transport.Request{
+		Op: op, Method: http.MethodPost, Built: path, Body: body, Into: &record,
+	}); err != nil {
+		return CheckContext{}, err
+	}
+	return c.giteaCheck(&record), nil
 }

@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,7 +92,7 @@ func TestGitHubAReleasePageAtTheElementBoundDecodesAndOnePastItIsRefused(t *test
 		code     string
 	}{
 		{name: "at_the_bound", elements: 100_000},
-		{name: "past_the_bound", elements: 300_001, code: CodeValidation},
+		{name: "past_the_bound", elements: 100_001, code: CodeValidation},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubReleases: releasePage(t, 25, 60, test.elements)})
@@ -423,5 +424,202 @@ func TestAContinuationNamesItsTagPrefix(t *testing.T) {
 	}
 	if _, err := h.client.ListTags(t.Context(), giteaTestRef(), WithTagPrefix("v"), WithAfter(page.Next)); err != nil {
 		t.Errorf("a continuation resumed under its own prefix = %v, want nil", err)
+	}
+}
+
+func TestGitHubEditReleaseWritesTheReleaseItsTagNames(t *testing.T) {
+	const (
+		byTag = "GET /api/v3/repos/example/example/releases/tags/release%2F1"
+		edit  = "PATCH /api/v3/repos/example/example/releases/41"
+	)
+	h := githubNewHarness(t, map[string]string{byTag: `{"id":41,"tag_name":"release/1"}`, edit: `{"id":41,"tag_name":"release/1","name":"One"}`})
+	got, err := h.client.EditRelease(t.Context(), githubTestRef(), "release/1", ReleaseEdit{Name: new("One"), Draft: new(false), MakeLatest: LatestNo})
+	if err != nil || got.Name != "One" {
+		t.Fatalf("EditRelease = (%+v, %v), want the edited release", got, err)
+	}
+	h.instance.mu.Lock()
+	body := h.instance.bodies[edit]
+	h.instance.mu.Unlock()
+	if body != `{"name":"One","draft":false,"make_latest":"false"}` {
+		t.Errorf("EditRelease sent %s, want the fields it sets alone", body)
+	}
+	del := githubNewHarness(t, map[string]string{byTag: `{"id":41}`, "DELETE /api/v3/repos/example/example/releases/41": ``})
+	del.instance.status("DELETE /api/v3/repos/example/example/releases/41", 204)
+	if err := del.client.DeleteRelease(t.Context(), githubTestRef(), "release/1"); err != nil {
+		t.Errorf("DeleteRelease = %v, want nil", err)
+	}
+	if sent := del.instance.arrived(); !slices.Contains(sent, "DELETE /api/v3/repos/example/example/releases/41") {
+		t.Errorf("DeleteRelease sent %v, want the release its tag reads deleted by id", sent)
+	}
+}
+
+func TestGitLabEditReleaseSendsItsFields(t *testing.T) {
+	const edit = "PUT /api/v4/projects/example%2Fexample/releases/v1"
+	h := gitlabNewHarness(t, map[string]string{edit: `{"tag_name":"v1","created_at":"2026-01-01T00:00:00Z","released_at":"2026-01-01T00:00:00Z"}`})
+	at := time.Date(2026, 2, 1, 1, 0, 0, 0, time.FixedZone("x", 3600))
+	if _, err := h.client.EditRelease(t.Context(), gitlabRepoRef("example/example"), "v1", ReleaseEdit{Body: new("Notes."), ReleasedAt: &at, Milestones: &[]string{}}); err != nil {
+		t.Fatalf("EditRelease = %v, want nil", err)
+	}
+	h.instance.mu.Lock()
+	body := h.instance.bodies[edit]
+	h.instance.mu.Unlock()
+	if body != `{"description":"Notes.","released_at":"2026-02-01T00:00:00Z","milestones":[]}` {
+		t.Errorf("EditRelease sent %s, want description, the UTC release time and the emptied milestones", body)
+	}
+}
+
+func TestGiteaEditReleaseWritesTheReleaseItsTagNames(t *testing.T) {
+	const (
+		byTag = "GET /api/v1/repos/example/example/releases/tags/v1"
+		edit  = "PATCH /api/v1/repos/example/example/releases/41"
+	)
+	h := giteaNewHarness(t, map[string]string{byTag: `{"id":41,"tag_name":"v1"}`, edit: `{"id":41,"tag_name":"v2","hide_archive_links":true}`})
+	h.named(true)
+	got, err := h.client.EditRelease(t.Context(), giteaTestRef(), "v1", ReleaseEdit{TagName: new("v2"), HideArchiveLinks: new(true)})
+	if err != nil || got.TagName != "v2" || !got.HideArchiveLinks {
+		t.Fatalf("EditRelease on Forgejo = (%+v, %v), want the moved release with its archive links hidden", got, err)
+	}
+	h.instance.mu.Lock()
+	body := h.instance.bodies[edit]
+	h.instance.mu.Unlock()
+	if body != `{"tag_name":"v2","hide_archive_links":true}` {
+		t.Errorf("EditRelease sent %s, want tag_name and hide_archive_links alone", body)
+	}
+}
+
+func TestAReleaseEditItsForgeCannotSendIsRefusedBeforeAnyRequest(t *testing.T) {
+	github := githubNewHarness(t, nil)
+	gitlab := gitlabNewHarness(t, nil)
+	gitea := giteaNewHarness(t, nil)
+	for name, call := range map[string]func() error{
+		"nothing": func() error {
+			_, err := github.client.EditRelease(t.Context(), githubTestRef(), "v1", ReleaseEdit{})
+			return err
+		},
+		"gitlab_tag_name": func() error {
+			_, err := gitlab.client.EditRelease(t.Context(), gitlabRepoRef("example/example"), "v1", ReleaseEdit{TagName: new("v2")})
+			return err
+		},
+		"gitlab_draft": func() error {
+			_, err := gitlab.client.EditRelease(t.Context(), gitlabRepoRef("example/example"), "v1", ReleaseEdit{Draft: new(true)})
+			return err
+		},
+		"github_milestones": func() error {
+			_, err := github.client.EditRelease(t.Context(), githubTestRef(), "v1", ReleaseEdit{Milestones: &[]string{"m"}})
+			return err
+		},
+		"gitea_latest": func() error {
+			_, err := gitea.client.EditRelease(t.Context(), giteaTestRef(), "v1", ReleaseEdit{MakeLatest: LatestYes})
+			return err
+		},
+		"gitea_hide_archives": func() error {
+			_, err := gitea.client.EditRelease(t.Context(), giteaTestRef(), "v1", ReleaseEdit{HideArchiveLinks: new(true)})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if fe, ok := errors.AsType[*Error](call()); !ok || fe.Code != CodeRequestInvalid {
+				t.Errorf("%s = %v, want %s", name, fe, CodeRequestInvalid)
+			}
+		})
+	}
+	for _, sent := range [][]string{github.instance.arrived(), gitlab.instance.arrived(), gitea.instance.arrived()} {
+		if len(sent) != 0 {
+			t.Errorf("a refused edit sent %v, want nothing", sent)
+		}
+	}
+}
+
+func TestDeleteReleaseAddressesTheReleaseByItsTag(t *testing.T) {
+	gitlab := gitlabNewHarness(t, map[string]string{"DELETE /api/v4/projects/example%2Fexample/releases/release%2F1": `{"tag_name":"release/1"}`})
+	gitea := giteaNewHarness(t, map[string]string{"DELETE /api/v1/repos/example/example/releases/tags/release%2F1": ``})
+	for name, err := range map[string]error{
+		"gitlab": gitlab.client.DeleteRelease(t.Context(), gitlabRepoRef("example/example"), "release/1"),
+		"gitea":  gitea.client.DeleteRelease(t.Context(), giteaTestRef(), "release/1"),
+	} {
+		if err != nil {
+			t.Errorf("DeleteRelease on %s = %v, want nil", name, err)
+		}
+	}
+	if sent := append(gitlab.instance.arrived(), gitea.instance.arrived()...); len(sent) != 2 {
+		t.Errorf("DeleteRelease sent %v, want one delete on each forge", sent)
+	}
+}
+
+func TestAReleaseReadAnsweringNoIDWritesNothing(t *testing.T) {
+	github := githubNewHarness(t, map[string]string{"GET /api/v3/repos/example/example/releases/tags/v1": `{"tag_name":"v1"}`})
+	gitea := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/releases/tags/v1": `{"tag_name":"v1"}`})
+	for name, err := range map[string]error{
+		"github_edit": func() error {
+			_, err := github.client.EditRelease(t.Context(), githubTestRef(), "v1", ReleaseEdit{Name: new("n")})
+			return err
+		}(),
+		"github_delete": github.client.DeleteRelease(t.Context(), githubTestRef(), "v1"),
+		"gitea_edit": func() error {
+			_, err := gitea.client.EditRelease(t.Context(), giteaTestRef(), "v1", ReleaseEdit{Name: new("n")})
+			return err
+		}(),
+	} {
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeValidation {
+			t.Errorf("%s of a release answered with no id = %v, want %s", name, err, CodeValidation)
+		}
+	}
+	for _, sent := range append(github.instance.arrived(), gitea.instance.arrived()...) {
+		if !strings.HasPrefix(sent, "GET ") {
+			t.Errorf("a release write whose read answered no id sent %s, want no write", sent)
+		}
+	}
+}
+
+// A release read by tag that meets a move is the stale refusal whatever the
+// new home answers and whether or not its home lookup answers: the draft
+// list is read only for a plain 404, never after a move, and nothing is
+// deleted.
+func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *testing.T) {
+	const (
+		old  = "GET /api/v3/repos/example/example/releases/tags/v1"
+		next = "GET /api/v3/repositories/77/releases/tags/v1"
+		home = "GET /api/v3/repositories/77"
+	)
+	for _, test := range []struct {
+		name, release string
+		releaseStatus int
+		homeStatus    int
+		renamed       bool
+	}{
+		{name: "a 404 at the new home", releaseStatus: http.StatusNotFound, release: `{"message":"Not Found"}`, homeStatus: http.StatusOK, renamed: true},
+		{name: "the release at the new home", releaseStatus: http.StatusOK, release: `{"id":41,"tag_name":"v1"}`, homeStatus: http.StatusOK, renamed: true},
+		{name: "a home lookup that fails", releaseStatus: http.StatusNotFound, release: `{"message":"Not Found"}`, homeStatus: http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.EscapedPath() {
+				case old:
+					http.Redirect(w, r, "/api/v3/repositories/77/releases/tags/v1", http.StatusMovedPermanently)
+				case next:
+					w.WriteHeader(test.releaseStatus)
+					githubWrite(t, w, test.release)
+				case home:
+					w.WriteHeader(test.homeStatus)
+					githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
+				default:
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			})
+			err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
+			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{old, next, home}) {
+				t.Errorf("DeleteRelease sent %v, want the read, its hop and the home lookup alone", sent)
+			}
+			fe, ok := errors.AsType[*Error](err)
+			if !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 {
+				t.Fatalf("DeleteRelease on a moved repository = %v, want %s naming forge id 77", err, CodeRepoRefStale)
+			}
+			switch to := fe.Moved.To; {
+			case test.renamed && (to == nil || to.Ref.Selector != "example/renamed" || to.Ref.Family != FamilyGitHub):
+				t.Errorf("DeleteRelease's move names %+v, want the new home example/renamed", to)
+			case !test.renamed && to != nil:
+				t.Errorf("DeleteRelease's move names %+v after its home lookup failed, want none", to)
+			}
+		})
 	}
 }

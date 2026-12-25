@@ -139,6 +139,7 @@ const (
 	methodCancelRun      = "Client.CancelRun"
 	fieldJobsRerun       = "jobs re-run"
 	needsRerun           = "rerun_checks"
+	needsLock            = "lock_issues"
 	giteaVersionServed   = " as the version answers, a recognized build past a release's tag checked against that release; refused before any request where the connection holds no version or one it cannot place, such as an unreleased build of that release; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes"
 	// verbAbsentBefore17 is the Forgejo departure of a verb whose route
 	// Forgejo serves from 17 alone.
@@ -246,13 +247,3 @@ func runWritesEntries() []Entry {
 		},
 	}
 }
-
-// The first releases serving a Gitea-family re-run, which the driver answers
-// the re-run from. Read 14 Dec 2026 in the document each Gitea tag ships: both
-// run re-runs absent at v1.25.0 and present at v1.26.0. Forgejo's re-run is
-// absent from its v16.0 branch's document and present in v17.0's, read 13 Dec
-// 2026.
-const (
-	FloorGiteaRerun   = "1.26"
-	FloorForgejoRerun = "17"
-)

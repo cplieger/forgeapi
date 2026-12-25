@@ -1,0 +1,34 @@
+{
+  "//": "cut from the empty 204 Forgejo v17.0.3 answers its issue lock route with, its issue lock handler at that tag, read 2026-12-12; the version route is Open.json's; the settings route is Client.ListRepos.json's",
+  "routes": [
+    {
+      "method": "PUT",
+      "path": "/api/v1/repos/example/example/issues/1/lock",
+      "status": 204,
+      "headers": {},
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "17.0.3+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

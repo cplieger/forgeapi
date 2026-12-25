@@ -17,7 +17,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// ghesFloor is the GHES release GET /user/{account_id} is served from.
+// ghesFloor is the GHES release GET /user/{account_id} is served from, the
+// floor github/owners.ReadByID's row holds.
 const ghesFloor = "3.9"
 
 const (
@@ -26,7 +27,7 @@ const (
 )
 
 // readAboveFloor is a version-dependent row in the base's own tests: it
-// carries a GHES floor and sends the user route as its own request,
+// carries ReadByID's GHES floor and sends the user route as its own request,
 // so the version state's cases hold with no extension present.
 func readAboveFloor(ctx context.Context, c *githubClient) error {
 	const op = "ReadAboveFloor"

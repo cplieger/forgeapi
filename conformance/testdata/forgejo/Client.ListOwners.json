@@ -1,0 +1,79 @@
+{
+  "//": "cut from the user and organization-list responses Forgejo documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; login, ids and URLs replaced with the canonical subject; the organization record carries no page URL, so a row's is the instance's page of its name; the last three routes are connection setup as Client.ListRepos.json serves them, the stated maximum page size the answer codeberg.org gave anonymously, read 2026-10-02",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/user",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 42,
+        "login": "example-user",
+        "html_url": "https://forge.example/example-user"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/user/orgs",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 7,
+          "name": "example",
+          "username": "example",
+          "full_name": "Example"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "16.0.0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "16.0.0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+            "get": {
+              "operationId": "repoGetActionRunLogs"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

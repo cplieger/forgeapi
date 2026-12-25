@@ -26,8 +26,6 @@ type Issue struct {
 	State string
 	// Author is the author's login.
 	Author string
-	// Assignees is the logins of the users it is assigned to.
-	Assignees []string
 	// Labels is the ids of the labels it carries.
 	Labels      []int64
 	ID          int64
@@ -61,7 +59,7 @@ type Issues struct {
 // Add adds a copy of issue to repository repo, "owner/name".
 func (s *Issues) Add(repo string, issue *Issue) {
 	held := *issue
-	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
+	held.Labels = slices.Clone(issue.Labels)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.held == nil {
@@ -116,10 +114,17 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(in(s.create)))
 	m.HandleFunc("GET "+one, in(s.withIssue(s.read)))
 	m.HandleFunc("PATCH "+one, authed(in(s.withIssue(s.edit))))
+	m.HandleFunc("POST "+one+"/deadline", authed(in(s.withIssue(setDeadline))))
+	m.HandleFunc("PUT "+one+"/lock", s.f.from(giteaLock, forgejoLock, authed(in(s.withIssue(s.lock(true))))))
+	m.HandleFunc("DELETE "+one+"/lock", s.f.from(giteaLock, forgejoLock, authed(in(s.withIssue(s.lock(false))))))
+	m.HandleFunc("POST "+one+"/comments", authed(in(s.withIssue(s.comment))))
 	m.HandleFunc("GET "+one+"/labels", in(s.withIssue(s.issueLabels)))
 	m.HandleFunc("POST "+one+"/labels", authed(in(s.withIssue(s.addLabels))))
 	m.HandleFunc("DELETE "+one+"/labels/{id}", authed(in(s.withIssue(s.removeLabel))))
 	m.HandleFunc("GET /repos/{owner}/{repo}/labels", in(s.listLabels))
+	m.HandleFunc("POST /repos/{owner}/{repo}/labels", authed(in(s.createLabel)))
+	m.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{id}", authed(in(s.withLabel(s.editLabel))))
+	m.HandleFunc("DELETE /repos/{owner}/{repo}/labels/{id}", authed(in(s.withLabel(s.deleteLabel))))
 	m.HandleFunc("GET /orgs/{org}/labels", s.orgLabels)
 }
 
@@ -334,6 +339,60 @@ func (s *Issues) edit(w http.ResponseWriter, r *http.Request, repo string, is *I
 	sendAt(w, http.StatusCreated, s.record(repo, is))
 }
 
+// setDeadline sets or, with a null due_date, clears the due date and answers
+// it 201 (gitea-src routers/api/v1/api.go:1612, modules/structs/issue.go:134-145).
+func setDeadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
+	var body struct {
+		DueDate *time.Time `json:"due_date"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		apiError(w, http.StatusUnprocessableEntity, "the body is no deadline")
+		return
+	}
+	is.DueDate = time.Time{}
+	if body.DueDate != nil {
+		is.DueDate = body.DueDate.UTC()
+	}
+	sendAt(w, http.StatusCreated, map[string]any{keyDueDate: stamp(is.DueDate)})
+}
+
+// lock sets the issue's lock and answers 204; Forgejo's lock requires a reason, 422
+// without one (gitea-src routers/api/v1/api.go:1651-1654, forgejo-src
+// modules/structs/issue_lock.go).
+func (s *Issues) lock(locked bool) func(http.ResponseWriter, *http.Request, string, *Issue) {
+	return func(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if locked && s.f.forgejo() && (json.NewDecoder(r.Body).Decode(&body) != nil || body.Reason == "") {
+			apiError(w, http.StatusUnprocessableEntity, "[Reason]: Required")
+			return
+		}
+		is.Locked = locked
+		noContent(w)
+	}
+}
+
+// comment adds one comment by the fake's user and answers it 201
+// (gitea-src routers/api/v1/api.go:1591, modules/structs/issue_comment.go).
+func (s *Issues) comment(w http.ResponseWriter, r *http.Request, repo string, is *Issue) {
+	var body struct {
+		Body string `json:"body"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Body == "" {
+		apiError(w, http.StatusUnprocessableEntity, "[Body]: Required")
+		return
+	}
+	now, id, author := s.f.now(), s.f.nextID(), s.f.person(s.f.login())
+	is.Comments++
+	page := s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number)
+	sendAt(w, http.StatusCreated, map[string]any{
+		keyID: id, keyBody: body.Body, keyUser: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
+		keyWebURL: page + "#issuecomment-" + strconv.FormatInt(id, 10), "issue_url": page, "pull_request_url": "",
+		"original_author": "", "original_author_id": 0, keyAssets: []any{},
+	})
+}
+
 // issueLabels answers the labels the issue carries
 // (gitea-src routers/api/v1/api.go:1599).
 func (s *Issues) issueLabels(w http.ResponseWriter, _ *http.Request, repo string, is *Issue) {
@@ -418,7 +477,7 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
-		keyUser: s.f.person(is.Author), keyAssignees: s.f.people(is.Assignees), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
+		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
 		"is_locked": is.Locked, keyComments: is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
 		keyClosedAt: stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
 	}
@@ -447,4 +506,89 @@ func (s *Issues) orgLabels(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	send(w, paged(w, r, rows))
+}
+
+// labelBody is the label create and edit body
+// (gitea-src modules/structs/issue_label.go:27-54).
+type labelBody struct {
+	Name        *string `json:"name"`
+	Color       *string `json:"color"`
+	Description *string `json:"description"`
+	Exclusive   *bool   `json:"exclusive"`
+	Archived    *bool   `json:"is_archived"`
+}
+
+func (l *Label) apply(body *labelBody) {
+	if body.Name != nil {
+		l.Name = *body.Name
+	}
+	if body.Color != nil {
+		l.Color = strings.TrimPrefix(*body.Color, "#")
+	}
+	if body.Description != nil {
+		l.Description = *body.Description
+	}
+	if body.Exclusive != nil {
+		l.Exclusive = *body.Exclusive
+	}
+	if body.Archived != nil {
+		l.Archived = *body.Archived
+	}
+}
+
+// createLabel adds a label and answers it 201; a missing name or colour
+// answers 422 (gitea-src routers/api/v1/api.go:1660).
+func (s *Issues) createLabel(w http.ResponseWriter, r *http.Request, repo string) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == nil || *body.Name == "" || body.Color == nil {
+		apiError(w, http.StatusUnprocessableEntity, "[Name Color]: Required")
+		return
+	}
+	l := Label{ID: s.f.nextID()}
+	l.apply(&body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.labels == nil {
+		s.labels = map[string][]Label{}
+	}
+	s.labels[repo] = append(s.labels[repo], l)
+	sendAt(w, http.StatusCreated, s.labelRecord(repo, &l))
+}
+
+// withLabel answers the route's label, by id, to next with s.mu held, 404
+// where the repository holds none.
+func (s *Issues) withLabel(next func(http.ResponseWriter, *http.Request, string, int)) func(http.ResponseWriter, *http.Request, string) {
+	return func(w http.ResponseWriter, r *http.Request, repo string) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.labels[repo], func(l Label) bool { return err == nil && l.ID == id })
+		if i < 0 {
+			notFound(w)
+			return
+		}
+		next(w, r, repo, i)
+	}
+}
+
+// editLabel writes the fields the body names (gitea-src routers/api/v1/api.go:1662).
+func (s *Issues) editLabel(w http.ResponseWriter, r *http.Request, repo string, i int) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		apiError(w, http.StatusUnprocessableEntity, "the body is no label edit")
+		return
+	}
+	s.labels[repo][i].apply(&body)
+	send(w, s.labelRecord(repo, &s.labels[repo][i]))
+}
+
+// deleteLabel removes the label from the repository and its issues and
+// answers 204.
+func (s *Issues) deleteLabel(w http.ResponseWriter, _ *http.Request, repo string, i int) {
+	id := s.labels[repo][i].ID
+	s.labels[repo] = slices.Delete(s.labels[repo], i, i+1)
+	for j := range s.held[repo] {
+		s.held[repo][j].Labels = slices.DeleteFunc(s.held[repo][j].Labels, func(held int64) bool { return held == id })
+	}
+	noContent(w)
 }

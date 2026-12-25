@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // counterSpy records every counter this library fires, by name, so an assertion names

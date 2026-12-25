@@ -30,7 +30,7 @@ type Domains struct {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.InboundDomains  GitHub core, estimate 1, 1 point, served anonymously
 func InboundDomains(ctx context.Context, c *forgeapi.Client) (_ Domains, err error) {

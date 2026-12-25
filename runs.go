@@ -383,7 +383,7 @@ func (w *runWalk) after(rows int) Cursor {
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped, and RunWaiting refused request_invalid before any request where the client holds the product as Gitea, whose run record names no run waiting; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ListRuns  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -438,7 +438,7 @@ func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, served from 1.25; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, served from 12; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 1 to 2 requests
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ReadRun  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -492,7 +492,7 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 //	Gitea    POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs, served from 1.26 as the version answers, a recognized build past a release's tag checked against that release; refused before any request where the connection holds no version or one it cannot place, such as an unreleased build of that release; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes; a run with no failed job answers 400 (routers/api/v1/repo/action.go:1507-1510 at v1.27.3); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs rerun_checks
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, since this product's whole-run re-run starts any finished run again, so a run that neither failed nor was cancelled is refused run_not_failed before any write, then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, served from 17 as the version answers, a recognized build past a release's tag checked against that release; refused before any request where the connection holds no version or one it cannot place, such as an unreleased build of that release; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes; where the repository moved, the 301 the run read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written, 2 to 4 requests; needs rerun_checks
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	RerunFailedRun  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -533,7 +533,7 @@ type RunCancel struct {
 //	Gitea    POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/cancel, or under Force its force-cancel route beside it, which marks the jobs cancelled without waiting for the runners, both served from 28, an older release answering 404; a run that has finished answers 409, read as KindConflict (routers/api/v1/repo/actions_run.go:135-145 at v28.4.0); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
 //	Forgejo  POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/cancel, served from 16, which answers 204 whatever the run's state, a finished one left as it was (routers/api/v1/repo/action.go:1106-1163 at v17.0.3); Force refused request_invalid before any request, the route declaring none; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	CancelRun:cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force false)
 //	CancelRun:force-cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force)

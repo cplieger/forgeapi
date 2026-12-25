@@ -1,6 +1,8 @@
 package gitlabtest
 
 import (
+	"cmp"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -52,6 +54,10 @@ type Commit struct {
 	Message string
 	// Author is the git author's name.
 	Author string
+	// Files is the commit's files by path from the root, whose trees and blobs
+	// the fake answers under git's ids.
+	Files map[string]File
+	tree  seam.Tree
 	// Branches are branches at the commit: where several commits list one,
 	// it names the last one added, as a push moves it.
 	Branches []string
@@ -85,6 +91,7 @@ type Pipelines struct {
 	pipelines map[int64][]Pipeline
 	commits   map[int64][]Commit
 	statuses  map[string][]Status
+	jobs      map[int64][]Job
 	mu        sync.Mutex
 }
 
@@ -98,7 +105,12 @@ func (s *Pipelines) Add(projectID int64, p *Pipeline) {
 	s.pipelines[projectID] = append(s.pipelines[projectID], *p)
 }
 
-// AddCommit adds a copy of c to project projectID.
+// AddCommit adds a copy of c to project projectID. It panics on files no
+// repository holds (a path that is not slash-separated names, a path
+// naming both a file and a directory, a [File] its doc does not admit)
+// and, since git names them by SHA-1, on files under Go's FIPS 140-only
+// mode. A commit list that walks to a parent the project holds no commit
+// of answers 500 naming it.
 func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,7 +118,8 @@ func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 		s.commits = map[int64][]Commit{}
 	}
 	held := *c
-	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
+	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
+	held.tree = seam.NewTree(c.Files)
 	s.commits[projectID] = append(s.commits[projectID], held)
 }
 
@@ -151,8 +164,12 @@ func (s *Pipelines) routes(m *seam.Mux) {
 	m.HandleFunc("GET "+one, s.f.inProject(s.withPipeline(s.read)))
 	m.HandleFunc("POST "+one+"/cancel", s.f.writing(s.f.inProject(s.withPipeline(s.cancel))))
 	m.HandleFunc("POST "+one+"/retry", s.f.writing(s.f.inProject(s.withPipeline(s.retry))))
+	m.HandleFunc("GET /projects/{id}/repository/commits", s.f.inProject(s.listCommits))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}", s.f.inProject(s.readCommit))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}/statuses", s.f.inProject(s.listStatuses))
+	m.HandleFunc("POST /projects/{id}/statuses/{sha}", s.f.writing(s.f.inProject(s.setStatus)))
+	s.jobRoutes(m)
+	s.treeRoutes(m)
 }
 
 // list answers the project's pipelines in id order, newest first unless
@@ -160,10 +177,6 @@ func (s *Pipelines) routes(m *seam.Mux) {
 // created_after (gitlab-src lib/api/ci/pipelines.rb:92,
 // app/finders/concerns/created_at_filter.rb:6).
 func (s *Pipelines) list(w http.ResponseWriter, r *http.Request, p project) {
-	if p.noBuilds {
-		forbidden(w)
-		return
-	}
 	q := r.URL.Query()
 	after, afterErr := time.Parse(time.RFC3339, q.Get("created_after"))
 	s.mu.Lock()
@@ -255,7 +268,7 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// revisions shares each commit's slices, which nothing edits once
+// revisions shares each commit's slices and tree, which nothing edits once
 // the commit is added.
 func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
 	s.mu.Lock()
@@ -276,6 +289,45 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 		return
 	}
 	send(w, s.f.commitRecord(p, &c))
+}
+
+// listCommits answers the commit list: the history of the commit ref_name
+// names, the default branch where none, under path where one is named, in
+// offset pages without x-total and x-total-pages, which the route withholds;
+// 404 "Commit Not Found" for a revision naming no commit (gitlab-src
+// lib/api/commits.rb:31-110) and 500 for a history missing a parent. The
+// history is git log's default walk ([seam.Revisions.History]); GitLab's own,
+// read past two merges, leaves out the one that matches a parent and lists the
+// one whose file differs from both, as this walk does.
+func (s *Pipelines) listCommits(w http.ResponseWriter, r *http.Request, p project) {
+	q := r.URL.Query()
+	revs := s.revisions(p, s.f.Releases.tagCommits(p.id))
+	from, ok := revs.Revision(cmp.Or(q.Get("ref_name"), p.head))
+	var history []Commit
+	var err error
+	if ok {
+		var at func(*Commit) string
+		if path := q.Get("path"); path != "" {
+			at = func(c *Commit) string { return c.tree.At(path) }
+		}
+		history, err = revs.History(from, func(c *Commit) []string { return c.Parents }, func(c *Commit) time.Time { return c.CommittedAt }, at)
+	}
+	switch {
+	case !ok:
+		notFound(w, "Commit")
+		return
+	case err != nil:
+		apiError(w, http.StatusInternalServerError, "gitlabtest: "+err.Error())
+		return
+	}
+	served := paged(w, r, history)
+	w.Header().Del("X-Total")
+	w.Header().Del("X-Total-Pages")
+	rows := make([]map[string]any, len(served))
+	for i := range served {
+		rows[i] = s.f.commitRecord(p, &served[i])
+	}
+	send(w, rows)
 }
 
 func (f *Fake) commitRecord(p project, c *Commit) map[string]any {
@@ -315,6 +367,75 @@ func statusRecord(sha string, st *Status, author map[string]any) map[string]any 
 		"finished_at": stamp(st.FinishedAt), "allow_failure": st.AllowFailure, "coverage": nil, "pipeline_id": st.PipelineID,
 		keyAuthor: author,
 	}
+}
+
+// statusStates is the states a status write takes
+// (gitlab-src lib/api/commit_statuses.rb:98-99).
+var statusStates = []string{statusPending, statusRunning, "success", "failed", statusCanceled, "skipped"}
+
+// setStatus adds a status to the commit a revision names, under its id,
+// named "default" where neither name nor context is sent, its ref the
+// default branch where none is; running stamps its start and a finished
+// state its end; 400 for another state, 404 where no commit is named
+// (gitlab-src lib/api/commit_statuses.rb:96-115, the commit read through
+// user_project.commit).
+func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project) {
+	var body struct {
+		State       string `json:"state"`
+		Ref         string `json:"ref"`
+		Name        string `json:"name"`
+		Context     string `json:"context"`
+		TargetURL   string `json:"target_url"`
+		Description string `json:"description"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || !slices.Contains(statusStates, body.State) {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "state does not have a valid value"})
+		return
+	}
+	name := body.Name
+	if name == "" {
+		name = body.Context
+	}
+	if name == "" {
+		name = "default"
+	}
+	now, id, author := s.f.now(), s.f.nextID(), s.f.author()
+	branch := s.f.defaultBranch(p.id)
+	c, ok := s.revisions(p, s.f.Releases.tagCommits(p.id)).Revision(r.PathValue(keySHA))
+	if !ok {
+		notFound(w, "Commit")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sha := c.SHA
+	ref := body.Ref
+	if ref == "" {
+		ref = branch
+	}
+	st := Status{ID: id, Status: body.State, Name: name, Ref: ref, TargetURL: body.TargetURL, Description: body.Description, CreatedAt: now}
+	if body.State != statusPending {
+		st.StartedAt = now
+	}
+	if body.State != statusPending && body.State != statusRunning {
+		st.FinishedAt = now
+	}
+	if s.statuses == nil {
+		s.statuses = map[string][]Status{}
+	}
+	key := statusKey(p.id, sha)
+	s.statuses[key] = append(s.statuses[key], st)
+	sendAt(w, http.StatusCreated, statusRecord(sha, &st, author))
+}
+
+// defaultBranch is the default branch of project projectID.
+func (f *Fake) defaultBranch(projectID int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := slices.IndexFunc(f.projects, func(p Project) bool { return p.ID == projectID }); i >= 0 {
+		return f.projects[i].DefaultBranch
+	}
+	return ""
 }
 
 // headOf is project projectID's latest pipeline on sha as the PipelineType

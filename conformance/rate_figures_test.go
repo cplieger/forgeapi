@@ -20,6 +20,7 @@ const figureMethod = "Client.Whoami"
 // figureClient is what every family's client reports of its rate-limit figures.
 type figureClient interface {
 	BudgetState() forgeapi.BudgetState
+	PoolOf(v string) (string, bool)
 }
 
 // figureRows is p's spec.Figures rows by field.
@@ -143,21 +144,21 @@ func checkReset(t *testing.T, what string, rows map[string]spec.Figure, got, bef
 }
 
 // figureAnswer is one figureMethod call against an answer of status, header
-// and body: its error, the client, the last attempt, and the instants bracketing
-// the call.
+// and body: its error, the client, the last attempt's operation, and the instants
+// bracketing the call.
 type figureAnswer struct {
 	before, after time.Time
 	err           *forgeapi.Error
 	client        figureClient
-	attempt       forgeapi.Attempt
+	attempt       string
 }
 
 func answerFigures(t *testing.T, p spec.Product, status int, header http.Header, body string) figureAnswer {
 	t.Helper()
 	requireEntry(t, p, figureMethod)
-	var last atomic.Pointer[forgeapi.Attempt]
+	var last atomic.Pointer[string]
 	observe := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
-		last.Store(&a)
+		last.Store(&a.Variant)
 		return nil
 	}})
 	before := time.Now()
@@ -165,7 +166,7 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 	after := time.Now()
 	fc, ok := client.(figureClient)
 	if !ok {
-		t.Fatalf("Setup: the %s client %T reports no BudgetState", p, client)
+		t.Fatalf("Setup: the %s client %T reports no BudgetState and PoolOf", p, client)
 	}
 	if last.Load() == nil {
 		t.Fatalf("%s on %s sent no attempt, want one", figureMethod, p)
@@ -176,7 +177,7 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 // TestAPrimaryLimitCarriesTheFiguresTheTableNames holds every product's spent
 // budget to its Figures rows: the failed answer's Error carries the pool, the
 // remaining figure and the reset the answer states, never Secondary, and the
-// client's Pools report the same pool from it.
+// client's Pools and PoolOf report the same pool from it.
 func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 	for _, p := range spec.Products {
 		t.Run(string(p), func(t *testing.T) {
@@ -193,8 +194,9 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				t.Errorf("Error.Remaining = %d, want %d: %s", a.err.Remaining, want, rows["Remaining"].Says)
 			}
 			checkReset(t, "Error.Reset", rows, a.err.Reset, a.before, a.after)
-			if _, start, ok := spec.Start(p, a.attempt.Variant); !ok || a.attempt.Pool != start.Pool {
-				t.Errorf("the attempt of variant %q was charged to %q, want %q, its row's pool", a.attempt.Variant, a.attempt.Pool, start.Pool)
+			_, start, _ := spec.Start(p, a.attempt)
+			if got, ok := a.client.PoolOf(a.attempt); !ok || got != start.Pool {
+				t.Errorf("PoolOf(the attempt's variant %q) = (%q, %t), want (%q, true), its row's pool", a.attempt, got, ok, start.Pool)
 			}
 			pools := a.client.BudgetState().Pools
 			if rows["Remaining"].Header == "" {

@@ -11,19 +11,19 @@ import (
 // Expected values: Error.Anonymous's godoc: an extension function's refusal
 // of its own arguments is an error of the client it was called with.
 
-// A scope's refusal is answered per call: each call's error is its own
+// A scope's stored refusal is answered per call: each call's error is its own
 // copy carrying the posture of the client it was called on, and a missing
 // scope is refused the same way.
 func TestAScopesRefusalIsEachCallsOwn(t *testing.T) {
 	f := holding(t, forgeapi.ProductGitHubCom)
 	anonymous, credentialed := f.Client(t, ""), f.Client(t, token)
-	scope := actions.RepoScope(forgeapi.RepoRef{Selector: "a/b/c"})
+	scope := actions.RepoVariables(forgeapi.RepoRef{})
 	read := func(client *forgeapi.Client, anonymous bool) *forgeapi.Error {
 		t.Helper()
-		_, err := actions.ReadRunner(t.Context(), client, scope, 23)
+		_, _, err := actions.ReadVariable(t.Context(), client, &scope, "USERNAME")
 		fe, ok := errors.AsType[*forgeapi.Error](err)
 		if !ok || fe.Code != forgeapi.CodeRepoRefInvalid || fe.Anonymous != anonymous {
-			t.Fatalf("ReadRunner in a scope of no repository = %v, want %q with Anonymous %v", err, forgeapi.CodeRepoRefInvalid, anonymous)
+			t.Fatalf("ReadVariable in a scope of no repository = %v, want %q with Anonymous %v", err, forgeapi.CodeRepoRefInvalid, anonymous)
 		}
 		return fe
 	}
@@ -38,8 +38,8 @@ func TestAScopesRefusalIsEachCallsOwn(t *testing.T) {
 			t.Errorf("a second call on one scope answered code %q (the same error %v), want %q in an error of its own", second.Code, second == first, code)
 		}
 	}
-	_, err := actions.ListRunners(t.Context(), anonymous, actions.Scope{})
+	_, err := actions.ListVariables(t.Context(), anonymous, nil)
 	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !fe.Anonymous {
-		t.Errorf("ListRunners with no scope on an anonymous client = %v, want a *forgeapi.Error with Anonymous true", err)
+		t.Errorf("ListVariables with no scope on an anonymous client = %v, want a *forgeapi.Error with Anonymous true", err)
 	}
 }

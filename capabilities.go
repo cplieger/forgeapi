@@ -9,6 +9,7 @@ func ConnectionCapabilities() []ConnectionCap {
 	return []ConnectionCap{
 		CapRerunChecks,
 		CapPacing,
+		CapLockIssues,
 	}
 }
 
@@ -28,7 +29,6 @@ func RepoCapabilities() []RepoCap {
 	return []RepoCap{
 		CapHasIssues,
 		CapCanPush,
-		CapHasRuns,
 	}
 }
 

@@ -1,0 +1,45 @@
+{
+  "//": "cut from the user and organization-list responses GitHub documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; login, ids and URLs replaced with the canonical subject; the token carries no known prefix, so the organization list is read; the versions route is Open.json's, read before the connection's first REST request",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/user",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 42,
+        "login": "example-user",
+        "html_url": "https://forge.example/example-user"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/user/orgs",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 7,
+          "login": "example"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

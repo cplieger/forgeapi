@@ -77,7 +77,7 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 	if op.items != nil {
 		items = op.items(second)
 	}
-	if low, high := price(&e, items, op.names); billed < low || billed > high {
+	if low, high := price(&e, items, op.pricedNames(s)); billed < low || billed > high {
 		t.Errorf("%s on %s billed %d request(s) revalidated (%d not-modified), want %d to %d", e.Method, e.Product, billed, answered, low, high)
 	}
 	if rec.gets() > 0 && answered == 0 && revalidates(&e) {

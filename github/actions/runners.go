@@ -100,6 +100,9 @@ type (
 		Runners    []wireRunner `json:"runners"`
 		TotalCount int          `json:"total_count"`
 	}
+	wireLabels struct {
+		Labels []wireLabel `json:"labels"`
+	}
 )
 
 // online is the one runner status GitHub's schema names
@@ -144,7 +147,7 @@ func labels(x *seam.Conn, w []wireLabel) []Label {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ReadRunner:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ReadRunner:org  GitHub core, estimate 1, 1 point (an OrgScope)
@@ -206,7 +209,7 @@ func runnerCall(s Scope, n int64) (*seam.Call, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.ListRunners:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ListRunners:org  GitHub core, estimate 1, 1 point (an OrgScope)
@@ -229,4 +232,155 @@ func runnerRows(x *seam.Conn) func(seam.Answer, *wireRunners) (seam.Rows[Runner]
 		}
 		return seam.Rows[Runner]{Items: rows, Answered: len(w.Runners), Total: &w.TotalCount}, nil
 	}
+}
+
+// DeleteRunner removes runner id from scope s. A runner GitHub answers 404
+// for is already removed, which answers nil.
+//
+// Per forge:
+//
+//	GitHub   DELETE /repos/{owner}/{repo}/actions/runners/{runner_id} or DELETE /orgs/{org}/actions/runners/{runner_id}, a 404 read as already removed; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.DeleteRunner:repo  GitHub core, estimate 1, 5 points (a RepoScope)
+//	actions.DeleteRunner:org  GitHub core, estimate 1, 5 points (an OrgScope)
+func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	call, err := runnerCall(s, id)
+	if err != nil {
+		return err
+	}
+	call.Answers = []int{http.StatusNotFound}
+	_, err = x.Write(ctx, opDeleteRunner, call, nil)
+	return err
+}
+
+// AddRunnerLabels adds the custom labels names to runner id of scope s and
+// answers the runner's labels as GitHub sends them back. No name is refused
+// [forgeapi.CodeRequestInvalid] before any request.
+//
+// Per forge:
+//
+//	GitHub   POST /repos/{owner}/{repo}/actions/runners/{runner_id}/labels or POST /orgs/{org}/actions/runners/{runner_id}/labels; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.AddRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
+//	actions.AddRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
+func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	if len(names) == 0 {
+		return nil, seam.Invalid(seam.Say("name at least one label to add"))
+	}
+	return labelWrite(c, s, id, names, func(x *seam.Conn, call *seam.Call, w *wireLabels) error {
+		_, err := x.Write(ctx, opAddRunnerLabels, call, w)
+		return err
+	})
+}
+
+// SetRunnerLabels replaces runner id's custom labels in scope s with names,
+// an empty names removing every custom label, and answers the runner's
+// labels as GitHub sends them back.
+//
+// Per forge:
+//
+//	GitHub   PUT /repos/{owner}/{repo}/actions/runners/{runner_id}/labels or PUT /orgs/{org}/actions/runners/{runner_id}/labels; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.SetRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
+//	actions.SetRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
+func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	if names == nil {
+		names = []string{}
+	}
+	return labelWrite(c, s, id, names, func(x *seam.Conn, call *seam.Call, w *wireLabels) error {
+		_, err := x.Write(ctx, opSetRunnerLabels, call, w)
+		return err
+	})
+}
+
+// RemoveCustomRunnerLabels removes every custom label of runner id of scope
+// s and answers the labels left, its read-only ones.
+//
+// Per forge:
+//
+//	GitHub   DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}/labels or DELETE /orgs/{org}/actions/runners/{runner_id}/labels; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.RemoveCustomRunnerLabels:repo  GitHub core, estimate 1, 5 points (a RepoScope)
+//	actions.RemoveCustomRunnerLabels:org  GitHub core, estimate 1, 5 points (an OrgScope)
+func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	return labelWrite(c, s, id, nil, func(x *seam.Conn, call *seam.Call, w *wireLabels) error {
+		_, err := x.Write(ctx, opRemoveCustomRunnerLabels, call, w)
+		return err
+	})
+}
+
+// RemoveRunnerLabel removes custom label name from runner id of scope s and
+// answers the labels left.
+//
+// Per forge:
+//
+//	GitHub   DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}/labels/{name} or DELETE /orgs/{org}/actions/runners/{runner_id}/labels/{name}; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.RemoveRunnerLabel:repo  GitHub core, estimate 1, 5 points (a RepoScope)
+//	actions.RemoveRunnerLabel:org  GitHub core, estimate 1, 5 points (an OrgScope)
+func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) (_ []Label, err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	call, err := runnerCall(s, id)
+	if err != nil {
+		return nil, err
+	}
+	call.Segments = append(call.Segments, name)
+	var w wireLabels
+	if _, err := x.Write(ctx, opRemoveRunnerLabel, call, &w); err != nil {
+		return nil, err
+	}
+	return labels(x, w.Labels), nil
+}
+
+// labelWrite sends a label write on runner id of scope s through write,
+// with names as its labels body where names is not nil, and answers the
+// labels GitHub sends back.
+func labelWrite(c *forgeapi.Client, s Scope, id int64, names []string, write func(*seam.Conn, *seam.Call, *wireLabels) error) ([]Label, error) {
+	call, err := runnerCall(s, id)
+	if err != nil {
+		return nil, err
+	}
+	if names != nil {
+		call.Body = map[string][]string{"labels": names}
+	}
+	x := seam.Of(c)
+	var w wireLabels
+	if err := write(x, call, &w); err != nil {
+		return nil, err
+	}
+	return labels(x, w.Labels), nil
 }

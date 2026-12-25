@@ -263,11 +263,6 @@ type PullRequest struct { //nolint:govet // fieldalignment: field order is the r
 	State PRState
 	// Draft reports a draft.
 	Draft bool
-	// Assignees are the logins of the accounts it is assigned to.
-	Assignees []string
-	// Reviewers are the logins of the users whose review is asked for and
-	// not given yet. A request to a team names no user and is not here.
-	Reviewers []string
 	// ReviewRequested reports that the connection's account is a requested
 	// reviewer by name, a request to a team it belongs to not read; false on
 	// an anonymous connection ([FieldReviewRequested]).
@@ -283,16 +278,21 @@ type PullRequest struct { //nolint:govet // fieldalignment: field order is the r
 	Partial *Partial
 }
 
-// ReadOption configures one single read: [WithReviews] for [Client.ReadPR].
-// Like [Option] it cannot be implemented outside this package, and last one
-// wins.
+// ReadOption configures one single read: [WithReviews] for [Client.ReadPR],
+// [WithMaxBytes] for [Client.ReadFile]. A read refuses the other's option
+// with [CodeRequestInvalid] before any request. Like [Option] it cannot be
+// implemented outside this package, and last one wins.
 type ReadOption interface {
 	applyReadOption(*readSettings)
 }
 
-// readSettings is one single read's options.
+// readSettings is one single read's options, each with whether it was
+// given, so a read refuses one it does not honour.
 type readSettings struct {
+	maxBytes    int64
 	skipReviews bool
+	reviewsSet  bool
+	maxBytesSet bool
 }
 
 // applyRead applies every read option in order.
@@ -304,6 +304,14 @@ func applyRead(opts []ReadOption) readSettings {
 		}
 	}
 	return s
+}
+
+func prReadOptions(opts []ReadOption) (readSettings, error) {
+	s := applyRead(opts)
+	if s.maxBytesSet {
+		return readSettings{}, localError(CodeRequestInvalid, "ReadPR reads no file and takes no WithMaxBytes")
+	}
+	return s, nil
 }
 
 // ReviewsOption is an option a pull request list and [Client.ReadPR] both
@@ -321,7 +329,7 @@ func (r reviewsOption) applyListOption(s *transport.ListSettings) {
 }
 
 func (r reviewsOption) applyReadOption(s *readSettings) {
-	s.skipReviews = !bool(r)
+	s.skipReviews, s.reviewsSet = !bool(r), true
 }
 
 // WithReviews sets whether [Client.ListPRs] and [Client.ReadPR] read
@@ -461,9 +469,9 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, read as no check where it answers no sha, no status and a total_count of 0, and no X-Total-Count or Link, as Forgejo and Gitea before 1.25 answer a commit with no status, else refused answer_mismatch where it states no sha or another than the head's, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, read as no check where it answers no sha, no status and a total_count of 0, and no X-Total-Count or Link, as Forgejo and Gitea before 1.25 answer a commit with no status, else refused answer_mismatch where it states no sha or another than the head's, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ListPRs  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//	ListPRs  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
 // GitHub departs from the normalized contract:
 //
@@ -530,7 +538,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls/{index}, a number naming no pull request in a repository the credential reads answering repo_or_pr_not_visible as the 404 cannot tell them apart; then its head's statuses up to StatusPages pages, a page answering no sha, no status and a total_count of 0, and no X-Total-Count or Link, as Forgejo and Gitea before 1.25 answer one, ending the fold, each other page refused answer_mismatch where it states no sha or another than the head's, and one page of its reviews unless WithReviews(false), a full page marking the read pagination_cap with both counts unknown; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; its merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}; GET /api/v1/user once per connection where it names requested reviewers, to tell the credential's own account among them, 1 to 8 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls/{index}, a number naming no pull request in a repository the credential reads answering repo_or_pr_not_visible as the 404 cannot tell them apart; then its head's statuses up to StatusPages pages, a page answering no sha, no status and a total_count of 0, and no X-Total-Count or Link, as Forgejo and Gitea before 1.25 answer one, ending the fold, each other page refused answer_mismatch where it states no sha or another than the head's, and one page of its reviews unless WithReviews(false), a full page marking the read pagination_cap with both counts unknown; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; its merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}; GET /api/v1/user once per connection where it names requested reviewers, to tell the credential's own account among them, 1 to 8 requests
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ReadPR  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -592,15 +600,15 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 // Per forge:
 //
 //	GitHub   the PRMine search document (PRMineEnterprise on GHES, without the stack selection no GHES schema defines), search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed; a row the search answered as no pull request of a named repository dropped beside an error and refused validation with none, each row's fold marked on the terms of ListPRs, and the page marked graphql_partial where it dropped a row or carries an error no published row carries; a walk past the search's 1,000th result ends with result_window, read where every error lies on a published row; the continuation records no page bound, so a walk resumes under any, 0 to 1 request per page
-//	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then, passing over a project that has them switched off, each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue, its continuation recording the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
+//	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue, its continuation recording the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
 //	Gitea    GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
 //	Forgejo  GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ListMyPRs:credential  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
-//	ListMyPRs:owner  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
-//	ListMyPRs:digitowner  GitHub graphql, estimate 7, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//	ListMyPRs:credential  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyPRs:owner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyPRs:digitowner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
@@ -630,7 +638,6 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested    cannot supply     CountUnknown: the row carries no reviews
 //	Items[].Action.MergeBlocked                                  differs in shape  the detailed_merge_status the merge request last stored, which a list read does not recheck (doc/api/merge_requests.md, single merge request response notes)
 //	Items[].ReviewRequested                                      differs in shape  the token's user among the row's reviewers, which a list row names with no review state, so a reviewer who already reviewed still reads asked
-//	Items[].Reviewers                                            differs in shape  every reviewer of the row, those who already reviewed among them, since a list row names no review state; ListPRs reads who is still asked
 //
 // Gitea departs from the normalized contract:
 //
@@ -646,7 +653,6 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
 //	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
-//	Items[].Reviewers                                                                     cannot supply  empty: the issue search's row names no requested reviewer; ListPRs reads them
 //
 // Forgejo departs from the normalized contract:
 //
@@ -662,7 +668,6 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
 //	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
 //	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
-//	Items[].Reviewers                                                                     cannot supply  empty: the issue search's row names no requested reviewer; ListPRs reads them
 func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
 	v, err := c.d.listMyPRs(ctx, opts...)
 	return v, c.errOf(err)

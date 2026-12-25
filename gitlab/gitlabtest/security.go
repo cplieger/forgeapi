@@ -80,6 +80,7 @@ type Security struct {
 	dashboard []string
 	// pageSize is the page's size, the document's own first where 0.
 	pageSize    int
+	writeGrant  bool
 	belowTier   bool
 	fineGrained bool
 	tokenRead   bool
@@ -150,6 +151,14 @@ func (s *Security) SetDashboard(paths ...string) {
 	s.dashboard = slices.Clone(paths)
 }
 
+// SetWriteGrant grants a fine-grained token the state writes'
+// permissions; without it a fine-grained token's write is denied.
+func (s *Security) SetWriteGrant(granted bool) {
+	s.f.mu.Lock()
+	defer s.f.mu.Unlock()
+	s.writeGrant = granted
+}
+
 // The cursor prefix of a findings page, and the member names the
 // documents repeat.
 const (
@@ -162,6 +171,7 @@ const (
 	rootInstance = "instance"
 	keyVulns     = "vulnerabilities"
 	keyTypeName  = "typeName"
+	stateDismiss = "DISMISSED"
 )
 
 // fieldFloor is each Vulnerability field a document may select with the
@@ -515,4 +525,95 @@ func (s *Security) readVulnerability(w http.ResponseWriter, r *http.Request) {
 		keyCreatedAt: v.DetectedAt.Format(time.RFC3339), keyUpdatedAt: v.DetectedAt.Format(time.RFC3339),
 	})
 	raw(w, http.StatusOK, string(body))
+}
+
+// resourceError is GitLab's words for a node a mutation cannot reach or
+// act on, and for a token without its scopes
+// (gitlab-src lib/gitlab/graphql/authorize/authorize_resource.rb:10-11).
+const resourceError = "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+
+// writes is each state mutation's field and the state it sets
+// (gitlab-src ee/app/graphql/ee/types/mutation_type.rb:180-183).
+var writes = map[string]struct{ field, state, action string }{
+	"VulnerabilityConfirm": {"vulnerabilityConfirm", "CONFIRMED", "Confirm"},
+	"VulnerabilityResolve": {"vulnerabilityResolve", "RESOLVED", "Resolve"},
+	"VulnerabilityDismiss": {"vulnerabilityDismiss", stateDismiss, "Dismiss"},
+	"VulnerabilityRevert":  {"vulnerabilityRevertToDetected", "DETECTED", "Revert"},
+}
+
+// write answers a state mutation, each refusal raised with null data at the
+// field: the token's api scope first (app/graphql/mutations/base_mutation.rb:24-35),
+// a fine-grained grant (lib/gitlab/graphql/authz/granular_scope_authorization.rb:80-92),
+// then the node (ee/app/graphql/mutations/concerns/mutations/vulnerability_state_transitions.rb:24-31).
+// A finding already in the state is left as it is but for a dismissal
+// (ee/app/services/vulnerabilities/base_state_transition_service.rb:15,
+// ee/app/models/vulnerabilities/state_transition.rb:28-32).
+func (s *Security) write(w http.ResponseWriter, req *docRequest) {
+	f := s.f
+	op := writes[req.OperationName]
+	refuse := func(message string) {
+		send(w, map[string]any{
+			keyData:   map[string]any{op.field: nil},
+			keyErrors: []any{map[string]any{keyMessage: message, "locations": []any{}, "path": []any{op.field}}},
+		})
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user != nil && len(f.user.Scopes) > 0 && !slices.Contains(f.user.Scopes, "api") {
+		refuse(resourceError)
+		return
+	}
+	if s.fineGrained && !s.writeGrant {
+		// app/services/authz/tokens/authorize_granular_scopes_service.rb:13-20.
+		refuse("Access denied: This operation requires a fine-grained personal access token with the following project permissions: [Vulnerability: " + op.action + "].")
+		return
+	}
+	_, rest, _ := strings.Cut(req.Query, `id: "gid://gitlab/Vulnerability/`)
+	number, _, _ := strings.Cut(rest, `"`)
+	i := slices.IndexFunc(s.vulns, func(v Vulnerability) bool { return strconv.FormatInt(v.ID, 10) == number })
+	if i < 0 || s.vulns[i].Hidden {
+		refuse(resourceError)
+		return
+	}
+	v := &s.vulns[i]
+	if v.State != op.state || op.state == stateDismiss {
+		s.transition(v, op.state, req)
+	}
+	send(w, map[string]any{keyData: map[string]any{op.field: map[string]any{keyErrors: []any{}, "vulnerability": vulnState(v)}}})
+}
+
+// transition moves v to state as GitLab's services do
+// (ee/app/services/vulnerabilities/confirm_service.rb:7-14,
+// resolve_service.rb:9-25, dismiss_service.rb:21-31,
+// revert_to_detected_service.rb:7-12): the state's own time and person
+// set, the others the service names cleared; f.mu is held.
+func (s *Security) transition(v *Vulnerability, state string, req *docRequest) {
+	now, login := s.f.now(), ""
+	if s.f.user != nil {
+		login = s.f.user.Username
+	}
+	switch state {
+	case "CONFIRMED":
+		v.ConfirmedAt, v.ConfirmedBy = now, login
+		v.ResolvedAt, v.ResolvedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, ""
+	case "RESOLVED":
+		v.ResolvedAt, v.ResolvedBy = now, login
+		v.ConfirmedAt, v.ConfirmedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, ""
+	case stateDismiss:
+		v.DismissedAt, v.DismissedBy = now, login
+	default:
+		v.ConfirmedAt, v.ConfirmedBy, v.ResolvedAt, v.ResolvedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, "", time.Time{}, ""
+	}
+	v.DismissalReason = ""
+	if state == stateDismiss {
+		_, rest, ok := strings.Cut(req.Query, "dismissalReason: ")
+		if ok {
+			v.DismissalReason = strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == '}' || r == ',' })[0]
+		}
+	}
+	v.State, v.UpdatedAt = state, now
+	v.StateComment = ""
+	if req.Variables.Comment != nil {
+		v.StateComment = *req.Variables.Comment
+	}
 }

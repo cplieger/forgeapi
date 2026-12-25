@@ -24,7 +24,7 @@ import (
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ConfirmFinding  GitLab throttle_authenticated_api, estimate 1
 func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (_ Presence, err error) {

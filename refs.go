@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // Family is one implementation package. There are three, because Gitea and

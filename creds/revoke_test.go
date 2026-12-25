@@ -10,7 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // all is every request that left, in order.
@@ -36,7 +36,7 @@ func deviceRecord(t *testing.T, w *grantWire) creds.Record {
 	return creds.Record{
 		Family: forgeapi.FamilyGitLab, WebBaseURL: gitlabWeb, Kind: forgeapi.CredKindRotatingOAuth,
 		Token: masked.NewSecret("glpat-access"), RefreshToken: masked.NewSecret("refresh-1"), ClientID: "client-1",
-		Issued: issued, Expiry: issued.Add(2 * time.Hour), Destination: d,
+		Issued: issued, Expiry: issued.Add(2 * time.Hour), Destination: d, Binding: 4, Revision: 2,
 	}
 }
 

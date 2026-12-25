@@ -60,15 +60,13 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 // or group, and the list's name in a refusal.
 type gitlabAcross[R, T any] struct {
 	normalize func(r *R, home RepoRef) T
-	// access is who may use the kind in a project, the key its record answers.
-	access  func(p *gitlabwire.RestProjectID) string
-	segment string
-	list    string
+	segment   string
+	list      string
 }
 
 // gitlabIssuesAcross is the issue kind.
 func gitlabIssuesAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestIssue, Issue] {
-	return gitlabAcross[gitlabwire.RestIssue, Issue]{segment: "/issues", list: "the issue list", access: func(p *gitlabwire.RestProjectID) string { return p.IssuesAccessLevel }, normalize: func(r *gitlabwire.RestIssue, home RepoRef) Issue {
+	return gitlabAcross[gitlabwire.RestIssue, Issue]{segment: "/issues", list: "the issue list", normalize: func(r *gitlabwire.RestIssue, home RepoRef) Issue {
 		if home.Selector == "" {
 			home = gitlabReferenced(r.References)
 		}
@@ -201,11 +199,10 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // userItems reads one page of a user namespace walk of kind at at: the
 // user's projects by id, newest first, from the project the walk stands at,
 // so that a project created or removed between two pages moves no other,
-// and each one's open items, ending at a project whose items continue. A
-// project that has the kind switched off is passed over: GitLab answers 403
-// for its list. An empty first page of projects is GitLab's answer for a
-// private profile too ("List a user's projects", doc/api/projects.md), so it
-// is marked [PartialProfileHidden].
+// and each one's open items, ending at a project whose items continue. An
+// empty first page of projects is GitLab's answer for a private profile too
+// ("List a user's projects", doc/api/projects.md), so it is marked
+// [PartialProfileHidden].
 func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
 	projects, morePages, err := c.userWalkProjects(ctx, op, at, user)
 	if err != nil {
@@ -216,9 +213,6 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 	}
 	var items []T
 	for j := range projects {
-		if transport.FoldASCII(kind.access(&projects[j])) == "disabled" {
-			continue
-		}
 		page := 1
 		if projects[j].ID == at.project {
 			page = at.page
@@ -253,7 +247,8 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 // reads, newest id first, and whether more follow.
 func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user string) ([]gitlabwire.RestProjectID, bool, error) {
 	query := url.Values{
-		gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc}, gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
+		"simple": {memberTrue}, gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
+		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
 	}
 	if at.project != 0 {
 		query.Set("id_before", strconv.FormatInt(at.project+1, 10))

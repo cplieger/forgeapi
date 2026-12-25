@@ -257,7 +257,10 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := applyRead(opts)
+	set, err := prReadOptions(opts)
+	if err != nil {
+		return PullRequest{}, err
+	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews}
 	r, result, err := c.pullPage(ctx, op, vars)
@@ -433,7 +436,6 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 	if n.Labels != nil {
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
-	out.Assignees = githubLogins(n.Assignees)
 	out.Action.Approvals, out.Action.ChangesRequested = githubReviewCounts(n.Reviews)
 	reviewRequested(&out, n.ReviewRequests)
 	return out
@@ -452,30 +454,18 @@ func githubDirect(queue, stacked bool) (direct Support, refusal string) {
 	return SupportYes, ""
 }
 
-// githubLogins are the logins of a connection of users, nil where the document
-// left it out.
-func githubLogins(users *githubwire.DocUsers) (out []string) {
-	if users == nil {
-		return nil
-	}
-	for _, u := range users.Nodes {
-		out = append(out, u.Login)
-	}
-	return out
-}
-
-// reviewRequested sets out.Reviewers and out.ReviewRequested from the review
-// requests read, marking out [PartialPaginationCap], not yet counted, where
-// they continue past the page.
+// reviewRequested sets out.ReviewRequested from the review requests read,
+// marking out [PartialPaginationCap], not yet counted, where they continue
+// past the page and none read names the credential's account.
 func reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
 	if r == nil {
 		return
 	}
 	for _, n := range r.Nodes {
-		if n.Reviewer != nil && n.Reviewer.Login != "" {
-			out.Reviewers = append(out.Reviewers, n.Reviewer.Login)
+		if n.Reviewer != nil && n.Reviewer.IsViewer {
+			out.ReviewRequested = true
+			return
 		}
-		out.ReviewRequested = out.ReviewRequested || n.Reviewer != nil && n.Reviewer.IsViewer
 	}
 	if r.TotalCount > len(r.Nodes) {
 		out.Partial = githubMark(PartialPaginationCap, len(r.Nodes))

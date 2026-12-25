@@ -1,14 +1,17 @@
-// Package apps reads a GitHub App's own state the base does not carry: the
-// App, its installations and an installation's repositories. It also converts
-// an App manifest's code into the App it created.
+// Package apps reads and changes a GitHub App's own state the base does not
+// carry: the App, its installations and their suspension, an installation's
+// repositories, the installations an App user token reaches and their
+// repositories, and the conversion of an App manifest's code into the App it
+// created.
 // It answers github.com and GHES; on any other product every function
 // answers [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported]
 // before any request.
 //
-// Each function names the credential its routes take: the App's JWT or
-// an installation token, each a client of its own. [ConvertManifest] is sent
-// once and never retried: one whose answer was lost answers
-// [forgeapi.CodeOutcomeUnknown].
+// Each function names the credential its routes take: the App's JWT, an
+// installation token or an App user token, each a client of its own. Every
+// write is sent once and never retried: a write whose answer was lost
+// answers [forgeapi.CodeOutcomeUnknown], and the caller reads back to learn
+// whether GitHub acted.
 package apps
 
 import (
@@ -25,12 +28,14 @@ type Feature int
 const (
 	FeatureUnknown Feature = iota
 	// FeatureApp is every function under the App's JWT: [ReadApp] and the
-	// App's installations.
+	// App's installations with their writes.
 	FeatureApp
 	// FeatureInstallations is the installation inventory under an
 	// installation token: [ListInstallationRepos] and
 	// [ReadInstallationRepo].
 	FeatureInstallations
+	// FeatureUserInstallations is every function under an App user token.
+	FeatureUserInstallations
 	// FeatureManifestConversion is [ConvertManifest].
 	FeatureManifestConversion
 )
@@ -42,9 +47,17 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 	x := seam.Of(c)
 	switch f {
 	case FeatureApp:
-		return x.SupportAll(opReadApp, opListInstallations, opReadInstallation)
+		return x.SupportAll(
+			opReadApp, opListInstallations, opReadInstallation,
+			opDeleteInstallation, opSuspendInstallation, opUnsuspendInstallation,
+		)
 	case FeatureInstallations:
 		return x.SupportAll(opListInstallationRepos, opReadInstallationRepo)
+	case FeatureUserInstallations:
+		return x.SupportAll(
+			opListUserInstallations, opListUserInstallationRepos,
+			opAddUserInstallationRepo, opRemoveUserInstallationRepo,
+		)
 	case FeatureManifestConversion:
 		return x.Support(opConvertManifest)
 	case FeatureUnknown:

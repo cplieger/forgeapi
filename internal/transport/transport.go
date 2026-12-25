@@ -18,8 +18,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -39,12 +37,12 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/core/jsonx"
-	corelink "github.com/cplieger/go/core/link"
-	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/outbound/httpcache"
-	"github.com/cplieger/go/outbound/httpclient"
-	"github.com/cplieger/go/outbound/ssrf"
+	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/jsonx/v2"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/ssrf/v2"
+	"github.com/cplieger/go/urlform"
 )
 
 const (
@@ -56,7 +54,7 @@ const (
 	// against every array element and object member at every depth, so a body
 	// that is array-heavy or deeply nested is refused before the decode builds
 	// it.
-	maxDecodeElements = limits.MaxValues
+	maxDecodeElements = 100_000
 
 	// maxMessageBytes bounds the upstream message this library carries on an
 	// error after sanitizing it.
@@ -283,6 +281,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	// answered: a repeated attempt spends the user's quota exactly as an answered
 	// one does.
 	base = pricedTransport{next: base, freeNotModified: opts.FreeNotModified}
+	base = httpcache.Guard(base)
 
 	c := &Conn{
 		logger:     loggerOf(set),
@@ -722,7 +721,7 @@ func parseBase(raw string, set *Settings) (*url.URL, error) {
 	if raw == "" {
 		return nil, local(codes.ConnectionInvalid, "no web base URL")
 	}
-	if _, err := corelink.Web(raw, nil); err != nil || !strings.Contains(raw, "://") {
+	if urlform.Classify(raw).Class != urlform.ClassAbsolute {
 		return nil, local(codes.ConnectionInvalid, "web base URL is not an absolute scheme-and-host URL")
 	}
 	u, err := url.Parse(raw)
@@ -1244,6 +1243,12 @@ type Request struct {
 	// [Request.NoCredential] request with no Body; [Conn.Do] refuses either
 	// other pairing before anything is sent.
 	Form url.Values
+	// Raw is a body sent as these bytes under ContentType, a release
+	// asset's own bytes or a multipart form the family built; [Conn.Do]
+	// refuses it beside a JSON or form body, or with no ContentType,
+	// before anything is sent.
+	Raw         []byte
+	ContentType string
 	// Secrets are values the request carries beyond the connection's own, a
 	// form's refresh token or device code, or a code in its path: every text
 	// quoted from its answer ([Response.Quote], the failure's message)
@@ -1267,6 +1272,9 @@ type Request struct {
 	// place of Path. No encoded "/" or "\" passes in it.
 	EscapedPath string
 	AbsoluteURL string
+	// Accept is the media type this request asks for, sent as its Accept
+	// header; empty asks for application/json.
+	Accept string
 	// Answers are the non-2xx statuses this request reads as an ANSWER rather than
 	// a refusal: [Conn.Do] returns such a response with its body and no error, and
 	// the family decodes the outcome from it. A 304 is never one: the read cache
@@ -1280,7 +1288,8 @@ type Request struct {
 	// to and its price; the zero row is charged to no pool at estimate 1.
 	Row Row
 	// MaxBytes is the most of an answer's body this request reads, zero for
-	// the client's bound.
+	// the client's bound. On a [Request.RawAnswer] request it bounds the 200
+	// body alone.
 	MaxBytes int64
 	// OwnerStatus is the status this request's route answers for an owner
 	// forgeapi.WithOwner named and the instance does not resolve, zero on a
@@ -1311,6 +1320,13 @@ type Request struct {
 	// each attempt is refused unsent, [codes.RequestInvalid], where the token
 	// its source answered does not report that grant ([SourceFacts]).
 	WholeGrant bool
+	// RawAnswer says a 200 answer's body is the result as the instance sent
+	// it: read under MaxBytes, never JSON-validated, decoded or held by the
+	// read cache, and Into stays nil. Another 2xx is refused as an answer
+	// this request cannot read whole. Any other status is read under the
+	// client's bound and mapped as on every request, so a refusal keeps its
+	// classification whatever the cap.
+	RawAnswer bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -1428,7 +1444,7 @@ func (r *Response) Quote(text string) Quoted {
 // Do issues one request, maps its outcome and records what it cost, on every
 // arm: a call that sent nothing published 0. With the read cache on, an
 // [ExchangeRead] REST GET naming [Request.Into] and no no-store
-// is revalidated, a vouched 304 served from the held answer.
+// ([httpcache.Guard]) is revalidated, a vouched 304 served from the held answer.
 // A *Response answers a read status line ([DispatchAnswered]); a *Failure
 // carries its latest attempt's [Failure.Dispatch]. An ended context answers its
 // bare sentinel only where nothing sent may have acted: a read, a preflight, or
@@ -1531,7 +1547,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	}
 	out := &Response{Header: resp.Header, Status: resp.StatusCode, quote: q, Redirected: followed(resp, target)}
 	out.Ended, out.endedSlashes = ended(resp, target)
-	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
+	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req, resp.StatusCode))
 	if readErr != nil {
 		// The answer goes back beside the failure, bodyless: the instance
 		// answered, so a caller classifying by what the exchange produced
@@ -1550,7 +1566,8 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)),
+		req.RawAnswer && resp.StatusCode != http.StatusOK:
 		return out, c.upstreamError(ctx, req, out, started)
 	}
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
@@ -1561,7 +1578,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 			return out, &undecodable{cause: err}
 		}
 	}
-	x.Keep(resp, func() ([]byte, error) { return ownedBody(req.Into) })
+	x.Keep(resp, body, func() ([]byte, error) { return ownedBody(req.Into) })
 	return out, nil
 }
 
@@ -1573,13 +1590,19 @@ func answerInto(req *Request, status int) any {
 	return req.Into
 }
 
-// bodyLimit is the most of an answer's body this request reads: MaxBytes
-// where it is set, else the client's bound.
-func bodyLimit(req *Request) int64 {
-	if req.MaxBytes <= 0 {
+// bodyLimit is the most of an answer's body at status this request reads:
+// MaxBytes where it is set, except on a raw answer's other statuses, which
+// are refusals read under the client's bound.
+func bodyLimit(req *Request, status int) int64 {
+	if req.MaxBytes <= 0 || (req.RawAnswer && status != http.StatusOK) {
 		return maxBodyBytes
 	}
 	return req.MaxBytes
+}
+
+// rawBody says req's answer at status is raw bytes rather than JSON.
+func rawBody(req *Request, status int) bool {
+	return req.RawAnswer && status == http.StatusOK
 }
 
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
@@ -1717,9 +1740,35 @@ func (c *Conn) undeclared(req *Request) *Failure {
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
 	default:
+		why = cmp.Or(rawRefusal(req), rawAnswerRefusal(req))
+	}
+	if why == "" {
 		return nil
 	}
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+}
+
+// rawRefusal is why req's raw body cannot be sent as req names it, empty
+// where it can or req names none.
+func rawRefusal(req *Request) string {
+	switch {
+	case req.Raw == nil:
+		return ""
+	case req.Body != nil || len(req.Form) > 0:
+		return "the request names a raw body beside a JSON or form body"
+	case req.ContentType == "":
+		return "the request names a raw body and no content type"
+	}
+	return ""
+}
+
+// rawAnswerRefusal is why req's answer cannot be read raw as req names it,
+// empty where it can or req asks for no raw answer.
+func rawAnswerRefusal(req *Request) string {
+	if req.RawAnswer && (req.Into != nil || req.Problem != nil) {
+		return "the request names a raw answer and a value to decode it into"
+	}
+	return ""
 }
 
 // unroutable refuses a request that names its path twice, or whose path the
@@ -1833,7 +1882,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		if !hooked || err != nil || !replayable(ctx, resp) || !source.Discard(*token) {
 			return resp, err
 		}
-		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
+		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req, resp.StatusCode))
 		resp.Body = heldBody(body, readErr)
 		if readErr != nil || !waitFits(ctx, wait) {
 			return resp, nil
@@ -1925,6 +1974,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	var payload []byte
 	contentType := "application/json"
 	switch {
+	case req.Raw != nil:
+		payload, contentType = req.Raw, req.ContentType
 	case len(req.Form) > 0:
 		payload, contentType = []byte(req.Form.Encode()), "application/x-www-form-urlencoded"
 	case req.Body != nil:
@@ -1943,7 +1994,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	if payload != nil {
 		r.Header.Set("Content-Type", contentType)
 	}
-	r.Header.Set("Accept", "application/json")
+	r.Header.Set("Accept", cmp.Or(req.Accept, "application/json"))
 	r.Header.Set("User-Agent", userAgent)
 	if p := pinOn(ctx); p != nil {
 		r.Header.Set(p.Header, p.Version)
@@ -2164,7 +2215,7 @@ func marshal(v any) ([]byte, error) {
 // Decode reads body, or a part of it, from an answer to a request declared as
 // row into v, for a caller that decodes the answer itself. It refuses a v that
 // can fill a member row drops, as [Conn.Do] refuses such a [Request.Into], and
-// a body over the decode bounds ([decode]); after a refusal v holds nothing to use.
+// a body over the decode bounds ([decode]); a refusal leaves v as it was.
 func Decode(row *Row, body []byte, v any) error {
 	if why := droppedRead(row, v); why != "" {
 		return &readsDroppedError{why: why}
@@ -2172,14 +2223,23 @@ func Decode(row *Row, body []byte, v any) error {
 	return decode(body, v)
 }
 
-// decode reads one response body whose length its reader bounded. It refuses
-// too many values, anything after the document, a string that is not Unicode
-// text, and a member name that stands twice, whatever the case of its letters.
+// decode reads one response body under the decode bounds: the bytes, the
+// elements at every depth, the nesting depth, anything after the value, a
+// string that is not Unicode text, and a member name repeated as v's type
+// compares names (case-folded for a struct, exactly for a map or an any).
+// Nothing is built into v unless the whole body passes, so a refusal leaves v
+// as it was.
 func decode(body []byte, v any) error {
 	if len(body) == 0 {
 		return errEmptyBody
 	}
-	err := jsonx.Unmarshal(body, v, maxDecodeElements)
+	// MaxDepth is left zero to take jsonx's own default: a forge response
+	// nests far below it, and a bound a later jsonx release adds is bounded
+	// here too.
+	err := jsonx.Unmarshal(body, v, jsonx.Limits{
+		MaxBytes:    maxBodyBytes,
+		MaxElements: maxDecodeElements,
+	})
 	if err != nil {
 		return fmt.Errorf("decoding response: %w", err)
 	}
@@ -2257,13 +2317,16 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		return nil
 	}
 	var refused error
-	data, err := httpclient.ReadLimitedBody(resp.Body, bodyLimit(b.req))
+	data, err := httpclient.ReadLimitedBody(resp.Body, bodyLimit(b.req, resp.StatusCode))
 	if err != nil {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := decode(data, new(checked)); limits.DecodeRefused(data, derr) {
-			refused = derr
+		// A raw answer's bytes are the result, which no JSON bound judges.
+		if !rawBody(b.req, resp.StatusCode) {
+			if derr := decode(data, new(checked)); limits.DecodeRefused(data, derr) {
+				refused = derr
+			}
 		}
 	}
 	b.mu.Lock()
@@ -2416,19 +2479,44 @@ func decodeText(cause error) Quoted {
 	case errors.Is(cause, errEmptyBody):
 		return own(errEmptyBody.Error())
 	}
-	if errors.Is(cause, jsonx.ErrTooMany) {
-		return own(prefix + "more than " + strconv.Itoa(maxDecodeElements) + " values")
+	if bound, ok := errors.AsType[*jsonx.LimitError](cause); ok {
+		return own(prefix + boundWord(bound.Kind) + " over " + strconv.Itoa(bound.Limit) + atByte(int64(bound.Offset)))
 	}
-	if mistyped, ok := errors.AsType[*jsonv2.SemanticError](cause); ok {
-		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.ByteOffset))
+	if mistyped, ok := errors.AsType[*json.UnmarshalTypeError](cause); ok {
+		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.Offset))
 	}
-	if syntax, ok := errors.AsType[*jsontext.SyntacticError](cause); ok {
-		if errors.Is(cause, jsontext.ErrDuplicateName) {
-			return own(prefix + "a member name repeated" + atByte(syntax.ByteOffset))
-		}
-		return own(prefix + "malformed JSON" + atByte(syntax.ByteOffset))
+	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
+		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
+	}
+	var at string
+	if positioned, ok := errors.AsType[*jsonx.OffsetError](cause); ok {
+		at = atByte(int64(positioned.Offset))
+	}
+	switch {
+	case errors.Is(cause, jsonx.ErrDuplicateKey):
+		return own(prefix + "a member name repeated" + at)
+	case errors.Is(cause, jsonx.ErrTrailingData):
+		return own(prefix + "data after the value" + at)
+	case errors.Is(cause, jsonx.ErrInvalidUTF8):
+		return own(prefix + "a string that is not Unicode text" + at)
+	case errors.Is(cause, jsonx.ErrMalformed):
+		return own(prefix + "malformed JSON" + at)
 	}
 	return own(prefix + "a value its type refused")
+}
+
+// boundWord names the decode bound kind names.
+func boundWord(kind jsonx.Kind) string {
+	switch kind {
+	case jsonx.KindBytes:
+		return "body length"
+	case jsonx.KindElements:
+		return "element count"
+	case jsonx.KindDepth:
+		return "nesting depth"
+	default:
+		return "a decode bound"
+	}
 }
 
 // atByte is the offset suffix of a decode line, empty for none.
@@ -2866,16 +2954,11 @@ type entry struct {
 // [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
 // on a line that describes no exchange ([Exchange]). The diagnostic id is retained
 // only here, so it is on every failure line but a context sentinel's, which names no
-// operation. An owner the instance does not resolve is logged at Debug. A success
-// the retry seam retried is logged at Info, so the retry's
+// operation. A success the retry seam retried is logged at Info, so the retry's
 // cause reaches a log at that level.
 func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	level := slog.LevelDebug
 	switch {
-	case e.code == codes.OwnerUnresolved && e.status == http.StatusNotFound:
-		// An answer and no fault: a lookup that takes the next route after it,
-		// as for a person where an organization was asked for first, or an error
-		// its caller gets.
 	case e.status >= 400 || e.failed:
 		level = slog.LevelWarn
 	case e.sent.retriedOn.String() != "":

@@ -18,7 +18,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 func slowDown(interval string) reply {
@@ -228,8 +228,9 @@ func TestAWinningPollIsHandedOutOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rec.Destination != want || rec.Refused {
-			t.Errorf("record destination equal %v, refused %v, want the start's digest and not refused", rec.Destination == want, rec.Refused)
+		if rec.Destination != want || rec.Binding != 0 || rec.Revision != 0 || rec.Usability != creds.UsabilityUnmarked {
+			t.Errorf("record destination equal %v, binding %d, revision %d, usability %v, want the start's digest, 0, 0, unmarked",
+				rec.Destination == want, rec.Binding, rec.Revision, rec.Usability)
 		}
 		if rec.Family != forgeapi.FamilyGitHub || rec.WebBaseURL != grantWeb || rec.ClientID != "client-1" || rec.Kind != forgeapi.CredKindRotatingOAuth {
 			t.Errorf("record = %v %q %q %v, want github, %q, client-1, rotating", rec.Family, rec.WebBaseURL, rec.ClientID, rec.Kind, grantWeb)
@@ -776,26 +777,42 @@ func (h grantHandler) WithGroup(string) slog.Handler      { return h }
 // waiting on the grant's mutex is not durably blocked, so a synctest bubble
 // would hang where this test's timer fails.
 func TestAGrantsObserversRunAfterItsLock(t *testing.T) {
-	h := grantHandler{grant: &atomic.Pointer[creds.DeviceGrant]{}, lines: &atomic.Int32{}}
-	w := newGrantWire(githubCodes(1, 900), pending())
-	g := startGrant(t, w, forgeapi.WithLogger(slog.New(h)))
-	h.grant.Store(g)
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := g.Poll(t.Context())
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("Poll = %v, want nil", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Poll did not return: an observer ran under the grant's lock")
+	for _, deferred := range []bool{false, true} {
+		name := map[bool]string{false: "direct", true: "deferred"}[deferred]
+		t.Run(name, func(t *testing.T) {
+			h := grantHandler{grant: &atomic.Pointer[creds.DeviceGrant]{}, lines: &atomic.Int32{}}
+			w := newGrantWire(githubCodes(1, 900), pending())
+			g := startGrant(t, w, forgeapi.WithLogger(slog.New(h)))
+			h.grant.Store(g)
+			var e creds.Events
+			view := g
+			if deferred {
+				view = g.Deferred(&e)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := view.Poll(t.Context())
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Poll = %v, want nil", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Poll did not return: an observer ran under the grant's lock")
+			}
+			if deferred {
+				if n := h.lines.Load(); n != 0 {
+					t.Errorf("%d line(s) ran before Deliver, want none", n)
+				}
+				e.Deliver()
+			}
+			if h.lines.Load() == 0 {
+				t.Fatal("no observer ran for the poll's exchange")
+			}
+			_, _, err := g.Poll(t.Context())
+			grantErr(t, err, forgeapi.CodeGrantDenied, 0)
+		})
 	}
-	if h.lines.Load() == 0 {
-		t.Fatal("no observer ran for the poll's exchange")
-	}
-	_, _, err := g.Poll(t.Context())
-	grantErr(t, err, forgeapi.CodeGrantDenied, 0)
 }

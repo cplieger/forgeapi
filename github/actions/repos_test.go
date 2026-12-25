@@ -8,7 +8,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/actions"
-	"github.com/cplieger/forgeapi/v3/internal/leaktest"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // plantedToken is the clone token GitHub sends a caller with push access
@@ -19,12 +19,19 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 	page := `{"total_count":1,"repositories":[{"id":3,"name":"c","full_name":"octo-org/c","temp_clone_token":"` + plantedToken + `",` +
 		`"owner":{"login":"octo-org","id":7,"type":"Organization"}}]}`
 	c, f := dotCom(t)
+	scope := actions.OrgVariables("octo-org")
 	for _, test := range []struct {
 		list        func() (forgeapi.Page[forgeapi.Repository], error)
 		name, route string
 	}{
 		{name: "runner_group", route: groupRoute + "/repositories", list: func() (forgeapi.Page[forgeapi.Repository], error) {
 			return actions.ListRunnerGroupRepos(t.Context(), c, "octo-org", 2)
+		}},
+		{name: "self_hosted", route: "/orgs/octo-org/actions/permissions/self-hosted-runners/repositories", list: func() (forgeapi.Page[forgeapi.Repository], error) {
+			return actions.ListSelfHostedRepos(t.Context(), c, "octo-org")
+		}},
+		{name: "variable", route: "/orgs/octo-org/actions/variables/USERNAME/repositories", list: func() (forgeapi.Page[forgeapi.Repository], error) {
+			return actions.ListVariableRepos(t.Context(), c, &scope, "USERNAME")
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -34,7 +41,7 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 				t.Fatalf("Setup: the list = (%+v, %v), want repository 3", got, err)
 			}
 			value, _ := json.Marshal(got)
-			if text := fmt.Sprintf("%+v", got) + string(value); leaktest.Leak(text, plantedToken) {
+			if text := fmt.Sprintf("%+v", got) + string(value); maskedtest.Leak(text, plantedToken) {
 				t.Errorf("an output carries the clone token:\n%s", text)
 			}
 		})

@@ -1,0 +1,94 @@
+{
+  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type, and \"Get a commit object\", \"Get a tree\" and \"Get a blob\" under its raw media type of the Git database API, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file; the first route reads the case's branch, main, which the canonical commit carries, and the repository reads after it name that commit's id or the object ids under it",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/repos/example/example/commits/main",
+      "accept": "application/vnd.github.sha",
+      "status": 200,
+      "text": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+    },
+    {
+      "method": "GET",
+      "path": "/repos/example/example/git/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "html_url": "https://forge.example/example/example/commit/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "author": {
+          "name": "Example User",
+          "date": "2026-01-01T00:00:00Z"
+        },
+        "committer": {
+          "date": "2026-01-02T00:00:00Z"
+        },
+        "message": "Example commit.\n\nThe example body.",
+        "parents": [
+          {
+            "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+          }
+        ],
+        "tree": {
+          "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/repos/example/example/git/trees/004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
+        "tree": [
+          {
+            "path": "docs",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "65829399355e5929e44741d637d52c614ac21bc3"
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/repos/example/example/git/trees/65829399355e5929e44741d637d52c614ac21bc3",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "65829399355e5929e44741d637d52c614ac21bc3",
+        "tree": [
+          {
+            "path": "a.txt",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0",
+            "size": 5
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

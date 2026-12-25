@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -159,6 +160,9 @@ func (c *gitlabClient) document(ctx context.Context, row string, req *transport.
 		denied.Unacted = true
 		return link.Envelope{}, denied
 	}
+	if fe := c.unacted(ctx, req, resp, &env); fe != nil {
+		return link.Envelope{}, fe
+	}
 	var refused *transport.Failure
 	if len(env.Errors) > 0 && len(env.Data) == 0 && gitlabAsForgeError(err, &refused) {
 		return link.Envelope{}, c.refuseRequest(ctx, req.Op, gitlabwire.Document{Name: req.Op}, resp, env.Errors, refused)
@@ -168,4 +172,52 @@ func (c *gitlabClient) document(ctx context.Context, row string, req *transport.
 		errs = append(errs, link.DocError{Message: e.Message, Type: e.Extensions.Code, Path: docPath(e.Path)})
 	}
 	return link.Envelope{Resp: resp, Data: env.Data, Errors: errs}, nil
+}
+
+// unacted is the refusal of a mutation GitLab refused before its resolver
+// changed anything: every error entry one of [gitlabwire.Unacted] with null
+// data at its path. The resource refusal is [CodeAnswerAmbiguous], since
+// GitLab gives one answer to a missing node, a role that may not act on it
+// and a token without the mutation's scopes; the read-only one is the
+// instance's own words. nil for any other answer, which may have run.
+func (c *gitlabClient) unacted(ctx context.Context, req *transport.Request, resp *transport.Response, env *gitlabwire.Envelope) *transport.Failure {
+	body, _ := req.Body.(map[string]any)
+	text, _ := body["query"].(string)
+	if len(env.Errors) == 0 || !strings.HasPrefix(text, "mutation") {
+		return nil
+	}
+	for _, e := range env.Errors {
+		path := docPath(e.Path)
+		if !slices.Contains(gitlabwire.Unacted, e.Message) || path == "" || !gitlabNullAt(env.Data, path) {
+			return nil
+		}
+	}
+	c.countEnvelope(resp, env.Errors)
+	var fe *transport.Failure
+	if env.Errors[0].Message == gitlabwire.Unacted[0] {
+		fe = c.core.Fail(ctx, req.Op, transport.Document(http.MethodPost), resp, codes.AnswerAmbiguous, codes.KindNotFound,
+			"GitLab answered that the node does not exist or the credential may not change it, which it says alike of a token without the api scope; nothing was changed")
+	} else {
+		fe = c.core.Fail(ctx, req.Op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
+			"the instance is read-only and changed nothing: "+resp.Quote(env.Errors[0].Message).String())
+	}
+	fe.Unacted = true
+	return fe
+}
+
+// gitlabNullAt reports data at path, names joined by ".", sent as null.
+func gitlabNullAt(data json.RawMessage, path string) bool {
+	cur := data
+	for step := range strings.SplitSeq(path, ".") {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(cur, &obj) != nil {
+			return false
+		}
+		next, ok := obj[step]
+		if !ok {
+			return false
+		}
+		cur = next
+	}
+	return string(cur) == "null"
 }

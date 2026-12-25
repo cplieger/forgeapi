@@ -17,7 +17,7 @@ import (
 // [CodeRepoRefStale] on a moved repository, [CodeReserveHeld] on a held page,
 // and as [CodeListIncomplete] and [CodeListChanged] say.
 func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error) {
-	set, err := resolveList(opts...)
+	set, err := resolveListing(opts)
 	if err != nil {
 		return nil, err
 	}

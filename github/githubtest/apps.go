@@ -107,13 +107,11 @@ func (a *Apps) SetApp(app *App) {
 
 // AddInstallation adds a copy of in, which the App's installation routes
 // and GET /user/installations answer and which mints installation tokens
-// at POST /app/installations/{installation_id}/access_tokens. It replaces the
-// one the fake holds under in's ID, as when its account changes what it
-// reaches.
+// at POST /app/installations/{installation_id}/access_tokens.
 func (a *Apps) AddInstallation(in *Installation) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.installs = put(a.installs, held(in), func(x *Installation) bool { return x.ID == in.ID })
+	a.installs = append(a.installs, held(in))
 }
 
 func held(in *Installation) Installation {
@@ -156,12 +154,20 @@ func (a *Apps) Minted() int {
 
 func (a *Apps) routes(m *seam.Mux) {
 	const installation = "/app/installations/{installation_id}"
+	const userRepos = "/user/installations/{installation_id}/repositories"
 	m.HandleFunc("POST "+installation+"/access_tokens", appJWT(a.mint))
 	m.HandleFunc("GET /app", appJWT(a.readApp))
 	m.HandleFunc("GET /app/installations", appJWT(a.listInstallations))
 	m.HandleFunc("GET "+installation, appJWT(a.readInstallation))
+	m.HandleFunc("DELETE "+installation, appJWT(a.deleteInstallation))
+	m.HandleFunc("PUT "+installation+"/suspended", appJWT(a.suspend(true)))
+	m.HandleFunc("DELETE "+installation+"/suspended", appJWT(a.suspend(false)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/installation", appJWT(a.repoInstallation))
 	m.HandleFunc("GET /installation/repositories", a.inventory)
+	m.HandleFunc("GET /user/installations", authed(a.userInstallations))
+	m.HandleFunc("GET "+userRepos, authed(a.userRepos))
+	m.HandleFunc("PUT "+userRepos+"/{repository_id}", authed(a.userRepo(true)))
+	m.HandleFunc("DELETE "+userRepos+"/{repository_id}", authed(a.userRepo(false)))
 	m.HandleFunc("POST /app-manifests/{code}/conversions", a.convert)
 }
 
@@ -469,6 +475,16 @@ func (a *Apps) listInstallations(w http.ResponseWriter, r *http.Request) {
 	send(w, a.installationRows(w, r))
 }
 
+// userInstallations answers an App user token's installations: every one
+// the fake holds.
+func (a *Apps) userInstallations(w http.ResponseWriter, r *http.Request) {
+	rows := a.installationRows(w, r)
+	a.mu.Lock()
+	total := len(a.installs)
+	a.mu.Unlock()
+	send(w, map[string]any{"total_count": total, "installations": rows})
+}
+
 func (a *Apps) readInstallation(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.installation(r.PathValue("installation_id"))
 	if !ok {
@@ -494,6 +510,44 @@ func (a *Apps) repoInstallation(w http.ResponseWriter, r *http.Request) {
 	raw(w, http.StatusNotFound, notFoundBody)
 }
 
+func (a *Apps) deleteInstallation(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.installation(r.PathValue("installation_id"))
+	if !ok {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	a.mu.Lock()
+	a.installs = slices.DeleteFunc(a.installs, func(x Installation) bool { return x.ID == in.ID })
+	a.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// suspend sets or clears an installation's suspension.
+func (a *Apps) suspend(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		in, ok := a.installation(r.PathValue("installation_id"))
+		if !ok {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		at := time.Time{}
+		if on {
+			at = time.Now().UTC().Truncate(time.Second)
+		}
+		a.update(in.ID, func(x *Installation) { x.SuspendedAt = at })
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// update applies change to installation id.
+func (a *Apps) update(id int64, change func(*Installation)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if i := slices.IndexFunc(a.installs, func(x Installation) bool { return x.ID == id }); i >= 0 {
+		change(&a.installs[i])
+	}
+}
+
 // repoPage answers the repositories rows, paged under r, with their total
 // and, where selection is not empty, the installation's selection.
 func (a *Apps) repoPage(w http.ResponseWriter, r *http.Request, rows []Repo, selection string) {
@@ -517,6 +571,51 @@ func (a *Apps) inventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.repoPage(w, r, a.granted(g), "")
+}
+
+func (a *Apps) userRepos(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.installation(r.PathValue("installation_id"))
+	if !ok {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	selection := valueAll
+	if in.Selected {
+		selection = valueSelected
+	}
+	a.repoPage(w, r, a.f.reach(&in), selection)
+}
+
+// userRepo adds a repository of the installation's account to a selected
+// installation, or removes one. Removing one from an installation on every
+// repository, or its last, answers 422, as GitHub documents
+// (https://docs.github.com/en/rest/apps/installations#remove-a-repository-from-an-app-installation).
+func (a *Apps) userRepo(add bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		in, ok := a.installation(r.PathValue("installation_id"))
+		id, err := strconv.ParseInt(r.PathValue("repository_id"), 10, 64)
+		if !ok || err != nil || !a.f.owns(&in.Account, id) {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		switch {
+		case add && in.Selected && !slices.Contains(in.Repos, id):
+			a.update(in.ID, func(x *Installation) { x.Repos = append(x.Repos, id) })
+		case !add && (!in.Selected || len(in.Repos) == 1 && in.Repos[0] == id):
+			raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+			return
+		case !add:
+			a.update(in.ID, func(x *Installation) { x.Repos = slices.DeleteFunc(x.Repos, func(n int64) bool { return n == id }) })
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// owns reports whether account owns repository id.
+func (f *Fake) owns(account *forgeapi.Owner, id int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.repos, func(r Repo) bool { return r.ID == id && r.Owner.Login == account.Login })
 }
 
 // convert answers a manifest code once with the App it created and its

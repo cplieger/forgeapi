@@ -141,6 +141,21 @@ func TestListInstallationsAnswersTheDocumentedPage(t *testing.T) {
 	}
 }
 
+func TestListUserInstallationsAnswersTheDocumentedPage(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	c := f.Client(t, "ghu_example")
+	f.Answer("GET /user/installations", http.StatusOK, nil, example(t, "user-installations.json"))
+	page, err := apps.ListUserInstallations(t.Context(), c)
+	if err != nil || len(page.Items) != 2 || page.Total == nil || *page.Total != 2 {
+		t.Fatalf("ListUserInstallations = (%+v, %v), want the two documented installations of a total of 2", page, err)
+	}
+	second := documentedInstallation(t, false)
+	second.ID, second.Owner.ForgeID = 3, 2
+	if first := documentedInstallation(t, false); mustJSON(t, page.Items[0]) != mustJSON(t, first) || mustJSON(t, page.Items[1]) != mustJSON(t, second) {
+		t.Errorf("installations = %+v, want %+v and %+v", page.Items, first, second)
+	}
+}
+
 func TestAnEnterpriseAccountIsAnInstallationOfNoOwnerKind(t *testing.T) {
 	c, f := appClient(t)
 	f.Answer("GET /app/installations/5", http.StatusOK, nil,
@@ -177,11 +192,63 @@ func TestReadInstallationAnswersARemovedInstallationGone(t *testing.T) {
 	}
 }
 
+func TestAnInstallationIsSuspendedUnsuspendedAndDeleted(t *testing.T) {
+	c, f := appClient(t)
+	owner := forgeapi.Owner{ForgeID: 7, Login: "example", Kind: forgeapi.OwnerOrg}
+	f.Owners.Add(owner)
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: owner, CreatedAt: at(t, "2018-02-09T20:51:14Z")})
+	if err := apps.SuspendInstallation(t.Context(), c, 42); err != nil {
+		t.Fatalf("SuspendInstallation = %v", err)
+	}
+	if got, err := apps.ReadInstallation(t.Context(), c, 42); err != nil || got.SuspendedAt.IsZero() {
+		t.Errorf("ReadInstallation after the suspension = (%+v, %v), want it suspended", got, err)
+	}
+	if err := apps.UnsuspendInstallation(t.Context(), c, 42); err != nil {
+		t.Fatalf("UnsuspendInstallation = %v", err)
+	}
+	if got, err := apps.ReadInstallation(t.Context(), c, 42); err != nil || !got.SuspendedAt.IsZero() {
+		t.Errorf("ReadInstallation after the unsuspension = (%+v, %v), want it not suspended", got, err)
+	}
+	for range 2 {
+		if err := apps.DeleteInstallation(t.Context(), c, 42); err != nil {
+			t.Errorf("DeleteInstallation = %v, want nil, an installation already deleted included", err)
+		}
+	}
+	if _, ok := f.Apps.Installation(42); ok || f.Sent("DELETE /app/installations/42") != 2 {
+		t.Errorf("the fake holds installation 42 %t after %d deletes, want none after 2", ok, f.Sent("DELETE /app/installations/42"))
+	}
+	if err := apps.SuspendInstallation(t.Context(), c, 42); asError(t, err).Kind != forgeapi.KindNotFound {
+		t.Errorf("SuspendInstallation of a deleted installation = %v, want %s", err, forgeapi.KindNotFound)
+	}
+}
+
+func TestAnInstallationWriteAnswered5xxIsSentOnce(t *testing.T) {
+	c, f := appClient(t, forgeapi.WithRetries(2))
+	f.Answer("PUT /app/installations/42/suspended", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
+	err := apps.SuspendInstallation(t.Context(), c, 42)
+	if e := asError(t, err); e.Kind == forgeapi.KindNotFound || f.Sent("PUT /app/installations/42/suspended") != 1 {
+		t.Errorf("SuspendInstallation = %v after %d sends, want a refusal after one", err, f.Sent("PUT /app/installations/42/suspended"))
+	}
+}
+
 func TestTheAppFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 	c, f := appClient(t)
 	for name, call := range map[string]func() error{
-		"read_installation_no_id": func() error { _, err := apps.ReadInstallation(t.Context(), c, 0); return err },
-		"read_repo_no_id":         func() error { _, err := apps.ReadInstallationRepo(t.Context(), c, 0); return err },
+		"read_installation_no_id":   func() error { _, err := apps.ReadInstallation(t.Context(), c, 0); return err },
+		"delete_installation_no_id": func() error { return apps.DeleteInstallation(t.Context(), c, -1) },
+		"suspend_no_id":             func() error { return apps.SuspendInstallation(t.Context(), c, 0) },
+		"unsuspend_no_id":           func() error { return apps.UnsuspendInstallation(t.Context(), c, 0) },
+		"read_repo_no_id":           func() error { _, err := apps.ReadInstallationRepo(t.Context(), c, 0); return err },
+		"user_repos_no_id": func() error {
+			_, err := apps.ListUserInstallationRepos(t.Context(), c, 0)
+			return err
+		},
+		"add_user_repo_no_repo": func() error {
+			return apps.AddUserInstallationRepo(t.Context(), c, apps.InstallationRepo{Installation: 42})
+		},
+		"remove_user_repo_no_installation": func() error {
+			return apps.RemoveUserInstallationRepo(t.Context(), c, apps.InstallationRepo{Repo: 3})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := asError(t, call()); e.Code != forgeapi.CodeRequestInvalid {

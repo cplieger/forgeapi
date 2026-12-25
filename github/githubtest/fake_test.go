@@ -60,10 +60,17 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
-	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Branches: []string{"main", "example-feature"}})
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Commits.Add("example/example", &githubtest.Commit{
+		SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]githubtest.File{"docs/a.txt": {Content: []byte("hello")}},
+	})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
-		CreatedAt: time.Unix(1, 0),
+		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 	})
 	f.Actions.AddRun(&githubtest.WorkflowRun{
 		Repo: "example/example", RepoID: 7, ID: 31, RunNumber: 4, Name: "build", DisplayTitle: "Example run",
@@ -92,6 +99,9 @@ func TestFakeServesTheBaseReads(t *testing.T) {
 			if a, err := c.Whoami(ctx); err != nil || a.Login != user.Login || a.ID != user.ID || !slices.Equal(a.Scopes, user.Scopes) {
 				t.Errorf("Whoami = (%+v, %v), want %s with its scopes", a, err, user.Login)
 			}
+			if o, err := c.ResolveOwner(ctx, "example"); err != nil || o.ForgeID != org.ForgeID || o.Kind != forgeapi.OwnerOrg {
+				t.Errorf("ResolveOwner = (%+v, %v), want the organization", o, err)
+			}
 			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
 			for name, sel := range map[string]forgeapi.RepoSelector{"by_ref": forgeapi.ByRef(ref), "by_forge_id": forgeapi.ByForgeID(3)} {
 				r, err := c.ReadRepo(ctx, sel)
@@ -104,6 +114,10 @@ func TestFakeServesTheBaseReads(t *testing.T) {
 			}
 			if page, err := c.ListRepos(ctx, forgeapi.WithOwner("example")); err != nil || len(page.Items) != 1 || page.Items[0].ForgeID != 3 {
 				t.Errorf("ListRepos under the owner = (%+v, %v), want the one repository", page, err)
+			}
+			page, err := c.ListOwners(ctx)
+			if err != nil || len(page.Items) != 2 || page.Items[0].Login != user.Login || page.Items[1].Login != org.Login {
+				t.Errorf("ListOwners = (%+v, %v), want the user then the organization", page, err)
 			}
 		})
 	}
@@ -300,6 +314,70 @@ func TestAnAnonymousClientReadsOnlyPublicState(t *testing.T) {
 	}
 }
 
+// GitHub serves a public repository's commits, releases and tags to an
+// anonymous reader and answers a private one's 404.
+func TestAnAnonymousClientResolvesAndListsOnlyAPublicRepositorysRefs(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	secret := repo
+	secret.ID, secret.Name, secret.Private = 4, "secret", true
+	f.AddRepo(&secret)
+	f.Commits.Add("example/secret", &githubtest.Commit{SHA: sha, Branches: []string{"main"}})
+	f.Releases.Add("example/secret", &githubtest.Release{ID: 42, TagName: "v1.0.0", Author: "example-user", CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0)})
+	c := f.Client(t, "")
+	public := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	private := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/secret"}
+	if got, err := c.ResolveRef(t.Context(), public, "main"); err != nil || got.SHA != sha {
+		t.Errorf("anonymous ResolveRef of the public repository = (%+v, %v), want %s", got, err, sha)
+	}
+	if page, err := c.ListReleases(t.Context(), public); err != nil || len(page.Items) != 1 {
+		t.Errorf("anonymous ListReleases of the public repository = (%+v, %v), want its release", page.Items, err)
+	}
+	for name, read := range map[string]func() error{
+		"ResolveRef":   func() error { _, err := c.ResolveRef(t.Context(), private, "main"); return err },
+		"ListReleases": func() error { _, err := c.ListReleases(t.Context(), private); return err },
+		"ReleaseByTag": func() error { _, err := c.ReleaseByTag(t.Context(), private, "v1.0.0"); return err },
+		"ListTags":     func() error { _, err := c.ListTags(t.Context(), private); return err },
+	} {
+		if e := asError(t, read()); e.Kind != forgeapi.KindNotFound {
+			t.Errorf("anonymous %s of the private repository = %v, want not found", name, e.Kind)
+		}
+	}
+	for _, r := range f.Requests() {
+		if r.Authorized {
+			t.Errorf("an anonymous read sent %s with an Authorization header", r.Route)
+		}
+	}
+}
+
+// GitHub resolves a ref by git's rules: a full or unique abbreviated id, a
+// branch or a tag, bare or qualified as heads/ and tags/, an annotated tag
+// peeled to its commit
+// (https://docs.github.com/en/rest/commits/commits#get-a-commit, "ref").
+func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v2.0.0", Commit: tagged, Message: "Annotated.", Annotated: true})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v2.0.1", Commit: tagged})
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	for name, want := range map[string]string{
+		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
+		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+		"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
+	} {
+		if got, err := c.ResolveRef(t.Context(), ref, name); err != nil || got.SHA != want {
+			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
+		}
+	}
+	for _, name := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+		_, err := c.ResolveRef(t.Context(), ref, name)
+		if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+			t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", name, e.Kind)
+		}
+	}
+}
+
 // A token reads a private repository only where it reaches it, as GitHub
 // answers: an installation's token reads the repositories its grant holds
 // and is answered 404 for another private one, and no token reads a
@@ -347,15 +425,18 @@ func TestAScopedInstallationReadsOnlyTheRepositoriesItReaches(t *testing.T) {
 		path, auth string
 		status     int
 	}{
+		{"/repos/example/inside/commits/main", "Bearer " + token.Token, http.StatusOK},
 		{"/repos/example/inside/releases", "Bearer " + token.Token, http.StatusOK},
 		{"/repos/example/inside/tags", "Bearer " + token.Token, http.StatusOK},
+		{"/repos/example/outside/commits/main", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/git/commits/" + sha, "Bearer " + token.Token, http.StatusNotFound},
 		{"/repos/example/outside/releases", "Bearer " + token.Token, http.StatusNotFound},
-		{"/repos/example/outside/tags", "Bearer " + token.Token, http.StatusNotFound},
 		{"/repos/example/outside/releases/latest", "Bearer " + token.Token, http.StatusNotFound},
 		{"/repos/example/outside/releases/tags/v1.0.0", "Bearer " + token.Token, http.StatusNotFound},
 		{"/repos/example/outside/tags", "Bearer " + token.Token, http.StatusNotFound},
 		{"/repos/example/outside/git/matching-refs/tags/v", "Bearer " + token.Token, http.StatusNotFound},
-		{"/repos/example/outside/releases", "Bearer ghp_example", http.StatusOK},
+		{"/repos/example/outside/commits/main", "Bearer ghp_example", http.StatusOK},
+		{"/repos/example/missing/commits/main", "Bearer ghp_example", http.StatusNotFound},
 		{"/repos/example/missing/releases", "Bearer ghp_example", http.StatusNotFound},
 	} {
 		if status, body := get(request{path: test.path, auth: test.auth}); status != test.status {
@@ -432,45 +513,149 @@ func mintToken(t *testing.T, f *githubtest.Fake, id int64, body string) string {
 	return token.Token
 }
 
-// An annotated tag's ref names its tag object, a light one's its commit
-// (https://docs.github.com/en/rest/git/refs#list-matching-references).
-func TestATagRefNamesItsObject(t *testing.T) {
+// GitHub tags only an object the repository holds: a ref or a tag object
+// naming an id it has no commit of answers 422 "Object does not exist", and
+// a tag object made in one repository names nothing in another
+// (https://docs.github.com/en/rest/git/refs#create-a-reference).
+func TestATagNamingNoCommitOfTheRepositoryIsRefusedAndWritesNothing(t *testing.T) {
+	const absent, elsewhere = "0000000000000000000000000000000000000000", "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
 	f := seeded(t, forgeapi.ProductGitHubCom)
-	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v8.0.0", Commit: sha, Annotated: true})
-	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v8.1.0", Commit: sha})
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+"/repos/example/example/git/matching-refs/tags/v8", http.NoBody)
-	if err != nil {
-		t.Fatalf("Setup: NewRequest: %v", err)
+	other := repo
+	other.ID, other.Name = 5, "other"
+	f.AddRepo(&other)
+	f.Commits.Add("example/other", &githubtest.Commit{SHA: elsewhere, Branches: []string{"main"}})
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	for _, target := range []string{absent, elsewhere} {
+		for _, message := range []string{"", "Annotated."} {
+			_, err := c.CreateTag(t.Context(), ref, forgeapi.NewTag{Name: "v9.0.0", Target: target, Message: message})
+			if e := asError(t, err); e.Status != http.StatusUnprocessableEntity {
+				t.Errorf("CreateTag(at %s, message %q) answered %d, want 422", target[:7], message, e.Status)
+			}
+		}
 	}
-	req.Header.Set("Authorization", "Bearer ghp_example")
-	resp, err := http.DefaultTransport.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("GET the matching refs: %v", err)
+	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
+		t.Errorf("the refused tags left %d tags, want the seeded one: %+v", len(tags), tags)
 	}
-	defer resp.Body.Close()
-	var refs []struct {
+	type request struct{ repo, path, body string }
+	post := func(r request) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+r.repo+r.path, strings.NewReader(r.body))
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer ghp_example")
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("POST %s: %v", r.path, err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(answer)
+	}
+	status, made := post(request{repo: "example/other", path: "/git/tags", body: `{"tag":"v9.0.0","message":"m","object":"` + elsewhere + `","type":"commit"}`})
+	var object struct {
+		SHA string `json:"sha"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil {
+		t.Fatalf("Setup: the tag object in example/other = %d %s", status, made)
+	}
+	if status, answer := post(request{repo: "example/example", path: "/git/refs", body: `{"ref":"refs/tags/v9.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusUnprocessableEntity {
+		t.Errorf("a ref in example/example at example/other's tag object = %d %s, want 422", status, answer)
+	}
+	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
+		t.Errorf("the refused ref left %d tags, want the seeded one", len(tags))
+	}
+}
+
+// A ref keeps the name it was written under and names its object by the
+// object's own id: a commit id or a tag object id in either case is stored
+// as the object's, any number of refs may name one tag object, each
+// peeling to its commit, a ref written twice answers 422 "Reference already
+// exists", and a deleted ref's name takes the object again
+// (https://docs.github.com/en/rest/git/refs#create-a-reference). A tag
+// copied into another repository names no object of the first.
+func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Branches: []string{"next"}})
+	f.Releases.Add("example/example", &githubtest.Release{ID: 0xabc, TagName: "v0.1.0", Target: tagged})
+	other := repo
+	other.ID, other.Name = 5, "other"
+	f.AddRepo(&other)
+	type request struct{ method, path, body string }
+	call := func(r request) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), r.method, f.APIURL()+r.path, strings.NewReader(r.body))
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer ghp_example")
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", r.method, r.path, err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(answer)
+	}
+	const at = "/repos/example/example"
+	status, made := call(request{method: http.MethodPost, path: at + "/git/tags", body: `{"tag":"inner","message":"m","object":"` + strings.ToUpper(tagged) + `","type":"commit"}`})
+	var object struct {
+		SHA    string `json:"sha"`
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil || object.Object.SHA != tagged || strings.Trim(object.SHA, "0123456789") == "" {
+		t.Fatalf("Setup: the tag object of %s = %d %s, want one naming %s by an id with a hex letter", strings.ToUpper(tagged), status, made, tagged)
+	}
+	for _, write := range []struct{ ref, sha string }{{"light", strings.ToUpper(tagged)}, {"v8.0.0", object.SHA}, {"v8.1.0", strings.ToUpper(object.SHA)}} {
+		if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/` + write.ref + `","sha":"` + write.sha + `"}`}); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
+			t.Errorf("the ref %s at %s = %d %s, want 201 under its own name", write.ref, write.sha, status, answer)
+		}
+	}
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/short","sha":"` + tagged[:12] + `"}`}); status != http.StatusUnprocessableEntity {
+		t.Errorf("a ref at the abbreviated id %s = %d %s, want 422: a ref names a whole object id", tagged[:12], status, answer)
+	}
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/v8.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
+		t.Errorf("the ref v8.0.0 written again = %d %s, want 422 Reference already exists", status, answer)
+	}
+	got := map[string]githubtest.Tag{}
+	for _, tag := range f.Releases.Tags("example/example") {
+		got[tag.Name] = tag
+	}
+	for name, annotated := range map[string]bool{"light": false, "v8.0.0": true, "v8.1.0": true} {
+		if tag, ok := got[name]; !ok || tag.Commit != tagged || tag.Annotated != annotated {
+			t.Errorf("the tag %s = %+v (held %t), want it at %s, annotated %t", name, tag, ok, tagged, annotated)
+		}
+	}
+	if _, ok := got["inner"]; ok {
+		t.Error("a ref took its tag object's name inner")
+	}
+	if status, answer := call(request{method: http.MethodGet, path: at + "/git/matching-refs/tags/v8"}); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
+		t.Errorf("the matching refs under v8 = %d %s, want both refs naming the tag object %s", status, answer, object.SHA)
+	}
+	if status, answer := call(request{method: http.MethodDelete, path: at + "/git/refs/tags/v8.0.0"}); status != http.StatusNoContent {
+		t.Fatalf("deleting the ref v8.0.0 = %d %s, want 204", status, answer)
+	}
+	if status, answer := call(request{method: http.MethodPost, path: at + "/git/refs", body: `{"ref":"refs/tags/v8.0.0","sha":"` + object.SHA + `"}`}); status != http.StatusCreated || !strings.Contains(answer, `"sha":"`+object.SHA+`"`) {
+		t.Errorf("the deleted ref v8.0.0 written again at its tag object = %d %s, want 201 naming %s", status, answer, object.SHA)
+	}
+	f.Releases.AddTag("example/other", got["v8.0.0"])
+	status, answer := call(request{method: http.MethodGet, path: "/repos/example/other/git/matching-refs/tags/v8"})
+	var copied []struct {
 		Ref    string `json:"ref"`
 		Object struct {
 			SHA  string `json:"sha"`
 			Type string `json:"type"`
 		} `json:"object"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&refs); err != nil || len(refs) != 2 {
-		t.Fatalf("the matching refs under v8 = %+v, %v, want both tags", refs, err)
+	if status != http.StatusOK || json.Unmarshal([]byte(answer), &copied) != nil || len(copied) != 1 || copied[0].Ref != "refs/tags/v8.0.0" || copied[0].Object.Type != "tag" {
+		t.Fatalf("the matching refs of a tag copied into example/other = %d %s, want its one tag ref", status, answer)
 	}
-	for _, r := range refs {
-		switch r.Ref {
-		case "refs/tags/v8.0.0":
-			if r.Object.Type != "tag" || len(r.Object.SHA) != 40 || r.Object.SHA == sha {
-				t.Errorf("the annotated tag's ref = %+v, want a tag object's id, not the commit's", r)
-			}
-		case "refs/tags/v8.1.0":
-			if r.Object.Type != "commit" || r.Object.SHA != sha {
-				t.Errorf("the light tag's ref = %+v, want the commit %s", r, sha)
-			}
-		default:
-			t.Errorf("an unexpected ref %q", r.Ref)
-		}
+	if id := copied[0].Object.SHA; len(id) != 40 || strings.Trim(id, "0123456789abcdef") != "" || id == object.SHA || id == tagged {
+		t.Errorf("the tag copied into example/other names the tag object %q, want a whole tag object id, neither example/example's %s nor the commit %s", id, object.SHA, tagged)
 	}
 }
 
@@ -480,7 +665,7 @@ func TestATagRefNamesItsObject(t *testing.T) {
 func TestAPullRequestOpensFromTheBranchNotATagOfTheSameName(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
 	f := seeded(t, forgeapi.ProductGitHubCom)
-	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged})
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Parents: []string{sha}})
 	f.Releases.AddTag("example/example", githubtest.Tag{Name: "example-feature", Commit: tagged})
 	c := f.Client(t, "ghp_example")
 	pr, err := c.CreatePR(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, forgeapi.NewPullRequest{SourceBranch: "example-feature", TargetBranch: "main", Title: "Feature"})
@@ -492,23 +677,74 @@ func TestAPullRequestOpensFromTheBranchNotATagOfTheSameName(t *testing.T) {
 	}
 }
 
+// GitHub takes a status write by the commit's id, and the status belongs
+// to that commit
+// (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).
+func TestAStatusWrittenByTheCommitsIDIsTheCommits(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/example/example/statuses/"+sha, strings.NewReader(`{"state":"failure","context":"example/full"}`))
+	if err != nil {
+		t.Fatalf("Setup: NewRequest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer ghp_example")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("POST the status: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST the status = %d, want 201", resp.StatusCode)
+	}
+	checks, err := f.Client(t, "ghp_example").CommitStatus(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, sha)
+	if err != nil || checks.Failing != 1 {
+		t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by its id", sha, checks, err)
+	}
+}
+
 // sha is the canonical subject's commit.
 const sha = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 
+// recordedRequest is what a fixture route is sent with: a write's body, as
+// GitHub's REST pages document the route's parameters, and an upload's
+// query and type.
+type recordedRequest struct {
+	body, query, contentType string
+}
+
 // writeRequests is each write route of the fixtures, keyed by its method
 // and path, with the request that drives it.
-var writeRequests = map[string]string{
-	"POST /repos/example/example/issues":                            `{"title":"Example issue","body":"Example issue body.","type":"Bug","labels":["example-label"]}`,
-	"PATCH /repos/example/example/issues/1":                         `{"state":"closed","state_reason":"completed"}`,
-	"POST /repos/example/example/issues/1/labels":                   `{"labels":["example-label"]}`,
-	"DELETE /repos/example/example/issues/1/labels/example-label":   "",
-	"POST /repos/example/example/releases":                          `{"tag_name":"v1.0.1","name":"Example release","draft":false,"prerelease":false}`,
-	"POST /repos/example/example/actions/runs/{}/cancel":            "",
-	"POST /repos/example/example/actions/runs/{}/rerun-failed-jobs": "",
-	"POST /repos/example/example/pulls":                             `{"title":"Example pull request","body":"Example body.","head":"example-feature","base":"main"}`,
-	"PATCH /repos/example/example/pulls/1":                          `{"state":"closed"}`,
-	"PUT /repos/example/example/pulls/1/merge":                      `{"sha":"` + sha + `","merge_method":"merge"}`,
-	"PUT /repos/example/example/pulls/1/merge-async":                `{"sha":"` + sha + `","merge_method":"merge","merge_action":"default","bypass_rules":false}`,
+var writeRequests = map[string]recordedRequest{
+	"POST /repos/example/example/issues":                            {body: `{"title":"Example issue","body":"Example issue body.","type":"Bug","labels":["example-label"]}`},
+	"PATCH /repos/example/example/issues/1":                         {body: `{"state":"closed","state_reason":"completed"}`},
+	"PUT /repos/example/example/issues/1/lock":                      {body: `{"lock_reason":"resolved"}`},
+	"DELETE /repos/example/example/issues/1/lock":                   {},
+	"POST /repos/example/example/issues/1/comments":                 {body: `{"body":"Example comment."}`},
+	"POST /repos/example/example/issues/1/labels":                   {body: `{"labels":["example-label"]}`},
+	"DELETE /repos/example/example/issues/1/labels/example-label":   {},
+	"POST /repos/example/example/labels":                            {body: `{"name":"other-label","color":"ededed","description":"Example label."}`},
+	"PATCH /repos/example/example/labels/example-label":             {body: `{"description":"Example label."}`},
+	"DELETE /repos/example/example/labels/example-label":            {},
+	"POST /repos/example/example/releases":                          {body: `{"tag_name":"v1.0.1","name":"Example release","draft":false,"prerelease":false}`},
+	"PATCH /repos/example/example/releases/41":                      {body: `{"name":"Example release"}`},
+	"DELETE /repos/example/example/releases/41":                     {},
+	"POST /api/uploads/repos/example/example/releases/41/assets":    {body: "example bytes", query: "name=other.tar.gz", contentType: "application/gzip"},
+	"DELETE /repos/example/example/releases/assets/51":              {},
+	"POST /repos/example/example/git/tags":                          {body: `{"tag":"v1.0.1","message":"Example tag.","object":"` + sha + `","type":"commit"}`},
+	"POST /repos/example/example/git/refs":                          {body: `{"ref":"refs/tags/v1.0.1","sha":"` + sha + `"}`},
+	"DELETE /repos/example/example/git/refs/tags/v1.0.0":            {},
+	"POST /repos/example/example/statuses/" + sha:                   {body: `{"state":"success","context":"example/build","description":"Example build."}`},
+	"POST /repos/example/example/actions/runs/{}/cancel":            {},
+	"POST /repos/example/example/actions/runs/{}/rerun-failed-jobs": {},
+	"PATCH /repos/example/example":                                  {body: `{"description":"Example repository."}`},
+	"POST /repos/example/example/pulls":                             {body: `{"title":"Example pull request","body":"Example body.","head":"example-feature","base":"main"}`},
+	"PATCH /repos/example/example/pulls/1":                          {body: `{"state":"closed"}`},
+	"POST /repos/example/example/pulls/1/reviews":                   {body: `{"event":"COMMENT","body":"Example comment."}`},
+	"POST /repos/example/example/pulls/1/requested_reviewers":       {body: `{"reviewers":["example-reviewer"]}`},
+	"PUT /repos/example/example/pulls/1/update-branch":              {},
+	"PUT /repos/example/example/pulls/1/merge":                      {body: `{"sha":"` + sha + `","merge_method":"merge"}`},
+	"PUT /repos/example/example/pulls/1/merge-async":                {body: `{"sha":"` + sha + `","merge_method":"merge","merge_action":"default","bypass_rules":false}`},
+	"PUT /repos/example/example/topics":                             {body: `{"names":["example"]}`},
 }
 
 // documentRequests is the document each fixture holding one sends, by the
@@ -650,14 +886,17 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	t.Helper()
 	f := seeded(t, forgeapi.ProductGHES)
 	root := strings.TrimSuffix(f.APIURL(), "/api/v3")
-	method, target, req := w.Method, f.APIURL()+strings.ReplaceAll(w.Path, "/{}", "/31"), ""
+	method, target, req := w.Method, f.APIURL()+strings.ReplaceAll(w.Path, "/{}", "/31"), recordedRequest{}
 	switch {
 	case w.GraphQL:
 		body, ok := documentRequests[file]
 		if !ok {
 			t.Fatalf("Setup: no document request for %s", file)
 		}
-		method, target, req = http.MethodPost, root+"/api/graphql", body
+		method, target, req = http.MethodPost, root+"/api/graphql", recordedRequest{body: body}
+	case strings.HasPrefix(w.Path, "/api/uploads/"):
+		target = root + w.Path
+		fallthrough
 	case w.Method != http.MethodGet:
 		r, ok := writeRequests[w.Method+" "+w.Path]
 		if !ok {
@@ -665,16 +904,19 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 		}
 		req = r
 	}
-	if q := sentQuery(t, "", w.Query); q != "" {
+	if q := sentQuery(t, req.query, w.Query); q != "" {
 		target += "?" + q
 	}
-	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(req))
+	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(req.body))
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	r.Header.Set("Authorization", "Bearer ghp_example")
 	if w.Accept != "" {
 		r.Header.Set("Accept", w.Accept)
+	}
+	if req.contentType != "" {
+		r.Header.Set("Content-Type", req.contentType)
 	}
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil {

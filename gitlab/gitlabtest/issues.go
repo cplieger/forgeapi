@@ -33,10 +33,8 @@ type Issue struct {
 	IssueType string
 	// Author is the author's username.
 	Author string
-	// Assignees are the usernames of the users it is assigned to.
-	Assignees []string
-	Labels    []string
-	ID        int64
+	Labels []string
+	ID     int64
 	// MovedToID is the issue it moved to, zero answered as null.
 	MovedToID int64
 	IID       int
@@ -66,7 +64,7 @@ type Issues struct {
 // Add adds a copy of issue to project projectID.
 func (s *Issues) Add(projectID int64, issue *Issue) {
 	held := *issue
-	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
+	held.Labels = slices.Clone(issue.Labels)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.held == nil {
@@ -120,7 +118,11 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST /projects/{id}/issues", s.f.writing(s.inProject(s.create)))
 	m.HandleFunc("GET "+one, s.inProject(s.withIssue(s.read)))
 	m.HandleFunc("PUT "+one, s.f.writing(s.inProject(s.withIssue(s.update))))
+	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.inProject(s.withIssue(s.note))))
 	m.HandleFunc("GET /projects/{id}/labels", s.inProject(s.listLabels))
+	m.HandleFunc("POST /projects/{id}/labels", s.f.writing(s.inProject(s.createLabel)))
+	m.HandleFunc("PUT /projects/{id}/labels/{name}", s.f.writing(s.inProject(s.withLabel(s.updateLabel))))
+	m.HandleFunc("DELETE /projects/{id}/labels/{name}", s.f.writing(s.inProject(s.withLabel(s.deleteLabel))))
 }
 
 // project is what a route below a project hands on: the project's id and
@@ -129,8 +131,6 @@ type project struct {
 	path string
 	head string
 	id   int64
-	// noMerges and noBuilds are the features switched off.
-	noMerges, noBuilds bool
 }
 
 // inProject answers the route's readable project to next, 404 "Project
@@ -145,7 +145,7 @@ func (f *Fake) inProject(next func(http.ResponseWriter, *http.Request, project))
 		var p project
 		held, ok := f.admit(r)
 		if ok {
-			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch, noMerges: held.NoMergeRequests, noBuilds: held.NoBuilds}
+			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch}
 		}
 		f.mu.Unlock()
 		if !ok {
@@ -411,6 +411,25 @@ func (s *Issues) relabel(projectID int64, is *Issue, body *issueBody) {
 	is.Labels = slices.DeleteFunc(is.Labels, func(name string) bool { return slices.Contains(body.RemoveLabels, name) })
 }
 
+// note adds one note by the fake's user, answering 201 with the Note
+// (gitlab-src lib/api/notes.rb:169, lib/api/entities/note.rb:9-77).
+func (s *Issues) note(w http.ResponseWriter, r *http.Request, p project, is *Issue) {
+	var body struct {
+		Body string `json:"body"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Body == "" {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "body is missing"})
+		return
+	}
+	now, author, id := s.f.now(), s.f.author(), s.f.nextID()
+	is.Notes++
+	sendAt(w, http.StatusCreated, map[string]any{
+		keyID: id, keyType: nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
+		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
+		"resolvable": false, "confidential": false, "internal": false, "imported": false, "imported_from": "none",
+	})
+}
+
 // record is is as Entities::Issue answers it, its labels names or, where
 // details, LabelBasic objects; s.mu is held.
 func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
@@ -437,7 +456,7 @@ func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyIID: is.IID, keyProjectID: p.id, keyTitle: is.Title, keyDescription: is.Description, keyState: is.State,
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), keyClosedAt: stamp(is.ClosedAt),
-		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyAssignees: usernames(is.Assignees), keyNotes: is.Notes,
+		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyNotes: is.Notes,
 		"due_date": nullable(is.DueDate), "discussion_locked": is.Locked, "issue_type": is.IssueType,
 		keyType: upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
 		keyLinks: map[string]any{keySelf: self, "notes": self + "/notes", "closed_as_duplicate_of": nil},
@@ -486,6 +505,105 @@ func labelRecord(l *Label) map[string]any {
 		keyID: l.ID, keyName: l.Name, keyColor: l.Color, keyDescription: l.Description, "description_html": l.Description,
 		"text_color": textColor(l.Color), "archived": l.Archived, "subscribed": false, "priority": nil, "is_project_label": true,
 	}
+}
+
+// labelBody is the label create and update body
+// (gitlab-src lib/api/labels.rb:75, :141).
+type labelBody struct {
+	Name        *string `json:"name"`
+	NewName     *string `json:"new_name"`
+	Color       *string `json:"color"`
+	Description *string `json:"description"`
+	Archived    *bool   `json:"archived"`
+}
+
+// createLabel adds a label, 409 "Label already exists" where the name is
+// taken (gitlab-src lib/api/helpers/label_helpers.rb:57-73).
+func (s *Issues) createLabel(w http.ResponseWriter, r *http.Request, p project) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == nil || *body.Name == "" || body.Color == nil {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "name is missing, color is missing"})
+		return
+	}
+	id := s.f.nextID()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.ContainsFunc(s.labels[p.id], func(l Label) bool { return l.Name == *body.Name }) {
+		apiError(w, http.StatusConflict, "Label already exists")
+		return
+	}
+	l := Label{ID: id, Name: *body.Name, Color: *body.Color}
+	if body.Description != nil {
+		l.Description = *body.Description
+	}
+	if body.Archived != nil {
+		l.Archived = *body.Archived
+	}
+	if s.labels == nil {
+		s.labels = map[int64][]Label{}
+	}
+	s.labels[p.id] = append(s.labels[p.id], l)
+	sendAt(w, http.StatusCreated, labelRecord(&l))
+}
+
+// withLabel answers the route's label, by name or id, to next with s.mu
+// held, 404 "Label Not Found" where none
+// (gitlab-src lib/api/helpers/label_helpers.rb:33-40).
+func (s *Issues) withLabel(next func(http.ResponseWriter, *http.Request, project, int)) func(http.ResponseWriter, *http.Request, project) {
+	return func(w http.ResponseWriter, r *http.Request, p project) {
+		name := r.PathValue("name")
+		id, err := strconv.ParseInt(name, 10, 64)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.labels[p.id], func(l Label) bool { return l.Name == name || err == nil && l.ID == id })
+		if i < 0 {
+			notFound(w, "Label")
+			return
+		}
+		next(w, r, p, i)
+	}
+}
+
+// updateLabel writes the fields the body names, a rename carried onto every
+// issue (gitlab-src lib/api/helpers/label_helpers.rb:79-107).
+func (s *Issues) updateLabel(w http.ResponseWriter, r *http.Request, p project, i int) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "the body is no JSON object"})
+		return
+	}
+	l := &s.labels[p.id][i]
+	was := l.Name
+	if body.NewName != nil {
+		l.Name = *body.NewName
+	}
+	if body.Color != nil {
+		l.Color = *body.Color
+	}
+	if body.Description != nil {
+		l.Description = *body.Description
+	}
+	if body.Archived != nil {
+		l.Archived = *body.Archived
+	}
+	for j := range s.held[p.id] {
+		is := &s.held[p.id][j]
+		if k := slices.Index(is.Labels, was); k >= 0 {
+			is.Labels[k] = l.Name
+		}
+	}
+	send(w, labelRecord(l))
+}
+
+// deleteLabel removes the label from the project and its issues,
+// answering 204 (gitlab-src lib/api/helpers/label_helpers.rb:110-119).
+func (s *Issues) deleteLabel(w http.ResponseWriter, _ *http.Request, p project, i int) {
+	name := s.labels[p.id][i].Name
+	s.labels[p.id] = slices.Delete(s.labels[p.id], i, i+1)
+	for j := range s.held[p.id] {
+		s.held[p.id][j].Labels = slices.DeleteFunc(s.held[p.id][j].Labels, func(n string) bool { return n == name })
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // textColor is the text colour GitLab gives a label of background color:

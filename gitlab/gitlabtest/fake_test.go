@@ -65,7 +65,14 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
 	})
-	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit.", Branches: []string{"main", "example-feature"}})
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{
+		SHA: sha, Title: "Example commit.", Message: "Example commit.\n\nThe example body.", Author: "Example User", Branches: []string{"main", "example-feature"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]gitlabtest.File{"docs/a.txt": {Content: []byte("hello")}},
+	})
 	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
 		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		PipelineID: 101, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC),
@@ -91,16 +98,32 @@ var readQueries = map[string]string{
 // writeRequests is each write route of the fixtures with the body that
 // drives it, as GitLab's API documentation states the route's parameters.
 var writeRequests = map[string]string{
-	"PUT /api/v4/projects/3/merge_requests/1/merge":               `{"sha":"` + sha + `"}`,
-	"POST /api/v4/projects/3/merge_requests/1/cancel_auto_merge":  ``,
-	"POST /api/v4/projects/example%2Fexample/issues":              `{"title":"Example issue","description":"Example issue body.","labels":["example-label"],"due_date":"2026-01-20"}`,
-	"PUT /api/v4/projects/example%2Fexample/issues/1":             `{"state_event":"close"}`,
-	"POST /api/v4/projects/example%2Fexample/pipelines/{}/cancel": ``,
-	"POST /api/v4/projects/example%2Fexample/pipelines/{}/retry":  ``,
-	"POST /api/v4/projects/example%2Fexample/releases":            `{"tag_name":"v1.0.1","ref":"` + sha + `","name":"Example release","description":"Example release notes.","assets":{"links":[{"name":"example.tar.gz","url":"https://forge.example/example.tar.gz","link_type":"package"}]}}`,
-	"POST /api/v4/projects/example%2Fexample/merge_requests":      `{"title":"Example pull request","description":"Example body.","source_branch":"example-feature","target_branch":"main","labels":["example-label"]}`,
-	"PUT /api/v4/projects/example%2Fexample/merge_requests/1":     `{"state_event":"close"}`,
-	"POST /api/v4/projects/3/pipelines/{}/retry":                  ``,
+	"PUT /api/v4/projects/3/merge_requests/1/merge":                             `{"sha":"` + sha + `"}`,
+	"POST /api/v4/projects/3/merge_requests/1/cancel_auto_merge":                ``,
+	"POST /api/v4/projects/example%2Fexample/issues":                            `{"title":"Example issue","description":"Example issue body.","labels":["example-label"],"due_date":"2026-01-20"}`,
+	"PUT /api/v4/projects/example%2Fexample/issues/1":                           `{"state_event":"close"}`,
+	"POST /api/v4/projects/example%2Fexample/issues/1/notes":                    `{"body":"Example comment."}`,
+	"POST /api/v4/projects/example%2Fexample/labels":                            `{"name":"other-label","color":"#EDEDED","description":"Example label."}`,
+	"PUT /api/v4/projects/example%2Fexample/labels/example-label":               `{"description":"Example label."}`,
+	"DELETE /api/v4/projects/example%2Fexample/labels/example-label":            ``,
+	"POST /api/v4/projects/example%2Fexample/pipelines/{}/cancel":               ``,
+	"POST /api/v4/projects/example%2Fexample/pipelines/{}/retry":                ``,
+	"POST /api/v4/projects/example%2Fexample/statuses/" + sha:                   `{"state":"success","name":"example/build","description":"Example build.","target_url":"https://ci.example/build/1"}`,
+	"POST /api/v4/projects/example%2Fexample/releases":                          `{"tag_name":"v1.0.1","ref":"` + sha + `","name":"Example release","description":"Example release notes.","assets":{"links":[{"name":"example.tar.gz","url":"https://forge.example/example.tar.gz","link_type":"package"}]}}`,
+	"PUT /api/v4/projects/example%2Fexample/releases/v1.0.0":                    `{"name":"Example release"}`,
+	"DELETE /api/v4/projects/example%2Fexample/releases/v1.0.0":                 ``,
+	"POST /api/v4/projects/example%2Fexample/releases/v1.0.0/assets/links":      `{"name":"other.tar.gz","url":"https://forge.example/other.tar.gz","link_type":"package"}`,
+	"DELETE /api/v4/projects/example%2Fexample/releases/v1.0.0/assets/links/51": ``,
+	"POST /api/v4/projects/example%2Fexample/repository/tags":                   `{"tag_name":"v1.0.1","ref":"` + sha + `","message":"Example tag."}`,
+	"DELETE /api/v4/projects/example%2Fexample/repository/tags/v1.0.0":          ``,
+	"PUT /api/v4/projects/example%2Fexample":                                    `{"description":"Example repository."}`,
+	"POST /api/v4/projects/example%2Fexample/archive":                           ``,
+	"POST /api/v4/projects/example%2Fexample/unarchive":                         ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests":                    `{"title":"Example pull request","description":"Example body.","source_branch":"example-feature","target_branch":"main","labels":["example-label"]}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1":                   `{"state_event":"close"}`,
+	"POST /api/v4/projects/3/pipelines/{}/retry":                                ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests/1/notes":            `{"body":"Example comment."}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1/rebase":            ``,
 }
 
 // documentRequests is the document each fixture holding one sends, by the
@@ -108,9 +131,11 @@ var writeRequests = map[string]string{
 // answer, with why.
 var (
 	documentRequests = map[string]string{
+		"Client.ListOwners.json":        `{"operationName":"CurrentNamespace","variables":{}}`,
 		"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
 		"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
 		"Client.SetDraft.json":          `{"operationName":"SetDraft","variables":{"projectPath":"example/example","iid":"1","draft":true}}`,
+		"Client.RequestReview.json":     `{"operationName":"AddReviewers","variables":{"projectPath":"example/example","iid":"1","reviewers":["example-reviewer"]}}`,
 		"Client.RerunFailedChecks.json": `{"operationName":"RerunHead","variables":{"fullPath":"example/example","iid":"1"}}`,
 	}
 	unserved = map[string]string{

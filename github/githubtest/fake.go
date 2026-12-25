@@ -20,7 +20,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // The pin a client sends where the instance serves it, and the header GitHub
@@ -37,6 +37,7 @@ const (
 	ghesREST       = "/api/v3"
 	ghesUploads    = "/api/uploads"
 	ghesDocument   = "/api/graphql"
+	uploadPrefix   = "/uploads"
 	documentRoute  = "POST /graphql"
 	defaultPerPage = 30
 	maxPerPage     = 100
@@ -58,6 +59,9 @@ type Request struct {
 	Proto string
 	// Authorized reports that the request carried an Authorization header.
 	Authorized bool
+	// Upload reports a request to the upload origin, uploads.github.com or
+	// GHES's /api/uploads, whose Route is the path below that origin.
+	Upload bool
 }
 
 // User is the account a token authenticates as on a [Fake].
@@ -105,7 +109,8 @@ type Repo struct {
 // write to an archived repository as GitHub does, and records each request.
 // Its setters may be called while a client uses it.
 type Fake struct {
-	// Owners is the accounts the fake answers by login.
+	// Owners is the accounts the fake answers by login and by account id,
+	// and the organizations' plans.
 	Owners *Owners
 	// Actions is the GitHub Actions state the fake serves.
 	Actions *Actions
@@ -131,6 +136,7 @@ type Fake struct {
 	handler    http.Handler
 	overrides  map[string]reply
 	accounts   []forgeapi.Owner
+	plans      map[string]string
 	reset      time.Time
 	user       *User
 	own        forgeapi.Option
@@ -152,6 +158,7 @@ type Fake struct {
 const (
 	keyLogin           = "login"
 	keyName            = "name"
+	keyDate            = "date"
 	keyID              = "id"
 	keyType            = "type"
 	keyWebURL          = "html_url"
@@ -171,6 +178,7 @@ const (
 	keyRepository      = "repository"
 	keyNumber          = "number"
 	keyCommit          = "commit"
+	keyTree            = "tree"
 	keyDefault         = "default"
 	keyDatabaseID      = "databaseId"
 	keyTotalCount      = "totalCount"
@@ -208,7 +216,12 @@ const defaultLabelColor = "ededed"
 // The refusals GitHub answers a write with: a repeated name, and any write
 // to an archived repository, as recorded on github.com.
 const (
+	alreadyExists = `{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}],` +
+		`"documentation_url":"https://docs.github.com/rest","status":"422"}`
 	archivedBody = `{"message":"Repository was archived so is read-only.","documentation_url":"https://docs.github.com/rest","status":"403"}`
+	// noObjectBody is the refusal of a git data write naming an id the
+	// repository holds no object of.
+	noObjectBody = `{"message":"Object does not exist","documentation_url":"https://docs.github.com/rest/git/refs#create-a-reference","status":"422"}`
 	// integrationBody is the refusal of a write by an installation the
 	// repository is not granted to.
 	integrationBody = `{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest","status":"403"}`
@@ -220,7 +233,7 @@ type reply struct {
 	status int
 }
 
-// Owners is a [Fake]'s accounts.
+// Owners is a [Fake]'s accounts and plans.
 type Owners struct{ f *Fake }
 
 // New is [NewServer] for a test, closed at t's end.
@@ -269,6 +282,7 @@ func newFake(p forgeapi.Product, tls bool) (*Fake, error) {
 	f := &Fake{
 		product:   p,
 		overrides: map[string]reply{},
+		plans:     map[string]string{},
 		versions:  http.StatusOK,
 		served:    []string{"2022-11-28", pinnedVersion},
 		installed: "3.20.0",
@@ -278,7 +292,7 @@ func newFake(p forgeapi.Product, tls bool) (*Fake, error) {
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
-	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{}
+	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{f: f}
 	f.routes()
 	srv, err := serveOn(http.HandlerFunc(f.serve), tls)
 	if err != nil {
@@ -397,27 +411,13 @@ func (f *Fake) SetUser(u *User) {
 
 // AddRepo adds a copy of r, which GET /user/repos lists, GET /repos/{owner}/{repo} and
 // GET /repositories/{id} answer, and the RepoOwned document lists under its
-// owner. A private repository answers an anonymous request 404. It replaces the
-// one the fake holds under r's ID and name, as when it is archived.
+// owner. A private repository answers an anonymous request 404.
 func (f *Fake) AddRepo(r *Repo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	held := *r
 	held.Topics = slices.Clone(r.Topics)
-	f.repos = put(f.repos, held, func(x *Repo) bool {
-		return x.ID == r.ID && x.Owner.Login == r.Owner.Login && x.Name == r.Name
-	})
-}
-
-// put is all with one in place of the first that same names, or behind them.
-func put[T any](all []T, one T, same func(*T) bool) []T {
-	for i := range all {
-		if same(&all[i]) {
-			all[i] = one
-			return all
-		}
-	}
-	return append(all, one)
+	f.repos = append(f.repos, held)
 }
 
 // Repo is the repository named owner/name as the fake holds it now, false
@@ -439,6 +439,15 @@ func (o *Owners) Add(owner forgeapi.Owner) {
 	o.f.mu.Lock()
 	defer o.f.mu.Unlock()
 	o.f.accounts = append(o.f.accounts, owner)
+}
+
+// SetPlan sets organization org's plan name, which GET /orgs/{org} answers;
+// "" answers no plan member, as GitHub answers anyone but the organization's
+// owner.
+func (o *Owners) SetPlan(org, plan string) {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	o.f.plans[org] = plan
 }
 
 // SetVersions makes GET /versions answer status, with served as its body on
@@ -533,19 +542,22 @@ func (f *Fake) Sent(route string) int {
 	return n
 }
 
-// relative is r's route below the API root, false for a path outside it.
-func (f *Fake) relative(r *http.Request) (route string, ok bool) {
+// relative is r's route below the API root, or below the upload origin
+// where upload reports it, false for a path outside both.
+func (f *Fake) relative(r *http.Request) (route string, upload, ok bool) {
 	p := r.URL.EscapedPath()
 	if f.product == forgeapi.ProductGitHubCom {
-		return r.Method + " " + p, true
+		return r.Method + " " + p, r.Host == dotComUploads, true
 	}
 	if p == ghesDocument {
-		return r.Method + " /graphql", true
+		return r.Method + " /graphql", false, true
 	}
-	if len(p) > len(ghesREST) && p[:len(ghesREST)] == ghesREST && p[len(ghesREST)] == '/' {
-		return r.Method + " " + p[len(ghesREST):], true
+	for _, root := range []string{ghesREST, ghesUploads} {
+		if len(p) > len(root) && p[:len(root)] == root && p[len(root)] == '/' {
+			return r.Method + " " + p[len(root):], root == ghesUploads, true
+		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // uploadRoot is the origin a release's upload_url names: uploads.github.com
@@ -559,14 +571,14 @@ func (f *Fake) uploadRoot() string {
 }
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
-	route, ok := f.relative(r)
+	route, upload, ok := f.relative(r)
 	pinned := r.Header.Get(versionHeader)
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(&replayed{body: body})
 	f.mu.Lock()
 	f.requests = append(f.requests, Request{
 		Route: route, APIVersion: pinned, Query: r.URL.RawQuery, Body: string(body),
-		Proto: r.Proto, Authorized: r.Header.Get("Authorization") != "",
+		Proto: r.Proto, Authorized: r.Header.Get("Authorization") != "", Upload: upload,
 	})
 	over, overridden := f.overrides[route]
 	retired, served := f.retired, slices.Clone(f.served)
@@ -600,6 +612,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	escaped := route[len(r.Method)+1:]
+	if upload {
+		escaped = uploadPrefix + escaped
+	}
 	in, ok := seam.Routed(r, escaped)
 	if !ok {
 		raw(w, http.StatusNotFound, notFoundBody)
@@ -627,22 +642,30 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /meta", f.meta)
 	m.HandleFunc("GET /versions", f.versionSet)
 	m.HandleFunc("GET /user", authed(f.whoami))
+	m.HandleFunc("GET /user/{account_id}", f.accountByID)
 	m.HandleFunc("GET /users/{owner}", f.ownerByLogin)
+	m.HandleFunc("GET /orgs/{org}", f.org)
 	m.HandleFunc("GET /repos/{owner}/{repo}", withRepo(f.repoByPath))
 	m.HandleFunc("GET /repositories/{id}", f.repoByID)
 	m.HandleFunc("GET /user/repos", authed(f.userRepos))
+	m.HandleFunc("GET /user/orgs", authed(f.userOrgs))
 	m.HandleFunc(documentRoute, authed(f.document))
 	f.Actions.routes(m)
 	f.Apps.routes(m)
 	f.Issues.routes(m)
 	f.Releases.routes(m)
+	f.Commits.routes(m)
 	f.Pulls.restRoutes(m)
 	f.Security.routes(m)
+	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
+	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", writing(f.replaceTopics))
 	m.Miss(func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	gate := f.inRepository(m)
 	served := http.NewServeMux()
-	served.Handle(repoRoot, gate)
-	served.Handle(repoRoot+"/", gate)
+	for _, root := range []string{repoRoot, uploadPrefix + repoRoot} {
+		served.Handle(root, gate)
+		served.Handle(root+"/", gate)
+	}
 	served.Handle("/", m)
 	f.handler = served
 }
@@ -675,11 +698,15 @@ func (f *Fake) inRepository(next http.Handler) http.Handler {
 		}
 		in := r.WithContext(context.WithValue(r.Context(), repoKey{}, repo))
 		if r.PathValue("owner") != repo.Owner.Login || r.PathValue("repo") != repo.Name {
+			at := 2
+			if len(r.Pattern) > len(uploadPrefix) && r.Pattern[:len(uploadPrefix)] == uploadPrefix {
+				at = 3
+			}
 			u := *r.URL
 			in.URL = &u
-			in.URL.Path = renamed(r.URL.Path, &repo)
+			in.URL.Path = renamed(r.URL.Path, at, &repo)
 			if r.URL.RawPath != "" {
-				in.URL.RawPath = renamed(r.URL.RawPath, &repo)
+				in.URL.RawPath = renamed(r.URL.RawPath, at, &repo)
 			}
 		}
 		next.ServeHTTP(w, in)
@@ -688,7 +715,7 @@ func (f *Fake) inRepository(next http.Handler) http.Handler {
 
 // renamed is path with its segments at and at+1, counted from the empty one
 // before its leading slash, replaced by repo's owner and name.
-func renamed(path string, repo *Repo) string {
+func renamed(path string, at int, repo *Repo) string {
 	var cuts []int
 	for i := range len(path) {
 		if path[i] == '/' {
@@ -696,10 +723,10 @@ func renamed(path string, repo *Repo) string {
 		}
 	}
 	end := len(path)
-	if len(cuts) > 3 {
-		end = cuts[3]
+	if at+1 < len(cuts) {
+		end = cuts[at+1]
 	}
-	return path[:cuts[1]+1] + repo.Owner.Login + "/" + repo.Name + path[end:]
+	return path[:cuts[at-1]+1] + repo.Owner.Login + "/" + repo.Name + path[end:]
 }
 
 // withRepo hands next the repository [Fake.inRepository] admitted.
@@ -776,6 +803,15 @@ func (f *Fake) login() string {
 	return f.user.Login
 }
 
+func (f *Fake) userID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user == nil {
+		return 0
+	}
+	return f.user.ID
+}
+
 // authed answers a request carrying no credential ([tokenOf]) 401, as GitHub
 // answers a route only a signed-in account reads.
 func authed(next http.HandlerFunc) http.HandlerFunc {
@@ -825,6 +861,9 @@ func (f *Fake) meta(w http.ResponseWriter, _ *http.Request) {
 	rec := map[string]any{"verifiable_password_authentication": false}
 	if f.product == forgeapi.ProductGHES {
 		rec["installed_version"] = installed
+	}
+	if inbound := f.Actions.inboundRecord(); inbound != nil {
+		rec["domains"] = map[string]any{"actions_inbound": inbound}
 	}
 	send(w, rec)
 }
@@ -897,6 +936,16 @@ func (f *Fake) ownerRecord(o *forgeapi.Owner) map[string]any {
 	return map[string]any{keyLogin: o.Login, keyID: o.ForgeID, keyType: typeOf(o.Kind), keyWebURL: f.ownerURL(o)}
 }
 
+func (f *Fake) accountByID(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("account_id"), 10, 64)
+	o, ok := f.account(func(o *forgeapi.Owner) bool { return err == nil && o.ForgeID == id })
+	if !ok {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	send(w, f.ownerRecord(&o))
+}
+
 func (f *Fake) ownerByLogin(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("owner")
 	o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, login) })
@@ -905,6 +954,23 @@ func (f *Fake) ownerByLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, f.ownerRecord(&o))
+}
+
+func (f *Fake) org(w http.ResponseWriter, r *http.Request) {
+	login := r.PathValue("org")
+	o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, login) && o.Kind == forgeapi.OwnerOrg })
+	if !ok {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	rec := map[string]any{keyLogin: o.Login, keyID: o.ForgeID, keyWebURL: f.ownerURL(&o)}
+	f.mu.Lock()
+	plan := f.plans[o.Login]
+	f.mu.Unlock()
+	if plan != "" {
+		rec["plan"] = map[string]any{keyName: plan}
+	}
+	send(w, rec)
 }
 
 // repo is the repository f holds matching match, and whether r's caller
@@ -1023,6 +1089,18 @@ func (f *Fake) userRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, f.repoRecord(&held[i], false))
 	}
+	send(w, append([]map[string]any{}, paged(w, r, rows)...))
+}
+
+func (f *Fake) userOrgs(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	var rows []map[string]any
+	for i := range f.accounts {
+		if f.accounts[i].Kind == forgeapi.OwnerOrg {
+			rows = append(rows, map[string]any{keyLogin: f.accounts[i].Login, keyID: f.accounts[i].ForgeID})
+		}
+	}
+	f.mu.Unlock()
 	send(w, append([]map[string]any{}, paged(w, r, rows)...))
 }
 
@@ -1325,6 +1403,82 @@ func visibilityOf(r *Repo) string {
 		return valuePrivate
 	}
 	return valuePublic
+}
+
+// editRepo writes the fields the body names, an archived repository
+// refusing every edit but its unarchive, internal taken on GHES alone
+// (https://docs.github.com/en/rest/repos/repos#update-a-repository).
+func (f *Fake) editRepo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Description   *string `json:"description"`
+		Visibility    *string `json:"visibility"`
+		DefaultBranch *string `json:"default_branch"`
+		Archived      *bool   `json:"archived"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	visibilities := []string{valuePublic, valuePrivate}
+	if f.product == forgeapi.ProductGHES {
+		visibilities = append(visibilities, valueInternal)
+	}
+	if body.Visibility != nil && !slices.Contains(visibilities, *body.Visibility) {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo") })
+	if i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	x := &f.repos[i]
+	if x.Archived && (body.Archived == nil || *body.Archived) {
+		raw(w, http.StatusForbidden, archivedBody)
+		return
+	}
+	if body.Description != nil {
+		x.Description = *body.Description
+	}
+	if body.Visibility != nil {
+		x.Private, x.Internal = *body.Visibility != valuePublic, *body.Visibility == valueInternal
+	}
+	if body.DefaultBranch != nil {
+		x.DefaultBranch = *body.DefaultBranch
+	}
+	if body.Archived != nil {
+		x.Archived = *body.Archived
+	}
+	x.UpdatedAt = f.now()
+	send(w, f.repoRecord(x, true))
+}
+
+// replaceTopics makes the body's names the repository's topics, lower
+// case as GitHub saves them, and answers them
+// (https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics).
+func (f *Fake) replaceTopics(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Names []string `json:"names"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Names == nil {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	names := make([]string, 0, len(body.Names))
+	for _, n := range body.Names {
+		names = append(names, lower(n))
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo") })
+	if i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	f.repos[i].Topics = names
+	send(w, map[string]any{"names": names})
 }
 
 // lower is s with its ASCII letters lower case.

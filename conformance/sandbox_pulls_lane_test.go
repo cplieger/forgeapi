@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -216,6 +217,49 @@ func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 				t.Errorf("the live CancelRun over a run concluding %s and %v: skipped %t, answered %q, want skipped %t and no answer", test.conclusion, test.err, skipped, why, test.wantSkip)
 			}
 		})
+	}
+}
+
+// GitLab rebases a merge request's branch in the background, so the
+// UpdateBranch cleanup reads the merge request until no rebase is in
+// progress before it deletes that branch.
+func TestTheUpdateBranchCleanupWaitsForAGitLabRebase(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	rebaseReads := 0
+	l := memLane(spec.GitLab, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		answer := `{}`
+		switch {
+		case r.Method == http.MethodDelete && rebaseReads < 3:
+			t.Errorf("the cleanup sent %s %s while the merge request still read a rebase in progress", r.Method, r.URL.Path)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/repository/commits"):
+			answer = `{"id":"` + headSHA + `"}`
+		case r.Method == http.MethodPost:
+			answer = `{"iid":7}`
+		case r.URL.Query().Has("include_rebase_in_progress"):
+			rebaseReads++
+			answer = `{"state":"opened","rebase_in_progress":` + strconv.FormatBool(rebaseReads < 3) + `}`
+		case r.Method == http.MethodGet:
+			answer = `{"state":"opened"}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := io.WriteString(w, answer); err != nil {
+			t.Errorf("Setup: answering %s %s: %v", r.Method, r.URL.Path, err)
+		}
+	})
+	l.trunk, l.settle, l.poll = "main", 200*time.Millisecond, time.Millisecond
+
+	t.Run("case", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			s := subject{product: spec.GitLab}
+			pullLiveMutations["Client.UpdateBranch"].prepare(t, l, &s)
+		})
+	})
+	if rebaseReads < 3 {
+		t.Errorf("the UpdateBranch cleanup read the rebase %d times, want until it read none in progress; it sent %q", rebaseReads, seen)
 	}
 }
 

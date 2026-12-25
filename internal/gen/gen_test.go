@@ -192,7 +192,7 @@ func TestPriceSpellsThePerNameFigures(t *testing.T) {
 		{name: "per_name_alone", requests: spec.Requests{PerName: 1, Named: "label name"}, want: "one request per label name"},
 		{name: "a_ceiling_per_name_alone", requests: spec.Requests{PerNameCeiling: 1, Named: "label name"}, want: "up to one request per label name"},
 		{name: "two_per_name_alone", requests: spec.Requests{PerName: 2, Named: "label name"}, want: "2 requests per label name"},
-		{name: "up_to_one_per_row_and_one_per_name", requests: spec.Requests{Min: 1, Max: 1, PerItemCeiling: 1, PerName: 1, Named: "label name"}, want: "1 request plus up to one per row plus one per label name"},
+		{name: "per_row_and_per_name", requests: spec.Requests{Min: 1, Max: 1, PerItem: 1, PerName: 1, Named: "label name"}, want: "1 request plus one per row plus one per label name"},
 		{name: "nothing", requests: spec.Requests{}, want: "no request"},
 	}
 	for _, tc := range cases {
@@ -323,8 +323,8 @@ func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
 
 // TestAPullRequestPageCountsItsReviewRequests holds the PRList document to
 // GitHub's request count: a page of 25 rows asks pullRequests once and, per
-// row, labels, reviews, assignees, review requests, the last commit and its one
-// context, 151 requests, which GitHub's rule rounds to 2 points
+// row, labels, reviews, review requests, the last commit and its one
+// context, 126 requests, which GitHub's rule rounds to 1 point
 // (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit).
 func TestAPullRequestPageCountsItsReviewRequests(t *testing.T) {
 	toks := tokens(strings.Replace(documents["PRList"], "first: $first", "first: 25", 1))
@@ -336,8 +336,8 @@ func TestAPullRequestPageCountsItsReviewRequests(t *testing.T) {
 		}
 		i = next
 	}
-	if w.requests != 151 || (w.requests+50)/100 != 2 {
-		t.Errorf("PRList at 25 rows counts %d requests, want 151 at 2 points", w.requests)
+	if w.requests != 126 || (w.requests+50)/100 != 1 {
+		t.Errorf("PRList at 25 rows counts %d requests, want 126 at 1 point", w.requests)
 	}
 }
 

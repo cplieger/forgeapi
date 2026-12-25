@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // CredKind is what kind of credential a source holds. Whatever the kind, a

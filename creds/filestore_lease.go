@@ -1,0 +1,24 @@
+package creds
+
+import "github.com/cplieger/forgeapi/v3/internal/credfile"
+
+const lockName = "credentials.sealed.lock"
+
+// takeLease takes the store's lock file. The lease refuses a path that no
+// longer names the directory held, so a directory swapped while the open
+// warned of its reach is never swept, read or written.
+func (s *fileStore) takeLease() error {
+	l, err := s.dir.TakeLease(lockName)
+	if err != nil {
+		return leaseRefused(err)
+	}
+	s.lease = l
+	return nil
+}
+
+func leaseRefused(err error) error {
+	if credfile.Held(err) {
+		return failure(ErrWriterHeld, err)
+	}
+	return custodyFailure(err)
+}

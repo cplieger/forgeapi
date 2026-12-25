@@ -12,7 +12,7 @@ A route cannot be added from outside this module. Every route forgeapi sends is 
 
 ## A vendor SDK behind any client
 
-Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. There is one exception: `masked.Secret` holds the secrets of `forgeapi.Connection`, the token `NewStaticSource` takes and the secrets of a sign-in's record, so a consumer passes a secret on still masked.
+Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. There are two exceptions. `masked.Secret` holds the secrets of `forgeapi.Connection`, the token `NewStaticSource` takes and the secrets of a stored record, so a consumer passes a secret on still masked. sealed's `*sealed.Sealer`, `ResealHook` and `ResealInput` appear in `creds`, because the credential store seals under the app's own key and joins the app's key rotation, and a copy of either would hand over the key or the hook's contract.
 
 ## Receiving webhooks
 
@@ -36,7 +36,7 @@ A polling cycle is one consumer's control flow. Putting it here would publish on
 
 ## Uploading analysis results or configuring a scanner
 
-`github/security` and `gitlab/security` read a repository's security findings. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
+`github/security` and `gitlab/security` read a repository's security findings and change a finding's state, and `github/security` also its assignees and a secret's validity. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
 
 ## The OAuth authorization-code grant
 
@@ -60,4 +60,4 @@ On Gitea and Forgejo, `ActionState.AutoMergeArmed` and `MergeStatus.AutoMergeArm
 
 ## Creating, moving or deleting a repository
 
-forgeapi reads repositories, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.
+forgeapi edits, archives and unarchives a repository, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.

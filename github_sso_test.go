@@ -26,7 +26,9 @@ func ssoWithheld(t *testing.T, name string, p *Partial, rows int) {
 func TestAGitHubListPageTheSSOHeaderMarksKeepsItsRowsAndNext(t *testing.T) {
 	f := githubOwnerForge()
 	f.set(githubUserReposPage, githubTwoRepos, githubTwoRepos)
+	f.set(githubOrgsRoute, githubOrgs(7, 8), githubOrgs(9))
 	f.headers[githubUserReposPage] = http.Header{"X-Github-Sso": {githubSSOPartial}}
+	f.headers[githubOrgsRoute] = http.Header{"X-Github-Sso": {githubSSOPartial}}
 	c := ownerClient(t, "github", f, tokens("ghp_placeholder"))
 
 	repos, err := c.ListRepos(t.Context(), WithPageBound(2))
@@ -37,6 +39,15 @@ func TestAGitHubListPageTheSSOHeaderMarksKeepsItsRowsAndNext(t *testing.T) {
 		t.Errorf("ListRepos = %d rows, Next %q, want both rows and the next page kept", len(repos.Items), repos.Next)
 	}
 	ssoWithheld(t, "ListRepos", repos.Partial, 2)
+
+	owners, err := c.ListOwners(t.Context(), WithPageBound(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ownerIDs(owners); len(got) != 3 || owners.Next == "" {
+		t.Errorf("ListOwners = %v, Next %q, want the own namespace, 7 and 8 with the next page kept", got, owners.Next)
+	}
+	ssoWithheld(t, "ListOwners", owners.Partial, 3)
 }
 
 func TestAGitHubListPageWithoutTheSSOHeaderIsNotPartial(t *testing.T) {

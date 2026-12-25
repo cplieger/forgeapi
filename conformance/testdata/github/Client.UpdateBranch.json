@@ -1,0 +1,30 @@
+{
+  "//": "cut from the 202 GitHub documents for \"Update a pull request branch\" in its REST description for API version 2026-03-10, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject; the versions route is Open.json's",
+  "routes": [
+    {
+      "method": "PUT",
+      "path": "/repos/example/example/pulls/1/update-branch",
+      "status": 202,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "message": "Updating pull request branch.",
+        "url": "https://forge.example/repos/example/example/pulls/1"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

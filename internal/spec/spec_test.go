@@ -287,13 +287,18 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 
 // TestOnlyTheAnonymousReadsAreServedAnonymously holds the anonymous rows to
 // the reads an anonymous connection is served, by product: Open's detection
-// read, ReadRepo, whose by-id route authenticates on the Gitea family, and the
-// release and tag reads. Every other operation answers an anonymous connection CodeAnonymousRefused before
+// read, ResolveOwner where the forge's route answers anonymously (not GitLab's
+// namespace route), ReadRepo, whose by-id route authenticates on the Gitea
+// family, GitHub's Actions inbound domains from its metadata route, and the
+// release and tag reads. Every
+// other operation answers an anonymous connection CodeAnonymousRefused before
 // any request, and the Gitea family's document probe carries no credential.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	anonymous := map[string][]Product{
 		"Open":                   Products[:],
+		"Client.ResolveOwner":    {GitHub, Gitea, Forgejo},
 		"Client.ReadRepo":        Products[:],
+		"owners.ReadByID":        {GitHub},
 		"actions.InboundDomains": {GitHub},
 		// A public repository's releases and tags answer an anonymous
 		// caller: GitLab's lib/api/releases.rb:111 and tags.rb:54
@@ -304,6 +309,24 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		"Client.LatestRelease": Products[:],
 		"Client.ReleaseByTag":  Products[:],
 		"Client.ListTags":      Products[:],
+		// A public repository's commits answer an anonymous caller:
+		// GitLab's lib/api/commits.rb allow_public_access, the Gitea
+		// family's reqRepoReader group of the git routes.
+		"Client.ResolveRef": Products[:],
+		// A public repository's git trees and blobs answer an anonymous
+		// caller on GitHub, as every REST read of a public repository does;
+		// on GitLab, whose repositories API reads code under
+		// authorize_read_code! (lib/api/repositories.rb:77), which a public
+		// project passes with no credential; and on the Gitea family, whose
+		// git trees and raw routes sit in the reqRepoReader groups the
+		// commits route does.
+		"Client.ReadFile": Products[:],
+		"Client.ListDir":  Products[:],
+		// The commit list sits beside the single commit read on every
+		// family: GitHub's REST read of a public repository, GitLab's
+		// commits API under authorize_read_code!, and the Gitea family's
+		// reqRepoReader commits group.
+		"Client.ListCommits": Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

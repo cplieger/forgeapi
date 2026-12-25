@@ -107,7 +107,7 @@ func (o *Outcome) answered(x *seam.Conn) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Merge  GitLab throttle_authenticated_api, estimate 1
 func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, req Request) (outcome Outcome, err error) {

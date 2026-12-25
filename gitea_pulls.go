@@ -324,10 +324,13 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := applyRead(opts)
+	set, err := prReadOptions(opts)
+	if err != nil {
+		return PullRequest{}, err
+	}
 	var record giteawire.Pull
 	addr := &giteaAddress{named: repo}
-	err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record)
+	err = c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -399,7 +402,6 @@ func (c *giteaClient) normalizePull(r *giteawire.Pull, repo RepoRef) PullRequest
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}
-	out.Assignees, out.Reviewers = giteaLogins(r.Assignees), giteaLogins(r.RequestedReviewers)
 	if r.Merged {
 		out.State = PRStateMerged
 	}
@@ -520,7 +522,6 @@ func (c *giteaClient) normalizeSearchedPull(r *giteawire.Issue) PullRequest {
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}
-	out.Assignees = giteaLogins(r.Assignees)
 	if r.PullRequest.Merged {
 		out.State = PRStateMerged
 	}

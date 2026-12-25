@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -21,6 +22,8 @@ type Client struct {
 // transport failures that [Client] turns into [*Error] values.
 type driver interface {
 	whoami(ctx context.Context) (Account, error)
+	resolveOwner(ctx context.Context, login string) (Owner, error)
+	listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 	readRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
@@ -34,10 +37,18 @@ type driver interface {
 	createIssue(ctx context.Context, repo RepoRef, req *NewIssue) (Issue, error)
 	closeIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
 	reopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+	editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error)
+	lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
+	unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
+	addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 	listLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 	addLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 	removeLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+	createLabel(ctx context.Context, repo RepoRef, req *NewLabel) (Label, error)
+	editLabel(ctx context.Context, repo RepoRef, name string, req *LabelEdit) (Label, error)
+	deleteLabel(ctx context.Context, repo RepoRef, name string) error
 	commitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
+	setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error)
 	listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
 	readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
 	rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
@@ -47,18 +58,34 @@ type driver interface {
 	releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
 	createRelease(ctx context.Context, repo RepoRef, req *NewRelease) (Release, error)
 	listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
+	editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error)
+	deleteRelease(ctx context.Context, repo RepoRef, tag string) error
+	createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error)
+	deleteTag(ctx context.Context, repo RepoRef, name string) error
+	addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error)
+	deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
+	editRepo(ctx context.Context, repo RepoRef, req *RepoEdit) (Repository, error)
+	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
 	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
+	resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error)
+	readFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error)
+	listDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error)
+	listCommits(ctx context.Context, repo RepoRef, ref string, opts ...ListOption) (Page[Commit], error)
 	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
 	createPR(ctx context.Context, repo RepoRef, req *NewPullRequest) (PullRequest, error)
 	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 	reopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
+	editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error)
 	mergePR(ctx context.Context, repo RepoRef, pr PRRef, req *MergeRequest) (MergeOutcome, error)
 	mergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
 	mergeStatus(ctx context.Context, repo RepoRef, pr PRRef, forgeID int64) (MergeStatus, error)
 	cancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req *CancelRequest) error
 	setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
+	submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error
+	requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error
+	updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
@@ -80,7 +107,7 @@ type driver interface {
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	Whoami  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -103,6 +130,55 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 	return v, c.errOf(err)
 }
 
+// ResolveOwner answers the owner login names: its kind, its forge id and its
+// page. An owner the credential cannot see answers [CodeOwnerUnresolved], an
+// answer naming another owner [CodeAnswerMismatch], and a login outside
+// [ValidateOwner]'s form [CodeListOwnerInvalid] with nothing sent.
+//
+// Per forge:
+//
+//	GitHub   GET /users/{owner}, whose type names a user or an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests
+//	GitLab   GET /api/v4/namespaces/{owner}, whose kind names a user or a group; a login of digits alone, which that route reads as a numeric id, by name through the OwnerLookup document instead, the group or the user whose path is the login, 1 request
+//	Gitea    GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404; from 28, GET /api/v1/users/{owner} alone, whose type names a user or an organization, 1 to 2 requests
+//	Forgejo  GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type, 1 to 2 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ResolveOwner:login  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login with a character other than a digit)
+//	ResolveOwner:digits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login of digits alone)
+func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) {
+	v, err := c.d.resolveOwner(ctx, login)
+	return v, c.errOf(err)
+}
+
+// ListOwners answers the account's own namespace, alone on the first page,
+// then every organization or group it belongs to. It takes [WithAfter] and
+// [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid].
+// [PartialTokenScoped] marks a page the credential reaches only in part, and
+// [PartialReserveHeld] or [PartialRateLimited] a read held after the own
+// namespace; an App user token's walk answers [CodeListChanged] where its
+// organizations change between its two lists.
+//
+// Per forge:
+//
+//	GitHub   GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; under a positive page budget, a continuation of an App user token's walk resumed on another kind of token, or of another kind's walk resumed on an App user token, refused cursor_invalid, as is any continuation on a fine-grained token, whose list is one page; on an App user token, an installations page whose reread of GET /user/orgs chains other organization ids than the walk's first list, or the same ids in another order, refused list_changed; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page plus up to one per 100 organizations
+//	GitLab   the CurrentNamespace document for the own namespace on the first page alone, then GET /api/v4/groups with all_available=false, the groups the account belongs to at any level and their descendants and ancestors, never a public group it does not belong to, 1 to 2 requests per page
+//	Gitea    GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 3 requests per page
+//	Forgejo  GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 3 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListOwners  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitLab sends this, where a wrong default would change the request silently:
+//
+//	all_available     query  the groups the account belongs to, never every group an administrator can read
+//	min_access_level  query  no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup
+func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
+	v, err := c.d.listOwners(ctx, opts...)
+	return v, c.errOf(err)
+}
+
 // ReadRepo reads the repository sel names, with its forge id, its owner and
 // its affordances. It never answers [KindMoved]: a moved repository is read
 // from its new home, which [Repository.Ref] names. A repository deleted or out of the credential's sight answers
@@ -116,7 +192,7 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; from 28 the record's owner.type names the owner's kind, before 28 GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ReadRepo:path  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a ByRef selector)
 //	ReadRepo:id  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1; Forgejo service, estimate 1 (a ByForgeID selector)
@@ -162,7 +238,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; on Gitea before 28, whose record's owner states no kind, GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; from 28 the record's owner type; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus up to 2 per distinct owner
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus one to 2 per distinct owner
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ListRepos:credential  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
 //	ListRepos:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
@@ -233,7 +309,7 @@ func (c *Client) Caps() ConnectionCaps {
 //	Gitea    nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //	Forgejo  nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	GrantCaps  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1
 //
@@ -277,7 +353,7 @@ func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps,
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //
-// Pools and prices, by the variant [Attempt.Variant] names:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	RepoAffordances  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -325,6 +401,23 @@ func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAfforda
 func (c *Client) BudgetState() BudgetState {
 	b := c.d.wire().BudgetState()
 	return budgetOf(&b)
+}
+
+// PoolOf is the pool variant v's first exchange draws on, from its row, before
+// any answer; an answer naming another known pool refines it until one names
+// the row's own. v is a variant the operation's godoc lists ("ListRepos:owner"
+// under WithOwner), an operation's name where it has one, or instanceVersion.
+// On the Gitea family it is [PoolService]. ok is false, the pool empty, for a
+// bare name whose inputs choose a variant, a method that sends nothing, or no
+// operation of this client. No I/O; safe concurrently.
+func (c *Client) PoolOf(v string) (pool string, ok bool) {
+	conn := c.d.wire()
+	e, row, ok := spec.Start(specProduct(conn.Product()), v)
+	if !ok {
+		return "", false
+	}
+	wire := wireRow(&row)
+	return conn.PoolOf(e.Op(), &wire), true
 }
 
 // Close releases the client's pool, the idle connections of the transport the

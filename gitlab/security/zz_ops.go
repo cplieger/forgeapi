@@ -7,4 +7,5 @@ import "github.com/cplieger/forgeapi/v3/internal/seam"
 var (
 	opListFindings   = seam.Lookup("gitlab/security", "security.ListFindings")
 	opConfirmFinding = seam.Lookup("gitlab/security", "security.ConfirmFinding")
+	opSetState       = seam.Lookup("gitlab/security", "security.SetState")
 )

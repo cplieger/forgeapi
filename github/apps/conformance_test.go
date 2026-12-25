@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // credKind is the credential a function's routes take.
@@ -26,6 +26,7 @@ type credKind int
 const (
 	underJWT credKind = iota
 	underInstallation
+	underUser
 	underNone
 )
 
@@ -37,8 +38,9 @@ type call struct {
 	cred credKind
 }
 
-// every is each function of this package.
+// every is each function of this package, the deletion last.
 func every() []call {
+	repo := apps.InstallationRepo{Installation: 42, Repo: 1}
 	return []call{
 		{name: "apps.ReadApp", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := apps.ReadApp(ctx, c)
@@ -60,9 +62,32 @@ func every() []call {
 			_, err := apps.ReadInstallationRepo(ctx, c, 3)
 			return err
 		}},
+		{name: "apps.ListUserInstallations", cred: underUser, run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := apps.ListUserInstallations(ctx, c)
+			return err
+		}},
+		{name: "apps.ListUserInstallationRepos", cred: underUser, run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := apps.ListUserInstallationRepos(ctx, c, 42)
+			return err
+		}},
+		{name: "apps.AddUserInstallationRepo", cred: underUser, run: func(ctx context.Context, c *forgeapi.Client) error {
+			return apps.AddUserInstallationRepo(ctx, c, repo)
+		}},
+		{name: "apps.RemoveUserInstallationRepo", cred: underUser, run: func(ctx context.Context, c *forgeapi.Client) error {
+			return apps.RemoveUserInstallationRepo(ctx, c, repo)
+		}},
 		{name: "apps.ConvertManifest", cred: underNone, run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := apps.ConvertManifest(ctx, c, masked.NewSecret("an-unknown-code"))
 			return err
+		}},
+		{name: "apps.SuspendInstallation", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return apps.SuspendInstallation(ctx, c, 42)
+		}},
+		{name: "apps.UnsuspendInstallation", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return apps.UnsuspendInstallation(ctx, c, 42)
+		}},
+		{name: "apps.DeleteInstallation", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return apps.DeleteInstallation(ctx, c, 42)
 		}},
 	}
 }
@@ -85,7 +110,7 @@ func TestTheCasesCallEveryFunctionOfThePackage(t *testing.T) {
 }
 
 // allFeatures is every Feature this package names.
-var allFeatures = []apps.Feature{apps.FeatureApp, apps.FeatureInstallations, apps.FeatureManifestConversion}
+var allFeatures = []apps.Feature{apps.FeatureApp, apps.FeatureInstallations, apps.FeatureUserInstallations, apps.FeatureManifestConversion}
 
 // static is conn with a static source of appJWT built for it under opts as
 // its credential.
@@ -188,6 +213,7 @@ func TestEveryFunctionIsServedOnGitHubComAndGHES320(t *testing.T) {
 			clients := map[credKind]*forgeapi.Client{
 				underJWT:          f.Client(t, appJWT),
 				underInstallation: installationClient(t, f, creds.FullGrant()),
+				underUser:         f.Client(t, "ghu_example"),
 				underNone:         f.Client(t, ""),
 			}
 			for _, fn := range every() {

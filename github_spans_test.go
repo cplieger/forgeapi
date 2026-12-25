@@ -141,35 +141,53 @@ func revalidated(t *testing.T, name string, sent []spanSent, pages int) {
 }
 
 func TestAnOwnerSpanningPageOnATokenNoAppHoldsIsSentUnconditional(t *testing.T) {
-	const path = "/api/v3/user/repos"
-	for _, token := range []string{"ghp_placeholder", "gho_placeholder", "github_pat_placeholder", "unprefixed-placeholder"} {
-		t.Run(token, func(t *testing.T) {
-			f := newSpanForge()
-			f.pages[path] = []string{githubRepoRows(1, 2), githubRepoRows(3)}
-			c := f.client(t, token)
-			read := func() (*Partial, int, error) {
-				p, err := c.ListRepos(t.Context(), WithPageBound(2))
-				return p.Partial, len(p.Items), err
-			}
-			if p, _, err := read(); err != nil || p != nil {
-				t.Fatalf("first ListRepos = %+v, %v, want a complete page", p, err)
-			}
-			_, mark := f.since(0)
-			f.withSSO(path, true)
-			p, rows, err := read()
-			if err != nil {
-				t.Fatal(err)
-			}
-			ssoWithheld(t, "ListRepos with the header", p, rows)
-			sent, mark := f.since(mark)
-			unconditional(t, "ListRepos with the header", sent, 1)
-			f.withSSO(path, false)
-			if p, _, err := read(); err != nil || p != nil {
-				t.Errorf("ListRepos without the header = %+v, %v, want the fresh 200's complete page", p, err)
-			}
-			sent, _ = f.since(mark)
-			unconditional(t, "ListRepos without the header", sent, 1)
-		})
+	type list struct {
+		name, path string
+		read       func(c *Client) (*Partial, int, error)
+	}
+	repos := list{"ListRepos", "/api/v3/user/repos", func(c *Client) (*Partial, int, error) {
+		p, err := c.ListRepos(t.Context(), WithPageBound(2))
+		return p.Partial, len(p.Items), err
+	}}
+	owners := list{"ListOwners", "/api/v3/user/orgs", func(c *Client) (*Partial, int, error) {
+		p, err := c.ListOwners(t.Context(), WithPageBound(3))
+		return p.Partial, len(p.Items), err
+	}}
+	for _, tc := range []struct {
+		token string
+		lists []list
+	}{
+		{"ghp_placeholder", []list{repos, owners}},
+		{"gho_placeholder", []list{repos, owners}},
+		{"github_pat_placeholder", []list{repos}},
+		{"unprefixed-placeholder", []list{repos, owners}},
+	} {
+		for _, l := range tc.lists {
+			t.Run(tc.token+"/"+l.name, func(t *testing.T) {
+				f := newSpanForge()
+				f.pages["/api/v3/user/repos"] = []string{githubRepoRows(1, 2), githubRepoRows(3)}
+				f.pages["/api/v3/user/orgs"] = []string{githubOrgs(7, 8), githubOrgs(9)}
+				c := f.client(t, tc.token)
+				if p, _, err := l.read(c); err != nil || p != nil {
+					t.Fatalf("first %s = %+v, %v, want a complete page", l.name, p, err)
+				}
+				_, mark := f.since(0)
+				f.withSSO(l.path, true)
+				p, rows, err := l.read(c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ssoWithheld(t, l.name+" with the header", p, rows)
+				sent, mark := f.since(mark)
+				unconditional(t, l.name+" with the header", sent, 1)
+				f.withSSO(l.path, false)
+				if p, _, err := l.read(c); err != nil || p != nil {
+					t.Errorf("%s without the header = %+v, %v, want the fresh 200's complete page", l.name, p, err)
+				}
+				sent, _ = f.since(mark)
+				unconditional(t, l.name+" without the header", sent, 1)
+			})
+		}
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // Expected values: Error.Anonymous's godoc: the client that built an error

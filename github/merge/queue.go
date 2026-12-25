@@ -90,7 +90,7 @@ var mergingStrategies = map[string]MergingStrategy{"ALLGREEN": MergingAllGreen, 
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.ReadQueue  GitHub graphql, estimate 1, 1 point
 func ReadQueue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, branch string) (_ Queue, _ bool, err error) {

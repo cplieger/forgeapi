@@ -33,7 +33,6 @@ type (
 		// RequestedReviewers are the users asked to review it whose request
 		// stands (services/convert/pull.go:121-132 at v1.27.3).
 		RequestedReviewers []User `json:"requested_reviewers"`
-		Assignees          []User `json:"assignees"`
 	}
 
 	// PullBranch is one side of a pull request: its branch, head commit and

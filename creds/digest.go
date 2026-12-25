@@ -3,7 +3,6 @@ package creds
 import (
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash"
@@ -109,21 +108,3 @@ func (d DestinationDigest) LogValue() slog.Value { return slog.StringValue(d.ren
 
 // MarshalJSON encodes the masked rendering as a JSON string.
 func (d DestinationDigest) MarshalJSON() ([]byte, error) { return json.Marshal(d.render()) }
-
-// Reveal is d as text for the app's own store, sealed like the tokens.
-func (d DestinationDigest) Reveal() string {
-	if d.IsZero() {
-		return ""
-	}
-	return hex.EncodeToString(d.sum[:])
-}
-
-// ParseDestinationDigest reads what [DestinationDigest.Reveal] wrote. Any
-// other text is the zero digest, which no source accepts.
-func ParseDestinationDigest(text string) DestinationDigest {
-	var d DestinationDigest
-	if b, err := hex.DecodeString(text); err == nil && len(b) == len(d.sum) {
-		copy(d.sum[:], b)
-	}
-	return d
-}

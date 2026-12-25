@@ -5,47 +5,42 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sync"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/sealed/v2"
 )
 
-// appStore keeps one record in memory. A real app keeps it in its database,
-// with the two tokens sealed.
-type appStore struct {
-	rec  creds.Record
-	held bool
-	mu   sync.Mutex
-}
-
-func (s *appStore) Load(context.Context) (creds.Record, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.held {
-		return creds.Record{}, creds.ErrNoRecord
-	}
-	return s.rec, nil
-}
-
-func (s *appStore) Save(_ context.Context, prev, next creds.Record) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.held || !s.rec.Same(&prev) {
-		return false, nil // somebody signed in again meanwhile
-	}
-	s.rec = next
-	return true, nil
-}
-
-// Example signs a person in with a code, keeps the answered record in the
-// app's own store, and opens a client on it.
+// Example signs a person in with GitHub's device grant, saves the answered
+// record in a file store sealed under the app's key file, and opens a client
+// on the stored source.
 //
 // The examples carry no Output comment, so the toolchain compiles them and
 // does not run them: running them would start a sign-in or mint a token at
 // github.com.
 func Example() {
 	ctx := context.Background()
+
+	keys, err := sealed.OpenKeyFile(ctx, "/var/lib/example/keys/sealing.key")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer keys.Close() // after the store, which seals with its Sealer
+	if keys.Sealer().KeyIDs().Current == "" {
+		// Only a new install creates a key: a record sealed under a key the
+		// file lost opens under no other, so that file is restored instead.
+		if err := keys.Create(ctx); err != nil {
+			fmt.Println(err)
+			return
+		}
+	}
+	store, err := creds.OpenFileStore("/var/lib/example/credentials", creds.WithSealer(keys.Sealer()))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer store.Close()
 
 	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
 	grant, err := creds.StartDeviceGrant(ctx, conn, forgeapi.FamilyGitHub, creds.GrantRequest{ClientID: "Iv1.your-oauth-app"})
@@ -76,7 +71,23 @@ func Example() {
 		}
 	}
 
-	src, err := creds.NewStoredSource(conn, &appStore{rec: rec, held: true})
+	const key = "github"
+	entry, err := store.Load(key)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	saved, ok, err := store.Create(key, entry.AbsentAt, rec)
+	switch {
+	case err != nil:
+		fmt.Println(err)
+		return
+	case !ok:
+		fmt.Println("the key changed; check again")
+		return
+	}
+
+	src, err := creds.NewStoredSource(conn, store, key, saved.Binding)
 	if err != nil {
 		fmt.Println(err)
 		return

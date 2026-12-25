@@ -21,7 +21,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // The paths below a fake's mount: the REST root and the API document both
@@ -89,7 +89,6 @@ const (
 	keyOwner       = "owner"
 	keyMerged      = "merged"
 	keyMergedAt    = "merged_at"
-	keyAssignees   = "assignees"
 	keyComments    = "comments"
 	keyClosedAt    = "closed_at"
 	keyDraft       = "draft"
@@ -97,6 +96,7 @@ const (
 	keyOperationID = "operationId"
 	opGet          = "get"
 	opPost         = "post"
+	lockPath       = "/repos/{owner}/{repo}/issues/{index}/lock"
 	runsPath       = "/repos/{owner}/{repo}/actions/runs"
 	statePending   = "pending"
 	runFailure     = "failure"
@@ -314,10 +314,11 @@ func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
 // SetVersion makes the version route answer v, "28.4.0" for Gitea 28 or a
 // Forgejo body carrying "+gitea-"; a Forgejo fake answers v on Forgejo's own
 // version route too, which a Gitea fake answers 404. The API document and the
-// routes follow v's release: Gitea's run listing from 1.25, its run
-// re-runs from 1.26, Forgejo's re-run from 17; Gitea's run cancels are routes
-// only, served from 28. A dev build of a release's .0 reads as the release
-// before.
+// routes follow v's release: Gitea's issue lock from 1.24, its run listing
+// from 1.25, its run re-runs from 1.26, Forgejo's lock and re-run from 17;
+// Gitea's run cancels and approval are routes only, served from 28, as is a
+// commit naming its root tree's own id. A dev build of a release's .0 reads
+// as the release before.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -453,6 +454,7 @@ func (f *Fake) routes() {
 	m.HandleFunc(forgejoVersionKey, f.forgejoVersion)
 	m.HandleFunc("GET /settings/api", f.settings)
 	m.HandleFunc("GET /user", authed(f.whoami))
+	m.HandleFunc("GET /user/orgs", authed(f.myOrgs))
 	m.HandleFunc("GET /user/repos", authed(f.myRepos))
 	m.HandleFunc("GET /users/{username}", f.userByLogin)
 	m.HandleFunc("GET /users/{username}/repos", f.reposOf)
@@ -460,6 +462,8 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /orgs/{org}/repos", f.reposOf)
 	m.HandleFunc("GET /repositories/{id}", authed(f.repoByID))
 	m.HandleFunc("GET /repos/{owner}/{repo}", f.withRepo(f.readRepo))
+	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.withRepo(f.editRepo)))
+	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", authed(f.withRepo(replaceTopics)))
 	f.Issues.routes(m)
 	f.Checks.routes(m)
 	f.Releases.routes(m)
@@ -617,16 +621,19 @@ var (
 	never  = release{math.MaxInt, 0}
 )
 
-// The first releases serving the run listing and the run re-runs, read in the
-// API document each tag ships: Gitea's run listing absent at v1.24.0 and
+// The first releases serving the issue lock, the run listing and the run
+// re-runs, read in the API document each tag ships: Gitea's lock absent at
+// v1.23.8 and present at v1.24.0, its run listing absent at v1.24.0 and
 // present at v1.25.0, both re-runs absent at v1.25.0 and present at v1.26.0;
-// Forgejo's whole-run re-run absent at v16.0.5 and present at v17.0.0. Gitea's
-// run cancels are served from v28.0.0
+// Forgejo's lock and whole-run re-run absent at v16.0.5 and present at
+// v17.0.0. Gitea's run cancels and approval are served from v28.0.0
 // (gitea-src v28.4.0 routers/api/v1/api.go:1426-1429).
 var (
+	giteaLock    = release{1, 24}
 	giteaRuns    = release{1, 25}
 	giteaRerun   = release{1, 26}
 	gitea28      = release{28, 0}
+	forgejoLock  = release{17, 0}
 	forgejoRerun = release{17, 0}
 )
 
@@ -714,7 +721,8 @@ func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
 }
 
 // swagger answers the API document's title, version, the run routes the
-// products declare, the run listing and the re-runs from their releases:
+// products declare, the run listing, the issue lock and the re-runs from
+// their releases:
 // Gitea's failed-job and whole-run re-runs (gitea-src
 // routers/api/v1/api.go:1352-1353), Forgejo's whole-run re-run
 // (forgejo-src routers/api/v1/api.go:943-944).
@@ -722,6 +730,7 @@ func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	v := f.version
 	f.mu.Unlock()
+	lockOp, unlockOp := "issueLockIssue", "issueUnlockIssue"
 	title, paths := "Gitea API", map[string]any{}
 	if f.servedAt(v, giteaRuns, always) {
 		paths[runsPath] = map[string]any{opGet: map[string]any{
@@ -733,12 +742,16 @@ func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 		"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": map[string]any{opPost: map[string]any{keyOperationID: "rerunFailedWorkflowRun"}},
 	}
 	if f.forgejo() {
+		lockOp, unlockOp = "lockIssue", "unlockIssue"
 		title, paths = "Forgejo API", map[string]any{
 			runsPath: map[string]any{opGet: map[string]any{keyOperationID: "ListActionRuns", "parameters": []any{}}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/logs":   map[string]any{opGet: map[string]any{keyOperationID: "repoGetActionRunLogs"}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/cancel": map[string]any{opPost: map[string]any{keyOperationID: "CancelActionRun"}},
 		}
 		reruns = map[string]any{"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}}}
+	}
+	if f.servedAt(v, giteaLock, forgejoLock) {
+		paths[lockPath] = map[string]any{"put": map[string]any{keyOperationID: lockOp}, "delete": map[string]any{keyOperationID: unlockOp}}
 	}
 	if f.servedAt(v, giteaRerun, forgejoRerun) {
 		maps.Copy(paths, reruns)
@@ -772,15 +785,6 @@ func (f *Fake) person(login string) map[string]any {
 	return map[string]any{keyID: 0, keyLogin: login, keyFullName: login, keyWebURL: f.WebURL() + "/" + login}
 }
 
-// people are the users of logins, as [Fake.person] answers each.
-func (f *Fake) people(logins []string) []map[string]any {
-	out := make([]map[string]any, 0, len(logins))
-	for _, login := range logins {
-		out = append(out, f.person(login))
-	}
-	return out
-}
-
 // login is the fake's user's login, empty before [Fake.SetUser].
 func (f *Fake) login() string {
 	f.mu.Lock()
@@ -812,6 +816,18 @@ func orgRecord(o *Org) map[string]any {
 		keyID: o.ID, keyName: o.Login, "username": o.Login, keyFullName: o.FullName, keyVisibility: visibility,
 		"avatar_url": "", keyDescription: "", "website": "", "location": "",
 	}
+}
+
+// myOrgs answers every organization the fake holds
+// (gitea-src routers/api/v1/api.go:1698).
+func (f *Fake) myOrgs(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	rows := make([]map[string]any, 0, len(f.orgs))
+	for i := range f.orgs {
+		rows = append(rows, orgRecord(&f.orgs[i]))
+	}
+	f.mu.Unlock()
+	send(w, paged(w, r, rows))
 }
 
 // org answers one organization (gitea-src routers/api/v1/api.go:1705-1706).
@@ -966,4 +982,62 @@ func (f *Fake) sendRepos(w http.ResponseWriter, r *http.Request, holds func(*Rep
 	}
 	f.mu.Unlock()
 	send(w, paged(w, r, rows))
+}
+
+// editRepo writes the fields the body names, the archive among them, which
+// stamps or clears archived_at; it takes an archived repository's edit, as
+// the route names no mustNotBeArchived; 403 without admin
+// (gitea-src routers/api/v1/api.go:1242, routers/api/v1/repo/repo.go:575-740,
+// :985-1019).
+func (f *Fake) editRepo(w http.ResponseWriter, r *http.Request, x *Repo) {
+	var body struct {
+		Description   *string `json:"description"`
+		Private       *bool   `json:"private"`
+		DefaultBranch *string `json:"default_branch"`
+		Archived      *bool   `json:"archived"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		apiError(w, http.StatusUnprocessableEntity, "the body is no JSON object")
+		return
+	}
+	if !x.Admin {
+		apiError(w, http.StatusForbidden, "user should be an owner or a collaborator with admin write of a repository")
+		return
+	}
+	if body.Description != nil {
+		x.Description = *body.Description
+	}
+	if body.Private != nil {
+		x.Private, x.Internal = *body.Private, false
+	}
+	if body.DefaultBranch != nil {
+		x.DefaultBranch = *body.DefaultBranch
+	}
+	if body.Archived != nil && *body.Archived != x.Archived {
+		x.Archived = *body.Archived
+		x.ArchivedAt = time.Time{}
+		if x.Archived {
+			x.ArchivedAt = f.now()
+		}
+	}
+	x.UpdatedAt = f.now()
+	send(w, f.repoRecord(x, true))
+}
+
+// replaceTopics makes the body's topics the repository's, lower case, and
+// answers 204 (gitea-src routers/api/v1/repo/topic.go:75-132).
+func replaceTopics(w http.ResponseWriter, r *http.Request, x *Repo) {
+	var body struct {
+		Topics []string `json:"topics"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		apiError(w, http.StatusUnprocessableEntity, "the body is no JSON object")
+		return
+	}
+	topics := make([]string, 0, len(body.Topics))
+	for _, t := range body.Topics {
+		topics = append(topics, strings.ToLower(strings.TrimSpace(t)))
+	}
+	x.Topics = topics
+	noContent(w)
 }

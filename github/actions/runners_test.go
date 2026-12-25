@@ -2,6 +2,7 @@ package actions_test
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"slices"
 	"testing"
@@ -121,6 +122,94 @@ func TestListRunnersAnswersTheDocumentedPage(t *testing.T) {
 	}
 }
 
+func TestDeleteRunnerReadsARunnerAlreadyRemovedAsRemoved(t *testing.T) {
+	c, f := dotCom(t, forgeapi.WithMutationInterval(0))
+	f.Actions.AddRunner("octo-org", mbp())
+	for range 2 {
+		if err := actions.DeleteRunner(t.Context(), c, orgScope, 23); err != nil {
+			t.Errorf("DeleteRunner = %v, want nil", err)
+		}
+	}
+	if _, held := f.Actions.Runner("octo-org", 23); held || f.Sent("DELETE /orgs/octo-org/actions/runners/23") != 2 {
+		t.Errorf("runner held %t after %d deletes, want removed after one delete each", held, f.Sent("DELETE /orgs/octo-org/actions/runners/23"))
+	}
+}
+
+// TestARunnerWriteAnswered5xxIsSentOnce holds a write to the base's rule:
+// a 5xx may follow a write GitHub carried out, so the library never sends
+// it again and its attempt's result is unknown; whether to try again is the
+// caller's, from the error's status.
+func TestARunnerWriteAnswered5xxIsSentOnce(t *testing.T) {
+	var results []forgeapi.Result
+	c, f := dotCom(t, forgeapi.WithRetries(2), forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) {
+			results = append(results, ans.Result)
+		},
+	}))
+	f.Answer("DELETE /orgs/octo-org/actions/runners/23", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
+	err := actions.DeleteRunner(t.Context(), c, orgScope, 23)
+	if e := asError(t, err); e.Status != http.StatusBadGateway || e.Kind != forgeapi.KindUpstream {
+		t.Errorf("DeleteRunner = (%v, status %d), want the 502, upstream", e.Kind, e.Status)
+	}
+	if n := f.Sent("DELETE /orgs/octo-org/actions/runners/23"); n != 1 {
+		t.Errorf("sent %d deletes, want 1", n)
+	}
+	if len(results) == 0 || results[len(results)-1] != forgeapi.ResultUnknown {
+		t.Errorf("attempt results = %v, want the delete's unknown", results)
+	}
+}
+
+func TestTheLabelWritesAnswerTheLabelsGitHubSendsBack(t *testing.T) {
+	const labels = "/actions/runners/23/labels"
+	c, f := dotCom(t, forgeapi.WithMutationInterval(0))
+	f.Actions.AddRunner("octocat/Hello-World", mbp())
+	readOnly := mbpLabels[:3]
+	names := func(ls []actions.Label) []string {
+		var out []string
+		for _, l := range ls {
+			out = append(out, l.Name)
+		}
+		return out
+	}
+	last := func() githubtest.Request { return f.Requests()[len(f.Requests())-1] }
+
+	got, err := actions.AddRunnerLabels(t.Context(), c, repoScope, 23, []string{"gpu", "accelerated"})
+	if want := []string{"self-hosted", "X64", "macOS", "no-gpu", "gpu", "accelerated"}; err != nil || !slices.Equal(names(got), want) {
+		t.Errorf("AddRunnerLabels = (%v, %v), want %v", names(got), err, want)
+	}
+	if r := last(); r.Route != "POST /repos/octocat/Hello-World"+labels || r.Body != `{"labels":["gpu","accelerated"]}` {
+		t.Errorf("sent %s %s, want the labels body", r.Route, r.Body)
+	}
+
+	got, err = actions.RemoveRunnerLabel(t.Context(), c, repoScope, 23, "gpu")
+	if want := []string{"self-hosted", "X64", "macOS", "no-gpu", "accelerated"}; err != nil || !slices.Equal(names(got), want) {
+		t.Errorf("RemoveRunnerLabel = (%v, %v), want %v", names(got), err, want)
+	}
+	if r := last(); r.Route != "DELETE /repos/octocat/Hello-World"+labels+"/gpu" {
+		t.Errorf("sent %s, want the label's own route", r.Route)
+	}
+
+	got, err = actions.RemoveCustomRunnerLabels(t.Context(), c, repoScope, 23)
+	if err != nil || !slices.Equal(got, readOnly) {
+		t.Errorf("RemoveCustomRunnerLabels = (%+v, %v), want the read-only labels", got, err)
+	}
+	if r := last(); r.Route != "DELETE /repos/octocat/Hello-World"+labels || r.Body != "" {
+		t.Errorf("sent %s with body %q, want no body", r.Route, r.Body)
+	}
+
+	got, err = actions.SetRunnerLabels(t.Context(), c, repoScope, 23, []string{"arm"})
+	if want := []string{"self-hosted", "X64", "macOS", "arm"}; err != nil || !slices.Equal(names(got), want) {
+		t.Errorf("SetRunnerLabels = (%v, %v), want %v", names(got), err, want)
+	}
+	got, err = actions.SetRunnerLabels(t.Context(), c, repoScope, 23, nil)
+	if err != nil || !slices.Equal(got, readOnly) {
+		t.Errorf("SetRunnerLabels(nil) = (%+v, %v), want the read-only labels", got, err)
+	}
+	if r := last(); r.Route != "PUT /repos/octocat/Hello-World"+labels || r.Body != `{"labels":[]}` {
+		t.Errorf("sent %s %s, want an empty labels list", r.Route, r.Body)
+	}
+}
+
 func TestTheRunnerFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 	c, f := dotCom(t)
 	ctx := t.Context()
@@ -128,6 +217,10 @@ func TestTheRunnerFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 		"a_zero_scope": func() error { _, err := actions.ReadRunner(ctx, c, actions.Scope{}, 23); return err },
 		"a_runner_id_not_positive": func() error {
 			_, err := actions.ReadRunner(ctx, c, orgScope, 0)
+			return err
+		},
+		"no_label_to_add": func() error {
+			_, err := actions.AddRunnerLabels(ctx, c, orgScope, 23, nil)
 			return err
 		},
 		"a_list_in_a_zero_scope": func() error {
@@ -141,9 +234,8 @@ func TestTheRunnerFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 			}
 		})
 	}
-	_, err := actions.ReadRunner(ctx, c, actions.RepoScope(forgeapi.RepoRef{Selector: "a/b/c"}), 1)
-	if e := asError(t, err); e.Code != forgeapi.CodeRepoRefInvalid {
-		t.Errorf("ReadRunner on a bad reference = %q, want %q", e.Code, forgeapi.CodeRepoRefInvalid)
+	if e := asError(t, actions.DeleteRunner(ctx, c, actions.RepoScope(forgeapi.RepoRef{Selector: "a/b/c"}), 1)); e.Code != forgeapi.CodeRepoRefInvalid {
+		t.Errorf("DeleteRunner on a bad reference = %q, want %q", e.Code, forgeapi.CodeRepoRefInvalid)
 	}
 	if n := len(f.Requests()); n != 0 {
 		t.Errorf("sent %d requests, want none", n)

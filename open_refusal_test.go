@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // heldRefusal stands in for a consumer's own refusal type, which the call's error

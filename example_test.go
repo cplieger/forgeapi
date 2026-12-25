@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // Example lists the repositories a personal access token reaches and reads

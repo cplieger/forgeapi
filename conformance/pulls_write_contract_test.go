@@ -77,10 +77,42 @@ func writtenPullChecks(p spec.Product, g forgeapi.PullRequest, built bool) []che
 // and branch writes.
 var pullEditOperations = []operation{
 	{
+		method:   "Client.EditPR",
+		zero:     forgeapi.PullRequest{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.EditPR(ctx, s.repo, s.pr, forgeapi.PREdit{Title: new(s.prefix + prTitle), Body: new(prBody)})
+		},
+		expect: func(p spec.Product, got any) []check {
+			return writtenPullChecks(p, got.(forgeapi.PullRequest), true)
+		},
+	},
+	{
 		method:   "Client.SetDraft",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return nil, c.SetDraft(ctx, s.repo, s.pr, true)
+		},
+	},
+	{
+		method:   "Client.SubmitReview",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.SubmitReview(ctx, s.repo, s.pr, forgeapi.NewReview{Event: forgeapi.ReviewComment, Body: commentBody})
+		},
+	},
+	{
+		method:   "Client.RequestReview",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.RequestReview(ctx, s.repo, s.pr, []string{s.reviewer})
+		},
+	},
+	{
+		method:   "Client.UpdateBranch",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.UpdateBranch(ctx, s.repo, s.pr, forgeapi.BranchUpdate{Rebase: s.product == spec.GitLab})
 		},
 	},
 }

@@ -13,16 +13,19 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	gtactions "github.com/cplieger/forgeapi/v3/gitea/actions"
 	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
 	ghactions "github.com/cplieger/forgeapi/v3/github/actions"
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	ghmerge "github.com/cplieger/forgeapi/v3/github/merge"
+	"github.com/cplieger/forgeapi/v3/github/owners"
 	ghsecurity "github.com/cplieger/forgeapi/v3/github/security"
+	"github.com/cplieger/forgeapi/v3/gitlab/ci"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 	glmerge "github.com/cplieger/forgeapi/v3/gitlab/merge"
 	glsecurity "github.com/cplieger/forgeapi/v3/gitlab/security"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // Expected values: Error.Anonymous's godoc: every error a client builds
@@ -36,8 +39,20 @@ var golden = filepath.Join("..", "..", "api", "forgeapi.txt")
 // call's arguments are zero, so it is refused locally or, past its checks, by
 // the census hook, never sent.
 var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) error{
+	"./. AddComment": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.AddComment(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.NewComment{})
+		return err
+	},
 	"./. AddLabels": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.AddLabels(ctx, forgeapi.RepoRef{}, forgeapi.LabelTarget{}, nil)
+	},
+	"./. AddReleaseAsset": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.AddReleaseAsset(ctx, forgeapi.RepoRef{}, "", forgeapi.NewAsset{})
+		return err
+	},
+	"./. ArchiveRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ArchiveRepo(ctx, forgeapi.RepoRef{})
+		return err
 	},
 	"./. CancelAutoMerge": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.CancelAutoMerge(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.CancelRequest{})
@@ -61,12 +76,52 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.CreateIssue(ctx, forgeapi.RepoRef{}, forgeapi.NewIssue{})
 		return err
 	},
+	"./. CreateLabel": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.CreateLabel(ctx, forgeapi.RepoRef{}, forgeapi.NewLabel{})
+		return err
+	},
 	"./. CreatePR": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.CreatePR(ctx, forgeapi.RepoRef{}, forgeapi.NewPullRequest{})
 		return err
 	},
 	"./. CreateRelease": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.CreateRelease(ctx, forgeapi.RepoRef{}, forgeapi.NewRelease{})
+		return err
+	},
+	"./. CreateTag": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.CreateTag(ctx, forgeapi.RepoRef{}, forgeapi.NewTag{})
+		return err
+	},
+	"./. DeleteLabel": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.DeleteLabel(ctx, forgeapi.RepoRef{}, "")
+	},
+	"./. DeleteRelease": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.DeleteRelease(ctx, forgeapi.RepoRef{}, "")
+	},
+	"./. DeleteReleaseAsset": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.DeleteReleaseAsset(ctx, forgeapi.RepoRef{}, "", "")
+	},
+	"./. DeleteTag": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.DeleteTag(ctx, forgeapi.RepoRef{}, "")
+	},
+	"./. EditIssue": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.EditIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.IssueEdit{})
+		return err
+	},
+	"./. EditLabel": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.EditLabel(ctx, forgeapi.RepoRef{}, "", forgeapi.LabelEdit{})
+		return err
+	},
+	"./. EditPR": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.EditPR(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.PREdit{})
+		return err
+	},
+	"./. EditRelease": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.EditRelease(ctx, forgeapi.RepoRef{}, "", forgeapi.ReleaseEdit{})
+		return err
+	},
+	"./. EditRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.EditRepo(ctx, forgeapi.RepoRef{}, forgeapi.RepoEdit{})
 		return err
 	},
 	"./. GrantCaps": func(ctx context.Context, c *forgeapi.Client) error {
@@ -77,6 +132,14 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. LatestRelease": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.LatestRelease(ctx, forgeapi.RepoRef{})
+		return err
+	},
+	"./. ListCommits": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ListCommits(ctx, forgeapi.RepoRef{}, "")
+		return err
+	},
+	"./. ListDir": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ListDir(ctx, forgeapi.RepoRef{}, forgeapi.TreePath{})
 		return err
 	},
 	"./. ListIssues": func(ctx context.Context, c *forgeapi.Client) error {
@@ -93,6 +156,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. ListMyPRs": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.ListMyPRs(ctx)
+		return err
+	},
+	"./. ListOwners": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ListOwners(ctx)
 		return err
 	},
 	"./. ListPRs": func(ctx context.Context, c *forgeapi.Client) error {
@@ -115,6 +182,9 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.ListTags(ctx, forgeapi.RepoRef{})
 		return err
 	},
+	"./. LockIssue": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.LockIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.IssueLock{})
+	},
 	"./. MergePR": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.MergePR(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.MergeRequest{})
 		return err
@@ -125,6 +195,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. MergeStatus": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.MergeStatus(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, 0)
+		return err
+	},
+	"./. ReadFile": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ReadFile(ctx, forgeapi.RepoRef{}, forgeapi.TreePath{})
 		return err
 	},
 	"./. ReadIssue": func(ctx context.Context, c *forgeapi.Client) error {
@@ -162,18 +236,88 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.RepoAffordances(ctx, forgeapi.RepoRef{})
 		return err
 	},
+	"./. RequestReview": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.RequestReview(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, nil)
+	},
 	"./. RerunFailedChecks": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.RerunFailedChecks(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, "")
 	},
 	"./. RerunFailedRun": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.RerunFailedRun(ctx, forgeapi.RepoRef{}, forgeapi.RunRef{})
 	},
+	"./. ResolveOwner": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ResolveOwner(ctx, "")
+		return err
+	},
+	"./. ResolveRef": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.ResolveRef(ctx, forgeapi.RepoRef{}, "")
+		return err
+	},
+	"./. SetCommitStatus": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.SetCommitStatus(ctx, forgeapi.RepoRef{}, "", forgeapi.NewCommitStatus{})
+		return err
+	},
 	"./. SetDraft": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.SetDraft(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, false)
+	},
+	"./. SubmitReview": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.SubmitReview(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.NewReview{})
+	},
+	"./. UnarchiveRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := c.UnarchiveRepo(ctx, forgeapi.RepoRef{})
+		return err
+	},
+	"./. UnlockIssue": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.UnlockIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{})
+	},
+	"./. UpdateBranch": func(ctx context.Context, c *forgeapi.Client) error {
+		return c.UpdateBranch(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.BranchUpdate{})
 	},
 	"./. Whoami": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.Whoami(ctx)
 		return err
+	},
+	"./gitea/actions ApproveRun": func(ctx context.Context, c *forgeapi.Client) error {
+		return gtactions.ApproveRun(ctx, c, forgeapi.RepoRef{}, 0)
+	},
+	"./gitea/actions RerunRun": func(ctx context.Context, c *forgeapi.Client) error {
+		return gtactions.RerunRun(ctx, c, forgeapi.RepoRef{}, 0)
+	},
+	"./github/actions AddRunnerGroupRunner": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.AddRunnerGroupRunner(ctx, c, "", ghactions.GroupRunner{})
+	},
+	"./github/actions AddRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.AddRunnerLabels(ctx, c, ghactions.Scope{}, 0, nil)
+		return err
+	},
+	"./github/actions AddSelfHostedRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.AddSelfHostedRepo(ctx, c, "", 0)
+	},
+	"./github/actions ApproveRun": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.ApproveRun(ctx, c, forgeapi.RepoRef{}, 0)
+	},
+	"./github/actions CreateRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.CreateRunnerGroup(ctx, c, "", &ghactions.NewRunnerGroup{})
+		return err
+	},
+	"./github/actions DeleteRunner": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.DeleteRunner(ctx, c, ghactions.Scope{}, 0)
+	},
+	"./github/actions DeleteRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.DeleteRunnerGroup(ctx, c, "", 0)
+	},
+	"./github/actions DeleteVariable": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.DeleteVariable(ctx, c, &ghactions.VariableScope{}, "")
+	},
+	"./github/actions DisableWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.DisableWorkflow(ctx, c, forgeapi.RepoRef{}, "")
+	},
+	"./github/actions DispatchWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.DispatchWorkflow(ctx, c, forgeapi.RepoRef{}, "", &ghactions.Dispatch{})
+		return err
+	},
+	"./github/actions EnableWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.EnableWorkflow(ctx, c, forgeapi.RepoRef{}, "")
 	},
 	"./github/actions InboundDomains": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.InboundDomains(ctx, c)
@@ -191,6 +335,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghactions.ListRunnerGroupRepos(ctx, c, "", 0)
 		return err
 	},
+	"./github/actions ListRunnerGroupRunners": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ListRunnerGroupRunners(ctx, c, "", 0)
+		return err
+	},
 	"./github/actions ListRunnerGroups": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListRunnerGroups(ctx, c, "")
 		return err
@@ -199,21 +347,109 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghactions.ListRunners(ctx, c, ghactions.Scope{})
 		return err
 	},
+	"./github/actions ListSelfHostedRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ListSelfHostedRepos(ctx, c, "")
+		return err
+	},
+	"./github/actions ListVariableRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ListVariableRepos(ctx, c, &ghactions.VariableScope{}, "")
+		return err
+	},
+	"./github/actions ListVariables": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ListVariables(ctx, c, &ghactions.VariableScope{})
+		return err
+	},
+	"./github/actions ListWorkflowRuns": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ListWorkflowRuns(ctx, c, forgeapi.RepoRef{}, "")
+		return err
+	},
 	"./github/actions ListWorkflows": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListWorkflows(ctx, c, forgeapi.RepoRef{})
+		return err
+	},
+	"./github/actions PendingDeployments": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.PendingDeployments(ctx, c, forgeapi.RepoRef{}, 0)
 		return err
 	},
 	"./github/actions ReadRunner": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ReadRunner(ctx, c, ghactions.Scope{}, 0)
 		return err
 	},
+	"./github/actions ReadRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.ReadRunnerGroup(ctx, c, "", 0)
+		return err
+	},
+	"./github/actions ReadVariable": func(ctx context.Context, c *forgeapi.Client) error {
+		_, _, err := ghactions.ReadVariable(ctx, c, &ghactions.VariableScope{}, "")
+		return err
+	},
 	"./github/actions ReadWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ReadWorkflow(ctx, c, forgeapi.RepoRef{}, "")
 		return err
 	},
+	"./github/actions RemoveCustomRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.RemoveCustomRunnerLabels(ctx, c, ghactions.Scope{}, 0)
+		return err
+	},
+	"./github/actions RemoveRunnerGroupRunner": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.RemoveRunnerGroupRunner(ctx, c, "", ghactions.GroupRunner{})
+	},
+	"./github/actions RemoveRunnerLabel": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.RemoveRunnerLabel(ctx, c, ghactions.Scope{}, 0, "")
+		return err
+	},
+	"./github/actions RemoveSelfHostedRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.RemoveSelfHostedRepo(ctx, c, "", 0)
+	},
+	"./github/actions RerunRun": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.RerunRun(ctx, c, forgeapi.RepoRef{}, 0, ghactions.Rerun{})
+	},
+	"./github/actions ReviewDeployments": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.ReviewDeployments(ctx, c, forgeapi.RepoRef{}, 0, &ghactions.DeploymentReview{})
+	},
+	"./github/actions SelfHostedPolicy": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.SelfHostedPolicy(ctx, c, "")
+		return err
+	},
+	"./github/actions SetRunnerGroupRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetRunnerGroupRepos(ctx, c, "", 0, nil)
+	},
+	"./github/actions SetRunnerGroupRunners": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetRunnerGroupRunners(ctx, c, "", 0, nil)
+	},
+	"./github/actions SetRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.SetRunnerLabels(ctx, c, ghactions.Scope{}, 0, nil)
+		return err
+	},
+	"./github/actions SetSelfHostedPolicy": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetSelfHostedPolicy(ctx, c, "", ghactions.Enabled(0))
+	},
+	"./github/actions SetSelfHostedRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetSelfHostedRepos(ctx, c, "", nil)
+	},
+	"./github/actions SetVariable": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetVariable(ctx, c, &ghactions.VariableScope{}, &ghactions.VariableValue{})
+	},
+	"./github/actions SetVariableRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		return ghactions.SetVariableRepos(ctx, c, &ghactions.VariableScope{}, "", nil)
+	},
+	"./github/actions UpdateRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.UpdateRunnerGroup(ctx, c, "", 0, &ghactions.RunnerGroupChange{})
+		return err
+	},
+	"./github/actions WorkflowUsage": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghactions.WorkflowUsage(ctx, c, forgeapi.RepoRef{}, "")
+		return err
+	},
+	"./github/apps AddUserInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		return apps.AddUserInstallationRepo(ctx, c, apps.InstallationRepo{})
+	},
 	"./github/apps ConvertManifest": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ConvertManifest(ctx, c, masked.Secret{})
 		return err
+	},
+	"./github/apps DeleteInstallation": func(ctx context.Context, c *forgeapi.Client) error {
+		return apps.DeleteInstallation(ctx, c, 0)
 	},
 	"./github/apps ListInstallationRepos": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ListInstallationRepos(ctx, c)
@@ -221,6 +457,14 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./github/apps ListInstallations": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ListInstallations(ctx, c)
+		return err
+	},
+	"./github/apps ListUserInstallationRepos": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := apps.ListUserInstallationRepos(ctx, c, 0)
+		return err
+	},
+	"./github/apps ListUserInstallations": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := apps.ListUserInstallations(ctx, c)
 		return err
 	},
 	"./github/apps ReadApp": func(ctx context.Context, c *forgeapi.Client) error {
@@ -234,6 +478,15 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	"./github/apps ReadInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ReadInstallationRepo(ctx, c, 0)
 		return err
+	},
+	"./github/apps RemoveUserInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
+		return apps.RemoveUserInstallationRepo(ctx, c, apps.InstallationRepo{})
+	},
+	"./github/apps SuspendInstallation": func(ctx context.Context, c *forgeapi.Client) error {
+		return apps.SuspendInstallation(ctx, c, 0)
+	},
+	"./github/apps UnsuspendInstallation": func(ctx context.Context, c *forgeapi.Client) error {
+		return apps.UnsuspendInstallation(ctx, c, 0)
 	},
 	"./github/merge CancelAutoMerge": func(ctx context.Context, c *forgeapi.Client) error {
 		return ghmerge.CancelAutoMerge(ctx, c, forgeapi.RepoRef{}, 0, ghmerge.CancelRequest{})
@@ -261,12 +514,48 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghmerge.Status(ctx, c, forgeapi.RepoRef{}, 0, 0, forgeapi.MergeTicket(""))
 		return err
 	},
+	"./github/owners ReadByID": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := owners.ReadByID(ctx, c, 0)
+		return err
+	},
+	"./github/owners ReadPlan": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := owners.ReadPlan(ctx, c, "")
+		return err
+	},
+	"./github/security Assign": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.Assign(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "", nil)
+		return err
+	},
+	"./github/security ClearValidity": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.ClearValidity(ctx, c, forgeapi.RepoRef{}, "")
+		return err
+	},
 	"./github/security ConfirmFinding": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.ConfirmFinding(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "")
 		return err
 	},
 	"./github/security ListFindings": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.ListFindings(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), &ghsecurity.Filter{})
+		return err
+	},
+	"./github/security ListInstances": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.ListInstances(ctx, c, forgeapi.RepoRef{}, "", ghsecurity.InstanceFilter{})
+		return err
+	},
+	"./github/security ListLocations": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.ListLocations(ctx, c, forgeapi.RepoRef{}, "")
+		return err
+	},
+	"./github/security SetState": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.SetState(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "", ghsecurity.StateChange{})
+		return err
+	},
+	"./github/security SetValidity": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ghsecurity.SetValidity(ctx, c, forgeapi.RepoRef{}, "", ghsecurity.Validity(0))
+		return err
+	},
+	"./gitlab/ci PlayManualJobs": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := ci.PlayManualJobs(ctx, c, forgeapi.RepoRef{}, 0)
 		return err
 	},
 	"./gitlab/merge ListCompleted": func(ctx context.Context, c *forgeapi.Client) error {
@@ -295,6 +584,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./gitlab/security ListFindings": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := glsecurity.ListFindings(ctx, c, glsecurity.Scope{}, glsecurity.Class(0), &glsecurity.Filter{})
+		return err
+	},
+	"./gitlab/security SetState": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := glsecurity.SetState(ctx, c, "", glsecurity.StateChange{})
 		return err
 	},
 }
@@ -414,8 +707,8 @@ func censusClient(t *testing.T, family string, anonymous bool) *forgeapi.Client 
 // gains fails here until it has a case.
 func TestEveryOperationsErrorCarriesItsClientsPosture(t *testing.T) {
 	ops := censusOperations(t)
-	if len(ops) < 66 {
-		t.Fatalf("Setup: %s names %d operations, want the root's and the extensions' (at least 66)", golden, len(ops))
+	if len(ops) < 140 {
+		t.Fatalf("Setup: %s names %d operations, want the root's and the extensions' (at least 140)", golden, len(ops))
 	}
 	for key := range ops {
 		if postureCases[key] == nil {

@@ -11,8 +11,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/outbound/httpcache"
+	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/masked"
 )
 
 var errCut = errors.New("connection cut")

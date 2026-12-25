@@ -68,7 +68,7 @@ var errAnswered = errors.New("security: the page answered a refusal")
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ListFindings:code  GitHub core, estimate 1, 1 point (ClassCode)
 //	security.ListFindings:dependency  GitHub core, estimate 1, 1 point (ClassDependency)

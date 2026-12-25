@@ -240,6 +240,9 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 			return gitlab.client.RerunFailedRun(t.Context(), gitlabRepoRef("group/project"), RunRef{ID: 5})
 		},
 		"forgejo": func() error { return forgejo.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5}) },
+		"forgejo_lock": func() error {
+			return forgejo.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if fe, ok := errors.AsType[*Error](write()); !ok || fe.Code != CodeMutationsDisabled {
@@ -268,6 +271,12 @@ func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing
 		op, method string
 		write      func() error
 	}{
+		{op: "LockIssue", method: http.MethodPut, write: func() error {
+			return h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		}},
+		{op: "UnlockIssue", method: http.MethodDelete, write: func() error {
+			return h.driver.unlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})
+		}},
 		{op: "RerunFailedRun", method: http.MethodPost, write: func() error {
 			return h.driver.rerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 		}},
@@ -314,8 +323,8 @@ func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T)
 		giteaRunRoute:     `{"id":5,"status":"failure","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`,
 	})
 	h.named(true)
-	if fe, ok := errors.AsType[*Error](h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})); !ok || fe.Code != CodeCapabilityUnsupported {
-		t.Fatalf("Setup: RerunFailedRun on Forgejo 16 = %v, want %s after its version read", fe, CodeCapabilityUnsupported)
+	if fe, ok := errors.AsType[*Error](h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})); !ok || fe.Code != CodeCapabilityUnsupported {
+		t.Fatalf("Setup: UnlockIssue on Forgejo 16 = %v, want %s after its version read", fe, CodeCapabilityUnsupported)
 	}
 	if cost := h.client.BudgetState().LastCost; cost != 1 {
 		t.Errorf("BudgetState().LastCost = %d after a refusal that read the version, want 1", cost)
@@ -324,12 +333,12 @@ func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T)
 		t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
 	}
 	sent := len(h.instance.arrived())
-	fe, ok := errors.AsType[*transport.Failure](h.driver.rerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5}))
+	fe, ok := errors.AsType[*transport.Failure](h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam}))
 	if !ok || fe.Code != CodeCapabilityUnsupported || fe.Dispatch != transport.DispatchUnsent {
-		t.Fatalf("RerunFailedRun on Forgejo 16 = %v, want %s answered unsent", fe, CodeCapabilityUnsupported)
+		t.Fatalf("LockIssue on Forgejo 16 = %v, want %s answered unsent", fe, CodeCapabilityUnsupported)
 	}
 	if n := len(h.instance.arrived()) - sent; n != 0 {
-		t.Errorf("RerunFailedRun sent %d requests, want none: the version is held", n)
+		t.Errorf("LockIssue sent %d requests, want none: the version is held", n)
 	}
 	if cost := h.client.BudgetState().LastCost; cost != 0 {
 		t.Errorf("BudgetState().LastCost = %d after the refusal, want 0: nothing was sent", cost)

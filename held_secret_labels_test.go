@@ -24,8 +24,8 @@ func TestAnEnvelopeDiscriminatorHoldingTheTokenIsCountedAsOther(t *testing.T) {
 		h := gitlabNewHarness(t, map[string]string{
 			gitlabLookupRoute: `{"data":null,"errors":[{"message":"refused","extensions":{"code":"` + gitlabTestToken + `"}}]}`,
 		})
-		if _, err := h.client.ListRepos(t.Context(), WithOwner("123")); err == nil {
-			t.Fatal("ListRepos = nil, want the document's refusal")
+		if _, err := h.client.ResolveOwner(t.Context(), "123"); err == nil {
+			t.Fatal("ResolveOwner = nil, want the document's refusal")
 		}
 		times := func(name string) int {
 			h.spy.mu.Lock()

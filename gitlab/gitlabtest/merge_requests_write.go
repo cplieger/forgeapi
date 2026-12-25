@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -144,7 +145,7 @@ func (s *MergeRequests) entity(p project, mr *MergeRequest) map[string]any {
 	return map[string]any{
 		keyIID: mr.IID, keyProjectID: p.id, "source_project_id": source, "target_project_id": p.id,
 		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
-		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, keyAssignees: usernames(mr.Assignees),
+		keyAuthor:    map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
 		"web_url":    s.f.WebURL() + "/" + p.path + "/-/merge_requests/" + iid,
 		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), keyMergedAt: stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
@@ -176,6 +177,13 @@ func (f *Fake) rerunHead(w http.ResponseWriter, r *http.Request, v *docVariables
 	send(w, map[string]any{keyData: map[string]any{keyProject: project, keyComplexity: complexity}})
 }
 
+// reviewWrites routes a merge request's note and rebase.
+func (s *MergeRequests) reviewWrites(m *seam.Mux) {
+	const one = "/projects/{id}/merge_requests/{iid}"
+	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.f.inProject(s.withMR(s.note))))
+	m.HandleFunc("PUT "+one+"/rebase", s.f.writing(s.f.inProject(s.withMR(s.rebase))))
+}
+
 // withMR answers the route's merge request to next with s.mu held, 404
 // "Merge Request Not Found" where none.
 func (s *MergeRequests) withMR(next func(http.ResponseWriter, *http.Request, project, *MergeRequest)) func(http.ResponseWriter, *http.Request, project) {
@@ -191,25 +199,88 @@ func (s *MergeRequests) withMR(next func(http.ResponseWriter, *http.Request, pro
 	}
 }
 
-// setDraft answers the SetDraft document: the payload's errors, empty on
-// success, null where the token reads no such merge request
-// (gitlab-src app/graphql/mutations/merge_requests/set_draft.rb).
-func (f *Fake) setDraft(w http.ResponseWriter, r *http.Request, v *docVariables) {
+// note adds a note by the fake's user, answering it with 201; an empty
+// body answers 400 (gitlab-src lib/api/notes.rb:157-169,
+// lib/api/entities/note.rb).
+func (s *MergeRequests) note(w http.ResponseWriter, r *http.Request, p project, mr *MergeRequest) {
+	var body struct {
+		Body string `json:"body"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Body == "" {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "body is missing"})
+		return
+	}
+	now := s.f.now()
+	mr.Notes++
+	sendAt(w, http.StatusCreated, map[string]any{
+		keyID: s.f.nextID(), "body": body.Body, keyAuthor: s.f.author(), keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
+		"system": false, "noteable_id": mr.IID, "noteable_type": "MergeRequest", keyProjectID: p.id, "noteable_iid": mr.IID, //nolint:misspell // GitLab's own member names
+	})
+}
+
+// rebase answers 202 with rebase_in_progress, the rebase running apart
+// (gitlab-src lib/api/merge_requests.rb:1053-1065).
+func (s *MergeRequests) rebase(w http.ResponseWriter, _ *http.Request, _ project, mr *MergeRequest) {
+	mr.UpdatedAt = s.f.now()
+	sendAt(w, http.StatusAccepted, map[string]any{"rebase_in_progress": true})
+}
+
+// userNamed is the id of the user login names: the fake's own, or a user
+// namespace of that path.
+func (f *Fake) userNamed(login string) (int64, bool) {
+	if login == f.login() {
+		return f.userID(), true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ns, ok := f.namespaceAt(login)
+	if !ok || ns.Kind != forgeapi.OwnerUser || ns.Path != login {
+		return 0, false
+	}
+	return ns.UserID, true
+}
+
+// mutation answers the SetDraft and AddReviewers documents: the payload's
+// errors, empty on success, null where the token reads no such merge
+// request, and AddReviewers naming each login no user of the fake holds
+// (gitlab-src app/graphql/mutations/merge_requests/set_draft.rb,
+// set_reviewers.rb:27-58).
+func (f *Fake) mutation(w http.ResponseWriter, r *http.Request, name string, v *docVariables) {
+	field := map[string]string{docSetDraft: "mergeRequestSetDraft", "AddReviewers": "mergeRequestSetReviewers"}[name]
 	p, ok := f.projectByPath(v.ProjectPath)
 	var payload any
 	if ok && authorized(r) {
+		ids, unresolved := f.usersNamed(v.Reviewers)
 		now := f.now()
 		s := f.MergeRequests
 		s.mu.Lock()
 		if i := slices.IndexFunc(s.held[p.ID], func(mr MergeRequest) bool { return strconv.Itoa(mr.IID) == v.IID }); i >= 0 {
 			mr := &s.held[p.ID][i]
-			setDraft(mr, v.Draft)
+			errs := applyMutation(mr, name, v.Draft, ids, unresolved)
 			mr.UpdatedAt = now
-			payload = map[string]any{keyErrors: []string{}}
+			payload = map[string]any{keyErrors: errs}
 		}
 		s.mu.Unlock()
 	}
-	send(w, map[string]any{keyData: map[string]any{"mergeRequestSetDraft": payload}})
+	send(w, map[string]any{keyData: map[string]any{field: payload}})
+}
+
+// applyMutation applies the mutation name to mr and answers its payload's
+// errors.
+func applyMutation(mr *MergeRequest, name string, draft bool, ids []int64, unresolved []string) []string {
+	if name == docSetDraft {
+		setDraft(mr, draft)
+		return []string{}
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(mr.Reviewers, func(rv Reviewer) bool { return rv.UserID == id }) {
+			mr.Reviewers = append(mr.Reviewers, Reviewer{UserID: id, State: "UNREVIEWED"})
+		}
+	}
+	if len(unresolved) > 0 {
+		return []string{"Reviewers not able to be set: " + strings.Join(unresolved, ", ")}
+	}
+	return []string{}
 }
 
 // setDraft retitles mr under GitLab's draft prefix, or without it.
@@ -219,4 +290,17 @@ func setDraft(mr *MergeRequest, draft bool) {
 		title = "Draft: " + title
 	}
 	mr.Title, mr.Draft = title, draft
+}
+
+// usersNamed is the id of each login a user of the fake holds, and the
+// logins none holds.
+func (f *Fake) usersNamed(logins []string) (ids []int64, unresolved []string) {
+	for _, login := range logins {
+		if id, ok := f.userNamed(login); ok {
+			ids = append(ids, id)
+		} else {
+			unresolved = append(unresolved, login)
+		}
+	}
+	return ids, unresolved
 }

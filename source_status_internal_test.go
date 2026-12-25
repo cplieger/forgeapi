@@ -154,8 +154,3 @@ func TestASourcesStatusIsNotTheOperationsAnswer(t *testing.T) {
 		}
 	})
 }
-
-// withoutPin is the requests a GitHub fake saw past the versions read.
-func withoutPin(requests []string) []string {
-	return slices.DeleteFunc(slices.Clone(requests), func(r string) bool { return r == "GET /api/v3/versions" })
-}

@@ -19,6 +19,7 @@ func appsEntries() []Entry {
 	list := Requests{Min: 1, Max: 2, Paged: true}
 	one := Requests{Min: 1, Max: 2}
 	installation := "/app/installations/{installation_id}"
+	userRepos := "/user/installations/{installation_id}/repositories"
 	paged := read("page", "per_page")
 	entry := func(method string, requests Requests, row Row, more string) extensionOp {
 		return extensionOp{method, single(method, row.Name+more, requests, &row)}
@@ -31,16 +32,27 @@ func appsEntries() []Entry {
 		op.entry.Rows = append(op.entry.Rows, read()("GET /repos/{owner}/{repo}/installation"))
 		return op
 	}
+	installations := paged("GET /user/installations")
+	installations.Spans = SpansOwners
+	userList := paged("GET " + userRepos)
+	userList.Spans, userList.Dropped = SpansOne, droppedRepo
 	ops := []extensionOp{
 		entry("apps.ReadApp", one, read()("GET /app"), ", under the App's JWT"),
 		entry("apps.ListInstallations", list, paged("GET /app/installations"), ", under the App's JWT"),
 		entry("apps.ReadInstallation", one, read()("GET "+installation), ", under the App's JWT, a 404 read as an installation gone"),
+		entry("apps.DeleteInstallation", one, write("DELETE "+installation), ", under the App's JWT, a 404 read as already deleted"),
+		entry("apps.SuspendInstallation", one, write("PUT "+installation+"/suspended"), ", under the App's JWT"),
+		entry("apps.UnsuspendInstallation", one, write("DELETE "+installation+"/suspended"), ", under the App's JWT"),
 		entry("apps.ListInstallationRepos", list, inventory(paged("GET /installation/repositories")),
 			", under an installation token whose source reports the installation's whole grant"),
 		membership(entry("apps.ReadInstallationRepo", Requests{Min: 1, Max: 3}, inventory(read()("GET /repositories/{id}")),
 			", under an installation token whose source reports the installation's whole grant, a 404 read as a repository gone; "+
 				"on a public repository, then GET /repos/{owner}/{repo}/installation, under the App's JWT the source signs with its App key, "+
 				"a 404 or another installation's id read as a repository gone")),
+		entry("apps.ListUserInstallations", list, installations, ", under an App user token"),
+		entry("apps.ListUserInstallationRepos", list, userList, ", under an App user token"),
+		entry("apps.AddUserInstallationRepo", one, write("PUT "+userRepos+"/{repository_id}"), ", under an App user token"),
+		entry("apps.RemoveUserInstallationRepo", one, write("DELETE "+userRepos+"/{repository_id}"), ", under an App user token"),
 		entry("apps.ConvertManifest", one, Row{
 			Name: "POST /app-manifests/{code}/conversions", Exchange: ExchangeWrite, Replay: ReplayNone, Credential: CredentialNever,
 			Pool: poolIntegrationManifest, Estimate: 1, Points: 5, Redirect: RedirectNone,

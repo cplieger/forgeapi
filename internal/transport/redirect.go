@@ -10,7 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/outbound/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // redirectPolicy is this library's own redirect policy: Go's default matches on
