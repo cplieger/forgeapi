@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/appsetup"
@@ -263,6 +264,9 @@ func (c *calls) fetch(ctx context.Context, q url.Values) error {
 }
 
 func (c *calls) bring(ctx context.Context, in struct{ Body GitHubAppByHand }) (GitHubAppWaiting, error) {
+	if strings.ContainsFunc(in.Body.App, unicode.IsSpace) {
+		return GitHubAppWaiting{}, api.Faulty("app", "malformed")
+	}
 	key := masked.NewSecret(in.Body.Key)
 	ask, err := c.order(ctx, &in.Body.GitHubAppWant)
 	if err != nil {
@@ -270,6 +274,9 @@ func (c *calls) bring(ctx context.Context, in struct{ Body GitHubAppByHand }) (G
 	}
 	p, err := c.Setups.Bring(ctx, ask, in.Body.App, key)
 	if err != nil {
+		if fail, ok := errors.AsType[*forgeapi.Error](err); ok && fail.Code == forgeapi.CodeAppKeyInvalid {
+			return GitHubAppWaiting{}, api.Faulty("key", "malformed") // no key file at all, and GitHub was not asked
+		}
 		if wrongKey(err) {
 			err = api.Refuse(WrongKey, "")
 		}
@@ -311,10 +318,10 @@ func (c *calls) drop(_ context.Context, in one) (api.None, error) {
 	return api.None{}, nil
 }
 
-// wrongKey reports that a key brought by hand is none, or not that App's.
+// wrongKey reports that GitHub does not take a key brought by hand.
 func wrongKey(err error) bool {
 	fail, ok := errors.AsType[*forgeapi.Error](err)
-	return ok && (fail.Code == forgeapi.CodeAppKeyInvalid || fail.Kind == forgeapi.KindUnauthorized || fail.Kind == forgeapi.KindNotFound)
+	return ok && (fail.Kind == forgeapi.KindUnauthorized || fail.Kind == forgeapi.KindNotFound)
 }
 
 // refusal is err as the calls answer it. What it does not know stays as it is:
