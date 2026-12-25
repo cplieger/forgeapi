@@ -36,7 +36,7 @@ A polling cycle is one consumer's control flow. Putting it here would publish on
 
 ## Uploading analysis results or configuring a scanner
 
-`github/security` and `gitlab/security` read a repository's security findings and change a finding's state, and `github/security` also its assignees and a secret's validity. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
+`github/security` and `gitlab/security` read a repository's security findings. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
 
 ## The OAuth authorization-code grant
 
@@ -60,4 +60,4 @@ On Gitea and Forgejo, `ActionState.AutoMergeArmed` and `MergeStatus.AutoMergeArm
 
 ## Creating, moving or deleting a repository
 
-forgeapi edits, archives and unarchives a repository, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.
+forgeapi reads repositories, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.

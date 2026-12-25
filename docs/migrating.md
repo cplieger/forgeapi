@@ -2,6 +2,24 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Calls no app used are gone
+
+These calls had no user in any app, so they are gone, with the types, options, routes of the fakes and tests that only they needed. Everything else behaves as before. A call can come back when an app asks for it: open an issue that names the call and what needs it.
+
+- **`forgeapi`, methods of `Client`:** `ReadFile`, `ListDir`, `ResolveRef`, `ListCommits`, `EditRelease`, `DeleteRelease`, `AddReleaseAsset`, `DeleteReleaseAsset`, `CreateTag`, `DeleteTag`, `EditRepo`, `ArchiveRepo`, `UnarchiveRepo`, `CreateLabel`, `EditLabel`, `DeleteLabel`, `AddComment`, `EditIssue`, `EditPR`, `LockIssue`, `UnlockIssue`, `SubmitReview`, `RequestReview`, `SetCommitStatus`, `UpdateBranch`, `ListOwners`, `ResolveOwner` and `PoolOf`.
+- **`forgeapi`, with them:** `Commit`, `File`, `DirEntry`, `TreePath`, `EntryKind`, `ReleaseEdit`, `NewAsset`, `NewTag`, `RepoEdit`, `NewLabel`, `LabelEdit`, `NewComment`, `Comment`, `IssueEdit`, `IssueLock`, `PREdit`, `NewReview`, `ReviewEvent`, `NewCommitStatus`, `StatusState` and `BranchUpdate`, each with its members, the options `WithPath` and `WithMaxBytes`, `CodePathKindRefused`, and `CapLockIssues`, which `ConnectionCapabilities` no longer lists.
+- **`github/owners`**, **`gitlab/ci`** and **`gitea/actions`:** the whole package. `RerunFailedRun` and `RerunFailedChecks` stay on every site.
+- **`github/actions`:** `RerunRun`, `ApproveRun`, `PendingDeployments`, `ReviewDeployments`, `DeleteRunner`, `AddRunnerLabels`, `SetRunnerLabels`, `RemoveCustomRunnerLabels`, `RemoveRunnerLabel`, `ReadRunnerGroup`, `CreateRunnerGroup`, `UpdateRunnerGroup`, `DeleteRunnerGroup`, `SetRunnerGroupRepos`, `ListRunnerGroupRunners`, `SetRunnerGroupRunners`, `AddRunnerGroupRunner`, `RemoveRunnerGroupRunner`, `SelfHostedPolicy`, `SetSelfHostedPolicy`, `ListSelfHostedRepos`, `SetSelfHostedRepos`, `AddSelfHostedRepo`, `RemoveSelfHostedRepo`, `InboundDomains`, `ListVariables`, `ReadVariable`, `SetVariable`, `DeleteVariable`, `ListVariableRepos`, `SetVariableRepos`, `EnableWorkflow`, `DisableWorkflow`, `DispatchWorkflow`, `WorkflowUsage` and `ListWorkflowRuns`, with their types and features. What stays: `ListQueuedRuns`, `ListJobs`, `ReadRunner`, `ListRunners`, `ListRunnerGroups`, `ListRunnerGroupRepos`, `ListWorkflows` and `ReadWorkflow`.
+- **`github/apps`:** `SuspendInstallation`, `UnsuspendInstallation`, `DeleteInstallation`, `ListUserInstallations`, `ListUserInstallationRepos`, `AddUserInstallationRepo`, `RemoveUserInstallationRepo`, `InstallationRepo` and `FeatureUserInstallations`.
+- **`github/security`:** `SetState`, `Assign`, `SetValidity`, `ClearValidity`, `ListInstances`, `ListLocations`, `StateChange` and `InstanceFilter`.
+- **`gitlab/security`:** `SetState`, `StateChange` and `Status`.
+- **The fakes** `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` no longer answer the routes of these calls, nor hold the files, variables, jobs and deployments only they read.
+
+### Edits, in order
+
+1. Build your app. It names each call above that you still use; if there is one, stay on your version and open an issue.
+2. Where you stored the number of a `Feature` of `github/actions` or `github/apps`, use its name instead: `FeatureWorkflows` and `FeatureManifestConversion` have new numbers.
+
 ## Your app keeps the sign-ins; the credential file is gone
 
 `creds` no longer stores anything. A sign-in that renews itself is kept by your app, in its own store, behind the two functions of `creds.Keep`, and `gitcred` answers git from a function of yours. The secret type comes from `github.com/cplieger/go/core/masked`. [Credentials](credentials.md#a-sign-in-that-renews-itself) says what your two functions promise.
