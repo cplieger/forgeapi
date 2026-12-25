@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"net/url"
 	"strings"
 	"testing"
 
@@ -68,23 +67,6 @@ func TestGitHubAnAnswerNamingTheRepositoryOutsideASCIIIsAMove(t *testing.T) {
 			t.Errorf("CommitStatus = (%+v, %v), want a move", got, err)
 		}
 	})
-}
-
-func TestAnUploadAddressOnANonASCIIHostIsAnotherOrigin(t *testing.T) {
-	for _, pair := range [][2]string{
-		{"https://uploads.github.com", "https://uploads.g\u0130thub.com/repos/o/r/releases/1/assets"},
-		{"https://uploads.bitbucket.org", "https://uploads.bitbuc\u212Aet.org/x"},
-		{"https://uploads.sr.ht", "https://uploads.\u017Fr.ht/x"},
-	} {
-		a, errA := url.Parse(pair[0])
-		b, errB := url.Parse(pair[1])
-		if errA != nil || errB != nil {
-			t.Fatalf("Setup: parsing %q and %q: %v, %v", pair[0], pair[1], errA, errB)
-		}
-		if sameOrigin(a, b) {
-			t.Errorf("sameOrigin(%q, %q) = true, want false", pair[0], pair[1])
-		}
-	}
 }
 
 func TestALabelEqualOnlyUnderUnicodeFoldingWasNotApplied(t *testing.T) {

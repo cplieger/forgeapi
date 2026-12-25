@@ -20,7 +20,7 @@ import (
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	merge.Status  GitLab throttle_authenticated_api, estimate 1
 func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, repoForgeID int64) (outcome Outcome, err error) {

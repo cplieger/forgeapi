@@ -23,7 +23,7 @@ import (
 //	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then, for the product, GET /api/forgejo/v1/version, which Gitea answers 404, where the connection names the family, or GET /swagger.v1.json, whose title names it, where it does not; then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client, 0 to 3 requests
 //	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body's +gitea- mark separates the two, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client; only where the body carries no mark, between them, GET /api/forgejo/v1/version, whose release names the product, where the connection names the family, or GET /swagger.v1.json, for the product its title names, and that route after the document's 404, where it does not, 0 to 4 requests
 //
-// Pools and prices, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Attempt.Variant] names:
 //
 //	Open  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
 //

@@ -1,7 +1,6 @@
 package githubtest
 
 import (
-	"encoding/json"
 	"maps"
 	"net/http"
 	"path"
@@ -9,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -30,15 +28,6 @@ type Workflow struct {
 	// State is GitHub's "active", "disabled_manually" and the others.
 	State string
 	ID    int64
-}
-
-// Dispatch is one workflow dispatch an [Actions] received.
-type Dispatch struct {
-	Inputs map[string]any
-	Ref    string
-	// RunID is the run the dispatch answered, 0 where it answered none.
-	RunID      int64
-	WorkflowID int64
 }
 
 // AddWorkflow adds a copy of wf to repository repo, "owner/name".
@@ -67,13 +56,6 @@ func (a *Actions) Workflow(repo string, id int64) (Workflow, bool) {
 	return wf, true
 }
 
-// Dispatches is every dispatch the fake received, in order.
-func (a *Actions) Dispatches() []Dispatch {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.dispatches)
-}
-
 func (a *Actions) workflowRoutes(m *seam.Mux) {
 	route := "/repos/{owner}/{repo}/actions/workflows"
 	one := route + "/{workflow_id}"
@@ -81,27 +63,6 @@ func (a *Actions) workflowRoutes(m *seam.Mux) {
 	m.HandleFunc("GET "+one, authed(a.withWorkflow(func(w http.ResponseWriter, r *http.Request, wf *Workflow) {
 		send(w, a.f.workflowRecord(repoOf(r), wf))
 	})))
-	for verb, state := range map[string]string{"enable": "active", "disable": "disabled_manually"} {
-		m.HandleFunc("PUT "+one+"/"+verb, authed(a.withWorkflow(func(w http.ResponseWriter, _ *http.Request, wf *Workflow) {
-			wf.State = state
-			w.WriteHeader(http.StatusNoContent)
-		})))
-	}
-	m.HandleFunc("POST "+one+"/dispatches", authed(a.withWorkflow(a.dispatch)))
-	m.HandleFunc("GET "+one+"/timing", authed(a.withWorkflow(func(w http.ResponseWriter, _ *http.Request, wf *Workflow) {
-		billable := map[string]any{}
-		for system, ms := range wf.Billable {
-			billable[system] = map[string]any{"total_ms": ms}
-		}
-		send(w, map[string]any{"billable": billable})
-	})))
-	m.HandleFunc("GET "+one+"/runs", authed(func(w http.ResponseWriter, r *http.Request) {
-		var id int64
-		a.withWorkflow(func(_ http.ResponseWriter, _ *http.Request, wf *Workflow) { id = wf.ID })(w, r)
-		if id != 0 {
-			a.sendRuns(w, r, func(run *WorkflowRun) bool { return run.WorkflowID == id })
-		}
-	}))
 }
 
 func (f *Fake) workflowRecord(repo string, wf *Workflow) map[string]any {
@@ -145,29 +106,4 @@ func (a *Actions) withWorkflow(do func(http.ResponseWriter, *http.Request, *Work
 		}
 		do(w, r, &a.flows[repo][i])
 	}
-}
-
-// dispatch answers 204, or on github.com 200 with the run where the body
-// asks for its details, as GitHub documents the two answers.
-func (a *Actions) dispatch(w http.ResponseWriter, r *http.Request, wf *Workflow) {
-	var body struct {
-		Inputs  map[string]any `json:"inputs"`
-		Ref     string         `json:"ref"`
-		Details bool           `json:"return_run_details"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Ref == "" {
-		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-		return
-	}
-	d := Dispatch{Inputs: body.Inputs, Ref: body.Ref, WorkflowID: wf.ID}
-	if !body.Details || a.f.product != forgeapi.ProductGitHubCom {
-		a.dispatches = append(a.dispatches, d)
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	a.runID++
-	d.RunID = 9000 + a.runID
-	a.dispatches = append(a.dispatches, d)
-	run := "/" + repoOf(r) + "/actions/runs/" + strconv.FormatInt(d.RunID, 10)
-	send(w, map[string]any{"workflow_run_id": d.RunID, "run_url": a.f.APIURL() + "/repos" + run, keyWebURL: a.f.web + run})
 }

@@ -43,12 +43,6 @@ var githubCheckRunStates = map[string]CheckState{
 	memberCompleted:   CheckUnknown,
 }
 
-// githubStatusSent is each state GitHub's status create takes
-// (https://docs.github.com/en/rest/commits/statuses?apiVersion=2026-03-10#create-a-commit-status).
-var githubStatusSent = statusSpelling{
-	StatusError: memberError, StatusFailure: memberFailure, StatusPending: memberPending, StatusSuccess: memberSuccess,
-}
-
 // githubRollupRoot is the node the CommitRollup document answers its commit
 // at, which an envelope error's path names.
 var githubRollupRoot = []string{githubwire.RepositoryRoot, "object"}
@@ -251,37 +245,4 @@ func (c *githubClient) rollupRepo(ctx context.Context, op string, result *github
 			"a later page of the checks answered another repository than the first")
 	}
 	return nil
-}
-
-func (c *githubClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {
-	const op = "SetCommitStatus"
-	ctx = call(ctx, c.core, op, op)
-	if err := checkStatusTarget(repo, sha, githubCheckRepo); err != nil {
-		return CheckContext{}, err
-	}
-	state, err := githubStatusSent.spell(req.State)
-	if err != nil {
-		return CheckContext{}, err
-	}
-	body := struct {
-		State       string `json:"state"`
-		TargetURL   string `json:"target_url,omitempty"`
-		Description string `json:"description,omitempty"`
-		Context     string `json:"context,omitempty"`
-	}{state, req.TargetURL, req.Description, req.Context}
-	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/statuses/")), transport.Ref(sha))
-	if err != nil {
-		return CheckContext{}, err
-	}
-	var record githubwire.RestStatus
-	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/statuses/{sha}", &transport.Request{
-		Op: op, Method: http.MethodPost, Built: path, Body: body, Into: &record,
-	}); err != nil {
-		return CheckContext{}, err
-	}
-	return CheckContext{
-		Name: record.Context, Description: record.Description, TargetURL: record.TargetURL,
-		State:     c.checkState(githubStatusStates, "commit status state (rest)", record.State),
-		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
-	}, nil
 }

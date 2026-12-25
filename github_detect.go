@@ -149,7 +149,6 @@ func (c *githubClient) capsOf(source EvidenceSource, detail string) ConnectionCa
 		Source: source,
 		Detail: detail + "; the workflow runner is enabled per repository on this product, so no connection-scope read answers this capability and the per-repository read that would needs admin",
 	})
-	caps.hold(CapLockIssues, SupportYes, Evidence{Source: EvidenceDefault, Detail: "this product serves the issue lock route on every version"})
 	host := ""
 	if githubwire.IsDotcom(c.core.APIBase()) {
 		caps.Product, host = ProductGitHubCom, nameGitHubDotCom

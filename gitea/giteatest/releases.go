@@ -2,7 +2,6 @@ package giteatest
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -137,13 +136,7 @@ func (s *Releases) routes(m *seam.Mux) {
 	m.HandleFunc("POST "+base, s.f.writing(in(s.create)))
 	m.HandleFunc("GET "+base+"/latest", in(s.latest))
 	m.HandleFunc("GET "+base+"/tags/{tag}", in(s.withTag(s.read)))
-	m.HandleFunc("DELETE "+base+"/tags/{tag}", authed(in(s.withTag(s.remove))))
-	m.HandleFunc("PATCH "+base+"/{id}", authed(in(s.withID(s.edit))))
-	m.HandleFunc("POST "+base+"/{id}/assets", authed(in(s.withID(s.upload))))
-	m.HandleFunc("DELETE "+base+"/{id}/assets/{attachment_id}", authed(in(s.withID(s.deleteAsset))))
 	m.HandleFunc("GET /repos/{owner}/{repo}/tags", in(s.listTags))
-	m.HandleFunc("POST /repos/{owner}/{repo}/tags", s.f.writing(in(s.createTag)))
-	m.HandleFunc("DELETE /repos/{owner}/{repo}/tags/{tag...}", s.f.writing(in(s.deleteTag)))
 }
 
 // visible reports whether r reads rel: a draft only under a token.
@@ -187,22 +180,6 @@ func (s *Releases) withTag(next func(http.ResponseWriter, *http.Request, string,
 		defer s.mu.Unlock()
 		i := slices.IndexFunc(s.releases[repo], func(rel Release) bool { return rel.TagName == r.PathValue("tag") })
 		if i < 0 || !visible(r, &s.releases[repo][i]) {
-			notFound(w)
-			return
-		}
-		next(w, r, repo, i)
-	}
-}
-
-// withID answers the release of the route's id to next with s.mu held,
-// 404 where none.
-func (s *Releases) withID(next func(http.ResponseWriter, *http.Request, string, int)) func(http.ResponseWriter, *http.Request, string) {
-	return func(w http.ResponseWriter, r *http.Request, repo string) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		i := slices.IndexFunc(s.releases[repo], func(rel Release) bool { return err == nil && rel.ID == id })
-		if i < 0 {
 			notFound(w)
 			return
 		}
@@ -277,110 +254,6 @@ func (s *Releases) addTag(repo string, t Tag) {
 	s.tags[repo] = append(s.tags[repo], t)
 }
 
-// edit writes the fields the body names, a draft's publication stamped
-// when it is published (gitea-src routers/api/v1/api.go:1401,
-// modules/structs/release.go:65-78).
-func (s *Releases) edit(w http.ResponseWriter, r *http.Request, repo string, i int) {
-	var body struct {
-		TagName          *string `json:"tag_name"`
-		Target           *string `json:"target_commitish"`
-		Name             *string `json:"name"`
-		Body             *string `json:"body"`
-		Draft            *bool   `json:"draft"`
-		Prerelease       *bool   `json:"prerelease"`
-		HideArchiveLinks *bool   `json:"hide_archive_links"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		apiError(w, http.StatusUnprocessableEntity, "the body is no release edit")
-		return
-	}
-	rel := &s.releases[repo][i]
-	for field, value := range map[*string]*string{&rel.TagName: body.TagName, &rel.Target: body.Target, &rel.Name: body.Name, &rel.Body: body.Body} {
-		if value != nil {
-			*field = *value
-		}
-	}
-	if body.Draft != nil {
-		rel.Draft = *body.Draft
-	}
-	if body.Prerelease != nil {
-		rel.Prerelease = *body.Prerelease
-	}
-	if body.HideArchiveLinks != nil && s.f.forgejo() {
-		rel.HideArchiveLinks = *body.HideArchiveLinks
-	}
-	if !rel.Draft && rel.PublishedAt.IsZero() {
-		rel.PublishedAt = s.f.now()
-	}
-	send(w, s.record(repo, rel))
-}
-
-// remove deletes the release, keeping its tag, and answers 204
-// (gitea-src routers/api/v1/api.go:1414).
-func (s *Releases) remove(w http.ResponseWriter, _ *http.Request, repo string, i int) {
-	s.releases[repo] = slices.Delete(s.releases[repo], i, i+1)
-	noContent(w)
-}
-
-// upload adds an attachment of the request's bytes, raw or a multipart
-// form's attachment, or on Forgejo the form's external_url, under the
-// query's name, answering it 201; no name answers 400
-// (gitea-src routers/api/v1/repo/release_attachment.go:219-260,
-// forgejo-src routers/api/v1/repo/release_attachment.go:218-260).
-func (s *Releases) upload(w http.ResponseWriter, r *http.Request, repo string, i int) {
-	name, size, external := r.URL.Query().Get(keyName), int64(0), ""
-	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			apiError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		switch file, header, err := r.FormFile("attachment"); {
-		case err == nil:
-			size = header.Size
-			_ = file.Close()
-			if name == "" {
-				name = header.Filename
-			}
-		case s.f.forgejo() && r.FormValue("external_url") != "":
-			external = r.FormValue("external_url")
-		default:
-			apiError(w, http.StatusBadRequest, "no attachment")
-			return
-		}
-	} else {
-		content, err := io.ReadAll(r.Body)
-		if err != nil {
-			apiError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		size = int64(len(content))
-	}
-	if name == "" {
-		apiError(w, http.StatusBadRequest, "Could not determine name of attachment.")
-		return
-	}
-	id := s.f.nextID()
-	a := Asset{ID: id, Name: name, Size: size, ExternalURL: external, UUID: "0b8a7e2c-3f1d-4c5e-9a6b-" + strconv.FormatInt(1e11+id, 10)[:12], CreatedAt: s.f.now()}
-	rel := &s.releases[repo][i]
-	rel.Assets = append(rel.Assets, a)
-	sendAt(w, http.StatusCreated, s.assetRecord(repo, rel, &a))
-}
-
-// deleteAsset removes the attachment of that id and answers 204, 404
-// where the release carries none
-// (gitea-src routers/api/v1/api.go:1408).
-func (s *Releases) deleteAsset(w http.ResponseWriter, r *http.Request, repo string, i int) {
-	id, err := strconv.ParseInt(r.PathValue("attachment_id"), 10, 64)
-	rel := &s.releases[repo][i]
-	j := slices.IndexFunc(rel.Assets, func(a Asset) bool { return err == nil && a.ID == id })
-	if j < 0 {
-		notFound(w)
-		return
-	}
-	rel.Assets = slices.Delete(rel.Assets, j, j+1)
-	noContent(w)
-}
-
 func (s *Releases) assetRecord(repo string, rel *Release, a *Asset) map[string]any {
 	download := s.f.WebURL() + "/" + repo + "/releases/download/" + rel.TagName + "/" + a.Name
 	rec := map[string]any{
@@ -445,61 +318,5 @@ func (s *Releases) tagRecord(repo string, t *Tag) map[string]any {
 		keyCommit:     map[string]any{keySHA: t.Commit, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + t.Commit, keyCreated: stamp(t.CreatedAt)},
 		"zipball_url": s.f.WebURL() + "/" + repo + "/archive/" + t.Name + ".zip",
 		"tarball_url": s.f.WebURL() + "/" + repo + "/archive/" + t.Name + ".tar.gz",
-	}
-}
-
-// createTag adds a tag at the revision target names, another tag
-// included, the default branch where none is named, answering it 201; an
-// existing tag answers 409 and a target naming no commit 404 (gitea-src
-// routers/api/v1/repo/tag.go:200-215 reads the target through GetCommit,
-// which takes any revision though modules/structs/repo_tag.go:53-61 names
-// a commit or a branch).
-func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string) {
-	var body struct {
-		TagName string `json:"tag_name"`
-		Message string `json:"message"`
-		Target  string `json:"target"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.TagName == "" {
-		apiError(w, http.StatusUnprocessableEntity, "[TagName]: Required")
-		return
-	}
-	if body.Target == "" {
-		owner, name, _ := strings.Cut(repo, "/")
-		x, _ := s.f.Repo(owner, name)
-		body.Target = x.DefaultBranch
-	}
-	c, ok := s.f.Checks.revisions(repo, s.f.headsOf(repo)).Revision(body.Target)
-	if !ok {
-		apiError(w, http.StatusNotFound, "target not found: "+body.Target)
-		return
-	}
-	now := s.f.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if slices.ContainsFunc(s.tags[repo], func(t Tag) bool { return t.Name == body.TagName }) {
-		apiError(w, http.StatusConflict, "tag already exists")
-		return
-	}
-	t := Tag{Name: body.TagName, Commit: c.SHA, Message: body.Message, CreatedAt: now}
-	s.addTag(repo, t)
-	sendAt(w, http.StatusCreated, s.tagRecord(repo, &t))
-}
-
-// deleteTag removes the tag and answers 204; a tag a release holds
-// answers 409 and none 404 (gitea-src routers/api/v1/repo/tag.go:262-288).
-func (s *Releases) deleteTag(w http.ResponseWriter, r *http.Request, repo string) {
-	name := r.PathValue("tag")
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.tags[repo], func(t Tag) bool { return t.Name == name })
-	switch {
-	case i < 0:
-		notFound(w)
-	case slices.ContainsFunc(s.releases[repo], func(rel Release) bool { return rel.TagName == name }):
-		apiError(w, http.StatusConflict, "a tag attached to a release cannot be deleted directly")
-	default:
-		s.tags[repo] = slices.Delete(s.tags[repo], i, i+1)
-		noContent(w)
 	}
 }

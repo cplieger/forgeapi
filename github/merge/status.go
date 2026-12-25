@@ -31,7 +31,7 @@ const (
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	merge.Status  GitHub graphql, estimate 1, 1 point
 func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, repoForgeID int64, t forgeapi.MergeTicket) (outcome Outcome, err error) {

@@ -21,7 +21,6 @@ const dotcomAPIBase = "https://api.github.com"
 const (
 	applianceAPIPath      = "/api/v3"
 	applianceDocumentPath = "/api/graphql"
-	applianceUploadPath   = "/api/uploads"
 )
 
 // APIRoot is the REST root for a web base, used where the connection names no
@@ -75,24 +74,6 @@ func bareOrigin(u *url.URL) (string, bool) {
 		return "", false
 	}
 	return link.Lower(host), true
-}
-
-// UploadRoot is where a connection sends a release asset's bytes, derived
-// from its web base and the REST root it resolved: uploads.github.com and
-// uploads.SUBDOMAIN.ghe.com beside api.github.com and api.SUBDOMAIN.ghe.com,
-// and /api/uploads in place of an Enterprise Server's /api/v3, else under its
-// web base, as each REST description's upload server names it
-// (https://docs.github.com/en/rest/releases/assets#upload-a-release-asset).
-func UploadRoot(web, api *url.URL) string {
-	if host, ok := bareOrigin(api); ok {
-		if sub, cut := strings.CutPrefix(host, "api."); cut && (sub == dotcomHost || strings.HasSuffix(sub, gheSuffix)) {
-			return "https://uploads." + sub
-		}
-	}
-	if root, ok := transport.Beside(api, applianceAPIPath, applianceUploadPath); ok {
-		return root
-	}
-	return strings.TrimSuffix(web.String(), "/") + applianceUploadPath
 }
 
 // DocumentURL is where a connection posts its GraphQL documents, derived from

@@ -399,7 +399,7 @@ func checkIssueRef(issue IssueRef) error {
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
 //
-// Pools and prices, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Attempt.Variant] names:
 //
 //	ListIssues  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -464,7 +464,7 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
 //	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
 //
-// Pools and prices, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Attempt.Variant] names:
 //
 //	ListMyIssues:credential  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
 //	ListMyIssues:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
@@ -530,7 +530,7 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
 //
-// Pools and prices, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Attempt.Variant] names:
 //
 //	ReadIssue  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //

@@ -213,45 +213,10 @@ func TestGiteaRemoveLabelsRemovesByIDOnGiteaAndByNameOnForgejo(t *testing.T) {
 	}
 }
 
-func TestGiteaEditLabelAddressesTheLabelByTheIDItsNameReads(t *testing.T) {
-	const edit = "PATCH /api/v1/repos/example/example/labels/31"
-	h := giteaNewHarness(t, map[string]string{giteaLabelsRoute: `[{"id":31,"name":"bug"}]`, edit: `{"id":31,"name":"defect","color":"ededed","exclusive":true}`})
-	got, err := h.client.EditLabel(t.Context(), giteaTestRef(), "bug", LabelEdit{Name: new("defect"), Exclusive: new(true)})
-	if err != nil || got.Name != "defect" || !got.Exclusive || got.Color != "#ededed" {
-		t.Fatalf("EditLabel = (%+v, %v), want the renamed exclusive label", got, err)
-	}
-	h.instance.mu.Lock()
-	sent := sentJSON(t, h.instance.bodies[edit])
-	h.instance.mu.Unlock()
-	if sent["name"] != "defect" || sent["exclusive"] != true || len(sent) != 2 {
-		t.Errorf("EditLabel sent %v, want name and exclusive alone", sent)
-	}
-}
-
 func TestALabelWriteItsForgeCannotSendIsRefusedBeforeAnyRequest(t *testing.T) {
 	github := githubNewHarness(t, nil)
 	gitlab := gitlabNewHarness(t, nil)
 	for name, call := range map[string]func() error{
-		"github_exclusive": func() error {
-			_, err := github.client.CreateLabel(t.Context(), githubTestRef(), NewLabel{Name: "a", Color: "#ededed", Exclusive: true})
-			return err
-		},
-		"github_archived": func() error {
-			_, err := github.client.EditLabel(t.Context(), githubTestRef(), "a", LabelEdit{Archived: new(true)})
-			return err
-		},
-		"bare_colour": func() error {
-			_, err := github.client.CreateLabel(t.Context(), githubTestRef(), NewLabel{Name: "a", Color: "ededed"})
-			return err
-		},
-		"edit_changing_nothing": func() error {
-			_, err := github.client.EditLabel(t.Context(), githubTestRef(), "a", LabelEdit{})
-			return err
-		},
-		"gitlab_exclusive": func() error {
-			_, err := gitlab.client.EditLabel(t.Context(), gitlabRepoRef("group/project"), "a", LabelEdit{Exclusive: new(false)})
-			return err
-		},
 		"a_name_with_a_comma": func() error {
 			return gitlab.client.AddLabels(t.Context(), gitlabRepoRef("group/project"), LabelTarget{Issue: IssueRef{Number: 1}}, []string{"a,b"})
 		},

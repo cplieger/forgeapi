@@ -172,7 +172,7 @@ func orgCall(org string, rest ...string) (*seam.Call, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ListRunnerGroups  GitHub core, estimate 1, 1 point
 func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[RunnerGroup], err error) {
@@ -203,7 +203,7 @@ func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts 
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ListRunnerGroupRepos  GitHub core, estimate 1, 1 point
 func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error) {

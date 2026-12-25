@@ -19,7 +19,6 @@ func init() {
 	link.Core = linkCore
 	link.AppConnection = linkAppConnection
 	link.Observers = linkObservers
-	link.ListSettings = linkListSettings
 	link.FakeInstance = linkFakeInstance
 	link.WireTap = linkWireTap
 }
@@ -36,16 +35,6 @@ func linkFakeInstance() any {
 // linkWireTap is the option behind link.WireTap.
 func linkWireTap(tap func(transport.WireRecord)) any {
 	return optionFunc(func(s *transport.Settings) { s.WireTap = tap })
-}
-
-// linkListSettings is resolveList behind link.ListSettings's type. opts is a
-// []ListOption; any other is a bug in this module.
-func linkListSettings(opts any) (transport.ListSettings, error) {
-	o, ok := opts.([]ListOption)
-	if !ok {
-		panic("forgeapi: link.ListSettings takes a []ListOption")
-	}
-	return resolveList(o...)
 }
 
 // linkObservers is the logger and the counters opts, a []Option, resolve to.
@@ -156,7 +145,7 @@ func (s seamConn) SendAsApp(ctx context.Context, variant, row string, req *trans
 // List is one page of a REST list on a GitHub or GitLab client; extension
 // lists are served on those families alone, so on any other it is refused
 // with nothing sent.
-func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (next string, partial any, err error) {
+func (s seamConn) List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (next string, partial any, err error) {
 	o, ok := opts.([]ListOption)
 	if !ok {
 		panic("forgeapi: link.Conn.List takes a []ListOption")
@@ -170,7 +159,7 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	default:
 		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
 	}
-	if err == nil && !runs {
+	if err == nil {
 		err = takesNoRunFilter(&set, req.Op)
 	}
 	if err == nil {

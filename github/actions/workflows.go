@@ -133,7 +133,7 @@ func workflowCall(repo forgeapi.RepoRef, idOrFile string) (*seam.Call, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ListWorkflows  GitHub core, estimate 1, 1 point
 func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (_ forgeapi.Page[Workflow], err error) {
@@ -162,7 +162,7 @@ func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ReadWorkflow  GitHub core, estimate 1, 1 point
 func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Workflow, err error) {

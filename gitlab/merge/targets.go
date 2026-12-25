@@ -143,7 +143,7 @@ func projectID(id int64) (string, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	merge.ListTargets  GitLab throttle_authenticated_api, estimate 1
 func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, inLine []int) (_ forgeapi.Page[Target], err error) {
@@ -252,7 +252,7 @@ func (t *train) lacked(ctx context.Context, a seam.Answer, n int, queue bool) (T
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	merge.ReadTarget  GitLab throttle_authenticated_api, estimate 1
 func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int) (_ Target, err error) {
@@ -312,7 +312,7 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	merge.ListCompleted  GitLab throttle_authenticated_api, estimate 1
 func ListCompleted(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[Target], err error) {

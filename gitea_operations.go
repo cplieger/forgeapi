@@ -185,15 +185,6 @@ func (c *giteaClient) recordOwnerKind(ctx context.Context, op string, resp *tran
 // record carries no type.
 const giteaTypedUsersRelease = 28
 
-func (c *giteaClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
-	const op = "ResolveOwner"
-	ctx = call(ctx, c.core, op, ownerVariant(login))
-	if err := ValidateOwner(FamilyGitea, login); err != nil {
-		return Owner{}, err
-	}
-	return c.ownerOf(ctx, op, login, c.typedUsers())
-}
-
 // typedUsers reports whether this instance's users route answers an
 // organization too, with the record's type naming it.
 func (c *giteaClient) typedUsers() bool {

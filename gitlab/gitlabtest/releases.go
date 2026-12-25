@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -131,13 +130,7 @@ func (s *Releases) routes(m *seam.Mux) {
 	m.HandleFunc("GET /projects/{id}/releases", in(s.list))
 	m.HandleFunc("POST /projects/{id}/releases", s.f.writing(in(s.create)))
 	m.HandleFunc("GET "+one, in(s.withRelease(s.read)))
-	m.HandleFunc("PUT "+one, s.f.writing(in(s.withRelease(s.update))))
-	m.HandleFunc("DELETE "+one, s.f.writing(in(s.withRelease(s.remove))))
-	m.HandleFunc("POST "+one+"/assets/links", s.f.writing(in(s.withRelease(s.addLink))))
-	m.HandleFunc("DELETE "+one+"/assets/links/{link_id}", s.f.writing(in(s.withRelease(s.deleteLink))))
 	m.HandleFunc("GET /projects/{id}/repository/tags", in(s.listTags))
-	m.HandleFunc("POST /projects/{id}/repository/tags", s.f.writing(in(s.createTag)))
-	m.HandleFunc("DELETE /projects/{id}/repository/tags/{tag_name}", s.f.writing(in(s.deleteTag)))
 }
 
 // list answers the project's releases by released_at, or created_at where
@@ -260,73 +253,6 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, p project) {
 	sendAt(w, http.StatusCreated, s.record(p, &rel))
 }
 
-// update writes the fields the body names
-// (gitlab-src lib/api/releases.rb:358).
-func (s *Releases) update(w http.ResponseWriter, r *http.Request, p project, i int) {
-	var body struct {
-		ReleasedAt *time.Time `json:"released_at"`
-		Name       *string    `json:"name"`
-		Desc       *string    `json:"description"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "the body is no JSON object"})
-		return
-	}
-	rel := &s.releases[p.id][i]
-	if body.Name != nil {
-		rel.Name = *body.Name
-	}
-	if body.Desc != nil {
-		rel.Description = *body.Desc
-	}
-	if body.ReleasedAt != nil {
-		rel.ReleasedAt = body.ReleasedAt.UTC()
-	}
-	send(w, s.record(p, rel))
-}
-
-// remove deletes the release, keeping its tag, and answers it 200
-// (gitlab-src lib/api/releases.rb:390-401).
-func (s *Releases) remove(w http.ResponseWriter, _ *http.Request, p project, i int) {
-	rec := s.record(p, &s.releases[p.id][i])
-	s.releases[p.id] = slices.Delete(s.releases[p.id], i, i+1)
-	send(w, rec)
-}
-
-// addLink adds an asset link and answers it 201, 400 where a link of that
-// name or url exists (gitlab-src lib/api/release_links.rb:73-85,
-// app/models/releases/link.rb).
-func (s *Releases) addLink(w http.ResponseWriter, r *http.Request, p project, i int) {
-	var body linkBody
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == "" || body.URL == "" {
-		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "name is missing, url is missing"})
-		return
-	}
-	rel := &s.releases[p.id][i]
-	if slices.ContainsFunc(rel.Links, func(l Link) bool { return l.Name == body.Name || l.URL == body.URL }) {
-		apiError(w, http.StatusBadRequest, "Name has already been taken")
-		return
-	}
-	l := s.linkOf(&body)
-	rel.Links = append(rel.Links, l)
-	sendAt(w, http.StatusCreated, s.linkRecord(p, rel, &l))
-}
-
-// deleteLink removes the link of that id and answers it 200, 404 where
-// the release carries none (gitlab-src lib/api/release_links.rb:162-175).
-func (s *Releases) deleteLink(w http.ResponseWriter, r *http.Request, p project, i int) {
-	id, err := strconv.ParseInt(r.PathValue("link_id"), 10, 64)
-	rel := &s.releases[p.id][i]
-	j := slices.IndexFunc(rel.Links, func(l Link) bool { return l.ID == id })
-	if err != nil || j < 0 {
-		notFound(w, "")
-		return
-	}
-	rec := s.linkRecord(p, rel, &rel.Links[j])
-	rel.Links = slices.Delete(rel.Links, j, j+1)
-	send(w, rec)
-}
-
 func (s *Releases) linkRecord(p project, rel *Release, l *Link) map[string]any {
 	direct := l.URL
 	if l.DirectAssetPath != "" {
@@ -424,47 +350,4 @@ func (s *Releases) tagRecord(p project, t *Tag, revs seam.Revisions[Commit]) map
 		keyName: t.Name, keyMessage: nullable(t.Message), "target": t.Target, keyCommit: s.f.commitRecord(p, &c),
 		"release": release, "protected": t.Protected, keyCreatedAt: stamp(t.CreatedAt),
 	}
-}
-
-// createTag adds a tag at ref, annotated where a message is sent, and
-// answers it 201; 400 where the tag exists or ref names no commit
-// (gitlab-src lib/api/tags.rb:132-145, app/services/tags/create_service.rb).
-func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, p project) {
-	var body struct {
-		TagName string `json:"tag_name"`
-		Ref     string `json:"ref"`
-		Message string `json:"message"`
-	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.TagName == "" || body.Ref == "" {
-		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "tag_name is missing, ref is missing"})
-		return
-	}
-	now := s.f.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.tagNamed(p.id, body.TagName); ok {
-		apiError(w, http.StatusBadRequest, "Tag "+body.TagName+" already exists")
-		return
-	}
-	revs := s.f.Pipelines.revisions(p, tagIndex(s.tags[p.id]))
-	t, ok := s.makeTag(p, revs, tagRequest{name: body.TagName, ref: body.Ref, message: body.Message}, now)
-	if !ok {
-		apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
-		return
-	}
-	sendAt(w, http.StatusCreated, s.tagRecord(p, &t, revs))
-}
-
-// deleteTag removes the tag and answers 204, 404 "Tag Not Found" where the
-// project has none (gitlab-src lib/api/tags.rb:164-180).
-func (s *Releases) deleteTag(w http.ResponseWriter, r *http.Request, p project) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.tags[p.id], func(t Tag) bool { return t.Name == r.PathValue(keyTagName) })
-	if i < 0 {
-		notFound(w, "Tag")
-		return
-	}
-	s.tags[p.id] = slices.Delete(s.tags[p.id], i, i+1)
-	w.WriteHeader(http.StatusNoContent)
 }

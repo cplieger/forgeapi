@@ -70,10 +70,6 @@ func (c *Conn) charge(op string, row *Row) (key, pool string) {
 	return key, pool
 }
 
-// PoolOf is the pool op's row is charged to now: the row's, or the pool
-// constant an answer refined it to. No I/O.
-func (c *Conn) PoolOf(op string, row *Row) string { return c.gov.current(c.charge(op, row)) }
-
 // Anonymous reports a connection opened with no credential.
 func (c *Conn) Anonymous() bool { return c.credential == nil }
 

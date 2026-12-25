@@ -329,23 +329,24 @@ func TestATokenChangeInsideOneIdentityKeepsTheQuota(t *testing.T) {
 	})
 }
 
-func TestOneOwnersPageAcrossAMint(t *testing.T) {
+// A credential that expires between two exchanges of one call is minted again
+// for the second, and both are charged to the installation.
+func TestOneCallAcrossAMint(t *testing.T) {
 	f := newAppFake(t, mintsInTurn())
 	var v validated
 	var s *AppSource
-	f.answer("GET /api/v3/user", v.route("user", func(int) { expire(s) },
-		`{"id":42,"login":"example-user","html_url":"https://forge.example/example-user"}`))
-	f.answer("GET /api/v3/user/orgs", v.route("orgs", nil, `[{"id":7,"login":"org7"},{"id":8,"login":"org8"}]`))
+	f.answer("GET /api/v3/repos/example/repo/labels", v.route("labels", func(int) { expire(s) }, `[{"id":1,"name":"bug"}]`))
+	f.answer("POST /api/v3/repos/example/repo/issues/7/labels", v.route("add", nil, `[{"id":1,"name":"bug"}]`))
 	s = newApp(t, f, InstallationOfOrg("example"))
 	var q quotas
 	c := identityClient(t, f, s, &q)
-	page, err := c.ListOwners(t.Context(), forgeapi.WithPageBound(3))
-	if err != nil || len(page.Items) != 3 {
-		t.Fatalf("ListOwners = %+v, %v, want the account and its two organizations", page, err)
+	repo := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/repo"}
+	if err := c.AddLabels(t.Context(), repo, forgeapi.LabelTarget{Issue: forgeapi.IssueRef{Number: 7}}, []string{"bug"}); err != nil {
+		t.Fatalf("AddLabels = %v, want nil", err)
 	}
-	user, orgs := v.reads("user"), v.reads("orgs")
-	if len(user) != 1 || len(orgs) != 1 || user[0].auth != "Bearer ghs_1" || orgs[0].auth != "Bearer ghs_2" {
-		t.Errorf("the page's exchanges carried %+v and %+v, want ghs_1 then ghs_2", user, orgs)
+	labels, add := v.reads("labels"), v.reads("add")
+	if len(labels) != 1 || len(add) != 1 || labels[0].auth != "Bearer ghs_1" || add[0].auth != "Bearer ghs_2" {
+		t.Errorf("the call's exchanges carried %+v and %+v, want ghs_1 then ghs_2", labels, add)
 	}
 	if f.mints() != 2 {
 		t.Errorf("%d mints for installation 42, want 2", f.mints())

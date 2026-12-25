@@ -56,8 +56,8 @@ func TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest(t *testing.T) 
 			_, err := c.ListRepos(t.Context(), WithState(ListStateOpen))
 			return err
 		}},
-		{name: "labels_on_the_owner_list", code: CodeRequestInvalid, call: func(c *Client, _ RepoRef) error {
-			_, err := c.ListOwners(t.Context(), WithLabels("bug"))
+		{name: "labels_on_the_repository_list", code: CodeRequestInvalid, call: func(c *Client, _ RepoRef) error {
+			_, err := c.ListRepos(t.Context(), WithLabels("bug"))
 			return err
 		}},
 	} {

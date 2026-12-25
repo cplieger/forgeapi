@@ -43,28 +43,12 @@ var pullLiveMutations = map[string]liveMutation{
 		fixes: func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
 	},
 	"Client.RerunFailedChecks": {prepare: prepareChecksRerun},
-	"Client.EditPR": {
-		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-edit") },
-		fixes:   func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
-	},
-	"Client.MergePR":         {prepare: prepareMerge},
-	"Client.MergeResult":     {prepare: prepareMerge},
-	"Client.CancelAutoMerge": {prepare: prepareMerge, answered: dotcomCancelRefusal},
+	"Client.MergePR":           {prepare: prepareMerge},
+	"Client.MergeResult":       {prepare: prepareMerge},
+	"Client.CancelAutoMerge":   {prepare: prepareMerge, answered: dotcomCancelRefusal},
 	"Client.SetDraft": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
 	},
-	"Client.SubmitReview": {
-		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-review") },
-	},
-	"Client.RequestReview": {
-		prepare: func(t *testing.T, l *lane, s *subject) {
-			if s.reviewer == "" {
-				t.Skipf("%s names no account the sandbox can ask for a review", liveVar(s.product, "REVIEWER"))
-			}
-			openLanePR(t, l, s, "pr-request")
-		},
-	},
-	"Client.UpdateBranch": {prepare: prepareBehind},
 }
 
 // openedPR is what the lane fixes on a pull request it opened under the
@@ -97,26 +81,6 @@ func dotcomCancelRefusal(_ *testing.T, l *lane, _ subject, err error) string {
 		return ""
 	}
 	return "the refusal the table states for gitlab.com, before any request"
-}
-
-// prepareBehind opens a pull request whose head lacks a commit its target
-// holds, so the update has something to bring in: both branches are cut from
-// the default branch with a commit each, and the sandbox's trunk is never
-// written.
-func prepareBehind(t *testing.T, l *lane, s *subject) {
-	t.Helper()
-	titled(s)
-	base := laneName("update-base")
-	mustBranchWithCommit(t, l, base)
-	s.source, s.target = laneName("pr-update"), base
-	mustBranchWithCommit(t, l, s.source)
-	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
-	if err != nil {
-		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
-	}
-	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
-	l.later(t, "waiting for the rebase the case asked for", func(ctx context.Context) error { return l.awaitRebased(ctx, n) })
-	s.pr = forgeapi.PRRef{Number: n}
 }
 
 // prepareMerge opens a pull request into a branch the setup makes, never the
@@ -197,35 +161,6 @@ func (l *lane) awaitSettled(ctx context.Context, n int) error {
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("merge request %d still reads %s %s after it opened", n, mr.Status, l.settle)
-		}
-		if err := l.wait(ctx); err != nil {
-			return err
-		}
-	}
-}
-
-// awaitRebased returns once GitLab's read of merge request n shows no
-// rebase in progress, within the lane's bound: GitLab rebases in the
-// background, and a branch it is still rewriting refuses its deletion 400.
-// Gitea and Forgejo update before they answer; a GitHub branch deletion
-// reads its ref back (deleteGitHubRef).
-func (l *lane) awaitRebased(ctx context.Context, n int) error {
-	if l.product != spec.GitLab {
-		return nil
-	}
-	deadline := time.Now().Add(l.settle)
-	for {
-		var mr struct {
-			Rebasing bool `json:"rebase_in_progress"`
-		}
-		if _, err := l.call(ctx, http.MethodGet, l.pullPath(n)+"?include_rebase_in_progress=true", nil, &mr); err != nil {
-			return err
-		}
-		if !mr.Rebasing {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("merge request %d still reads a rebase in progress %s after the case", n, l.settle)
 		}
 		if err := l.wait(ctx); err != nil {
 			return err

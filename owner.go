@@ -2,21 +2,10 @@ package forgeapi
 
 import (
 	"context"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
-
-// ownerVariant is the ResolveOwner variant login selects: GitLab's namespace
-// route reads a login of digits alone as a numeric id, so that one is
-// resolved by name instead.
-func ownerVariant(login string) string {
-	if strings.Trim(login, "0123456789") == "" {
-		return "ResolveOwner:digits"
-	}
-	return "ResolveOwner:login"
-}
 
 // ownerKindOf is the kind a GitHub or Gitea user record's type names.
 func ownerKindOf(recordType string) OwnerKind {

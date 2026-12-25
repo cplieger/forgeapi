@@ -11,8 +11,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- |
 | `Client.Whoami` | supported | supported | supported | supported |
-| `Client.ResolveOwner` | supported | supported | supported | supported |
-| `Client.ListOwners` | supported | supported | supported | supported |
 | `Client.ReadRepo` | supported | supported | supported | supported |
 | `Client.ListRepos` | supported | supported | supported | supported |
 | `Open` | supported | supported | supported | supported |
@@ -25,18 +23,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.CreateIssue` | supported | supported | supported | supported |
 | `Client.CloseIssue` | supported | supported | supported | supported |
 | `Client.ReopenIssue` | supported | supported | supported | supported |
-| `Client.EditIssue` | supported | supported | supported | supported |
-| `Client.LockIssue` | supported | supported | supported | supported |
-| `Client.UnlockIssue` | supported | supported | supported | supported |
-| `Client.AddComment` | supported | supported | supported | supported |
 | `Client.ListLabels` | supported | supported | supported | supported |
 | `Client.AddLabels` | supported | supported | supported | supported |
 | `Client.RemoveLabels` | supported | supported | supported | supported |
-| `Client.CreateLabel` | supported | supported | supported | supported |
-| `Client.EditLabel` | supported | supported | supported | supported |
-| `Client.DeleteLabel` | supported | supported | supported | supported |
 | `Client.CommitStatus` | supported | supported | supported | supported |
-| `Client.SetCommitStatus` | supported | supported | supported | supported |
 | `Client.ListPRs` | supported | supported | supported | supported |
 | `Client.ReadPR` | supported | supported | supported | supported |
 | `Client.ListMyPRs` | supported | supported | supported | supported |
@@ -44,11 +34,7 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ClosePR` | supported | supported | supported | supported |
 | `Client.ReopenPR` | supported | supported | supported | supported |
 | `Client.RerunFailedChecks` | supported | supported | supported | supported |
-| `Client.EditPR` | supported | supported | supported | supported |
 | `Client.SetDraft` | supported | supported | supported | supported |
-| `Client.SubmitReview` | supported | supported | supported | supported |
-| `Client.RequestReview` | supported | supported | supported | supported |
-| `Client.UpdateBranch` | supported | supported | supported | supported |
 | `Client.MergePR` | supported | supported | supported | supported |
 | `Client.MergeResult` | supported | unsupported | unsupported | unsupported |
 | `Client.MergeStatus` | supported | supported | supported | supported |
@@ -62,19 +48,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ReleaseByTag` | supported | supported | supported | supported |
 | `Client.CreateRelease` | supported | supported | supported | supported |
 | `Client.ListTags` | supported | supported | supported | supported |
-| `Client.EditRelease` | supported | supported | supported | supported |
-| `Client.DeleteRelease` | supported | supported | supported | supported |
-| `Client.CreateTag` | supported | supported | supported | supported |
-| `Client.DeleteTag` | supported | supported | supported | supported |
-| `Client.AddReleaseAsset` | supported | supported | supported | supported |
-| `Client.DeleteReleaseAsset` | supported | supported | supported | supported |
-| `Client.ReadFile` | supported | supported | supported | supported |
-| `Client.ListDir` | supported | supported | supported | supported |
-| `Client.ListCommits` | supported | supported | supported | supported |
-| `Client.ResolveRef` | supported | supported | supported | supported |
-| `Client.EditRepo` | supported | supported | supported | supported |
-| `Client.ArchiveRepo` | supported | supported | supported | supported |
-| `Client.UnarchiveRepo` | supported | supported | supported | supported |
 
 ## Extension `github/actions`
 
@@ -138,14 +111,11 @@ Where a product departs from the normalized contract, the operation's own godoc 
 
 ## Rate-limit pools
 
-Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.
+Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` names it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.
 
 | Variant | Selected by | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- | --- |
 | `Whoami` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ResolveOwner:login` | a login with a character other than a digit | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `ResolveOwner:digits` | a login of digits alone | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `ListOwners` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadRepo:path` | a ByRef selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `ReadRepo:id` | a ByForgeID selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -163,18 +133,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `CreateIssue:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CloseIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReopenIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `EditIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `LockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `UnlockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `AddComment` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListLabels` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `AddLabels` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RemoveLabels` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `CreateLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `EditLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `DeleteLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CommitStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `SetCommitStatus` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListPRs` | every call | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadPR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListMyPRs:credential` | without WithOwner | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -185,14 +147,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ClosePR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReopenPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedChecks` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `EditPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `SetDraft` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `SubmitReview:approve` | with ReviewApprove | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `SubmitReview:request_changes` | with ReviewRequestChanges | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `SubmitReview:comment` | with ReviewComment | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `RequestReview` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `UpdateBranch:merge` | with Rebase false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `UpdateBranch:rebase` | with Rebase | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `MergePR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `MergeResult` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `MergeStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -208,19 +163,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `CreateRelease` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListTags:all` | without WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `ListTags:prefix` | WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `EditRelease` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `DeleteRelease` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `CreateTag` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `DeleteTag` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `AddReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `DeleteReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ReadFile` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `ListDir` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `ListCommits` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `ResolveRef` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `EditRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ArchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `UnarchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ListQueuedRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListJobs` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ReadRunner:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
@@ -297,7 +239,7 @@ Every operation reports these answers as `KindRateLimited`, with `RetryAfter` se
 
 ## Rate-limit figures
 
-A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `Pool` is always one of the product's own pool names: an answer naming a pool the library does not list reads as naming none, and its figures are not kept. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
+A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `Pool` is always one of the product's own pool names: an answer naming a pool the library does not list reads as naming none, and its figures are not kept. `BudgetState().Pools` reads the pools and their figures from every answer.
 
 | Product | Figure | Header | Answer |
 | --- | --- | --- | --- |

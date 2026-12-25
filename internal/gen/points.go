@@ -14,7 +14,7 @@ import (
 // documents is the text of every GitHub document a row names.
 var documents = map[string]string{
 	githubwire.RepoOwned.Name: githubwire.RepoOwned.Text, githubwire.IssueMine.Name: githubwire.IssueMine.Text, githubwire.RepoLabels.Name: githubwire.RepoLabels.Text, githubwire.CommitRollup.Name: githubwire.CommitRollup.Text, githubwire.PRList.Name: githubwire.PRList.Text, githubwire.PRRead.Name: githubwire.PRRead.Text, githubwire.PRMine.Name: githubwire.PRMine.Text,
-	githubwire.MarkReady.Name: githubwire.MarkReady.Text, githubwire.ConvertToDraft.Name: githubwire.ConvertToDraft.Text, githubwire.UpdateBranch.Name: githubwire.UpdateBranch.Text,
+	githubwire.MarkReady.Name: githubwire.MarkReady.Text, githubwire.ConvertToDraft.Name: githubwire.ConvertToDraft.Text,
 	githubwire.PRListEnterprise.Name: githubwire.PRListEnterprise.Text, githubwire.PRReadEnterprise.Name: githubwire.PRReadEnterprise.Text, githubwire.PRMineEnterprise.Name: githubwire.PRMineEnterprise.Text,
 	githubwire.MergeTarget.Name: githubwire.MergeTarget.Text, githubwire.MergeTargetEnterprise.Name: githubwire.MergeTargetEnterprise.Text, githubwire.EnableAutoMerge.Name: githubwire.EnableAutoMerge.Text,
 	githubwire.MergeState.Name: githubwire.MergeState.Text, githubwire.DisableAutoMerge.Name: githubwire.DisableAutoMerge.Text,
@@ -177,10 +177,7 @@ func widest(row *spec.Row) string {
 	text := row.Text
 	for i := range row.Slots {
 		s := &row.Slots[i]
-		lit := s.Arg + `: "` + s.GlobalID + `1"`
-		if s.GlobalID == "" {
-			lit = s.Arg + ": " + s.Members[0]
-		}
+		lit := s.Arg + ": " + s.Members[0]
 		if s.List {
 			lit = s.Arg + ": [" + strings.Join(s.Members, ", ") + "]"
 		}

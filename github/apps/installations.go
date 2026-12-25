@@ -17,7 +17,7 @@ import (
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	apps.ReadApp  GitHub core, estimate 1, 1 point
 func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error) {
@@ -41,7 +41,7 @@ func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	apps.ListInstallations  GitHub core, estimate 1, 1 point
 func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error) {
@@ -74,7 +74,7 @@ func installations(x *seam.Conn, w []wireInstallation) []Installation {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	apps.ReadInstallation  GitHub core, estimate 1, 1 point
 func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (_ Installation, err error) {

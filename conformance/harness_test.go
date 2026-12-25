@@ -106,16 +106,6 @@ type subject struct {
 	issueInvalid error
 	product      spec.Product
 	ref          string
-	file         string
-	dir          string
-	// history is the newest commits the file's history lists at ref, from a
-	// default project or the HISTORY variable, nil where neither names it;
-	// historyMore is whether older ones follow.
-	history     []string
-	historyMore bool
-	// blob is the file's blob id at ref, a default project's, empty where the
-	// lane names its own file.
-	blob string
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -128,15 +118,12 @@ type subject struct {
 	// merges from and into.
 	source string
 	target string
-	// reviewer is the login a review request the case sends asks.
-	reviewer string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
 	// preludeSent is the requests the case's prelude sent, as the wire
 	// counted them.
 	preludeSent int
 	repo        forgeapi.RepoRef
-	edit        forgeapi.RepoEdit
 	issue       forgeapi.IssueRef
 	pr          forgeapi.PRRef
 	run         forgeapi.RunRef
@@ -151,20 +138,14 @@ type subject struct {
 // canonicalSubject is the subject every offline case addresses.
 func canonicalSubject(p spec.Product) subject {
 	return subject{
-		product:  p,
-		ref:      headSHA,
-		file:     filePath,
-		dir:      dirPath,
-		owner:    owner,
-		label:    labelName,
-		tag:      releaseTag,
-		source:   sourceBranch,
-		target:   targetBranch,
-		reviewer: "example-reviewer",
-		repo:     repoRef(p),
-		edit: forgeapi.RepoEdit{
-			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
-		},
+		product: p,
+		ref:     headSHA,
+		owner:   owner,
+		label:   labelName,
+		tag:     releaseTag,
+		source:  sourceBranch,
+		target:  targetBranch,
+		repo:    repoRef(p),
 		issue:   forgeapi.IssueRef{Number: issueNumber},
 		pr:      forgeapi.PRRef{Number: prNumber},
 		run:     forgeapi.RunRef{ID: runID},
@@ -183,7 +164,6 @@ func liveSubject(p spec.Product) subject {
 	}
 	s.ref = env(p, "REF", d.ref)
 	s.live = true
-	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s
 }
@@ -235,33 +215,12 @@ func liveVar(p spec.Product, name string) string {
 // defaultSubjects are one stable public project per product, its vendor's own,
 // read where the environment names none, so an instance URL alone runs the
 // lane; the URL keeps no default, since it is what opts a run into the
-// network. Each pinned commit, path, blob and history was read from its
-// instance on 2026-12-20, and each directory on the paths fits one listing page.
+// network.
 var defaultSubjects = map[spec.Product]defaultSubject{
-	spec.GitHub: {
-		repo: "github/gitignore", ref: "main",
-		at: "fe629aa746a67d72ea3e0f7170a4f3e5cae95a5f", file: "Global/Linux.gitignore", dir: "Global",
-		blob:    "bf62b878c1f32bef9cb6ff4d4fe2dbaab65b30f1",
-		history: [3]string{"9fccd00c6cddfbe267d4c755476c6cf8d13777e6", "71558441e9df93c271ff3b07ea98ec064b775a06", "6c54172ecccf3acc74ad81fe0864a0f87b18329a"},
-	},
-	spec.GitLab: {
-		repo: "gitlab-org/editor-extensions/gitlab-jetbrains-plugin", ref: "main",
-		at: "fc236e1c58654fcf84f502be3a256bbf248c5a17", file: "src/main/resources/messages/GitLabBundle.properties", dir: "src/main/resources",
-		blob:    "2da8ba8c3f9d92781943c447f81393211b2bd6a7",
-		history: [3]string{"8ec028f7130f2617654240133b496d0d86ffc986", "f7a0ada4d960cddb055d27df90ead299f9e869bc", "48f2b183f420bbe59e03750cba4c11712b86cd3b"},
-	},
-	spec.Gitea: {
-		repo: "gitea/runner", ref: "main",
-		at: "38238b0168ff30b513b253bad8cb6037e37a7905", file: "docs/host-mode.md", dir: "docs",
-		blob:    "a57886257e03209e2dfc72a15cb852a14bc3130b",
-		history: [3]string{"fdd383b5c59a5c72c5c05ec61304797791c7f2ce", "645b17de721f20d2c9da75d02312962de6c5050d", "dcba546cb362b58571ded0a6de65c52dd018871f"},
-	},
-	spec.Forgejo: {
-		repo: "forgejo/forgejo", ref: "forgejo",
-		at: "6a127ba8f1d8fd91524c1576d66f4dea9cfccaf2", file: "docker/README.md", dir: "docker",
-		blob:    "709623e29013e56a744d353ac50d73352e770205",
-		history: [3]string{"743d1e34ac562a8a1c177f5d50c975df1495dd39", "476b9d1589248b7bca6fb0f01825bd6955318cb3", "f220286c007badb86ee3e7e81d70149ae3c23c4c"},
-	},
+	spec.GitHub:  {repo: "github/gitignore", ref: "main"},
+	spec.GitLab:  {repo: "gitlab-org/editor-extensions/gitlab-jetbrains-plugin", ref: "main"},
+	spec.Gitea:   {repo: "gitea/runner", ref: "main"},
+	spec.Forgejo: {repo: "forgejo/forgejo", ref: "forgejo"},
 }
 
 // defaultSubject is one product's default project: its repository, the ref
@@ -271,19 +230,6 @@ var defaultSubjects = map[spec.Product]defaultSubject{
 type defaultSubject struct {
 	repo string
 	ref  string
-	// at is the pinned commit. On GitHub and GitLab it is a merge of a
-	// branch that changed the file, whose history lists that branch's commit
-	// and not the merge, as git log's default walk and the fakes do.
-	at   string
-	file string
-	// blob is the file's blob id at at.
-	blob string
-	// dir is a directory on the file's path.
-	dir string
-	// history is the three newest commits the file's history lists at at;
-	// older ones follow. GitLab's third is a merge whose file differs from
-	// both parents, which the history lists, as the fake's walk does.
-	history [3]string
 }
 
 // placeholderToken is the offline token, a placeholder rather than a secret.
@@ -672,14 +618,13 @@ func fixtureMajor(p spec.Product, f fixture) int {
 }
 
 // price is what one entry's published request count comes to on the canonical
-// fixture, whose every list carries one item: the call's own figure plus the
-// per-item figure for the products whose list rows carry no check state and cost one
-// read each, failed attempts included, the per-name figure for the label names the
-// call named, and each ceiling above the high end.
+// fixture, whose every list carries one item: the call's own figure plus
+// the per-name figure for the label names the call named, and each ceiling above the
+// high end.
 func price(e *spec.Entry, items, names int) (low, high int) {
 	r := e.Requests
-	return r.Min + r.PerItem*items + r.PerName*names,
-		r.Max + (r.PerItem+r.PerItemCeiling)*items + (r.PerName+r.PerNameCeiling)*names
+	return r.Min + r.PerName*names,
+		r.Max + r.PerItemCeiling*items + (r.PerName+r.PerNameCeiling)*names
 }
 
 // wanted is what one of the table's request facts expects on the wire: the literal

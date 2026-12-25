@@ -37,8 +37,6 @@ const (
 	checksFile  = "checks.go"
 	runsFile    = "runs.go"
 	releaseFile = "releases.go"
-	reposFile   = "repos_write.go"
-	readsFile   = "repo_reads.go"
 	pullsFile   = "pulls.go"
 	pullWrites  = "pulls_write.go"
 	mergeFile   = "merge.go"
@@ -55,7 +53,7 @@ const (
 
 // methodFiles are the root's files whose doc comments carry a generated span.
 // An extension package's are every production file of its directory.
-var methodFiles = []string{clientFile, openFile, issuesFile, writesFile, labelsFile, checksFile, runsFile, releaseFile, readsFile, reposFile, pullsFile, pullWrites, mergeFile}
+var methodFiles = []string{clientFile, openFile, issuesFile, writesFile, labelsFile, checksFile, runsFile, releaseFile, pullsFile, pullWrites, mergeFile}
 
 // opsFile is the file of an extension package that declares its operations.
 const opsFile = "zz_ops.go"
@@ -272,7 +270,7 @@ func block(key opKey) (string, error) {
 	for i := range found {
 		fmt.Fprintf(&out, "%s\t%-*s  %s\n", comment, width, found[i].Product, exercises(&found[i]))
 	}
-	variants(&out, found, poolOf(found))
+	variants(&out, found, attemptVariant(found))
 	group(&out, found, departures, func(names []string) string {
 		return fmt.Sprintf("%s %s %s from the normalized contract:\n", comment, join(names), verb(len(names)))
 	})
@@ -283,23 +281,24 @@ func block(key opKey) (string, error) {
 	return out.String(), nil
 }
 
-// poolOf is the doc link to PoolOf from the package found's operation is in.
-func poolOf(found []spec.Entry) string {
+// attemptVariant is the doc link to Attempt.Variant from the package found's
+// operation is in.
+func attemptVariant(found []spec.Entry) string {
 	if found[0].Package != "" {
-		return "[forgeapi.Client.PoolOf]"
+		return "[forgeapi.Attempt.Variant]"
 	}
-	return "[Client.PoolOf]"
+	return "[Attempt.Variant]"
 }
 
 // variants writes the variants a call can start on and each product's pool and
-// price for them, the names link, a doc link to PoolOf, takes, where any
+// price for them, the names link, a doc link to Attempt.Variant, carries, where any
 // product sends the call.
 func variants(out *strings.Builder, found []spec.Entry, link string) {
 	names := variantsOf(found)
 	if len(names) == 0 {
 		return
 	}
-	fmt.Fprintf(out, "%s\n%s Pools and prices, by the variant %s takes:\n%s\n", comment, comment, link, comment)
+	fmt.Fprintf(out, "%s\n%s Pools and prices, by the variant %s names:\n%s\n", comment, comment, link, comment)
 	for _, v := range names {
 		line := v.Name + "  " + strings.Join(variantPools(found, v.Name), "; ")
 		if v.Selects != "" {
@@ -442,12 +441,6 @@ func price(requests spec.Requests) string {
 	}
 	if requests.Paged {
 		out += " per page"
-	}
-	switch {
-	case requests.PerItem == 1:
-		out += " plus one per row"
-	case requests.PerItem > 1:
-		out += fmt.Sprintf(" plus %d per row", requests.PerItem)
 	}
 	switch {
 	case requests.PerItemCeiling == 1:
@@ -616,11 +609,11 @@ func renderMatrix(out *strings.Builder, pkg string) {
 }
 
 // renderPools writes the pool every variant of every operation is charged to
-// on each product, which [Client.PoolOf] answers before any answer.
+// on each product.
 func renderPools(out *strings.Builder) {
 	out.WriteString("\n## Rate-limit pools\n\n")
-	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. ")
-	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
+	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries. ")
+	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` names it. ")
 	out.WriteString("Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. ")
 	out.WriteString("Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), ")
 	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. ")
@@ -690,7 +683,7 @@ func renderFigures(out *strings.Builder) {
 	out.WriteString("A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. ")
 	out.WriteString("Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. ")
 	out.WriteString("`Pool` is always one of the product's own pool names: an answer naming a pool the library does not list reads as naming none, and its figures are not kept. ")
-	out.WriteString("`BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.\n\n")
+	out.WriteString("`BudgetState().Pools` reads the pools and their figures from every answer.\n\n")
 	out.WriteString("| Product | Figure | Header | Answer |\n| --- | --- | --- | --- |\n")
 	for _, product := range spec.Products {
 		for _, field := range spec.FigureFields {

@@ -87,7 +87,7 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 
 // heldCaps answers with no request, from the product the detection read or
 // the witness named and version, the one the connection holds, so a version
-// read again after an upgrade moves the lock and the re-run with it.
+// read again after an upgrade moves the re-run with it.
 func (c *giteaClient) heldCaps(version string) ConnectionCaps {
 	return giteaCaps(c.heldProduct(), version)
 }
@@ -111,8 +111,6 @@ func giteaCaps(product Product, version string) ConnectionCaps {
 		rerunEv:    ev,
 	}
 	caps.hold(CapRerunChecks, rerun, ev)
-	lock, lockEv := giteaLockCapability(product, version)
-	caps.hold(CapLockIssues, lock, lockEv)
 	row := spec.Gitea
 	if product == ProductForgejo {
 		row = spec.Forgejo
@@ -138,17 +136,7 @@ func giteaRerunCapability(product Product, version string) (Support, Evidence, s
 	return s, ev, verb
 }
 
-// giteaLockCapability is the issue lock's verdict on product at version and
-// the evidence behind it.
-func giteaLockCapability(product Product, version string) (Support, Evidence) {
-	floor := spec.FloorGiteaLock
-	if product == ProductForgejo {
-		floor = spec.FloorForgejoLock
-	}
-	return giteaVersionPlaced(version, floor)
-}
-
-// writeVersion is the product and the version op, a lock or a re-run sent
+// writeVersion is the product and the version op, a re-run sent
 // with method, is gated on, with the context the write is sent on: the
 // [giteaClient.heldProduct], what [versionHolder.need] answers, "" where that
 // is a held refusal or failure, and the error it passes through unheld. The
@@ -612,40 +600,7 @@ func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error
 	return body.MaxResponseItems, nil
 }
 
-// treePageSize is the most entries one page of a tree read serves on this
-// instance, read as [giteaClient.statedMaximum] reads its fact: both products
-// cut a tree page at default_git_trees_per_page whatever per_page asks above
-// it (services/repository/files/tree.go GetTreeBySHA), so a walk counts pages
-// of that size.
-func (c *giteaClient) treePageSize(ctx context.Context, op string) (int, error) {
-	if held := c.heldTreePage(); held > 0 {
-		return held, nil
-	}
-	if err := c.takeResolve(ctx); err != nil {
-		return 0, err
-	}
-	defer c.giveResolve()
-	if held := c.heldTreePage(); held > 0 {
-		return held, nil
-	}
-	body, resp, err := c.readSettings(ctx, op)
-	if err != nil {
-		return 0, err
-	}
-	if body.DefaultGitTreesPerPage <= 0 {
-		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
-			"the API settings answered no positive default_git_trees_per_page, which is the size every tree page is cut at")
-	}
-	return body.DefaultGitTreesPerPage, nil
-}
-
-func (c *giteaClient) heldTreePage() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.treesPerPage
-}
-
-// readSettings reads the settings route and holds each positive page size it
+// readSettings reads the settings route and holds the positive page maximum it
 // states. Its caller holds the resolution owner.
 func (c *giteaClient) readSettings(ctx context.Context, op string) (giteawire.Settings, *transport.Response, error) {
 	var body giteawire.Settings
@@ -658,9 +613,6 @@ func (c *giteaClient) readSettings(ctx context.Context, op string) (giteawire.Se
 	c.mu.Lock()
 	if body.MaxResponseItems > 0 {
 		c.maxItems = body.MaxResponseItems
-	}
-	if body.DefaultGitTreesPerPage > 0 {
-		c.treesPerPage = body.DefaultGitTreesPerPage
 	}
 	c.mu.Unlock()
 	return body, resp, nil

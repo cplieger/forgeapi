@@ -81,21 +81,6 @@ func TestARunnerGroupVisibilityOutsideTheTableIsCounted(t *testing.T) {
 	}
 }
 
-// body is the JSON body of the last request route received.
-func body(t *testing.T, f *githubtest.Fake, route string) map[string]any {
-	t.Helper()
-	var got map[string]any
-	for _, r := range f.Requests() {
-		if r.Route == route {
-			got = nil
-			if err := json.Unmarshal([]byte(r.Body), &got); err != nil {
-				t.Fatalf("%s body %q: %v", route, r.Body, err)
-			}
-		}
-	}
-	return got
-}
-
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

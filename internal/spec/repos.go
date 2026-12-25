@@ -64,3 +64,7 @@ func repoFields(p Product, prefix string, list bool) []Departure {
 	}
 	return out
 }
+
+// gitlabProjectSpelling is the departure of a GitLab project's reference,
+// which carries its namespace path.
+var gitlabProjectSpelling = Departure{Field: fieldRef, Kind: DiffersInSpelling, Says: "namespace path selector"}

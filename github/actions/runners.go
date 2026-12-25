@@ -144,7 +144,7 @@ func labels(x *seam.Conn, w []wireLabel) []Label {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ReadRunner:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ReadRunner:org  GitHub core, estimate 1, 1 point (an OrgScope)
@@ -206,7 +206,7 @@ func runnerCall(s Scope, n int64) (*seam.Call, error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	actions.ListRunners:repo  GitHub core, estimate 1, 1 point (a RepoScope)
 //	actions.ListRunners:org  GitHub core, estimate 1, 1 point (an OrgScope)

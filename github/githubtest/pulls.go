@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -296,9 +295,6 @@ func (s *Pulls) restRoutes(m *seam.Mux) {
 	m.HandleFunc("GET "+pull, authed(s.withPull(s.readRecord)))
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", writing(s.create))
 	m.HandleFunc("PATCH "+pull, writing(s.withPull(s.update)))
-	m.HandleFunc("POST "+pull+"/reviews", writing(s.withPull(s.review)))
-	m.HandleFunc("POST "+pull+"/requested_reviewers", writing(s.withPull(s.requestReviewers)))
-	m.HandleFunc("PUT "+pull+"/update-branch", writing(s.withPull(s.updateBranch)))
 	m.HandleFunc("PUT "+pull+"/merge-async", writing(s.withPull(s.mergeAsync)))
 	m.HandleFunc("PUT "+pull+"/merge", writing(s.withPull(s.mergeSync)))
 	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(mergeResult)))
@@ -323,7 +319,7 @@ func (s *Pulls) document(w http.ResponseWriter, name string, v *docVariables) bo
 		s.disarm(w, v)
 	case "MergeState":
 		s.state(w, v)
-	case docMarkReady, docConvertToDraft, docUpdateBranch:
+	case docMarkReady, docConvertToDraft:
 		s.mutate(w, name, v)
 	default:
 		return false
@@ -334,102 +330,11 @@ func (s *Pulls) document(w http.ResponseWriter, name string, v *docVariables) bo
 // nodeID is pr's GraphQL node id in repo, which its mutations address it by.
 func nodeID(repo string, pr *PullRequest) string { return "PR_" + repo + "#" + strconv.Itoa(pr.Number) }
 
-// githubReviewStates is the latest opinion each review event leaves, a
-// comment none
-// (https://docs.github.com/en/rest/pulls/reviews?apiVersion=2026-03-10#create-a-review-for-a-pull-request).
-var githubReviewStates = map[string]string{"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": ""}
-
-// review records a review by the fake's user, its opinion kept, and
-// answers it with 200; an event outside the three, or a comment with no
-// body, answers 422.
-func (s *Pulls) review(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
-	var body struct {
-		Event    string `json:"event"`
-		Body     string `json:"body"`
-		CommitID string `json:"commit_id"`
-	}
-	state, ok := "", false
-	if json.NewDecoder(r.Body).Decode(&body) == nil {
-		state, ok = githubReviewStates[body.Event]
-	}
-	if !ok || body.Event == "COMMENT" && body.Body == "" || body.CommitID != "" && body.CommitID != pr.HeadSHA {
-		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-		return
-	}
-	if state != "" {
-		pr.Reviews = append(pr.Reviews, state)
-	}
-	shown := state
-	if shown == "" {
-		shown = "COMMENTED"
-	}
-	send(w, map[string]any{
-		keyID: len(pr.Reviews) + 79, keyNodeID: "PRR_" + strconv.Itoa(len(pr.Reviews)+79), keyUser: map[string]any{keyLogin: s.f.login(), keyType: typeUser},
-		keyBody: body.Body, keyState: shown, keyWebURL: s.f.web + "/" + repoOf(r) + "/pull/" + strconv.Itoa(pr.Number),
-		"commit_id": pr.HeadSHA, "submitted_at": stamp(s.f.now()),
-	})
-}
-
-// requestReviewers asks each login named, beside those already asked, and
-// answers the pull request with 201. GitHub asks only a collaborator, never
-// the author, and a refused request asks no one, so every login is checked
-// before any is asked: one naming no user the fake holds (it models no
-// repository membership), or the author, in any case, answers 422
-// (https://docs.github.com/en/rest/pulls/review-requests?apiVersion=2026-03-10#request-reviewers-for-a-pull-request).
-func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
-	var body struct {
-		Reviewers []string `json:"reviewers"`
-	}
-	asked := []string{}
-	if json.NewDecoder(r.Body).Decode(&body) == nil {
-		for _, sent := range body.Reviewers {
-			o, ok := s.f.account(func(o *forgeapi.Owner) bool { return o.Kind == forgeapi.OwnerUser && hasLogin(o, sent) })
-			if !ok || hasLogin(&o, pr.Author) {
-				asked = nil
-				break
-			}
-			asked = append(asked, o.Login)
-		}
-	}
-	if len(asked) == 0 {
-		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-		return
-	}
-	for _, login := range asked {
-		if !slices.ContainsFunc(pr.Requested, func(l string) bool { return seam.FoldASCII(l) == seam.FoldASCII(login) }) {
-			pr.Requested = append(pr.Requested, login)
-		}
-	}
-	rec := s.record(repoOf(r), pr)
-	requested := make([]map[string]any, 0, len(pr.Requested))
-	for _, login := range pr.Requested {
-		requested = append(requested, map[string]any{keyLogin: login, keyType: typeUser})
-	}
-	rec["requested_reviewers"] = requested
-	sendAt(w, http.StatusCreated, rec)
-}
-
-// updateBranch answers 202, the update running apart; an expected head the
-// pull request no longer carries answers 422
-// (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#update-a-pull-request-branch).
-func (s *Pulls) updateBranch(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
-	var body struct {
-		ExpectedHeadSHA string `json:"expected_head_sha"`
-	}
-	if r.ContentLength != 0 && json.NewDecoder(r.Body).Decode(&body) != nil || body.ExpectedHeadSHA != "" && body.ExpectedHeadSHA != pr.HeadSHA {
-		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
-		return
-	}
-	pr.UpdatedAt = s.f.now()
-	sendAt(w, http.StatusAccepted, map[string]any{keyMessage: "Updating pull request branch.", keyURL: s.f.APIURL() + "/repos/" + repoOf(r) + "/pulls/" + strconv.Itoa(pr.Number)})
-}
-
-// mutate answers the MarkReady, ConvertToDraft and UpdateBranch documents,
-// each on the pull request its node id names, NOT_FOUND where none
-// (fpt schema: markPullRequestReadyForReview, convertPullRequestToDraft,
-// updatePullRequestBranch).
+// mutate answers the MarkReady and ConvertToDraft documents, each on the pull
+// request its node id names, NOT_FOUND where none (fpt schema:
+// markPullRequestReadyForReview, convertPullRequestToDraft).
 func (s *Pulls) mutate(w http.ResponseWriter, name string, v *docVariables) {
-	field := map[string]string{docMarkReady: "markPullRequestReadyForReview", docConvertToDraft: "convertPullRequestToDraft", docUpdateBranch: "updatePullRequestBranch"}[name]
+	field := map[string]string{docMarkReady: "markPullRequestReadyForReview", docConvertToDraft: "convertPullRequestToDraft"}[name]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pr := s.byNode(v.ID)
@@ -437,16 +342,7 @@ func (s *Pulls) mutate(w http.ResponseWriter, name string, v *docVariables) {
 		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: "Could not resolve to a node with the global id of '" + v.ID + "'"}}})
 		return
 	}
-	if name == docUpdateBranch && v.Head != "" && v.Head != pr.HeadSHA {
-		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: "UNPROCESSABLE", keyPath: []string{field}, keyMessage: "Expected head oid does not match"}}})
-		return
-	}
-	switch name {
-	case docMarkReady:
-		pr.Draft = false
-	case docConvertToDraft:
-		pr.Draft = true
-	}
+	pr.Draft = name == docConvertToDraft
 	pr.UpdatedAt = s.f.now()
 	send(w, map[string]any{keyDocData: map[string]any{field: map[string]any{"pullRequest": map[string]any{"isDraft": pr.Draft, "headRefOid": pr.HeadSHA}}}})
 }

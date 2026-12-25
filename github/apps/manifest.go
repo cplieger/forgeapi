@@ -55,7 +55,7 @@ func (s *secretText) UnmarshalJSON(b []byte) error {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
 //
 //	apps.ConvertManifest  GitHub integration_manifest, estimate 1, 5 points, served anonymously
 func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (_ Manifest, err error) {

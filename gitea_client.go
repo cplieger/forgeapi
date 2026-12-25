@@ -34,10 +34,7 @@ type giteaClient struct {
 	// maxItems is the instance's stated max_response_items, zero while the
 	// connection holds none.
 	maxItems int
-	// treesPerPage is the instance's stated default_git_trees_per_page, zero
-	// while the connection holds none.
-	treesPerPage int
-	forgejo      bool
+	forgejo  bool
 	// account is the credential's own user id, zero until an identity read
 	// answered it.
 	account int64

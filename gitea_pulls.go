@@ -324,13 +324,10 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set, err := prReadOptions(opts)
-	if err != nil {
-		return PullRequest{}, err
-	}
+	set := applyRead(opts)
 	var record giteawire.Pull
 	addr := &giteaAddress{named: repo}
-	err = c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record)
+	err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record)
 	if err != nil {
 		return PullRequest{}, err
 	}

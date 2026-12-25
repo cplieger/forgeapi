@@ -382,39 +382,10 @@ type ListOption interface {
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound
 // not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
 // [CodeRequestInvalid] for a visibility, run state or label name outside its
-// option's and for [WithPath], which only [Client.ListCommits] takes
-// ([resolveHistory]), [CodeListStateInvalid] for a state outside [WithState]'s,
+// option's, [CodeListStateInvalid] for a state outside [WithState]'s,
 // [CodeListSinceInvalid] for a zero [WithSince] and [CodeCursorInvalid] for a
 // malformed cursor. The family method refuses a filter its list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
-	s, err := resolveListing(opts)
-	if err == nil && s.PathSet {
-		return transport.ListSettings{}, localError(CodeRequestInvalid, "only ListCommits takes WithPath")
-	}
-	return s, err
-}
-
-// resolveHistory resolves [Client.ListCommits]'s options as [resolveList]
-// does, but takes [WithPath], refused [CodeRequestInvalid] outside the form
-// [Client.ReadFile] takes; every other filter is refused ([fixedListing]).
-func resolveHistory(opts []ListOption) (transport.ListSettings, error) {
-	s, err := resolveListing(opts)
-	if err != nil {
-		return transport.ListSettings{}, err
-	}
-	if s.PathSet {
-		if fe := transport.CheckPathValue(s.Path, CodeRequestInvalid); fe != nil {
-			return transport.ListSettings{}, fe
-		}
-	}
-	if err := fixedListing(&s, "ListCommits"); err != nil {
-		return transport.ListSettings{}, err
-	}
-	return s, nil
-}
-
-// resolveListing is [resolveList] with no judgement of [WithPath].
-func resolveListing(opts []ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
 		if o != nil {
@@ -515,8 +486,7 @@ func WithAfter(c Cursor) ListOption {
 // [Client.ListMyPRs] and [Client.ListMyIssues] to every open pull request or
 // issue in them: a login, or on GitLab a group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
 // empty page where the per-forge block says so; one outside [ValidateOwner]'s
-// form is [CodeListOwnerInvalid] before any request, and [Client.ListOwners]
-// refuses the option [CodeRequestInvalid].
+// form is [CodeListOwnerInvalid] before any request.
 //
 // Default: the credential's own reach, and the items its account opened.
 func WithOwner(owner string) ListOption {
@@ -538,19 +508,5 @@ func WithVisibility(v Visibility) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Visibility = transport.Visibility(v)
 		ls.VisibilitySet = true
-	})
-}
-
-// WithPath holds [Client.ListCommits] to the commits that changed path, a
-// file or a directory, whether or not the listed ref's own tree still holds
-// it, in the form [Client.ReadFile] takes. A path outside that form, the
-// empty one included, is refused with [CodeRequestInvalid] before any
-// request, as is the option on another list; a continuation names its path,
-// and a call with another refuses it with [CodeCursorInvalid].
-//
-// Default: every commit the ref reaches.
-func WithPath(path string) ListOption {
-	return listOptionFunc(func(ls *transport.ListSettings) {
-		ls.Path, ls.PathSet = path, true
 	})
 }

@@ -1,10 +1,8 @@
 package seam
 
 import (
-	"errors"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Revisions is a test fake's commits of one repository as git names them:
@@ -81,16 +79,6 @@ func (v Revisions[C]) Commit(id string) (C, bool) {
 	return v.abbreviated(id)
 }
 
-// Object is the commit whose whole id id is, in either case, for a route
-// that takes a whole object id alone, as git's data routes do.
-func (v Revisions[C]) Object(id string) (C, bool) {
-	if !fullID(id) {
-		var none C
-		return none, false
-	}
-	return v.full(id)
-}
-
 // fullID reports whether id is a whole object id, 40 hex digits in either
 // case, which git reads as that object's name alone (object-name.c
 // get_oid_basic); the fakes hold SHA-1 repositories alone.
@@ -147,74 +135,4 @@ func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
 	}
 	var none C
 	return none, false
-}
-
-// History is the commits git log lists from commit from, in its walk order:
-// each step takes the reached commit newest committed to the second, the
-// first reached breaking a tie, and reaches its parents. With at set, it
-// lists the commits whose entry at at's path differs from every parent's (a
-// root's from none) and walks only the first parent holding a commit's
-// entry where one does, as git log -- path simplifies by default, following
-// no rename. A parent the fake holds no commit of is an error naming it, as
-// git refuses a history that misses an object.
-func (v Revisions[C]) History(from C, parents func(*C) []string, committed func(*C) time.Time, at func(*C) string) ([]C, error) {
-	var history []C
-	reached := []C{from}
-	seen := map[string]bool{v.ID(&from): true}
-	for len(reached) > 0 {
-		next := newest(reached, committed)
-		c := reached[next]
-		reached = slices.Delete(reached, next, next+1)
-		held, err := v.parentsOf(&c, parents)
-		if err != nil {
-			return nil, err
-		}
-		follow, listed := step(&c, held, at)
-		if listed {
-			history = append(history, c)
-		}
-		for i := range follow {
-			if id := v.ID(&follow[i]); !seen[id] {
-				seen[id] = true
-				reached = append(reached, follow[i])
-			}
-		}
-	}
-	return history, nil
-}
-
-func (v Revisions[C]) parentsOf(c *C, parents func(*C) []string) ([]C, error) {
-	ids := parents(c)
-	held := make([]C, len(ids))
-	for i, id := range ids {
-		p, ok := v.full(id)
-		if !ok {
-			return nil, errors.New("commit " + v.ID(c) + " names parent " + id + ", which the fake holds no commit of")
-		}
-		held[i] = p
-	}
-	return held, nil
-}
-
-// newest is the index of the newest committed of commits, to the second, as
-// git dates a commit, the first of them breaking a tie.
-func newest[C any](commits []C, committed func(*C) time.Time) int {
-	next := 0
-	for i := range commits {
-		if committed(&commits[i]).Unix() > committed(&commits[next]).Unix() {
-			next = i
-		}
-	}
-	return next
-}
-
-func step[C any](c *C, parents []C, at func(*C) string) (follow []C, listed bool) {
-	if at == nil {
-		return parents, true
-	}
-	entry := at(c)
-	if same := slices.IndexFunc(parents, func(p C) bool { return at(&p) == entry }); same >= 0 {
-		return parents[same : same+1], false
-	}
-	return parents, len(parents) > 0 || entry != ""
 }

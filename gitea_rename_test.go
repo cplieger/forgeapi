@@ -19,7 +19,6 @@ const giteaMovedRow = `{"id":7,"full_name":"` + giteaMovedSelector + `","html_ur
 // giteaReply is what one route of a moved instance answers: a redirect to location,
 // path and query of the request kept, where location is set, and body otherwise.
 type giteaReply struct {
-	header   http.Header
 	location string
 	body     string
 	status   int

@@ -385,13 +385,6 @@ var (
 }
 `,
 	}
-	UpdateBranch = Document{
-		Name: "UpdateBranch",
-		Text: `mutation UpdateBranch($id: ID!, $head: GitObjectID, $method: PullRequestBranchUpdateMethod) {
-  updatePullRequestBranch(input: {pullRequestId: $id, expectedHeadOid: $head, updateMethod: $method}) { pullRequest { headRefOid } }
-}
-`,
-	}
 )
 
 // DocMutationPayload is a pull request mutation's data, which the caller

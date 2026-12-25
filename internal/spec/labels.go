@@ -10,9 +10,6 @@ const (
 	methodListLabels   = "Client.ListLabels"
 	methodAddLabels    = "Client.AddLabels"
 	methodRemoveLabels = "Client.RemoveLabels"
-	methodCreateLabel  = "Client.CreateLabel"
-	methodEditLabel    = "Client.EditLabel"
-	methodDeleteLabel  = "Client.DeleteLabel"
 	labelName          = "label name"
 )
 
@@ -56,20 +53,14 @@ func labelsEntries() []Entry {
 		githubItem     = "POST /repos/{owner}/{repo}/issues/{number}/labels"
 		githubRemove   = "DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}"
 		githubIssue    = "GET /repos/{owner}/{repo}/issues/{number}"
-		githubCreate   = "POST /repos/{owner}/{repo}/labels"
-		githubLabel    = "/repos/{owner}/{repo}/labels/{name}"
 		githubRepoID   = "GET /repositories/{id}"
 		gitlabLabels   = "GET /projects/{id}/labels"
 		gitlabIssue    = "PUT /projects/{id}/issues/{iid}"
 		gitlabMR       = "PUT /projects/{id}/merge_requests/{iid}"
-		gitlabCreate   = "POST /projects/{id}/labels"
-		gitlabLabel    = "/projects/{id}/labels/{name}"
 		gitlabRepoID   = "GET /projects/{id}"
 		giteaLabels    = "GET /repos/{owner}/{repo}/labels"
 		giteaOrg       = "GET /orgs/{org}/labels"
 		giteaItem      = "/repos/{owner}/{repo}/issues/{index}/labels"
-		giteaCreate    = "POST /repos/{owner}/{repo}/labels"
-		giteaLabel     = "/repos/{owner}/{repo}/labels/{id}"
 		giteaRepo      = "GET /repos/{owner}/{repo}"
 		giteaSettings  = "GET /settings/api"
 		giteaSetupNote = "GET /api/v1/settings/api first where the client holds no max_response_items"
@@ -96,15 +87,6 @@ func labelsEntries() []Entry {
 			entry(methodRemoveLabels, p, "GET "+giteaItem, []Row{baseRead(p, "GET "+giteaItem), baseWrite(p, "DELETE "+giteaItem+"/{id}"), baseRead(p, giteaRepo)},
 				"GET /api/v1/repos/{owner}/{repo}/issues/{index}/labels, every label the item carries, an organization's included, then DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/labels/{id} for each name it carries, by every carried label's id on Gitea and by the name on Forgejo, a 404 or 422 for a label or item gone since the read read as a name not carried; "+giteaMovedRead+", refused repo_ref_stale with its new home and nothing removed",
 				Requests{Min: 0, Max: 2, PerNameCeiling: 2, Named: labelName}, nil),
-			entry(methodCreateLabel, p, giteaCreate, []Row{baseWrite(p, giteaCreate)},
-				"POST /api/v1/repos/{owner}/{repo}/labels with name, color, description, exclusive and is_archived"+giteaWriteMoved,
-				Requests{Min: 1, Max: 1}, labelOnly(p, "", false)),
-			entry(methodEditLabel, p, giteaLabels, []Row{baseRead(p, giteaLabels, "page", "limit"), baseWrite(p, "PATCH "+giteaLabel), baseRead(p, giteaSettings), baseRead(p, giteaRepo)},
-				"GET /api/v1/repos/{owner}/{repo}/labels, its first page at the instance's max_response_items, for the id of the repository's label of the name, then PATCH /api/v1/repos/{owner}/{repo}/labels/{id} with the fields the edit sets; a name the page lacks refused validation, or label_page_truncated where it came back full; "+giteaSetupNote+"; "+giteaMovedRead+", refused repo_ref_stale with its new home and nothing written",
-				Requests{Min: 1, Max: 4}, labelOnly(p, "", false)),
-			entry(methodDeleteLabel, p, giteaLabels, []Row{baseRead(p, giteaLabels, "page", "limit"), baseWrite(p, "DELETE "+giteaLabel), baseRead(p, giteaSettings), baseRead(p, giteaRepo)},
-				"GET /api/v1/repos/{owner}/{repo}/labels, its first page at the instance's max_response_items, for the id of the repository's label of the name, then DELETE /api/v1/repos/{owner}/{repo}/labels/{id}; a name the page lacks refused validation, or label_page_truncated where it came back full; "+giteaSetupNote+"; "+giteaMovedRead+", refused repo_ref_stale with its new home and nothing deleted",
-				Requests{Min: 1, Max: 4}, nil),
 		}
 	}
 	return slices.Concat([]Entry{
@@ -117,15 +99,6 @@ func labelsEntries() []Entry {
 		entry(methodRemoveLabels, GitHub, githubRemove, []Row{baseWrite(GitHub, githubRemove), baseRead(GitHub, githubIssue), githubVersions},
 			"DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name} for each name, the issue route a pull request shares; its 404 answers a label the item lacks and a missing item alike, so the first one is followed by GET /repos/{owner}/{repo}/issues/{number}, which finding the item makes that removal and every later 404 a name not carried"+githubWriteMoved+githubVersionsNote,
 			Requests{Min: 0, Max: 2, PerName: 1, Named: labelName}, nil),
-		entry(methodCreateLabel, GitHub, githubCreate, []Row{baseWrite(GitHub, githubCreate), githubVersions},
-			"POST /repos/{owner}/{repo}/labels with name, color as six hex digits without its # and description"+githubWriteMoved+githubVersionsNote,
-			Requests{Min: 1, Max: 2}, labelOnly(GitHub, "", false)),
-		entry(methodEditLabel, GitHub, "PATCH "+githubLabel, []Row{baseWrite(GitHub, "PATCH "+githubLabel), githubVersions},
-			"PATCH /repos/{owner}/{repo}/labels/{name} with new_name, color and description where the edit sets them"+githubWriteMoved+githubVersionsNote,
-			Requests{Min: 1, Max: 2}, labelOnly(GitHub, "", false)),
-		entry(methodDeleteLabel, GitHub, "DELETE "+githubLabel, []Row{baseWrite(GitHub, "DELETE "+githubLabel), githubVersions},
-			"DELETE /repos/{owner}/{repo}/labels/{name}"+githubWriteMoved+githubVersionsNote,
-			Requests{Min: 1, Max: 2}, nil),
 		entry(methodListLabels, GitLab, gitlabLabels, []Row{baseRead(GitLab, gitlabLabels, "page", "per_page", "with_counts"), baseRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/labels with with_counts=true, the project's labels and its groups'; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total",
 			Requests{Min: 1, Max: 2, Paged: true}, labelOnly(GitLab, "Items[].", true)),
@@ -135,14 +108,5 @@ func labelsEntries() []Entry {
 		entry(methodRemoveLabels, GitLab, gitlabIssue, []Row{baseWrite(GitLab, gitlabIssue), baseWrite(GitLab, gitlabMR)},
 			"PUT /api/v4/projects/{id}/issues/{iid} or /api/v4/projects/{id}/merge_requests/{iid} with remove_labels, which ignores a name the item does not carry"+gitlabWriteMoved,
 			Requests{Min: 0, Max: 1}, nil),
-		entry(methodCreateLabel, GitLab, gitlabCreate, []Row{baseWrite(GitLab, gitlabCreate)},
-			"POST /api/v4/projects/{id}/labels with name, color, description and archived"+gitlabWriteMoved,
-			Requests{Min: 1, Max: 1}, labelOnly(GitLab, "", false)),
-		entry(methodEditLabel, GitLab, "PUT "+gitlabLabel, []Row{baseWrite(GitLab, "PUT "+gitlabLabel)},
-			"PUT /api/v4/projects/{id}/labels/{name} with new_name, color, description and archived where the edit sets them"+gitlabWriteMoved,
-			Requests{Min: 1, Max: 1}, labelOnly(GitLab, "", false)),
-		entry(methodDeleteLabel, GitLab, "DELETE "+gitlabLabel, []Row{baseWrite(GitLab, "DELETE "+gitlabLabel)},
-			"DELETE /api/v4/projects/{id}/labels/{name}"+gitlabWriteMoved,
-			Requests{Min: 1, Max: 1}, nil),
 	}, gitea(Gitea), gitea(Forgejo))
 }

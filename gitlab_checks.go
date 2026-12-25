@@ -34,13 +34,6 @@ var gitlabCheckStates = map[string]CheckState{
 	memberManual:           CheckNeutral,
 }
 
-// gitlabStatusSent is each state GitLab's status create takes
-// (lib/api/commit_statuses.rb:98-100 at v19.6.3-ee).
-var gitlabStatusSent = statusSpelling{
-	StatusPending: memberPending, StatusRunning: memberRunning, StatusSuccess: memberSuccess,
-	StatusFailure: memberFailed, StatusCanceled: memberCanceled, StatusSkipped: memberSkipped,
-}
-
 func (c *gitlabClient) commitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error) {
 	const op = "CommitStatus"
 	ctx = call(ctx, c.core, op, op)
@@ -160,35 +153,4 @@ func gitlabLatestPerName(rows []gitlabwire.RestStatus) []gitlabwire.RestStatus {
 		out = append(out, latest[name])
 	}
 	return out
-}
-
-func (c *gitlabClient) setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error) {
-	const op = "SetCommitStatus"
-	ctx = call(ctx, c.core, op, op)
-	if err := checkStatusTarget(repo, sha, gitlabCheckRepo); err != nil {
-		return CheckContext{}, err
-	}
-	state, err := gitlabStatusSent.spell(req.State)
-	if err != nil {
-		return CheckContext{}, err
-	}
-	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/statuses/"), transport.Ref(sha))...)
-	if err != nil {
-		return CheckContext{}, err
-	}
-	body := struct {
-		State       string `json:"state"`
-		Name        string `json:"name,omitempty"`
-		TargetURL   string `json:"target_url,omitempty"`
-		Description string `json:"description,omitempty"`
-	}{state, req.Context, req.TargetURL, req.Description}
-	var record gitlabwire.RestStatus
-	if _, err := c.send(ctx, "POST /projects/{id}/statuses/{sha}", &transport.Request{Op: op, Method: http.MethodPost, Built: path, Body: body, Into: &record}); err != nil {
-		return CheckContext{}, err
-	}
-	return CheckContext{
-		Name: record.Name, Description: record.Description, TargetURL: record.TargetURL,
-		State:     stateOn(c.core, gitlabCheckStates, "commit status (rest)", record.Status),
-		CreatedAt: record.CreatedAt, StartedAt: timeOf(record.StartedAt), FinishedAt: timeOf(record.FinishedAt),
-	}, nil
 }

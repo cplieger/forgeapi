@@ -120,8 +120,8 @@ type gitlabSchema struct {
 func gitlabDocuments() map[string]string {
 	out := map[string]string{}
 	for _, d := range []gitlabwire.Document{
-		gitlabwire.OwnerLookup, gitlabwire.CurrentNamespace, gitlabwire.PRList, gitlabwire.PRRead, gitlabwire.RerunHead,
-		gitlabwire.SetDraft, gitlabwire.RequestChanges, gitlabwire.AddReviewers,
+		gitlabwire.OwnerLookup, gitlabwire.PRList, gitlabwire.PRRead, gitlabwire.RerunHead,
+		gitlabwire.SetDraft,
 	} {
 		out[d.Name] = d.Text
 	}

@@ -192,36 +192,16 @@ func rerunChecksEntries() []Entry {
 	}
 }
 
-// The pull request edit, draft, review and branch update methods.
-const (
-	methodEditPR        = "Client.EditPR"
-	methodSetDraft      = "Client.SetDraft"
-	methodSubmitReview  = "Client.SubmitReview"
-	methodRequestReview = "Client.RequestReview"
-	methodUpdateBranch  = "Client.UpdateBranch"
-)
+const methodSetDraft = "Client.SetDraft"
 
-// pullEditsEntries is EditPR, SetDraft, SubmitReview, RequestReview and
-// UpdateBranch on every product.
-func pullEditsEntries() []Entry {
+// setDraftEntries is SetDraft on every product.
+func setDraftEntries() []Entry {
 	const (
-		githubPull      = "PATCH /repos/{owner}/{repo}/pulls/{number}"
-		githubPullRead  = "GET /repos/{owner}/{repo}/pulls/{number}"
-		githubReviews   = "POST /repos/{owner}/{repo}/pulls/{number}/reviews"
-		githubRequested = "POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers"
-		githubUpdate    = "PUT /repos/{owner}/{repo}/pulls/{number}/update-branch"
-		gitlabPull      = "PUT /projects/{id}/merge_requests/{iid}"
-		gitlabPullRead  = "GET /projects/{id}/merge_requests/{iid}"
-		gitlabApprove   = "POST /projects/{id}/merge_requests/{iid}/approve"
-		gitlabNotes     = "POST /projects/{id}/merge_requests/{iid}/notes"
-		gitlabRebase    = "PUT /projects/{id}/merge_requests/{iid}/rebase"
-		giteaPull       = "PATCH /repos/{owner}/{repo}/pulls/{index}"
-		giteaPullRead   = "GET /repos/{owner}/{repo}/pulls/{index}"
-		giteaRepo       = "GET /repos/{owner}/{repo}"
-		giteaReviews    = "POST /repos/{owner}/{repo}/pulls/{index}/reviews"
-		giteaRequested  = "POST /repos/{owner}/{repo}/pulls/{index}/requested_reviewers"
-		giteaUpdate     = "POST /repos/{owner}/{repo}/pulls/{index}/update"
-		giteaMovedRead  = "; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written"
+		githubPullRead = "GET /repos/{owner}/{repo}/pulls/{number}"
+		giteaPull      = "PATCH /repos/{owner}/{repo}/pulls/{index}"
+		giteaPullRead  = "GET /repos/{owner}/{repo}/pulls/{index}"
+		giteaRepo      = "GET /repos/{owner}/{repo}"
+		giteaMovedRead = "; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written"
 	)
 	mutation := func(p Product, name string) Row {
 		row := Row{Name: name, Exchange: ExchangeWrite, Replay: ReplayNone, Credential: CredentialRequired, Document: true, Estimate: 1, Redirect: RedirectNone}
@@ -232,77 +212,25 @@ func pullEditsEntries() []Entry {
 		}
 		return row
 	}
-	entry := func(method string, p Product, variants []Variant, rows []Row, text string, requests Requests, preflights int) Entry {
+	entry := func(p Product, start string, rows []Row, text string, requests Requests, preflights int) Entry {
 		return Entry{
-			Method: method, Product: p, Variants: variants, Rows: rows, Exercises: text,
+			Method: methodSetDraft, Product: p, Variants: one("SetDraft", start), Rows: rows, Exercises: text,
 			Requests: requests, Preflights: preflights, Support: Supported,
 		}
 	}
-	reviews := func(approve, changes, comment string) []Variant {
-		return []Variant{
-			{Name: "SubmitReview:approve", Selects: "with ReviewApprove", Row: approve},
-			{Name: "SubmitReview:request_changes", Selects: "with ReviewRequestChanges", Row: changes},
-			{Name: "SubmitReview:comment", Selects: "with ReviewComment", Row: comment},
-		}
+	gitea := func(p Product) Entry {
+		return entry(p, giteaPullRead, []Row{preflight(p, giteaPullRead), baseRead(p, giteaRepo), baseWrite(p, giteaPull)},
+			"GET /api/v1/repos/{owner}/{repo}/pulls/{index}, and where its draft flag is not the state asked, PATCH /api/v1/repos/{owner}/{repo}/pulls/{index} with the title under the WIP: prefix, or without the default WIP: or [WIP] prefix it carries, the products' only draft mark (models/issues/pull.go:648-692 at v1.27.3); a draft under a prefix the instance configures beyond the defaults, or an edit leaving the state unmoved, refused answer_mismatch"+giteaMovedRead,
+			Requests{Min: 1, Max: 3}, 2)
 	}
-	updates := func(merge, rebase, mergeSelects string) []Variant {
-		return []Variant{
-			{Name: "UpdateBranch:merge", Selects: mergeSelects, Row: merge},
-			{Name: "UpdateBranch:rebase", Selects: "with Rebase", Row: rebase},
-		}
-	}
-	editing := func(p Product, row, text string, requests Requests) Entry {
-		e := entry(methodEditPR, p, one("EditPR", row), []Row{baseWrite(p, row)}, text, requests, 0)
-		e.Departures = pullAnswer(p)
-		if p == GitHub {
-			e.Rows = append(e.Rows, githubVersions)
-		}
-		return e
-	}
-	gitea := func(p Product) []Entry {
-		reviewText := "POST /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews with event APPROVED, REQUEST_CHANGES or COMMENT, body and commit_id where the review pins a head (modules/structs/pull_review.go:79-84 at v1.27.3)" + giteaWriteMoved
-		return []Entry{
-			editing(p, giteaPull, "PATCH /api/v1/repos/{owner}/{repo}/pulls/{index} with title and body where the edit sets them, and due_date, or unset_due_date=true to clear it (modules/structs/pull.go:150-175 at v1.27.3); a merge-after time refused before any request; the answer's base names the repository's id, a record naming none refused answer_mismatch; a title changes the draft state, which the products read by its prefix"+giteaWriteMoved, Requests{Min: 1, Max: 1}),
-			entry(methodSetDraft, p, one("SetDraft", giteaPullRead), []Row{preflight(p, giteaPullRead), baseRead(p, giteaRepo), baseWrite(p, giteaPull)},
-				"GET /api/v1/repos/{owner}/{repo}/pulls/{index}, and where its draft flag is not the state asked, PATCH /api/v1/repos/{owner}/{repo}/pulls/{index} with the title under the WIP: prefix, or without the default WIP: or [WIP] prefix it carries, the products' only draft mark (models/issues/pull.go:648-692 at v1.27.3); a draft under a prefix the instance configures beyond the defaults, or an edit leaving the state unmoved, refused answer_mismatch"+giteaMovedRead,
-				Requests{Min: 1, Max: 3}, 2),
-			entry(methodSubmitReview, p, reviews(giteaReviews, giteaReviews, giteaReviews), []Row{baseWrite(p, giteaReviews)}, reviewText, Requests{Min: 1, Max: 1}, 0),
-			entry(methodRequestReview, p, one("RequestReview", giteaRequested), []Row{baseWrite(p, giteaRequested)},
-				"POST /api/v1/repos/{owner}/{repo}/pulls/{index}/requested_reviewers with reviewers by login"+giteaWriteMoved, Requests{Min: 1, Max: 1}, 0),
-			entry(methodUpdateBranch, p, updates(giteaUpdate, giteaUpdate, "with Rebase false"), []Row{baseWrite(p, giteaUpdate), preflight(p, giteaPullRead), baseRead(p, giteaRepo)},
-				"POST /api/v1/repos/{owner}/{repo}/pulls/{index}/update with style=merge, or style=rebase under Rebase; the route takes no head pin, so under HeadSHA GET /api/v1/repos/{owner}/{repo}/pulls/{index} first, a head other than the pinned one refused stale_head, a push between the two unseen"+giteaMovedRead,
-				Requests{Min: 1, Max: 3}, 2),
-		}
-	}
-	out := make([]Entry, 0, 20)
-	out = append(out,
-		editing(GitHub, githubPull, "PATCH /repos/{owner}/{repo}/pulls/{number} with title and body where the edit sets them; a due date or a merge-after time refused before any request; the answer's base names the repository's id, a record naming none refused answer_mismatch"+githubWriteMoved+githubVersionsNote, Requests{Min: 1, Max: 2}),
-		editing(GitLab, gitlabPull, "PUT /api/v4/projects/{id}/merge_requests/{iid} with title, description and merge_after where the edit sets them, merge_after null to clear it, which the update service takes as the GraphQL update documents (app/graphql/mutations/merge_requests/update.rb:37-40); a due date refused before any request; a title changes the draft state, which GitLab reads by its Draft: prefix"+gitlabWriteMoved, Requests{Min: 1, Max: 1}),
-		entry(methodSetDraft, GitHub, one("SetDraft", githubPullRead),
+	return []Entry{
+		entry(GitHub, githubPullRead,
 			[]Row{preflight(GitHub, githubPullRead), baseRead(GitHub, "GET /repositories/{id}"), mutation(GitHub, "MarkReady"), mutation(GitHub, "ConvertToDraft"), githubVersions},
 			"GET /repos/{owner}/{repo}/pulls/{number} for its node id and draft flag, and where the flag is not the state asked, the ConvertToDraft or MarkReady document, convertPullRequestToDraft or markPullRequestReadyForReview by pullRequestId; where the repository moved, the redirect the read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; "+githubVersionsNote,
 			Requests{Min: 1, Max: 4}, 1),
-		entry(methodSetDraft, GitLab, one("SetDraft", "SetDraft"), []Row{mutation(GitLab, "SetDraft")},
+		entry(GitLab, "SetDraft", []Row{mutation(GitLab, "SetDraft")},
 			"the SetDraft document, mergeRequestSetDraft by projectPath and iid, whose draft event GitLab applies to the title (app/graphql/mutations/merge_requests/set_draft.rb at v19.6.3-ee); a payload carrying errors refused validation",
 			Requests{Min: 1, Max: 1}, 0),
-		entry(methodSubmitReview, GitHub, reviews(githubReviews, githubReviews, githubReviews), []Row{baseWrite(GitHub, githubReviews), githubVersions},
-			"POST /repos/{owner}/{repo}/pulls/{number}/reviews with event APPROVE, REQUEST_CHANGES or COMMENT, body and commit_id where the review pins a head"+githubWriteMoved+githubVersionsNote,
-			Requests{Min: 1, Max: 2}, 0),
-		entry(methodSubmitReview, GitLab, reviews(gitlabApprove, "RequestChanges", gitlabNotes), []Row{baseWrite(GitLab, gitlabApprove), mutation(GitLab, "RequestChanges"), baseWrite(GitLab, gitlabNotes)},
-			"an approval by POST /api/v4/projects/{id}/merge_requests/{iid}/approve with sha where the review pins a head, a head it no longer carries answering 409 (lib/api/merge_request_approvals.rb:59-90 at v19.6.3-ee); a request for changes by the RequestChanges document, mergeRequestRequestChanges (app/graphql/mutations/merge_requests/request_changes.rb), a payload carrying errors refused validation; a comment by POST /api/v4/projects/{id}/merge_requests/{iid}/notes with body; an approval or a request for changes with a body, or a comment or a request for changes with a head pin, refused request_invalid before any request, GitLab taking neither"+gitlabWriteMoved,
-			Requests{Min: 1, Max: 1}, 0),
-		entry(methodRequestReview, GitHub, one("RequestReview", githubRequested), []Row{baseWrite(GitHub, githubRequested), githubVersions},
-			"POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers with reviewers by login"+githubWriteMoved+githubVersionsNote, Requests{Min: 1, Max: 2}, 0),
-		entry(methodRequestReview, GitLab, one("RequestReview", "AddReviewers"), []Row{mutation(GitLab, "AddReviewers")},
-			"the AddReviewers document, mergeRequestSetReviewers with operationMode APPEND and reviewerUsernames, a login matching no user the token sees reported in its errors and refused validation (app/graphql/mutations/merge_requests/set_reviewers.rb:15-25 at v19.6.3-ee)",
-			Requests{Min: 1, Max: 1}, 0),
-		entry(methodUpdateBranch, GitHub, updates(githubUpdate, githubPullRead, "with Rebase false"),
-			[]Row{baseWrite(GitHub, githubUpdate), preflight(GitHub, githubPullRead), baseRead(GitHub, "GET /repositories/{id}"), mutation(GitHub, "UpdateBranch"), githubVersions},
-			"PUT /repos/{owner}/{repo}/pulls/{number}/update-branch with expected_head_sha under HeadSHA, which merges the target in and answers 202; under Rebase GET /repos/{owner}/{repo}/pulls/{number} for its node id, then the UpdateBranch document, updatePullRequestBranch with updateMethod REBASE and expectedHeadOid under HeadSHA, the REST route taking no method"+githubWriteMoved+githubVersionsNote,
-			Requests{Min: 1, Max: 4}, 1),
-		entry(methodUpdateBranch, GitLab, updates(gitlabRebase, gitlabRebase, "with Rebase false, refused before any request"), []Row{baseWrite(GitLab, gitlabRebase), preflight(GitLab, gitlabPullRead)},
-			"PUT /api/v4/projects/{id}/merge_requests/{iid}/rebase, which answers 202 and rebases in the background, GitLab's only branch update (lib/api/merge_requests.rb:1034-1065 at v19.6.3-ee); Rebase false refused request_invalid before any request; the route takes no head pin, so under HeadSHA GET /api/v4/projects/{id}/merge_requests/{iid} first, a sha other than the pinned one refused stale_head, a push between the two unseen"+gitlabWriteMoved,
-			Requests{Min: 1, Max: 2}, 1),
-	)
-	return append(append(out, gitea(Gitea)...), gitea(Forgejo)...)
+		gitea(Gitea), gitea(Forgejo),
+	}
 }

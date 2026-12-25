@@ -36,20 +36,8 @@ var golden = filepath.Join("..", "..", "api", "forgeapi.txt")
 // call's arguments are zero, so it is refused locally or, past its checks, by
 // the census hook, never sent.
 var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) error{
-	"./. AddComment": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.AddComment(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.NewComment{})
-		return err
-	},
 	"./. AddLabels": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.AddLabels(ctx, forgeapi.RepoRef{}, forgeapi.LabelTarget{}, nil)
-	},
-	"./. AddReleaseAsset": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.AddReleaseAsset(ctx, forgeapi.RepoRef{}, "", forgeapi.NewAsset{})
-		return err
-	},
-	"./. ArchiveRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ArchiveRepo(ctx, forgeapi.RepoRef{})
-		return err
 	},
 	"./. CancelAutoMerge": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.CancelAutoMerge(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.CancelRequest{})
@@ -73,52 +61,12 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.CreateIssue(ctx, forgeapi.RepoRef{}, forgeapi.NewIssue{})
 		return err
 	},
-	"./. CreateLabel": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.CreateLabel(ctx, forgeapi.RepoRef{}, forgeapi.NewLabel{})
-		return err
-	},
 	"./. CreatePR": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.CreatePR(ctx, forgeapi.RepoRef{}, forgeapi.NewPullRequest{})
 		return err
 	},
 	"./. CreateRelease": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.CreateRelease(ctx, forgeapi.RepoRef{}, forgeapi.NewRelease{})
-		return err
-	},
-	"./. CreateTag": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.CreateTag(ctx, forgeapi.RepoRef{}, forgeapi.NewTag{})
-		return err
-	},
-	"./. DeleteLabel": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.DeleteLabel(ctx, forgeapi.RepoRef{}, "")
-	},
-	"./. DeleteRelease": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.DeleteRelease(ctx, forgeapi.RepoRef{}, "")
-	},
-	"./. DeleteReleaseAsset": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.DeleteReleaseAsset(ctx, forgeapi.RepoRef{}, "", "")
-	},
-	"./. DeleteTag": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.DeleteTag(ctx, forgeapi.RepoRef{}, "")
-	},
-	"./. EditIssue": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.EditIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.IssueEdit{})
-		return err
-	},
-	"./. EditLabel": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.EditLabel(ctx, forgeapi.RepoRef{}, "", forgeapi.LabelEdit{})
-		return err
-	},
-	"./. EditPR": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.EditPR(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.PREdit{})
-		return err
-	},
-	"./. EditRelease": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.EditRelease(ctx, forgeapi.RepoRef{}, "", forgeapi.ReleaseEdit{})
-		return err
-	},
-	"./. EditRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.EditRepo(ctx, forgeapi.RepoRef{}, forgeapi.RepoEdit{})
 		return err
 	},
 	"./. GrantCaps": func(ctx context.Context, c *forgeapi.Client) error {
@@ -129,14 +77,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. LatestRelease": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.LatestRelease(ctx, forgeapi.RepoRef{})
-		return err
-	},
-	"./. ListCommits": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ListCommits(ctx, forgeapi.RepoRef{}, "")
-		return err
-	},
-	"./. ListDir": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ListDir(ctx, forgeapi.RepoRef{}, forgeapi.TreePath{})
 		return err
 	},
 	"./. ListIssues": func(ctx context.Context, c *forgeapi.Client) error {
@@ -153,10 +93,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. ListMyPRs": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.ListMyPRs(ctx)
-		return err
-	},
-	"./. ListOwners": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ListOwners(ctx)
 		return err
 	},
 	"./. ListPRs": func(ctx context.Context, c *forgeapi.Client) error {
@@ -179,9 +115,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.ListTags(ctx, forgeapi.RepoRef{})
 		return err
 	},
-	"./. LockIssue": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.LockIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{}, forgeapi.IssueLock{})
-	},
 	"./. MergePR": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.MergePR(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.MergeRequest{})
 		return err
@@ -192,10 +125,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./. MergeStatus": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.MergeStatus(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, 0)
-		return err
-	},
-	"./. ReadFile": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ReadFile(ctx, forgeapi.RepoRef{}, forgeapi.TreePath{})
 		return err
 	},
 	"./. ReadIssue": func(ctx context.Context, c *forgeapi.Client) error {
@@ -233,42 +162,14 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.RepoAffordances(ctx, forgeapi.RepoRef{})
 		return err
 	},
-	"./. RequestReview": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.RequestReview(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, nil)
-	},
 	"./. RerunFailedChecks": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.RerunFailedChecks(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, "")
 	},
 	"./. RerunFailedRun": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.RerunFailedRun(ctx, forgeapi.RepoRef{}, forgeapi.RunRef{})
 	},
-	"./. ResolveOwner": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ResolveOwner(ctx, "")
-		return err
-	},
-	"./. ResolveRef": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.ResolveRef(ctx, forgeapi.RepoRef{}, "")
-		return err
-	},
-	"./. SetCommitStatus": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.SetCommitStatus(ctx, forgeapi.RepoRef{}, "", forgeapi.NewCommitStatus{})
-		return err
-	},
 	"./. SetDraft": func(ctx context.Context, c *forgeapi.Client) error {
 		return c.SetDraft(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, false)
-	},
-	"./. SubmitReview": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.SubmitReview(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.NewReview{})
-	},
-	"./. UnarchiveRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := c.UnarchiveRepo(ctx, forgeapi.RepoRef{})
-		return err
-	},
-	"./. UnlockIssue": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.UnlockIssue(ctx, forgeapi.RepoRef{}, forgeapi.IssueRef{})
-	},
-	"./. UpdateBranch": func(ctx context.Context, c *forgeapi.Client) error {
-		return c.UpdateBranch(ctx, forgeapi.RepoRef{}, forgeapi.PRRef{}, forgeapi.BranchUpdate{})
 	},
 	"./. Whoami": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := c.Whoami(ctx)
@@ -509,8 +410,8 @@ func censusClient(t *testing.T, family string, anonymous bool) *forgeapi.Client 
 // gains fails here until it has a case.
 func TestEveryOperationsErrorCarriesItsClientsPosture(t *testing.T) {
 	ops := censusOperations(t)
-	if len(ops) < 140 {
-		t.Fatalf("Setup: %s names %d operations, want the root's and the extensions' (at least 140)", golden, len(ops))
+	if len(ops) < 66 {
+		t.Fatalf("Setup: %s names %d operations, want the root's and the extensions' (at least 66)", golden, len(ops))
 	}
 	for key := range ops {
 		if postureCases[key] == nil {

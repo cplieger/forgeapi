@@ -386,7 +386,7 @@ func TestWithVisibilityFiltersTheRowsWhereTheForgeHasNoFilter(t *testing.T) {
 	})
 }
 
-func TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList(t *testing.T) {
+func TestWithVisibilityRefusesAnyOtherValue(t *testing.T) {
 	for _, product := range []string{"github", "gitlab", "gitea"} {
 		for _, v := range []Visibility{VisibilityUnknown, VisibilityInternal + 1, -1} {
 			t.Run(product+"_"+strconv.Itoa(int(v)), func(t *testing.T) {
@@ -400,16 +400,6 @@ func TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList(t *testing.T) {
 				}
 			})
 		}
-		t.Run(product+"_ListOwners", func(t *testing.T) {
-			f := newRepoListForge(map[string]repoListAnswer{})
-			_, err := repoListClient(t, product, f, "28.0.0").ListOwners(t.Context(), WithVisibility(VisibilityPrivate))
-			if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid {
-				t.Errorf("ListOwners(WithVisibility) = %v, want %q", err, CodeRequestInvalid)
-			}
-			if sent := f.keys(); len(sent) != 0 {
-				t.Errorf("the refused call sent %v, want nothing", sent)
-			}
-		})
 	}
 }
 
@@ -782,13 +772,6 @@ func TestAnOwnerReadTheTokenIsRefusedAnswersTheRecordsOwnerWithItsKindUnknown(t 
 				t.Fatalf("ReadRepo = %+v, %v, want repository 3 owned by %+v", repo, err, org)
 			}
 		})
-		t.Run(product.name+"_resolve_owner", func(t *testing.T) {
-			f := newRepoListForge(map[string]repoListAnswer{"GET /api/v1/orgs/example": orgRead})
-			_, err := client(t, f).ResolveOwner(t.Context(), "example")
-			if fe, ok := errors.AsType[*Error](err); !ok || fe.Kind != KindForbidden || fe.Status != http.StatusForbidden {
-				t.Errorf("ResolveOwner = %v, want %v: the owner read is the call's own answer", err, KindForbidden)
-			}
-		})
 	}
 }
 
@@ -877,22 +860,35 @@ func TestARevalidatedGitLabPageKeepsTheTotalItsAnswerStated(t *testing.T) {
 	}
 }
 
-func TestWithRunStateIsRefusedByEveryListOfSomethingOtherThanRuns(t *testing.T) {
+func TestWithRunStateIsRefusedByAListOfSomethingOtherThanRuns(t *testing.T) {
 	for _, product := range []string{"github", "gitlab", "gitea"} {
-		for name, list := range map[string]func(*Client) error{
-			"ListRepos":  func(c *Client) error { _, err := c.ListRepos(t.Context(), WithRunState(RunQueued)); return err },
-			"ListOwners": func(c *Client) error { _, err := c.ListOwners(t.Context(), WithRunState(RunQueued)); return err },
-		} {
-			t.Run(product+"_"+name, func(t *testing.T) {
-				f := newRepoListForge(map[string]repoListAnswer{})
-				err := list(repoListClient(t, product, f, "28.0.0"))
-				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid {
-					t.Errorf("%s(WithRunState) = %v, want %q", name, err, CodeRequestInvalid)
-				}
-				if sent := f.keys(); len(sent) != 0 {
-					t.Errorf("the refused call sent %v, want nothing", sent)
-				}
-			})
-		}
+		t.Run(product, func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{})
+			_, err := repoListClient(t, product, f, "28.0.0").ListRepos(t.Context(), WithRunState(RunQueued))
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid {
+				t.Errorf("ListRepos(WithRunState) = %v, want %q", err, CodeRequestInvalid)
+			}
+			if sent := f.keys(); len(sent) != 0 {
+				t.Errorf("the refused call sent %v, want nothing", sent)
+			}
+		})
+	}
+}
+
+// A GitHub list numbers its own pages: a next link carrying no query still
+// says there is a page after this one.
+func TestAGitHubPageNumberWalkReadsANextLinkWithNoQuery(t *testing.T) {
+	const route = "GET /api/v3/user/repos"
+	f := newOwnerForge(func(h http.Header, _ int) { h.Set("Link", `</elsewhere>; rel="next"`) })
+	f.fixed[githubVersionsRoute] = githubServedVersions
+	f.set(route, githubRepoRows(1, 2), githubRepoRows(3))
+	c := ownerClient(t, "github", f, tokens("unit-placeholder"))
+	rows, err := ListAll(t.Context(), c.ListRepos, func(r Repository) int64 { return r.ForgeID }, WithPageBound(2))
+	got := make([]int64, 0, len(rows))
+	for i := range rows {
+		got = append(got, rows[i].ForgeID)
+	}
+	if err != nil || !slices.Equal(got, []int64{1, 2, 3}) || f.query(route).Get("page") != "2" {
+		t.Errorf("ListAll(ListRepos) under a next link with no query = (%v, %v), last page %q, want 1, 2 and 3 and page 2", got, err, f.query(route).Get("page"))
 	}
 }

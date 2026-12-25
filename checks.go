@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -25,8 +24,7 @@ type CheckContext struct { //nolint:govet // fieldalignment: field order is the 
 	// CreatedAt is when the status was set. GitHub sends it on a commit
 	// status, not on a check run.
 	CreatedAt time.Time
-	// UpdatedAt is when the status last changed. Gitea and Forgejo send it,
-	// and GitHub on the status [Client.SetCommitStatus] answers.
+	// UpdatedAt is when the status last changed. Gitea and Forgejo send it.
 	UpdatedAt time.Time
 	// StartedAt is when the check started. GitLab sends it, and GitHub on a
 	// check run.
@@ -137,70 +135,6 @@ func (cc *CommitChecks) unfolded(p *Partial) {
 	cc.Passing, cc.Failing, cc.Pending, cc.Neutral, cc.Cancelled, cc.Skipped, cc.Unknown, cc.Total = 0, 0, 0, 0, 0, 0, 0, 0
 }
 
-// StatusState is the state [Client.SetCommitStatus] sets. Each forge takes
-// its own set of them, and one it does not take is refused before any
-// request.
-type StatusState int
-
-// The StatusState members.
-const (
-	// StatusUnknown is the zero value, which no forge takes.
-	StatusUnknown StatusState = iota
-	// StatusPending is a check that has not finished. Every forge takes it.
-	StatusPending
-	// StatusRunning is a check that has started. Only GitLab takes it.
-	StatusRunning
-	// StatusSuccess is a check that passed. Every forge takes it.
-	StatusSuccess
-	// StatusFailure is a check that failed. Every forge takes it.
-	StatusFailure
-	// StatusError is a check that could not run. GitHub, Gitea and Forgejo
-	// take it.
-	StatusError
-	// StatusWarning is a check that passed with a warning. Gitea and Forgejo
-	// take it.
-	StatusWarning
-	// StatusCanceled is a check that was cancelled. Only GitLab takes it.
-	StatusCanceled
-	// StatusSkipped is a check that did not run. GitLab, Gitea and Forgejo
-	// take it.
-	StatusSkipped
-)
-
-// String returns the member's spelling: "unknown", "pending", "running",
-// "success", "failure", "error", "warning", "canceled" or "skipped".
-func (s StatusState) String() string {
-	return nameOf([]string{nameUnknown, memberPending, memberRunning, memberSuccess, memberFailure, memberError, memberWarning, memberCanceled, memberSkipped}, s)
-}
-
-var _ fmt.Stringer = StatusState(0)
-
-// NewCommitStatus is the status [Client.SetCommitStatus] sets on a commit.
-type NewCommitStatus struct {
-	// Context names the check; the forge's own default where empty, which is
-	// "default" on GitHub and GitLab.
-	Context string
-	// Description is a short description of the result.
-	Description string
-	// TargetURL is where a person reads the check.
-	TargetURL string
-	// State is the state to set.
-	State StatusState
-}
-
-// statusSpelling is the spelling each forge takes for each state it takes,
-// keyed by state, from each forge's create route at its pin.
-type statusSpelling map[StatusState]string
-
-// spell is s as the forge takes it, or the refusal of a state it does not
-// take with [CodeRequestInvalid], before any request.
-func (t statusSpelling) spell(s StatusState) (string, error) {
-	if raw, ok := t[s]; ok {
-		return raw, nil
-	}
-	return "", localError(CodeRequestInvalid, "this forge sets no commit status in state "+s.String())
-}
-
 // checkStatusTarget refuses a repository, a commit or a status no forge
 // sends, before any request.
 func checkStatusTarget(repo RepoRef, sha string, check func(RepoRef) error) error {
@@ -224,7 +158,7 @@ func checkStatusTarget(repo RepoRef, sha string, check func(RepoRef) error) erro
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/commits/{ref}/status, the latest status per context, each page at the instance's max_response_items until X-Total-Count is read, every later page at the sha the first answered and refused answer_mismatch where it states another, its combined state never read since it is computed over the page; a page with no sha, no status and a total_count of 0, and no X-Total-Count or Link, which Forgejo and Gitea before 1.25 answer for a page holding no status (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0), folds nothing, leaving Ref as asked on the first page and ending the fold on a later one; any other page stating no sha, one that is no full commit id, or another than a full commit id ref asks for, or than the first page's, refused answer_mismatch; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 5 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/commits/{ref}/status, the latest status per context, each page at the instance's max_response_items until X-Total-Count is read, every later page at the sha the first answered and refused answer_mismatch where it states another, its combined state never read since it is computed over the page; a page with no sha, no status and a total_count of 0, and no X-Total-Count or Link, which Forgejo and Gitea before 1.25 answer for a page holding no status (routers/api/v1/repo/status.go at Forgejo v17.0.1 and Gitea v1.24.0), folds nothing, leaving Ref as asked on the first page and ending the fold on a later one; any other page stating no sha, one that is no full commit id, or another than a full commit id ref asks for, or than the first page's, refused answer_mismatch; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 5 requests
 //
-// Pools and prices, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Attempt.Variant] names:
 //
 //	CommitStatus  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
@@ -245,39 +179,6 @@ func checkStatusTarget(repo RepoRef, sha string, check func(RepoRef) error) erro
 //	Contexts[].FinishedAt  cannot supply  zero: the status record carries no finish (modules/structs/status.go)
 func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error) {
 	v, err := c.d.commitStatus(ctx, repo, ref)
-	return v, c.errOf(err)
-}
-
-// SetCommitStatus sets a status on the commit sha and answers it as the
-// forge recorded it. A state the forge does not take ([StatusState]) is
-// refused [CodeRequestInvalid] before any request.
-//
-// Per forge:
-//
-//	GitHub   POST /repos/{owner}/{repo}/statuses/{sha} with state error, failure, pending or success, context, description and target_url; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
-//	GitLab   POST /api/v4/projects/{id}/statuses/{sha} with state pending, running, success, failed, canceled or skipped (lib/api/commit_statuses.rb:98-100), name, description and target_url; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
-//	Gitea    POST /api/v1/repos/{owner}/{repo}/statuses/{sha} with state pending, success, error, failure, warning or skipped, context, description and target_url; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
-//	Forgejo  POST /api/v1/repos/{owner}/{repo}/statuses/{sha} with state pending, success, error, failure, warning or skipped, context, description and target_url; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
-//
-// Pools and prices, by the variant [Client.PoolOf] takes:
-//
-//	SetCommitStatus  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
-//
-// GitHub departs from the normalized contract:
-//
-//	StartedAt   cannot supply  zero on a commit status, which carries no start; a check run carries startedAt
-//	FinishedAt  cannot supply  zero on a commit status, which carries no finish; a check run carries completedAt
-//
-// GitLab departs from the normalized contract:
-//
-//	UpdatedAt  cannot supply  zero: the status record carries no updated_at (lib/api/entities/commit_status.rb)
-//
-// Gitea and Forgejo depart from the normalized contract:
-//
-//	StartedAt   cannot supply  zero: the status record carries no start (modules/structs/status.go)
-//	FinishedAt  cannot supply  zero: the status record carries no finish (modules/structs/status.go)
-func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error) {
-	v, err := c.d.setCommitStatus(ctx, repo, sha, &req)
 	return v, c.errOf(err)
 }
 

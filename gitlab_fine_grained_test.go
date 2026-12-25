@@ -84,7 +84,7 @@ func TestGitLabFineGrainedDenialOnEveryArm(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := gitlabNewHarness(t, map[string]string{gitlabLookupRoute: test.body})
-			_, err := h.client.ResolveOwner(t.Context(), "123")
+			_, err := h.client.ListRepos(t.Context(), WithOwner("123"))
 			checkDenied(t, err, http.StatusOK, []string{"Group: Read"})
 			if ev, ok := h.driver.heldRefusal(); !ok || !strings.HasSuffix(ev.Detail, ": Group: Read") {
 				t.Errorf("held refusal = (%+v, %v), want the denial as the grant's evidence", ev, ok)
