@@ -49,6 +49,7 @@ var (
 // app is a small app with the calls, beside a GitHub that turns "code-1" into
 // an App of octo-org.
 type app struct {
+	hub     *githubtest.Fake
 	site    forgeapi.Connection
 	key     string
 	url     string
@@ -77,7 +78,7 @@ func openWith(t *testing.T, page string) *app {
 	site, opts := f.Connection()
 	site.Credential, site.Anonymous = nil, false
 
-	a := &app{site: site, key: key, address: address}
+	a := &app{hub: f, site: site, key: key, address: address}
 	log := slog.New(slog.NewTextHandler(&a.log, nil))
 	changes := api.NewChanges("1.0.0")
 	calls, err := connect.Calls(connect.Config{
@@ -344,8 +345,10 @@ func TestAnAppMadeByHand(t *testing.T) {
 		}
 		return a.send(t, true, "POST", "/api/github-apps/bring", string(body))
 	}
-	if got := bring("octo-org", "11", "no key"); got.status != 422 || code(got) != "github_app_wrong_key" || strings.Contains(got.body, "no key") {
-		t.Errorf("a text that is no key = %d %s", got.status, got.body)
+	for faulty, got := range map[string]answer{"key": bring("octo-org", "11", "no key"), "app": bring("octo-org", "1 1", a.key)} {
+		if got.status/100 != 4 || !strings.Contains(got.body, `"path":"`+faulty+`"`) || strings.Contains(got.body, "no key") {
+			t.Errorf("a faulty %s = %d %s", faulty, got.status, got.body)
+		}
 	}
 	if got := bring("another-org", "11", a.key); code(got) != "github_app_other_account" {
 		t.Errorf("another account = %d %s", got.status, got.body)
@@ -359,6 +362,10 @@ func TestAnAppMadeByHand(t *testing.T) {
 	}
 	if strings.Contains(a.log.String(), "PRIVATE KEY") {
 		t.Error("the log holds the key")
+	}
+	a.hub.Answer("GET /app", http.StatusUnauthorized, nil, `{"message":"A JSON web token could not be decoded"}`)
+	if got := bring("octo-org", "12", a.key); got.status != 422 || code(got) != "github_app_wrong_key" {
+		t.Errorf("a key GitHub does not take = %d %s", got.status, got.body)
 	}
 }
 
