@@ -60,6 +60,11 @@ type app struct {
 
 func open(t *testing.T) *app {
 	t.Helper()
+	return openWith(t, "/settings/sites")
+}
+
+func openWith(t *testing.T, page string) *app {
+	t.Helper()
 	key, err := newKey()
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +82,7 @@ func open(t *testing.T) *app {
 	changes := api.NewChanges("1.0.0")
 	calls, err := connect.Calls(connect.Config{
 		Setups: appsetup.New(opts...), Needs: grave, Ask: a.ask, Store: a.store, Address: func() string { return a.address },
-		Page: "/settings/sites", Codes: []api.Code{taken}, Changes: changes, Log: log,
+		Page: page, Codes: []api.Code{taken}, Changes: changes, Log: log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +293,19 @@ func TestAWayBackThatLeadsNowhere(t *testing.T) {
 	}
 	if n := strings.Count(a.log.String(), "no GitHub App came back"); n != 1 {
 		t.Errorf("the log has %d lines about it, want the one of GitHub's refusal: %s", n, a.log.String())
+	}
+}
+
+func TestAnAppWithoutAPage(t *testing.T) {
+	a := openWith(t, "")
+	state := a.start(t, `{"account":"octo-org","organization":true}`)
+	for _, want := range []string{"The App is made.", "No App was taken. This was used already"} {
+		if got := a.send(t, false, "GET", a.back(t, "code=code-1&state="+state), ""); got.status != http.StatusOK || !strings.HasPrefix(got.body, want) {
+			t.Errorf("the person reads %d %s, want %s", got.status, got.body, want)
+		}
+	}
+	if got := a.send(t, false, "GET", "/api/github-apps/done?github_app=%3Cb%3Eany", ""); got.body != "Go back to where you got the link.\n" || !strings.HasPrefix(got.header.Get("Content-Type"), "text/plain") {
+		t.Errorf("a word of somebody else's = %s", got.body)
 	}
 }
 

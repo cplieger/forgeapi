@@ -36,6 +36,7 @@ const (
 	base       = "/api/github-apps"
 	pagePath   = base + "/page"
 	returnPath = base + "/return"
+	donePath   = base + "/done"
 
 	// Outcome is the name in the query of [Config.Page] that says how the way
 	// back from GitHub ended.
@@ -85,7 +86,8 @@ type Config struct {
 	// Page is the page of the app to which a person comes back from GitHub.
 	// ?github_app= says how it went: waiting, or the name of a refusal. The
 	// page shows words of its own for it and no more: anybody can open it with
-	// any word.
+	// any word. An app without a page leaves it empty: then the person gets a
+	// line of text that says how it went.
 	Page string
 	// Codes are the refusals of Ask and Store.
 	Codes []api.Code
@@ -104,19 +106,30 @@ type calls struct {
 	Config
 }
 
+func (c *Config) check() error {
+	switch {
+	case c.Setups == nil || c.Ask == nil || c.Store == nil || c.Address == nil:
+		return errors.New("connect: Setups, Ask, Store and Address are needed")
+	case c.Needs == "" || c.Needs == api.Public || c.Needs == api.SignedIn:
+		return errors.New("connect: Needs is a permission of the app")
+	case c.Page != "" && !strings.HasPrefix(c.Page, "/") || strings.HasPrefix(c.Page, "//") || strings.ContainsAny(c.Page, "?#\\"):
+		return errors.New("connect: Page is a path of the app")
+	}
+	return nil
+}
+
 // Calls answers the calls, for the app's own list. It refuses a Config that
 // lacks something.
 func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a Config is written in place
-	switch {
-	case cfg.Setups == nil || cfg.Ask == nil || cfg.Store == nil || cfg.Address == nil:
-		return nil, errors.New("connect: Setups, Ask, Store and Address are needed")
-	case cfg.Needs == "" || cfg.Needs == api.Public || cfg.Needs == api.SignedIn:
-		return nil, errors.New("connect: Needs is a permission of the app")
-	case !strings.HasPrefix(cfg.Page, "/") || strings.HasPrefix(cfg.Page, "//") || strings.ContainsAny(cfg.Page, "?#\\"):
-		return nil, errors.New("connect: Page is a path of the app")
+	if err := cfg.check(); err != nil {
+		return nil, err
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
+	}
+	noPage := cfg.Page == ""
+	if noPage {
+		cfg.Page = donePath
 	}
 	c := &calls{Config: cfg, changed: func() {}}
 	var shows []string
@@ -130,7 +143,7 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 	own := func(codes ...api.Code) []api.Code { return append(slices.Clone(cfg.Codes), codes...) }
 	list := row("list", "GET", base+"/waiting", cfg.Needs, "Lists the Apps that were made at GitHub and wait for a yes.", api.Do(c.list))
 	list.Shows = shows
-	return []api.Call{
+	rows := []api.Call{
 		row("start", "POST", base, cfg.Needs, "Begins to make a GitHub App of one's own. Answers a link with one button on it, for the person who shall make it: open it in a browser, within an hour. Afterwards the App stands in github_apps.list.", api.Do(c.start), own(NoAddress, TooMany)...),
 		row("page", "GET", pagePath, api.Public, "The page behind the link of github_apps.start. Its button goes to GitHub.", api.Do(c.page), NotOpen),
 		row("return", "GET", returnPath, api.Public, "Takes the browser back from GitHub and leads to a page of the app.", api.Do(c.back)),
@@ -139,7 +152,13 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 		list,
 		row("accept", "POST", base+"/waiting/{id}/accept", cfg.Needs, "Accepts an App that waits: from now on the app works with it. Look at its owner and permissions first. Afterwards its owner installs it at GitHub, with the link in the answer.", api.Do(c.accept), own(NotOpen)...),
 		row("drop", "DELETE", base+"/waiting/{id}", cfg.Needs, "Drops an App that waits, with its key. At GitHub its owner deletes it.", api.Do(c.drop)),
-	}, nil
+	}
+	if noPage {
+		done := row("done", "GET", donePath, api.Public, "Says to the person who came back from GitHub how it went.", api.Do(done))
+		done.Types = []string{"text/plain; charset=utf-8"}
+		rows = append(rows, done)
+	}
+	return rows, nil
 }
 
 func (c *calls) start(ctx context.Context, in struct{ Body GitHubAppWant }) (GitHubAppLink, error) {
@@ -214,6 +233,23 @@ func (c *calls) back(ctx context.Context, in struct{ Query api.AnyQuery }) (api.
 		}
 	}
 	return api.Redirect(c.Page + "?" + Outcome + "=" + outcome), nil
+}
+
+type outcome struct {
+	Word string `query:"github_app,optional" max:"100"`
+}
+
+func done(_ context.Context, in outcome) (api.File, error) {
+	text := "Go back to where you got the link."
+	if in.Word == Waiting {
+		text = "The App is made. Go back to where you got the link: the App waits there for a yes."
+	}
+	for _, code := range []api.Code{NotOpen, OtherAccount, GitHubFailed} {
+		if in.Word == code.Name {
+			text = "No App was taken. " + code.About
+		}
+	}
+	return api.File{Content: strings.NewReader(text + "\n")}, nil
 }
 
 func (c *calls) fetch(ctx context.Context, q url.Values) error {
