@@ -36,10 +36,6 @@ func every() []call {
 			_, err := security.ConfirmFinding(ctx, c, "gid://gitlab/Vulnerability/1")
 			return err
 		}},
-		{name: "security.SetState", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := security.SetState(ctx, c, "gid://gitlab/Vulnerability/1", security.StateChange{State: security.StateConfirmed})
-			return err
-		}},
 	}
 }
 

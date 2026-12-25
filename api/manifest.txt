@@ -1296,7 +1296,7 @@ GrantRequest.ClientID: creds.StartDeviceGrant
 GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: apps.installationClient (test)
+InstallationByID: apps.installationClientUnder (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.ExampleAppSource (test)
@@ -1314,8 +1314,8 @@ Keep: creds.NewStoredSource
 Keep.Load: creds.StoredSource.read
 Keep.Save: creds.StoredSource.save
 NewAppJWTSource: creds.TestAClientOfAHeldAccountSendsNothing (test)
-NewAppKey: apps.installationClient (test)
-NewAppSource: apps.installationClient (test)
+NewAppKey: apps.installationClientUnder (test)
+NewAppSource: apps.installationClientUnder (test)
 NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 ParseAppKeyPEM: seam.AppKeyValid
@@ -1495,7 +1495,6 @@ WorkflowStateUnknown: actions.workflowState
 
 ## package apps (github.com/cplieger/forgeapi/v3/github/apps)
 
-AddUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
 App: apps.Manifest
 App.ClientID: apps.app
 App.CreatedAt: apps.app
@@ -1513,13 +1512,11 @@ App.Slug: apps.app
 App.UpdatedAt: apps.app
 App.WebURL: apps.app
 ConvertManifest: apps.TestConversionChild (test)
-DeleteInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 Feature: apps.FeatureUnknown
 FeatureApp: apps.Offered
 FeatureInstallations: apps.Offered
 FeatureManifestConversion: apps.Offered
 FeatureUnknown: apps.Offered
-FeatureUserInstallations: apps.Offered
 Installation: apps.ListInstallations
 Installation.AllRepositories: apps.installation
 Installation.AppID: apps.installation
@@ -1541,13 +1538,8 @@ Installation.TargetID: apps.installation
 Installation.TargetType: apps.installation
 Installation.UpdatedAt: apps.installation
 Installation.WebURL: apps.installation
-InstallationRepo: apps.AddUserInstallationRepo
-InstallationRepo.Installation: apps.InstallationRepo.segments
-InstallationRepo.Repo: apps.InstallationRepo.segments
 ListInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
 ListInstallations: apps.TestListInstallationsAnswersTheDocumentedPage (test)
-ListUserInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
-ListUserInstallations: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
 Manifest: apps.ConvertManifest
 Manifest.App: apps.ConvertManifest
 Manifest.Key: apps.ConvertManifest
@@ -1555,9 +1547,6 @@ Offered: apps.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
 ReadApp: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
 ReadInstallation: apps.TestARepositorySelectionOutsideTheTableIsCounted (test)
 ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
-RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
-SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
-UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 
 ## package merge (github.com/cplieger/forgeapi/v3/github/merge)
 
@@ -1685,7 +1674,6 @@ AdvisoryClass: security.Advisory
 AdvisoryGeneral: security.states
 AdvisoryMalware: security.states
 AdvisoryUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
-Assign: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
 Bypass: security.Secret
 Bypass.At: security.secretFinding
 Bypass.By: security.secretFinding
@@ -1697,10 +1685,10 @@ Bypass.ReviewerComment: security.secretFinding
 CVSS: security.Advisory
 CVSS.Score: security.cvss
 CVSS.Vector: security.cvss
-Class: security.Assign
+Class: security.ClassUnknown
 ClassCode: security.Class.list
 ClassDependency: security.Class.list
-ClassSecret: security.Assign
+ClassSecret: security.Class.list
 ClassUnknown: security.Class.variant
 Classification: security.ClassificationUnknown
 ClassificationGenerated: security.states
@@ -1708,7 +1696,6 @@ ClassificationLibrary: security.states
 ClassificationSource: security.states
 ClassificationTest: security.states
 ClassificationUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
-ClearValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
 Closure: security.Finding
 Closure.ApprovedBy: security.codeFinding
 Closure.At: security.codeFinding
@@ -1744,7 +1731,7 @@ Filter.Code: security.Filter.code
 Filter.Dependabot: security.Filter.code
 Filter.Secret: security.Filter.code
 Filter.States: security.Filter.states
-Finding: security.Assign
+Finding: security.ListFindings
 Finding.Advisory: security.dependabotFinding
 Finding.Assignees: security.codeFinding
 Finding.AutoDismissedAt: security.dependabotFinding
@@ -1783,9 +1770,6 @@ Instance.Location: security.codeFinding
 Instance.Message: security.instance
 Instance.Ref: security.instance
 Instance.State: security.instance
-InstanceFilter: security.ListInstances
-InstanceFilter.PR: security.ListInstances
-InstanceFilter.Ref: security.ListInstances
 LinkedIssue: security.Finding
 LinkedIssue.Number: security.codeFinding
 LinkedIssue.Repo: security.codeFinding
@@ -1802,37 +1786,35 @@ LinkedPR.State: security.codeFinding
 LinkedPR.Title: security.codeFinding
 LinkedPR.WebURL: security.codeFinding
 ListFindings: security.TestAClosedFilterReadsHowEachAlertClosed (test)
-ListInstances: security.TestListInstancesListsEveryPlaceAnAlertStands (test)
-ListLocations: security.TestListLocationsListsEveryPlaceASecretWasFound (test)
 Location: security.Finding
 Location.BlobSHA: security.secretLocation
 Location.CommitSHA: security.instance
 Location.EndColumn: security.instance
 Location.EndLine: security.instance
 Location.JobID: security.secretLocation
-Location.Kind: security.ListLocations
+Location.Kind: security.secretLocation
 Location.Path: security.instance
 Location.StartColumn: security.instance
 Location.StartLine: security.instance
 Location.URL: security.secretLocation
 Location.WebURL: security.instance
 Location.WorkflowRunID: security.secretLocation
-LocationActionsLog: security.locationKinds
-LocationCommit: security.locationKinds
-LocationDiscussionBody: security.locationKinds
-LocationDiscussionComment: security.locationKinds
-LocationDiscussionTitle: security.locationKinds
-LocationIssueBody: security.locationKinds
-LocationIssueComment: security.locationKinds
-LocationIssueTitle: security.locationKinds
+LocationActionsLog: security.secretLocation
+LocationCommit: security.secretLocation
+LocationDiscussionBody: security.secretLocation
+LocationDiscussionComment: security.secretLocation
+LocationDiscussionTitle: security.secretLocation
+LocationIssueBody: security.secretLocation
+LocationIssueComment: security.secretLocation
+LocationIssueTitle: security.secretLocation
 LocationKind: security.Location
-LocationPullRequestBody: security.locationKinds
-LocationPullRequestComment: security.locationKinds
-LocationPullRequestReview: security.locationKinds
-LocationPullRequestReviewComment: security.locationKinds
-LocationPullRequestTitle: security.locationKinds
+LocationPullRequestBody: security.secretLocation
+LocationPullRequestComment: security.secretLocation
+LocationPullRequestReview: security.secretLocation
+LocationPullRequestReviewComment: security.secretLocation
+LocationPullRequestTitle: security.secretLocation
 LocationUnknown: security.TestASecretsPlaceIsToldByTheMemberItsShapeRequires (test)
-LocationWikiCommit: security.locationKinds
+LocationWikiCommit: security.secretLocation
 Offered: security.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
 Package: security.Finding
 Package.Ecosystem: security.dependabotFinding
@@ -1861,7 +1843,7 @@ ReasonNoBandwidth: security.states
 ReasonNotUsed: security.states
 ReasonRevoked: security.states
 ReasonTolerableRisk: security.states
-ReasonUnknown: security.StateChange.check
+ReasonUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
 ReasonUsedInTests: security.states
 ReasonWontFix: security.states
 Relationship: security.DependabotFilter
@@ -1897,8 +1879,6 @@ SecretFilter.Providers: security.Filter.secret
 SecretFilter.PubliclyLeaked: security.Filter.secret
 SecretFilter.Types: security.Filter.secret
 SecretFilter.Validities: security.Filter.secret
-SetState: security.TestASecretWritesAnswerNeverReachesTheFinding (test)
-SetValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
 Severity: security.DependabotFilter
 SeverityCritical: security.states
 SeverityHigh: security.states
@@ -1908,11 +1888,6 @@ SeverityMedium: security.states
 SeverityUnknown: security.TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret (test)
 State: security.Filter
 StateAutoDismissed: security.Filter.states
-StateChange: security.SetState
-StateChange.Comment: security.StateChange.body
-StateChange.DismissalRequest: security.StateChange.body
-StateChange.Reason: security.StateChange.body
-StateChange.State: security.StateChange.body
 StateDismissed: security.Filter.states
 StateFixed: security.Filter.states
 StateOpen: security.ConfirmFinding
@@ -1923,8 +1898,8 @@ Tool.GUID: security.codeFinding
 Tool.Name: security.codeFinding
 Tool.Version: security.codeFinding
 Validity: security.Secret
-ValidityActive: security.SetValidity
-ValidityInactive: security.SetValidity
+ValidityActive: security.states
+ValidityInactive: security.states
 ValidityUnknown: security.states
 Vulnerability: security.Advisory
 Vulnerability.Ecosystem: security.dependabotFinding
@@ -2108,12 +2083,12 @@ PresenceOpen: security.ConfirmFinding
 PresenceUnknown: security.ConfirmFinding
 ProjectScope: security.TestACountAboveTheRowsIsIncomplete (test)
 Reason: security.Finding
-ReasonAcceptableRisk: security.reasonNames
-ReasonFalsePositive: security.reasonNames
-ReasonMitigatingControl: security.reasonNames
-ReasonNotApplicable: security.reasonNames
-ReasonUnknown: security.SetState
-ReasonUsedInTests: security.reasonNames
+ReasonAcceptableRisk: security.severities
+ReasonFalsePositive: security.severities
+ReasonMitigatingControl: security.severities
+ReasonNotApplicable: security.severities
+ReasonUnknown: security.TestAValueOutsideGitLabsEnumsIsUnknown (test)
+ReasonUsedInTests: security.severities
 ReportAPIFuzzing: security.severities
 ReportClusterImageScanning: security.severities
 ReportContainerScanning: security.severities
@@ -2128,7 +2103,6 @@ ReportSecretDetection: security.severities
 ReportType: security.Finding
 ReportUnknown: security.TestAReportTypeOutsideTheElevenIsUnknown (test)
 Scope: security.GroupScope
-SetState: security.TestADismissalSendsItsReasonAndReadsWhoDismissed (test)
 Severity: security.Finding
 SeverityCritical: security.severities
 SeverityHigh: security.severities
@@ -2137,27 +2111,11 @@ SeverityLow: security.severities
 SeverityMedium: security.severities
 SeverityUnknown: security.severities
 State: security.Filter
-StateChange: security.SetState
-StateChange.Comment: security.SetState
-StateChange.Reason: security.SetState
-StateChange.State: security.SetState
 StateConfirmed: security.severities
 StateDismissed: security.severities
 StateOpen: security.severities
 StateResolved: security.severities
 StateUnknown: security.TestAStateOutsideTheFourIsRefusedBeforeAnyRequest (test)
-Status: security.SetState
-Status.ConfirmedAt: security.SetState
-Status.ConfirmedBy: security.SetState
-Status.DismissedAt: security.SetState
-Status.DismissedBy: security.SetState
-Status.ID: security.SetState
-Status.Reason: security.SetState
-Status.ResolvedAt: security.SetState
-Status.ResolvedBy: security.SetState
-Status.State: security.SetState
-Status.StateComment: security.SetState
-Status.UpdatedAt: security.SetState
 Validity: security.Finding
 ValidityActive: security.severities
 ValidityInactive: security.severities

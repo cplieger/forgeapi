@@ -504,6 +504,12 @@ func TestAMemberOutsideTheSchemaOrNullIsUnknown(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].Instance.State != security.StateUnknown {
 		t.Errorf("an instance state outside the schema = %+v, %v; want unknown", page.Items, err)
 	}
+	r["state"], r["dismissed_at"], r["dismissed_reason"] = "dismissed", "2020-02-14T12:29:18Z", "brand new"
+	f.Security.Add(repoName, githubtest.AlertCode, r)
+	page, err = security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, &security.Filter{States: []security.State{security.StateDismissed}})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Closure.At.IsZero() || page.Items[0].Closure.Reason != security.ReasonUnknown {
+		t.Errorf("a dismissal reason outside the schema = %+v, %v; want unknown", page.Items, err)
+	}
 	d := records(t, "dependabot-alerts-for-repository.json")[1]
 	d["dependency"].(map[string]any)["scope"] = nil
 	f.Security.Add(repoName, githubtest.AlertDependabot, d)

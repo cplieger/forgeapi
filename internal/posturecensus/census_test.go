@@ -306,15 +306,9 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghactions.ReadWorkflow(ctx, c, forgeapi.RepoRef{}, "")
 		return err
 	},
-	"./github/apps AddUserInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		return apps.AddUserInstallationRepo(ctx, c, apps.InstallationRepo{})
-	},
 	"./github/apps ConvertManifest": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ConvertManifest(ctx, c, masked.Secret{})
 		return err
-	},
-	"./github/apps DeleteInstallation": func(ctx context.Context, c *forgeapi.Client) error {
-		return apps.DeleteInstallation(ctx, c, 0)
 	},
 	"./github/apps ListInstallationRepos": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ListInstallationRepos(ctx, c)
@@ -322,14 +316,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./github/apps ListInstallations": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ListInstallations(ctx, c)
-		return err
-	},
-	"./github/apps ListUserInstallationRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := apps.ListUserInstallationRepos(ctx, c, 0)
-		return err
-	},
-	"./github/apps ListUserInstallations": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := apps.ListUserInstallations(ctx, c)
 		return err
 	},
 	"./github/apps ReadApp": func(ctx context.Context, c *forgeapi.Client) error {
@@ -343,15 +329,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	"./github/apps ReadInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := apps.ReadInstallationRepo(ctx, c, 0)
 		return err
-	},
-	"./github/apps RemoveUserInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		return apps.RemoveUserInstallationRepo(ctx, c, apps.InstallationRepo{})
-	},
-	"./github/apps SuspendInstallation": func(ctx context.Context, c *forgeapi.Client) error {
-		return apps.SuspendInstallation(ctx, c, 0)
-	},
-	"./github/apps UnsuspendInstallation": func(ctx context.Context, c *forgeapi.Client) error {
-		return apps.UnsuspendInstallation(ctx, c, 0)
 	},
 	"./github/merge CancelAutoMerge": func(ctx context.Context, c *forgeapi.Client) error {
 		return ghmerge.CancelAutoMerge(ctx, c, forgeapi.RepoRef{}, 0, ghmerge.CancelRequest{})
@@ -379,36 +356,12 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghmerge.Status(ctx, c, forgeapi.RepoRef{}, 0, 0, forgeapi.MergeTicket(""))
 		return err
 	},
-	"./github/security Assign": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.Assign(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "", nil)
-		return err
-	},
-	"./github/security ClearValidity": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.ClearValidity(ctx, c, forgeapi.RepoRef{}, "")
-		return err
-	},
 	"./github/security ConfirmFinding": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.ConfirmFinding(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "")
 		return err
 	},
 	"./github/security ListFindings": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghsecurity.ListFindings(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), &ghsecurity.Filter{})
-		return err
-	},
-	"./github/security ListInstances": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.ListInstances(ctx, c, forgeapi.RepoRef{}, "", ghsecurity.InstanceFilter{})
-		return err
-	},
-	"./github/security ListLocations": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.ListLocations(ctx, c, forgeapi.RepoRef{}, "")
-		return err
-	},
-	"./github/security SetState": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.SetState(ctx, c, forgeapi.RepoRef{}, ghsecurity.Class(0), "", ghsecurity.StateChange{})
-		return err
-	},
-	"./github/security SetValidity": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghsecurity.SetValidity(ctx, c, forgeapi.RepoRef{}, "", ghsecurity.Validity(0))
 		return err
 	},
 	"./gitlab/merge ListCompleted": func(ctx context.Context, c *forgeapi.Client) error {
@@ -437,10 +390,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./gitlab/security ListFindings": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := glsecurity.ListFindings(ctx, c, glsecurity.Scope{}, glsecurity.Class(0), &glsecurity.Filter{})
-		return err
-	},
-	"./gitlab/security SetState": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := glsecurity.SetState(ctx, c, "", glsecurity.StateChange{})
 		return err
 	},
 }

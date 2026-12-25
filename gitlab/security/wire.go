@@ -180,11 +180,3 @@ type wireVulnerability struct {
 	ResolvedOnDefaultBranch bool             `json:"resolvedOnDefaultBranch"`
 	PresentOnDefaultBranch  bool             `json:"presentOnDefaultBranch"`
 }
-
-// wireWrite is a state mutation's payload
-// (ee/app/graphql/mutations/concerns/mutations/vulnerability_state_transitions.rb:14-31
-// at v19.6.3-ee).
-type wireWrite struct {
-	Vulnerability *wireVulnerability `json:"vulnerability"`
-	Errors        []string           `json:"errors"`
-}

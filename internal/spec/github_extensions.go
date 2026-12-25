@@ -91,8 +91,6 @@ func read(query ...string) func(string) Row {
 	return func(name string) Row { return githubRead(name, floorEvery, query...) }
 }
 
-func write(name string) Row { return githubWrite(name, floorEvery) }
-
 // runnerExercises is the Exercises text of a runner route below either
 // scope.
 func runnerExercises(verb, rest string) string {

@@ -1785,7 +1785,6 @@ const WorkflowStateUnknown WorkflowState = iota
 
 ## package apps (./github/apps)
 
-func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error)
 type App struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -1804,13 +1803,11 @@ type App struct {
 	Enterprise bool
 }
 func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (_ Manifest, err error)
-func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 type Feature int
 const FeatureApp Feature = iota + 1
 const FeatureInstallations Feature = iota + 2
-const FeatureManifestConversion Feature = iota + 4
+const FeatureManifestConversion Feature = iota + 3
 const FeatureUnknown Feature = iota
-const FeatureUserInstallations Feature = iota + 3
 type Installation struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -1833,14 +1830,8 @@ type Installation struct {
 	Enterprise bool
 	HasMultipleSingleFiles bool
 }
-type InstallationRepo struct {
-	Installation int64
-	Repo int64
-}
 func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
 func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error)
-func ListUserInstallationRepos(ctx context.Context, c *forgeapi.Client, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error)
 type Manifest struct {
 	Key masked.Secret
 	App App
@@ -1849,9 +1840,6 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error)
 func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (_ Installation, err error)
 func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (_ forgeapi.Repository, err error)
-func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) (err error)
-func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
-func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 
 ## package githubtest (./github/githubtest)
 
@@ -2456,7 +2444,6 @@ type AdvisoryClass int
 const AdvisoryGeneral AdvisoryClass = iota + 1
 const AdvisoryMalware AdvisoryClass = iota + 2
 const AdvisoryUnknown AdvisoryClass = iota
-func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, logins []string) (_ Finding, err error)
 type Bypass struct {
 	At time.Time
 	By *Person
@@ -2481,7 +2468,6 @@ const ClassificationLibrary Classification = iota + 4
 const ClassificationSource Classification = iota + 1
 const ClassificationTest Classification = iota + 3
 const ClassificationUnknown Classification = iota
-func ClearValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string) (_ Finding, err error)
 type Closure struct {
 	At time.Time
 	By *Person
@@ -2562,10 +2548,6 @@ type Instance struct {
 	Location Location
 	State State
 }
-type InstanceFilter struct {
-	Ref string
-	PR int
-}
 type LinkedIssue struct {
 	Repo string
 	Title string
@@ -2584,8 +2566,6 @@ type LinkedPR struct {
 	Draft bool
 }
 func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Finding], err error)
-func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, filter InstanceFilter, opts ...forgeapi.ListOption) (_ forgeapi.Page[Instance], err error)
-func ListLocations(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, opts ...forgeapi.ListOption) (_ forgeapi.Page[Location], err error)
 type Location struct {
 	Path string
 	CommitSHA string
@@ -2685,8 +2665,6 @@ type SecretFilter struct {
 	PubliclyLeaked bool
 	MultiRepo bool
 }
-func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, change StateChange) (_ Finding, err error)
-func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, v Validity) (_ Finding, err error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -2696,12 +2674,6 @@ const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
 const StateAutoDismissed State = iota + 4
-type StateChange struct {
-	Comment string
-	State State
-	Reason Reason
-	DismissalRequest bool
-}
 const StateDismissed State = iota + 2
 const StateFixed State = iota + 3
 const StateOpen State = iota + 1
@@ -3241,7 +3213,6 @@ const ReportUnknown ReportType = iota
 type Scope struct {
 	// contains unexported members
 }
-func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateChange) (_ Status, err error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -3250,29 +3221,11 @@ const SeverityLow Severity = iota + 4
 const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
-type StateChange struct {
-	Comment string
-	State State
-	Reason Reason
-}
 const StateConfirmed State = iota + 2
 const StateDismissed State = iota + 4
 const StateOpen State = iota + 1
 const StateResolved State = iota + 3
 const StateUnknown State = iota
-type Status struct {
-	UpdatedAt time.Time
-	ConfirmedAt time.Time
-	ResolvedAt time.Time
-	DismissedAt time.Time
-	ConfirmedBy *Person
-	ResolvedBy *Person
-	DismissedBy *Person
-	ID string
-	StateComment string
-	State State
-	Reason Reason
-}
 type Validity int
 const ValidityActive Validity = iota + 1
 const ValidityInactive Validity = iota + 2

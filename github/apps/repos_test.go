@@ -57,6 +57,13 @@ func estateOf(t *testing.T, p forgeapi.Product, in *githubtest.Installation) *gi
 // installation 42 under grant, the source opened with appOpts too.
 func installationClient(t *testing.T, f *githubtest.Fake, grant creds.AppGrant, appOpts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
+	return installationClientUnder(t, f, grant, nil, appOpts)
+}
+
+// installationClientUnder is [installationClient] with the client opened
+// with opts too.
+func installationClientUnder(t *testing.T, f *githubtest.Fake, grant creds.AppGrant, opts, appOpts []forgeapi.Option) *forgeapi.Client {
+	t.Helper()
 	pk, err := rsaKey()
 	if err != nil {
 		t.Fatalf("Setup: rsa.GenerateKey: %v", err)
@@ -71,7 +78,7 @@ func installationClient(t *testing.T, f *githubtest.Fake, grant creds.AppGrant, 
 		t.Fatalf("Setup: NewAppSource: %v", err)
 	}
 	conn.Credential = s
-	c, err := forgeapi.Open(t.Context(), conn, append(reach, forgeapi.WithRetries(0))...)
+	c, err := forgeapi.Open(t.Context(), conn, slices.Concat(reach, opts, []forgeapi.Option{forgeapi.WithRetries(0)})...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
@@ -345,55 +352,6 @@ func TestReadInstallationRepoRefusesAnAnswerNamingAnotherRepository(t *testing.T
 	}
 }
 
-// The user-token routes' rules are GitHub's
-// (https://docs.github.com/en/rest/apps/installations#add-a-repository-to-an-app-installation,
-// https://docs.github.com/en/rest/apps/installations#remove-a-repository-from-an-app-installation):
-// 204 on success, 422 for an installation on every repository or the last
-// repository's removal.
-func TestAUserAddsAndRemovesAnInstallationsRepositories(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGitHubCom)
-	f.Owners.Add(octoOrg)
-	for i, name := range []string{"a", "b"} {
-		f.AddRepo(&githubtest.Repo{ID: int64(i + 1), Name: name, Owner: octoOrg})
-	}
-	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: []int64{1}})
-	f.Apps.AddInstallation(&githubtest.Installation{ID: 43, Account: octoOrg})
-	c := f.Client(t, "ghu_example")
-	listed := func(id int64) []int64 {
-		t.Helper()
-		page, err := apps.ListUserInstallationRepos(t.Context(), c, id)
-		if err != nil {
-			t.Fatalf("ListUserInstallationRepos(%d) = %v", id, err)
-		}
-		return ids(page.Items)
-	}
-	if got := listed(42); !slices.Equal(got, []int64{1}) {
-		t.Errorf("installation 42 lists %v, want A", got)
-	}
-	if err := apps.AddUserInstallationRepo(t.Context(), c, apps.InstallationRepo{Installation: 42, Repo: 2}); err != nil {
-		t.Fatalf("AddUserInstallationRepo = %v", err)
-	}
-	if got := listed(42); !slices.Equal(got, []int64{1, 2}) {
-		t.Errorf("installation 42 lists %v after the add, want A and B", got)
-	}
-	if err := apps.RemoveUserInstallationRepo(t.Context(), c, apps.InstallationRepo{Installation: 42, Repo: 1}); err != nil {
-		t.Fatalf("RemoveUserInstallationRepo = %v", err)
-	}
-	if got := listed(42); !slices.Equal(got, []int64{2}) {
-		t.Errorf("installation 42 lists %v after the removal, want B", got)
-	}
-	for _, r := range []apps.InstallationRepo{{Installation: 42, Repo: 2}, {Installation: 43, Repo: 1}} {
-		err := apps.RemoveUserInstallationRepo(t.Context(), c, r)
-		if e := asError(t, err); e.Code != forgeapi.CodeValidation {
-			t.Errorf("RemoveUserInstallationRepo(%+v) = %v, want %q", r, err, forgeapi.CodeValidation)
-		}
-	}
-	page, err := apps.ListUserInstallations(t.Context(), c)
-	if err != nil || len(page.Items) != 2 || page.Items[0].AllRepositories || !page.Items[1].AllRepositories {
-		t.Errorf("ListUserInstallations = (%+v, %v), want 42 on selected repositories and 43 on all", page, err)
-	}
-}
-
 // plantedToken is the clone token GitHub sends a caller with push access
 // in a repository record's temp_clone_token, which no output may carry.
 const plantedToken = "planted-clone-token"
@@ -403,20 +361,16 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 		`"owner":{"login":"octo-org","id":7,"type":"Organization"}}`
 	f := estate(t, forgeapi.ProductGitHubCom)
 	var out outputs
-	c := installationClient(t, f, creds.FullGrant())
-	user := f.Client(t, "ghu_example", out.options()...)
+	c := installationClientUnder(t, f, creds.FullGrant(), out.options(), out.options())
 	f.Answer(inventoryRoute, http.StatusOK, nil, `{"total_count":1,"repositories":[`+record+`]}`)
 	f.Answer(readCRoute, http.StatusOK, nil, record)
-	f.Answer("GET /user/installations/42/repositories", http.StatusOK, nil, `{"total_count":1,"repositories":[`+record+`]}`)
 	var got []any
 	listed, err := apps.ListInstallationRepos(t.Context(), c)
 	got = append(got, listed, err)
 	read, err := apps.ReadInstallationRepo(t.Context(), c, 3)
 	got = append(got, read, err)
-	mine, err := apps.ListUserInstallationRepos(t.Context(), user, 42)
-	got = append(got, mine, err)
-	if len(listed.Items) != 1 || read.ForgeID != 3 || len(mine.Items) != 1 {
-		t.Fatalf("Setup: the reads answered %+v, want repository C three times", got)
+	if len(listed.Items) != 1 || read.ForgeID != 3 {
+		t.Fatalf("Setup: the reads answered %+v, want repository C twice", got)
 	}
 	value, _ := json.Marshal(got)
 	out.mu.Lock()

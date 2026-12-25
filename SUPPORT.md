@@ -96,15 +96,8 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `apps.ReadApp` | supported | unsupported | unsupported | unsupported |
 | `apps.ListInstallations` | supported | unsupported | unsupported | unsupported |
 | `apps.ReadInstallation` | supported | unsupported | unsupported | unsupported |
-| `apps.DeleteInstallation` | supported | unsupported | unsupported | unsupported |
-| `apps.SuspendInstallation` | supported | unsupported | unsupported | unsupported |
-| `apps.UnsuspendInstallation` | supported | unsupported | unsupported | unsupported |
 | `apps.ListInstallationRepos` | supported | unsupported | unsupported | unsupported |
 | `apps.ReadInstallationRepo` | supported | unsupported | unsupported | unsupported |
-| `apps.ListUserInstallations` | supported | unsupported | unsupported | unsupported |
-| `apps.ListUserInstallationRepos` | supported | unsupported | unsupported | unsupported |
-| `apps.AddUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
-| `apps.RemoveUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
 | `apps.ConvertManifest` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `github/merge`
@@ -125,12 +118,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `security.ListFindings` | supported | unsupported | unsupported | unsupported |
 | `security.ConfirmFinding` | supported | unsupported | unsupported | unsupported |
-| `security.SetState` | supported | unsupported | unsupported | unsupported |
-| `security.Assign` | supported | unsupported | unsupported | unsupported |
-| `security.SetValidity` | supported | unsupported | unsupported | unsupported |
-| `security.ClearValidity` | supported | unsupported | unsupported | unsupported |
-| `security.ListInstances` | supported | unsupported | unsupported | unsupported |
-| `security.ListLocations` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `gitlab/merge`
 
@@ -148,7 +135,6 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `security.ListFindings` | unsupported | supported | unsupported | unsupported |
 | `security.ConfirmFinding` | unsupported | supported | unsupported | unsupported |
-| `security.SetState` | unsupported | supported | unsupported | unsupported |
 
 ## Rate-limit pools
 
@@ -248,15 +234,8 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `apps.ReadApp` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ListInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ReadInstallation` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `apps.DeleteInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `apps.SuspendInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `apps.UnsuspendInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ListInstallationRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ReadInstallationRepo` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `apps.ListUserInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `apps.ListUserInstallationRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `apps.AddUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `apps.RemoveUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ConvertManifest` | every call | `integration_manifest`, estimate 1, 5 points, served anonymously | sends nothing | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
@@ -271,16 +250,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ConfirmFinding:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ConfirmFinding:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ConfirmFinding:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `security.SetState:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.SetState:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.SetState:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.Assign:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.Assign:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.Assign:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.SetValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.ClearValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `security.ListInstances` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `security.ListLocations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.Merge` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
@@ -291,10 +260,6 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ListFindings:secret` | ClassSecret | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.ListFindings:other` | ClassOther | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.ConfirmFinding` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `security.SetState:confirm` | StateConfirmed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `security.SetState:resolve` | StateResolved | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `security.SetState:dismiss` | StateDismissed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `security.SetState:revert` | StateOpen | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 
 ## Published pacing
 
