@@ -16,7 +16,8 @@ type GitHubAppWant struct {
 	// The account is an organisation. Then one of its owners presses the button.
 	Organization bool `json:"organization,omitempty"`
 	// The App can be installed on any account: for somebody who may not make
-	// one in their organisation, and asks its owners to install this one.
+	// one in their organisation, and asks its owners to install this one. Not
+	// every app offers it.
 	AnyAccount bool `json:"any_account,omitempty"`
 	// What the App shall be able to do beyond reading, in the app's own words.
 	Wishes []string `json:"wishes,omitempty" max:"20"`
@@ -56,6 +57,16 @@ type GitHubAppWaiting struct {
 // GitHubAppList is every App that waits, the one that ends first in front.
 type GitHubAppList struct {
 	Items []GitHubAppWaiting `json:"items"`
+}
+
+// GitHubAppAccepted is an App the app works with from now on.
+type GitHubAppAccepted struct {
+	Number int64  `json:"number"`
+	Server string `json:"server"`
+	Owner  string `json:"owner"`
+	// Where its owner installs it and chooses the repositories. Until then it
+	// reaches none.
+	InstallLink string `json:"install_link,omitempty"`
 }
 
 func waiting(p *appsetup.Proposal) GitHubAppWaiting {

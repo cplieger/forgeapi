@@ -19,7 +19,7 @@ go get github.com/cplieger/forgeapi/connect@latest
 3. GitHub shows its form, filled in. One press makes the App, and GitHub sends the person back to a page of your app.
 4. The App waits, with its owner and its permissions, in `github_apps.list`. Nothing uses it yet.
 5. `github_apps.accept` hands it to your app to store, or `github_apps.drop` forgets it.
-6. The App's owner installs it and chooses the repositories; the link for that is in the list.
+6. The App's owner installs it and chooses the repositories, with the link from the answer. Until then it reaches none.
 
 Step 5 is there because the way back proves nothing about who came. An App of another account than the one asked for is refused before it gets that far.
 
@@ -33,7 +33,7 @@ calls, err := connect.Calls(connect.Config{
 	Needs:   "sites.manage", // a grave permission of yours
 	Ask:     a.ask,
 	Store:   a.store,
-	Address: a.address,         // "https://scout.example", or "" while you know none
+	Address: a.address,         // "https://scout.example" from your settings, or "" while you know none
 	Page:    "/settings/sites", // where a person comes back to
 	Codes:   []api.Code{SiteTaken},
 	Changes: changes, // open pages hear of a new App at once, as github_apps
@@ -61,13 +61,15 @@ func (a *App) ask(ctx context.Context, want *connect.GitHubAppWant) (appsetup.As
 }
 ```
 
-`Store` puts the App into your database, its key sealed, found again by `OwnerID`. Refuse an account you hold an App of already; the new one then waits on, and nothing is replaced by accident.
+`Store` puts the App into your database, its key sealed, found again by `WebBaseURL` and `OwnerID`. Refuse an account you hold an App of already, in the same transaction that saves; the new one then waits on, and nothing is replaced by accident.
+
+**Take `Address` from your settings, never from the `Host` of a request:** GitHub sends the code for the App's key there. And if you allow a server other than github.com, remember that a key brought by hand is tried on it, so let only somebody with the grave permission name one.
 
 What stays with your app:
 
-- **The page you name in `Page`.** It gets `?github_app=` with `waiting` or the name of a refusal: `github_app_not_open`, `github_app_other_account` or `github_failed`. Show words of your own for these and nothing for any other: anybody can open that address with any word.
+- **The page you name in `Page`.** It gets `?github_app=` with `waiting` or the name of a refusal: `github_app_not_open`, `github_app_other_account` or `github_failed`. Show words of your own for these and nothing for any other: anybody can open that address with any word. Show them without a sign-in too, for the person may have no account in your app.
 - **After the yes.** `appsetup.Places` says where the App is installed and what is missing, and `appsetup.CheckKey` checks a new key for the same App.
-- **An App for any account** (`any_account`), for people who may not make one in their organisation. Then anybody can install it and put their texts before your app, so work only with accounts the person named.
+- **An App for any account,** for people who may not make one in their organisation. You offer it with `Config.AnyAccount`. Then anybody can install it and put their texts before your app, so work only with accounts the person named.
 
 What waits is kept in memory for an hour and is gone after a restart. The link, GitHub's way back and the key are never logged by these calls.
 

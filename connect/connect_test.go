@@ -242,7 +242,7 @@ func TestTheWholeWay(t *testing.T) {
 		t.Errorf("a store that refuses = %d %s", no.status, no.body)
 	}
 	a.refuse = nil
-	if yes := a.send(t, true, "POST", accept, ""); yes.status != 204 || len(a.stored) != 1 || a.stored[0].Key.Reveal() != a.key || len(a.waiting(t)) != 0 {
+	if yes := a.send(t, true, "POST", accept, ""); yes.status != 200 || !strings.Contains(yes.body, `"owner":"octo-org"`) || len(a.stored) != 1 || a.stored[0].Key.Reveal() != a.key || len(a.waiting(t)) != 0 {
 		t.Errorf("accept = %d %s", yes.status, yes.body)
 	}
 	if again := a.send(t, true, "POST", accept, ""); code(again) != "github_app_not_open" {
@@ -285,6 +285,19 @@ func TestAWayBackThatLeadsNowhere(t *testing.T) {
 	}
 	if got := a.waiting(t); len(got) != 0 {
 		t.Errorf("what waits = %+v", got)
+	}
+	if n := strings.Count(a.log.String(), "no GitHub App came back"); n != 1 {
+		t.Errorf("the log has %d lines about it, want the one of GitHub's refusal: %s", n, a.log.String())
+	}
+}
+
+func TestAnAddressGitHubCannotUse(t *testing.T) {
+	a := open(t)
+	for _, address := range []string{"http://scout.example", "https://scout.example?x=", "https://scout.example/app", "https://me@scout.example", "scout.example"} {
+		a.address = address
+		if got := a.send(t, true, "POST", "/api/github-apps", `{"account":"ann"}`); got.status != http.StatusInternalServerError {
+			t.Errorf("%s = %d %s", address, got.status, got.body)
+		}
 	}
 }
 
@@ -339,6 +352,7 @@ func TestAFaultyWish(t *testing.T) {
 		`{"account":"octo/org"}`:                 "account",
 		`{"account":""}`:                         "account",
 		`{"account":"ann","wishes":["destroy"]}`: "wishes",
+		`{"account":"ann","any_account":true}`:   "any_account",
 	} {
 		got := a.send(t, true, "POST", "/api/github-apps", body)
 		if got.status/100 != 4 || !strings.Contains(got.body, `"path":"`+path+`"`) {
@@ -364,6 +378,7 @@ func TestAConfigThatLacksSomething(t *testing.T) {
 		"open to all":      func(c *connect.Config) { c.Needs = api.Public },
 		"any signed in":    func(c *connect.Config) { c.Needs = api.SignedIn },
 		"a page elsewhere": func(c *connect.Config) { c.Page = "https://example.org" },
+		"another host":     func(c *connect.Config) { c.Page = "//example.org" },
 	} {
 		cfg := good
 		change(&cfg)

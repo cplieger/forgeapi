@@ -53,8 +53,8 @@ const (
 var (
 	NotOpen      = api.Code{Name: "github_app_not_open", Status: 404, About: "This was used already, has ended after an hour, or never was. Start again."}
 	TooMany      = api.Code{Name: "github_app_too_many", Status: 409, About: "Too many Apps wait for a yes. Accept or drop some first."}
-	OtherAccount = api.Code{Name: "github_app_other_account", Status: 409, About: "The App belongs to another account than the one asked for. Delete it at GitHub and start again."}
-	WrongKey     = api.Code{Name: "github_app_wrong_key", Status: 422, About: "GitHub does not take this key for this App."}
+	OtherAccount = api.Code{Name: "github_app_other_account", Status: 409, About: "The App belongs to another account than the one asked for. Start again with the right account. If it was made just now, its owner deletes it at GitHub."}
+	WrongKey     = api.Code{Name: "github_app_wrong_key", Status: 422, About: "GitHub does not know this App with this key. Check the number, the server, and that the key file is from this App."}
 	GitHubFailed = api.Code{Name: "github_failed", Status: 502, About: "GitHub gave no usable answer. Try again; an App it made all the same is deleted there."}
 	NoAddress    = api.Code{Name: "github_app_no_address", Status: 409, About: "The app does not know its own https address, so GitHub cannot send anybody back. Set the address, or make the App by hand."}
 )
@@ -74,10 +74,13 @@ type Config struct {
 	Ask func(ctx context.Context, want *GitHubAppWant) (appsetup.Ask, error)
 	// Store puts the accepted App into the app's own database, its key sealed.
 	// It refuses an account the app holds an App of already, with one of
-	// Codes; the proposal then waits on.
+	// Codes; the proposal then waits on. Look and save in one transaction, by
+	// WebBaseURL and OwnerID: two Apps can be accepted at the same time.
 	Store func(ctx context.Context, app appsetup.App) error
 	// Address is the app's own address, such as https://scout.example, or ""
 	// while it knows none. Without it, only an App made by hand can be brought.
+	// Take it from the app's settings, never from a request: GitHub sends the
+	// code for the App's key there.
 	Address func() string
 	// Page is the page of the app to which a person comes back from GitHub.
 	// ?github_app= says how it went: waiting, or the name of a refusal. The
@@ -86,6 +89,10 @@ type Config struct {
 	Page string
 	// Codes are the refusals of Ask and Store.
 	Codes []api.Code
+	// AnyAccount offers Apps that can be installed on any account. Anybody can
+	// then install one and put their texts before the app, so an app that
+	// offers it works only with the accounts a person named.
+	AnyAccount bool
 	// Changes hears when the proposals change, as the kind github_apps.
 	Changes *api.Changes
 	// Log hears why a way back failed; slog.Default when nil.
@@ -105,7 +112,7 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 		return nil, errors.New("connect: Setups, Ask, Store and Address are needed")
 	case cfg.Needs == "" || cfg.Needs == api.Public || cfg.Needs == api.SignedIn:
 		return nil, errors.New("connect: Needs is a permission of the app")
-	case !strings.HasPrefix(cfg.Page, "/") || strings.ContainsAny(cfg.Page, "?#"):
+	case !strings.HasPrefix(cfg.Page, "/") || strings.HasPrefix(cfg.Page, "//") || strings.ContainsAny(cfg.Page, "?#\\"):
 		return nil, errors.New("connect: Page is a path of the app")
 	}
 	if cfg.Log == nil {
@@ -130,7 +137,7 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 		row("by_hand", "POST", base+"/by-hand", cfg.Needs, "For a browser that cannot come back here: answers a link to GitHub's own form, filled in. Make the App there, then a private key on its page, and send both with github_apps.bring.", api.Do(c.byHand), own()...),
 		row("bring", "POST", base+"/bring", cfg.Needs, "Takes an App made by hand, with its key. GitHub is asked whose it is, and it waits for a yes like any other.", api.Do(c.bring), own(TooMany, OtherAccount, WrongKey, GitHubFailed)...),
 		list,
-		row("accept", "POST", base+"/waiting/{id}/accept", cfg.Needs, "Accepts an App that waits: from now on the app works with it. Look at its owner and permissions first.", api.Do(c.accept), own(NotOpen)...),
+		row("accept", "POST", base+"/waiting/{id}/accept", cfg.Needs, "Accepts an App that waits: from now on the app works with it. Look at its owner and permissions first. Afterwards its owner installs it at GitHub, with the link in the answer.", api.Do(c.accept), own(NotOpen)...),
 		row("drop", "DELETE", base+"/waiting/{id}", cfg.Needs, "Drops an App that waits, with its key. At GitHub its owner deletes it.", api.Do(c.drop)),
 	}, nil
 }
@@ -139,6 +146,9 @@ func (c *calls) start(ctx context.Context, in struct{ Body GitHubAppWant }) (Git
 	address := strings.TrimSuffix(c.Address(), "/")
 	if address == "" {
 		return GitHubAppLink{}, api.Refuse(NoAddress, "")
+	}
+	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || address != "https://"+u.Host {
+		return GitHubAppLink{}, errors.New("connect: Address is https:// and a host, with nothing behind it")
 	}
 	ask, err := c.order(ctx, &in.Body)
 	if err != nil {
@@ -165,6 +175,9 @@ func (c *calls) byHand(ctx context.Context, in struct{ Body GitHubAppWant }) (Gi
 func (c *calls) order(ctx context.Context, want *GitHubAppWant) (appsetup.Ask, error) {
 	if strings.Trim(strings.ToLower(want.Account), "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
 		return appsetup.Ask{}, api.Faulty("account", "malformed")
+	}
+	if want.AnyAccount && !c.AnyAccount {
+		return appsetup.Ask{}, api.Faulty("any_account", "not_allowed", "false")
 	}
 	ask, err := c.Ask(ctx, want)
 	ask.Account, ask.Organization, ask.AnyAccount = want.Account, want.Organization, want.AnyAccount
@@ -196,7 +209,9 @@ func (c *calls) back(ctx context.Context, in struct{ Query api.AnyQuery }) (api.
 		if known, ok := errors.AsType[*api.Error](refusal(err)); ok {
 			outcome = known.Code.Name
 		}
-		c.Log.WarnContext(ctx, "no GitHub App came back from GitHub", "outcome", outcome, "error", err)
+		if outcome != NotOpen.Name { // that one anybody can cause, as often as they like
+			c.Log.WarnContext(ctx, "no GitHub App came back from GitHub", "outcome", outcome, "error", err)
+		}
 	}
 	return api.Redirect(c.Page + "?" + Outcome + "=" + outcome), nil
 }
@@ -244,12 +259,17 @@ type one struct {
 	ID string `path:"id" max:"100"`
 }
 
-func (c *calls) accept(ctx context.Context, in one) (api.None, error) {
-	err := c.Setups.Accept(in.ID, func(app appsetup.App) error { return c.Store(ctx, app) })
-	if err == nil {
-		c.changed()
+func (c *calls) accept(ctx context.Context, in one) (GitHubAppAccepted, error) {
+	var out GitHubAppAccepted
+	err := c.Setups.Accept(in.ID, func(app appsetup.App) error {
+		out = GitHubAppAccepted{Number: app.ID, Server: app.WebBaseURL, Owner: app.OwnerLogin, InstallLink: app.InstallURL}
+		return c.Store(ctx, app)
+	})
+	if err != nil {
+		return GitHubAppAccepted{}, refusal(err)
 	}
-	return api.None{}, refusal(err)
+	c.changed()
+	return out, nil
 }
 
 func (c *calls) drop(_ context.Context, in one) (api.None, error) {
