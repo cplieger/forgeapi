@@ -17,7 +17,7 @@ import (
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ReadApp  GitHub core, estimate 1, 1 point
 func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error) {
@@ -41,7 +41,7 @@ func ReadApp(ctx context.Context, c *forgeapi.Client) (_ App, err error) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ListInstallations  GitHub core, estimate 1, 1 point
 func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (_ forgeapi.Page[Installation], err error) {
@@ -74,7 +74,7 @@ func installations(x *seam.Conn, w []wireInstallation) []Installation {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	apps.ReadInstallation  GitHub core, estimate 1, 1 point
 func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (_ Installation, err error) {
@@ -103,4 +103,77 @@ func installationCall(n int64) (*seam.Call, error) {
 		return nil, err
 	}
 	return &seam.Call{Segments: []string{segment}}, nil
+}
+
+// DeleteInstallation uninstalls installation id of the App c's credential
+// is the JWT of. An installation GitHub answers 404 for is already deleted,
+// which answers nil.
+//
+// Per forge:
+//
+//	GitHub   DELETE /app/installations/{installation_id}, under the App's JWT, a 404 read as already deleted; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	apps.DeleteInstallation  GitHub core, estimate 1, 5 points
+func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	call, err := installationCall(id)
+	if err != nil {
+		return err
+	}
+	call.Answers = []int{http.StatusNotFound}
+	_, err = x.Write(ctx, opDeleteInstallation, call, nil)
+	return err
+}
+
+// SuspendInstallation suspends installation id of the App c's credential is
+// the JWT of: its tokens are refused until [UnsuspendInstallation].
+//
+// Per forge:
+//
+//	GitHub   PUT /app/installations/{installation_id}/suspended, under the App's JWT; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	apps.SuspendInstallation  GitHub core, estimate 1, 5 points
+func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	call, err := installationCall(id)
+	if err != nil {
+		return err
+	}
+	_, err = x.Write(ctx, opSuspendInstallation, call, nil)
+	return err
+}
+
+// UnsuspendInstallation lifts installation id's suspension.
+//
+// Per forge:
+//
+//	GitHub   DELETE /app/installations/{installation_id}/suspended, under the App's JWT; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	apps.UnsuspendInstallation  GitHub core, estimate 1, 5 points
+func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error) {
+	x := seam.Of(c)
+	defer func() { err = x.Answer(err) }()
+	call, err := installationCall(id)
+	if err != nil {
+		return err
+	}
+	_, err = x.Write(ctx, opUnsuspendInstallation, call, nil)
+	return err
 }

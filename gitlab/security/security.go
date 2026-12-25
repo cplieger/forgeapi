@@ -1,5 +1,6 @@
 // Package security reads a GitLab project's, group's or instance
-// dashboard's vulnerability findings, one class per call. It answers gitlab.com and self-managed GitLab, where the
+// dashboard's vulnerability findings, one class per call, and changes a
+// finding's state. It answers gitlab.com and self-managed GitLab, where the
 // findings are Ultimate's and Enterprise Edition's; on any other product
 // every function answers [forgeapi.CodeCapabilityUnsupported] before any
 // request. On self-managed GitLab the instance's version, read first where

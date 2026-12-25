@@ -23,7 +23,7 @@ const manifestPath = "api/manifest.txt"
 // and the packages this tag ships beside it.
 var manifestSubjects = []string{
 	modulePath, modulePath + "/creds", modulePath + "/gitcred",
-	modulePath + "/github/actions", modulePath + "/github/apps", modulePath + "/github/merge",
+	modulePath + "/github/owners", modulePath + "/github/actions", modulePath + "/github/apps", modulePath + "/github/merge",
 	modulePath + "/gitlab/merge", modulePath + "/github/security", modulePath + "/gitlab/security",
 }
 

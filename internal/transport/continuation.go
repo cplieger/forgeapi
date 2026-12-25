@@ -32,9 +32,10 @@ type PageCall struct {
 }
 
 // CallName names the call a continuation belongs to: Scope is the caller's
-// encoding of what the call addresses, the same on every page of the call.
+// encoding of what the call addresses, the same on every page of the call, and
+// Ref and Path a repository read's arguments, empty on other calls.
 type CallName struct {
-	Op, Scope string
+	Op, Scope, Ref, Path string
 }
 
 // PageCall binds continuations to this connection and the named call.
@@ -94,6 +95,12 @@ func newPageCall(family Product, connection string, name CallName, set *ListSett
 	}
 	if set.TagPrefixSet {
 		fields = append(fields, "tag_prefix", set.TagPrefix)
+	}
+	if set.PathSet {
+		fields = append(fields, "path", set.Path)
+	}
+	if name.Ref != "" || name.Path != "" {
+		fields = append(fields, "at", name.Ref, name.Path)
 	}
 	var named []byte
 	for _, field := range fields {
@@ -181,6 +188,32 @@ func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error
 		position[i] = n
 	}
 	return position, nil
+}
+
+// Pin is the snapshot a pinned continuation resumes inside, such as a commit or
+// tree id: nonempty, and free of the separator.
+type Pin string
+
+// MintPinned is [PageCall.Mint] binding the continuation to pin.
+func (p PageCall) MintPinned(prefix string, pin Pin, position ...int) Cursor {
+	return p.Mint(prefix+pageSeparator+string(pin)+pageSeparator, position...)
+}
+
+// ResumePinned reads the pin and the count numbers [PageCall.MintPinned] minted
+// under prefix, refused as [PageCall.Resume] refuses and where the pin is empty;
+// the pin's form and each number's lower bound are the family's to check.
+func (p PageCall) ResumePinned(c Cursor, prefix string, count int) (pin Pin, position []int, err error) {
+	fields, err := p.positionFields(c, prefix+pageSeparator, 1+count)
+	if err != nil {
+		return "", nil, err
+	}
+	if fields[0] == "" {
+		return "", nil, Local(codes.CursorInvalid, "continuation is not in this list's encoding")
+	}
+	if position, err = numbers(fields[1:]); err != nil {
+		return "", nil, err
+	}
+	return Pin(fields[0]), position, nil
 }
 
 // positionFields is the count position fields of a page-numbered continuation this

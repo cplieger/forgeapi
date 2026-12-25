@@ -14,8 +14,8 @@ The GitLab fakes for merge trains and vulnerabilities are built from GitLab's ow
 
 | Job | Instance | Credential | What it covers |
 | --- | --- | --- | --- |
-| `github-classic` | `cplieger-bot/forgeapi-sandbox` on github.com | classic token | the conformance cases, the two stale-head merge cases, `github/actions`, `github/security` |
-| `github-fine-grained` | the same sandbox | fine-grained token | the conformance cases |
+| `github-classic` | `cplieger-bot/forgeapi-sandbox` on github.com | classic token | the conformance cases, the two stale-head merge cases, `github/owners`, `github/actions`, `github/security` |
+| `github-fine-grained` | the same sandbox | fine-grained token | the conformance cases and `github/owners` |
 | `escarcelle` | `escarcelle/forgeapi-sandbox`, whose `main` a ruleset merge queue guards | the GitHub App installed there | `github/merge`'s queue read, the base merge's refusal of a queued pull request, and a queue turned on after the merge's read |
 | `gitlab` | `forgeapi-live/nested/sandbox` on gitlab.com | classic token | the conformance cases, `gitlab/security` below Ultimate, `gitlab/merge` |
 | `gitlab-fine-grained` | the same sandbox | fine-grained token granted Project: Read and Merge Request: Read | the version read's refusal, the merge refused at its write, the vulnerability documents |

@@ -193,6 +193,34 @@ func findingsRows(c *findingsClass, scope string) []Row {
 	return out
 }
 
+// vulnerabilitySlot is a state write's vulnerability, by its global id.
+var vulnerabilitySlot = Slot{Name: "vulnerability", Arg: "id", GlobalID: "gid://gitlab/Vulnerability/"}
+
+// reasonSlot is a dismissal's reason, VulnerabilityDismissalReason's five
+// members (ee/app/graphql/types/vulnerabilities/dismissal_reason_enum.rb at
+// v19.6.3-ee), none sent where the call names none.
+var reasonSlot = Slot{
+	Name: "reason", Arg: "dismissalReason",
+	Members: []string{"ACCEPTABLE_RISK", "FALSE_POSITIVE", "MITIGATING_CONTROL", "USED_IN_TESTS", "NOT_APPLICABLE"},
+}
+
+// stateWrite is one state write's mutation row: field is the mutation,
+// extra the slots it takes beside the id, mark their place in its input.
+func stateWrite(name, field, mark string, extra ...Slot) Row {
+	person := `{ id username }`
+	return Row{
+		Name: name, Exchange: ExchangeWrite, Replay: ReplayNone, Credential: CredentialRequired, Pool: PoolGitLabAPI,
+		Document: true, Estimate: 1, Redirect: RedirectNone, Slots: append([]Slot{vulnerabilitySlot}, extra...),
+		Text: `mutation ` + name + `($comment: String) {
+  ` + field + `(input: {{vulnerability} comment: $comment` + mark + `}) {
+    errors
+    vulnerability { id state stateComment dismissalReason updatedAt confirmedAt resolvedAt dismissedAt confirmedBy ` + person +
+			` resolvedBy ` + person + ` dismissedBy ` + person + ` }
+  }
+}`,
+	}
+}
+
 func gitlabSecurityEntries() []Entry {
 	list := Entry{
 		Exercises: "POST /api/graphql, the class's document on the project, the group and its subgroups, or the projects on the account's instance security dashboard, with the states asked (DETECTED and CONFIRMED where none) and the class's report types (code SAST, and SARIF from 18.11; dependency DEPENDENCY_SCANNING and CONTAINER_SCANNING; secret SECRET_DETECTION; other DAST, COVERAGE_FUZZING, API_FUZZING, CLUSTER_IMAGE_SCANNING and GENERIC, and CONTAINER_SCANNING_FOR_REGISTRY from 17.1), " +
@@ -213,5 +241,25 @@ func gitlabSecurityEntries() []Entry {
 	confirm := single("security.ConfirmFinding",
 		"GET /vulnerabilities/{id} with the number the finding's global id ends in, reading only its id and state: detected or confirmed open, resolved or dismissed closed, a 404 gone",
 		Requests{Min: 1, Max: 1}, &one)
-	return append(gitlabOnly(pkgGitLabSecurity, "security.ListFindings", &list), gitlabOnly(pkgGitLabSecurity, "security.ConfirmFinding", &confirm)...)
+	out := gitlabOnly(pkgGitLabSecurity, "security.ListFindings", &list)
+	out = append(out, gitlabOnly(pkgGitLabSecurity, "security.ConfirmFinding", &confirm)...)
+	set := Entry{
+		Exercises: "POST /api/graphql, the state's mutation on the finding's global id with the comment (vulnerabilityConfirm, vulnerabilityResolve, vulnerabilityDismiss with its reason, vulnerabilityRevertToDetected for open), answering the vulnerability's state after it",
+		Requests:  Requests{Min: 1, Max: 1},
+	}
+	for _, w := range []struct{ name, row, field, state string }{
+		{"confirm", "VulnerabilityConfirm", "vulnerabilityConfirm", "StateConfirmed"},
+		{"resolve", "VulnerabilityResolve", "vulnerabilityResolve", "StateResolved"},
+		{"dismiss", "VulnerabilityDismiss", "vulnerabilityDismiss", "StateDismissed"},
+		{"revert", "VulnerabilityRevert", "vulnerabilityRevertToDetected", "StateOpen"},
+	} {
+		row := stateWrite(w.row, w.field, "")
+		if w.name == "dismiss" {
+			row = stateWrite(w.row, w.field, " {reason}", reasonSlot)
+		}
+		set.Rows = append(set.Rows, row)
+		set.Variants = append(set.Variants, Variant{Name: "security.SetState:" + w.name, Selects: w.state, Row: w.row})
+	}
+	out = append(out, gitlabOnly(pkgGitLabSecurity, "security.SetState", &set)...)
+	return out
 }

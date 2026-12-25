@@ -100,7 +100,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// the hold has left.
 	RetryAfter time.Duration
 	// Pool is the rate-limit pool the failing answer names, always one of the
-	// product's own pool names: GitHub's
+	// product's own pool names ([Client.PoolOf]'s): GitHub's
 	// X-RateLimit-Resource or GitLab's RateLimit-Name where it is one, the
 	// Gitea family's [PoolService] where the answer states a figure, empty
 	// where the answer names none or a name the library does not list. A secondary

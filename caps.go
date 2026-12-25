@@ -62,6 +62,12 @@ const (
 	// Server unknown, its administrator setting them, and GitLab, Gitea and
 	// Forgejo no. Set a cap only from a yes.
 	CapPacing ConnectionCap = "pacing"
+	// CapLockIssues sits behind LockIssue and UnlockIssue: yes on GitHub and
+	// GitLab; on Gitea and Forgejo what the version answers, as
+	// [CapRerunChecks] states: no on a Gitea before 1.24 or a Forgejo before
+	// 17, which have no lock route. A verdict short of yes is refused before
+	// any write.
+	CapLockIssues ConnectionCap = "lock_issues"
 )
 
 // Field names one field an operation's answer may or may not carry on this
@@ -125,11 +131,6 @@ const (
 	// a role integer, from which absence of push and absence of visibility are
 	// not the same.
 	CapCanPush RepoCap = "can_push"
-	// CapHasRuns is whether the repository has CI runs: GitLab's CI/CD, Gitea's
-	// and Forgejo's Actions. Where it is no, a run list is refused or not
-	// found, though nothing is wrong with the credential. GitHub's record does
-	// not say.
-	CapHasRuns RepoCap = "has_runs"
 )
 
 // verdict is one support answer held beside the evidence behind it, so the two
@@ -240,7 +241,7 @@ const (
 	// EvidenceSwagger is the instance's swagger document. No capability
 	// answers from it today: the Gitea family reads the document only in
 	// detection without a pin, for the product its title names, and answers
-	// the re-run from [EvidenceVersion].
+	// the lock and the re-run from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.
 	EvidenceDefault EvidenceSource = "default"

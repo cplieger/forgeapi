@@ -5,10 +5,17 @@ package apps
 import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
-	opReadApp               = seam.Lookup("github/apps", "apps.ReadApp")
-	opListInstallations     = seam.Lookup("github/apps", "apps.ListInstallations")
-	opReadInstallation      = seam.Lookup("github/apps", "apps.ReadInstallation")
-	opListInstallationRepos = seam.Lookup("github/apps", "apps.ListInstallationRepos")
-	opReadInstallationRepo  = seam.Lookup("github/apps", "apps.ReadInstallationRepo")
-	opConvertManifest       = seam.Lookup("github/apps", "apps.ConvertManifest")
+	opReadApp                    = seam.Lookup("github/apps", "apps.ReadApp")
+	opListInstallations          = seam.Lookup("github/apps", "apps.ListInstallations")
+	opReadInstallation           = seam.Lookup("github/apps", "apps.ReadInstallation")
+	opDeleteInstallation         = seam.Lookup("github/apps", "apps.DeleteInstallation")
+	opSuspendInstallation        = seam.Lookup("github/apps", "apps.SuspendInstallation")
+	opUnsuspendInstallation      = seam.Lookup("github/apps", "apps.UnsuspendInstallation")
+	opListInstallationRepos      = seam.Lookup("github/apps", "apps.ListInstallationRepos")
+	opReadInstallationRepo       = seam.Lookup("github/apps", "apps.ReadInstallationRepo")
+	opListUserInstallations      = seam.Lookup("github/apps", "apps.ListUserInstallations")
+	opListUserInstallationRepos  = seam.Lookup("github/apps", "apps.ListUserInstallationRepos")
+	opAddUserInstallationRepo    = seam.Lookup("github/apps", "apps.AddUserInstallationRepo")
+	opRemoveUserInstallationRepo = seam.Lookup("github/apps", "apps.RemoveUserInstallationRepo")
+	opConvertManifest            = seam.Lookup("github/apps", "apps.ConvertManifest")
 )

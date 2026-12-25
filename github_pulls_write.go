@@ -127,7 +127,6 @@ func (c *githubClient) normalizeRESTPull(r *githubwire.RestPull, repo RepoRef) P
 			out.RepoForgeID = r.Base.Repo.ID
 		}
 	}
-	out.Assignees, out.Reviewers = githubUserLogins(r.Assignees), githubUserLogins(r.Reviewers)
 	return out
 }
 
@@ -202,6 +201,58 @@ func (c *githubClient) pullHead(ctx context.Context, op string, repo RepoRef, pr
 	return record.Head.SHA, nil
 }
 
+func (c *githubClient) editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error) {
+	const op = "EditPR"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return PullRequest{}, err
+	}
+	if err := checkPREdit(req, prInputs{}); err != nil {
+		return PullRequest{}, err
+	}
+	body := struct {
+		Title *string `json:"title,omitempty"`
+		Body  *string `json:"body,omitempty"`
+	}{req.Title, req.Body}
+	return c.writePull(ctx, op, githubPullEditRow, http.MethodPatch, repo, githubPullRoute(pr), body)
+}
+
+// githubReviewEvents is the review route's event for each review
+// (https://docs.github.com/en/rest/pulls/reviews?apiVersion=2026-03-10#create-a-review-for-a-pull-request).
+var githubReviewEvents = map[ReviewEvent]string{ReviewApprove: "APPROVE", ReviewRequestChanges: "REQUEST_CHANGES", ReviewComment: "COMMENT"}
+
+func (c *githubClient) submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error {
+	const op = "SubmitReview"
+	ctx = call(ctx, c.core, op, reviewVariant(req.Event))
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	body := struct {
+		Event    string `json:"event"`
+		Body     string `json:"body,omitempty"`
+		CommitID string `json:"commit_id,omitempty"`
+	}{githubReviewEvents[req.Event], req.Body, req.HeadSHA}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{number}/reviews", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/reviews"), Body: body,
+	})
+	return err
+}
+
+func (c *githubClient) requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error {
+	const op = "RequestReview"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/requested_reviewers"),
+		Body: struct {
+			Reviewers []string `json:"reviewers"`
+		}{logins},
+	})
+	return err
+}
+
 // setDraft reads the pull request for its node id and draft flag, then
 // sends the mutation that moves it, none where it is already as asked.
 func (c *githubClient) setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error {
@@ -219,6 +270,34 @@ func (c *githubClient) setDraft(ctx context.Context, repo RepoRef, pr PRRef, dra
 		doc = githubwire.ConvertToDraft
 	}
 	return c.mutate(ctx, op, doc, map[string]any{"id": record.NodeID})
+}
+
+func (c *githubClient) updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error {
+	const op = "UpdateBranch"
+	ctx = call(ctx, c.core, op, branchVariant(req))
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	if !req.Rebase {
+		body := struct {
+			ExpectedHeadSHA string `json:"expected_head_sha,omitempty"`
+		}{req.HeadSHA}
+		_, err := c.send(ctx, "PUT /repos/{owner}/{repo}/pulls/{number}/update-branch", &transport.Request{
+			Op: op, Method: http.MethodPut, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/update-branch"), Body: body,
+		})
+		return err
+	}
+	// The REST route only merges; the rebase is the GraphQL mutation's, by
+	// the pull request's node id.
+	record, err := c.pullRecord(ctx, op, repo, pr)
+	if err != nil {
+		return err
+	}
+	vars := map[string]any{"id": record.NodeID, "method": "REBASE"}
+	if req.HeadSHA != "" {
+		vars["head"] = req.HeadSHA
+	}
+	return c.mutate(ctx, op, githubwire.UpdateBranch, vars)
 }
 
 // pullRecord is pr's REST record, a record naming no node id refused.

@@ -19,7 +19,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 const jwtRepo = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization","html_url":"https://forge.example/example"}}`

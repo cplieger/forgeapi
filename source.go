@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // adapt wraps conn's source as the credential of a client of product p

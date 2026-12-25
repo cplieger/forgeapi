@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/outbound/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // A failure is unsent where no part of the request could have reached the

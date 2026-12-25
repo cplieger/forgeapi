@@ -14,6 +14,11 @@ type listOptionFunc func(*transport.ListSettings)
 
 func (f listOptionFunc) applyListOption(s *transport.ListSettings) { f(s) }
 
+// readOptionFunc adapts a mutator to [ReadOption].
+type readOptionFunc func(*readSettings)
+
+func (f readOptionFunc) applyReadOption(s *readSettings) { f(s) }
+
 // nameUnknown is the spelling every enumeration's zero member renders as, which is
 // the honest answer for an unpopulated field rather than a wrong one.
 const nameUnknown = "unknown"

@@ -175,7 +175,7 @@ func (o *Outcome) answered(x *seam.Conn) {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Merge  GitHub graphql, estimate 1, 1 point
 func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req Request) (outcome Outcome, err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as forgeapi.Client.MergePR takes its MergeRequest
@@ -592,7 +592,7 @@ func outcomeOf(o *forgeapi.MergeOutcome, branch string) Outcome {
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.CancelAutoMerge  GitHub graphql, estimate 1, 1 point
 func CancelAutoMerge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as Merge takes its Request
@@ -636,7 +636,7 @@ func CancelAutoMerge(ctx context.Context, c *forgeapi.Client, repo forgeapi.Repo
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Dequeue  GitHub graphql, estimate 1, 1 point
 func Dequeue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as Merge takes its Request

@@ -1,0 +1,24 @@
+{
+  "//": "cut from the \"Get a single commit\" response GitLab documents in its commits API documentation, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/example%2Fexample/repository/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "message": "Example commit.\n\nThe example body.",
+        "author_name": "Example User",
+        "authored_date": "2026-01-01T00:00:00Z",
+        "committed_date": "2026-01-02T00:00:00Z",
+        "parent_ids": [
+          "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+        ],
+        "web_url": "https://forge.example/example/example/-/commit/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+      }
+    }
+  ]
+}

@@ -30,7 +30,7 @@ func TestInboundDomainsAnswersBothListsToAnAnonymousClient(t *testing.T) {
 
 func TestInboundDomainsAnswersAnAbsentListEmpty(t *testing.T) {
 	c, f := dotCom(t)
-	f.Answer("GET /meta", http.StatusOK, nil, `{"domains":{"actions_inbound":{"full_domains":["github.com"]}}}`)
+	f.Actions.SetInboundDomains([]string{"github.com"}, nil)
 	got, err := actions.InboundDomains(t.Context(), c)
 	if err != nil || !slices.Equal(got.Full, []string{"github.com"}) || got.Wildcard == nil || len(got.Wildcard) != 0 {
 		t.Errorf("InboundDomains = (%#v, %v), want one full domain and an empty wildcard list", got, err)

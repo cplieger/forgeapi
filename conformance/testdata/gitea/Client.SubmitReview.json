@@ -1,0 +1,84 @@
+{
+  "//": "cut from the pull review record the review route answers with 200 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, its state COMMENT; the version, API document and settings routes are Client.ReadPR.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/pulls/1/reviews",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 80,
+        "user": {
+          "id": 42,
+          "login": "example-user"
+        },
+        "body": "Example comment.",
+        "state": "COMMENT",
+        "commit_id": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "stale": false,
+        "official": false,
+        "dismissed": false,
+        "html_url": "https://forge.example/example/example/pulls/1#issuecomment-80",
+        "submitted_at": "2026-01-02T00:00:00Z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "1.27.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "1.27.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

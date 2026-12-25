@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 const (
@@ -288,7 +288,7 @@ func TestAPinnedGiteaFamilySendsItsWitnessExchangeInOpen(t *testing.T) {
 // route is not read and the refusal carries the document's answer, and one the
 // validation refuses ends Open there.
 func TestAWalkReadsForgejosRouteOnlyAfterTheDocuments404(t *testing.T) {
-	over := `{"info":{"title":"Gitea API"},"paths":{},"tags":[` + strings.Repeat(`"x",`, 300_000) + `"x"]}`
+	over := `{"info":{"title":"Gitea API"},"paths":{},"tags":[` + strings.Repeat(`"x",`, 100_000) + `"x"]}`
 	// The walk asks GitLab's and GitHub's reads first, under the API base.
 	const (
 		gitlab   = "api GET /api/v1/metadata"
@@ -759,7 +759,7 @@ func TestA404ReadShortOfWholeNamesNoProduct(t *testing.T) {
 }
 
 func TestAGiteaFamilyPinWithoutItsWitnessIsAMismatch(t *testing.T) {
-	over := `[` + strings.Repeat(`"x",`, 300_000) + `"x"]`
+	over := `[` + strings.Repeat(`"x",`, 100_000) + `"x"]`
 	for _, tc := range []struct {
 		routes map[string]string
 		name   string

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -13,73 +12,54 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
-const (
-	opToken = "Token"
+// maxTurns bounds how often one Token reads the record again after a write
+// by someone else replaced it during that Token's refresh.
+const maxTurns = 2
 
-	textKeepFailed      = "the app could not read the stored credential"
-	textGone            = "the stored credential is gone"
-	textOtherConnection = "the stored credential is for another connection"
-	textReplaced        = "the stored credential was replaced: build a new source"
+const (
+	opToken       = "Token"
+	opStoredToken = "StoredToken"
+
+	textStoreFailed     = "the credential store failed"
+	textGone            = "the stored record is gone"
+	textOtherConnection = "the stored record is for another connection"
+	textUnopenable      = "the stored credential does not open under the store's keys for this record"
+	textForeignClaim    = "a refresh of an ended process may have been processed"
+	textSpent           = "the stored credential is spent: the issuer rotated it and the pair it issued was lost"
 	textRefusedGrant    = "the issuer refused a refresh of the stored credential"
 	textExpired         = "the stored token has expired"
-	textKind            = "the stored credential is not one a stored source serves"
+	textKind            = "the stored record is not a credential a stored source serves"
 	textLapsed          = "the refresh token is past its own expiry"
-	textNotStored       = "the refreshed credential could not be stored; the one stored before it no longer works"
+	textRefreshing      = "the stored credential is being refreshed"
+	textHeld            = "a refresh of the stored credential waits to be stored"
+	textDueExpired      = "the stored token has expired and its refresh is due"
+	textReplaced        = "the stored credential was replaced during each refresh of it"
+	textNotStored       = "the refreshed credential could not be stored"
 	textPlaintext       = "a refresh is sent over https only"
 	textNoGrant         = "the family has no refresh grant"
 )
 
-// saveLimit bounds one [Keep.Save], which the caller's own end does not cut:
-// what it stores is the only copy of a pair the issuer has already changed.
-const saveLimit = 30 * time.Second
-
-// ErrNoRecord is a [Keep] that holds no record any more.
-var ErrNoRecord = errors.New("creds: no record")
-
-// Keep is where the app keeps the record of one connection, in a store of its
-// own and with the tokens sealed. A [StoredSource] never calls it twice at
-// once.
-type Keep interface {
-	// Load answers the record, or [ErrNoRecord].
-	Load(ctx context.Context) (Record, error)
-	// Save puts next in the place of prev and returns once it is safe on the
-	// disk. It answers false, and changes nothing, where the record kept now is
-	// not prev by [Record.Same]: somebody signed in again meanwhile.
-	Save(ctx context.Context, prev, next Record) (bool, error)
-}
-
-// StoredSource is the [forgeapi.CredentialSource] of one connection whose
-// record the app keeps, and a [forgeapi.BoundSource] and
-// [forgeapi.Acquirer]. It refreshes a token shortly before it expires, one
-// refresh at a time: a second caller waits and gets the new token. The new
-// pair is stored before anybody gets it. A record saved for another
-// destination is refused before anything is sent. It is safe for concurrent
-// use. Build one source for each connection and share it: two sources of one
-// record would each send its refresh token, and the site may then end the
-// sign-in. Build a new one after a new sign-in.
-type StoredSource struct { //nolint:govet // fieldalignment: what mu guards stands together
-	keep        Keep
+// StoredSource is the [forgeapi.CredentialSource] of one stored connection,
+// and a [forgeapi.BoundSource] and [forgeapi.Acquirer]. Every Token,
+// StoredToken, State and Acquire reads the record through the store's
+// custody and refuses, before any token, one whose Binding, Destination,
+// WebBaseURL or Family is not this source's. A due record is refreshed under
+// a claim the store commits before the refresh is sent, so no refresh token
+// is sent twice. It is safe for concurrent use.
+type StoredSource struct {
+	store       Store
 	unrefreshed error
 	issuer      *issuer
-	logger      *slog.Logger
-	refreshed   func(forgeapi.Family, forgeapi.CredState)
-	turn        chan struct{} // held by the one caller that reads, refreshes and saves
+	key         string
 	identity    string
 	destination string
 	want        forgeapi.Destination
 	atRest      DestinationDigest
-
-	// mu guards what State and Kind answer, which only the holder of turn changes.
-	mu sync.Mutex
-	// last is the record as this source last read or saved it.
-	last Record
-	// unsaved is a refreshed record the app could not store, in place of last.
-	unsaved *Record
-
-	family forgeapi.Family
+	binding     uint64
+	family      forgeapi.Family
 }
 
 var (
@@ -88,19 +68,22 @@ var (
 	_ forgeapi.Acquirer         = (*StoredSource)(nil)
 )
 
-// NewStoredSource builds the source of the record in keep for conn under
-// opts, sending and reading nothing. Its Destination is
+// NewStoredSource builds the source of the record at key in store, saved at
+// binding, for conn under opts, sending nothing. Its Destination is
 // [forgeapi.DestinationOf](conn, opts...), whose refusal it answers; a conn
 // setting Credential, Anonymous or no Family answers
-// [forgeapi.CodeConnectionInvalid].
+// [forgeapi.CodeConnectionInvalid], an invalid key or zero binding
+// [ErrRecordInvalid]. A wrapper forwards Destination, or Open skips its check.
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter, as DestinationOf takes it
-func NewStoredSource(conn forgeapi.Connection, keep Keep, opts ...forgeapi.Option) (*StoredSource, error) {
+func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error) {
 	switch {
 	case conn.Credential != nil || conn.Anonymous:
 		return nil, link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, "a credential's own connection sets neither Credential nor Anonymous"))
 	case conn.Family != forgeapi.FamilyGitHub && conn.Family != forgeapi.FamilyGitLab && conn.Family != forgeapi.FamilyGitea:
 		return nil, link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, "a credential's own connection names its family"))
+	case !validKey(key) || binding == 0:
+		return nil, ErrRecordInvalid
 	}
 	want, err := forgeapi.DestinationOf(conn, opts...)
 	if err != nil {
@@ -111,13 +94,9 @@ func NewStoredSource(conn forgeapi.Connection, keep Keep, opts ...forgeapi.Optio
 		return nil, err
 	}
 	sum := want.Digest()
-	logger, counters := link.Observers(opts)
 	s := &StoredSource{
-		keep: keep, want: want, atRest: atRest, family: conn.Family, turn: make(chan struct{}, 1),
-		identity: storedIdentity(), destination: string(sum[:]), logger: logger,
-	}
-	if count := counters.RefreshOutcome; count != nil {
-		s.refreshed = func(f forgeapi.Family, reached forgeapi.CredState) { count(transport.Product(f), int(reached)) }
+		store: store, want: want, key: key, atRest: atRest, binding: binding, family: conn.Family,
+		identity: storedIdentity(store.writer().scope, key, binding, sum), destination: string(sum[:]),
 	}
 	if err = s.openIssuer(&conn, opts); err != nil {
 		return nil, err
@@ -136,26 +115,22 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 		s.issuer = i
 		runtime.AddCleanup(s, (*issuer).Close, i)
 	case fe != nil && fe.Code == forgeapi.CodeGrantUnsupported:
-		s.unrefreshed = s.refusal(fe.Code, codes.KindUnknown, textNoGrant)
+		s.unrefreshed = s.refusal(opToken, fe.Code, codes.KindUnknown, textNoGrant)
 	case fe != nil && fe.Code == forgeapi.CodePlaintextRefused:
-		s.unrefreshed = s.refusal(fe.Code, codes.KindUnknown, textPlaintext)
+		s.unrefreshed = s.refusal(opToken, fe.Code, codes.KindUnknown, textPlaintext)
 	default:
 		return err
 	}
 	return nil
 }
 
-// Token answers the stored token, refreshing it first where it is due.
-//
-//   - [forgeapi.CodeReconnectRequired]: the person has to sign in again. The
-//     issuer refused the refresh, or the record is gone, has expired, or
-//     belongs to another connection.
-//   - [forgeapi.CodeStoreFailed]: the app's own store failed. Where a refresh
-//     had already happened, the new pair waits in this source and every later
-//     call saves it first; it is lost if the program ends before that.
-//   - [forgeapi.CodeCredentialChanged]: somebody signed in again. Build a new
-//     source.
-//   - any other failure is the refresh's own, and the next call tries again.
+// Token answers the stored token, refreshing it first where it is due. A
+// refresh that was not sent answers the old token while it has not expired;
+// one the issuer may have processed marks the record spent. A record marked,
+// gone or for another connection is [forgeapi.CodeReconnectRequired]; a
+// store failure [forgeapi.CodeStoreFailed] with a fresh DiagID, a refreshed
+// pair it could not take stored by the next call before anything is sent. A
+// call waiting on another's refresh of the key answers its context's error.
 func (s *StoredSource) Token(ctx context.Context) (string, error) {
 	token, err := s.token(ctx)
 	return token.Reveal(), err
@@ -168,180 +143,209 @@ func (s *StoredSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error
 	if err != nil {
 		return nil, err
 	}
-	return newAcquisition(token, forgeapi.SourceFacts{Identity: s.identity, Destination: s.destination}), nil
+	return newAcquisition(token, s.facts()), nil
 }
 
-// Kind answers the kind of the record as last read, and
-// [forgeapi.CredKindUnknown] before the first Token.
+func (s *StoredSource) facts() forgeapi.SourceFacts {
+	return forgeapi.SourceFacts{Identity: s.identity, Destination: s.destination}
+}
+
+// Kind answers the stored record's kind, and [forgeapi.CredKindUnknown]
+// where the store cannot be read or holds no record of this source's.
 func (s *StoredSource) Kind() forgeapi.CredKind {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.last.Kind
+	var b observe.Batch
+	defer s.store.deliver(&b)
+	v, err := s.store.writer().peek(&b, s.key)
+	if err != nil || s.check(opStoredToken, &v.entry) != nil {
+		return forgeapi.CredKindUnknown
+	}
+	return v.entry.Record.Kind
 }
 
-// State answers where the record stood when it was last read, reading and
-// sending nothing, and [forgeapi.CredUnknown] before the first Token. A
-// refreshed pair that waits to be stored is refresh-due.
+// State answers where the stored record sits, sending and waiting on
+// nothing, and [forgeapi.CredUnknown] where the store cannot be read. A
+// refreshed pair waiting to be stored is refresh-due.
 func (s *StoredSource) State() forgeapi.CredState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case s.last.Kind == forgeapi.CredKindUnknown:
+	var b observe.Batch
+	defer s.store.deliver(&b)
+	v, err := s.store.writer().peek(&b, s.key)
+	if err != nil {
 		return forgeapi.CredUnknown
-	case s.unsaved != nil:
-		return forgeapi.CredRefreshDue
 	}
-	state, _ := s.last.Standing(time.Now())
+	state, _ := s.stateOf(&v, time.Now())
 	return state
 }
 
 // Destination is DestinationOf the connection the source was built for.
 func (s *StoredSource) Destination() forgeapi.Destination { return s.want }
 
-// token answers the token Token reveals. Counters and log lines run once the
-// turn is given back, so a handler may call the source.
-func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
-	select {
-	case s.turn <- struct{}{}:
-	case <-ctx.Done():
-		return masked.Secret{}, ctx.Err()
-	}
+// StoredToken answers the committed token and the state State reports, from
+// one read, never refreshing or waiting on a refresh. A record State reads
+// reconnect-required answers [forgeapi.CodeReconnectRequired]; one being
+// refreshed, a refreshed pair not yet stored and an expired token whose
+// refresh is due answer a transient, retryable error. Every refusal answers
+// the zero token; a store failure [forgeapi.CodeStoreFailed] and
+// [forgeapi.CredUnknown].
+func (s *StoredSource) StoredToken() (token masked.Secret, state forgeapi.CredState, err error) {
 	var b observe.Batch
-	defer b.Deliver()
-	defer func() { <-s.turn }()
-	ctx = observe.With(ctx, &b)
+	defer s.store.deliver(&b)
+	v, err := s.store.writer().peek(&b, s.key)
+	if err != nil {
+		return masked.Secret{}, forgeapi.CredUnknown, s.failed(&b, opStoredToken, err)
+	}
+	if state, err = s.stateOf(&v, time.Now()); err != nil {
+		return masked.Secret{}, state, err
+	}
+	return v.entry.Record.Token, state, nil
+}
 
-	if s.unsaved != nil {
-		if _, err := s.store(ctx, &b, s.unsaved, 0); err != nil {
-			return masked.Secret{}, err
+// Committed answers the same source serving its committed token: StoredToken's
+// answer, never refreshed, with this source's identity, so a client opened on
+// it passes the refreshed token this source stores.
+func (s *StoredSource) Committed() *CommittedSource { return &CommittedSource{src: s} }
+
+// CommittedSource serves its [StoredSource]'s committed token, with
+// [StoredSource.StoredToken]'s refusals, and never refreshes. Kind, State,
+// Destination and the identity Acquire vouches are its StoredSource's.
+type CommittedSource struct{ src *StoredSource }
+
+var (
+	_ forgeapi.CredentialSource = (*CommittedSource)(nil)
+	_ forgeapi.BoundSource      = (*CommittedSource)(nil)
+	_ forgeapi.Acquirer         = (*CommittedSource)(nil)
+)
+
+// Token answers StoredToken's token, revealed.
+func (c *CommittedSource) Token(context.Context) (string, error) {
+	token, _, err := c.src.StoredToken()
+	return token.Reveal(), err
+}
+
+// Acquire answers StoredToken's token with the StoredSource's identity.
+func (c *CommittedSource) Acquire(context.Context) (forgeapi.Acquisition, error) {
+	token, _, err := c.src.StoredToken()
+	if err != nil {
+		return nil, err
+	}
+	return newAcquisition(token, c.src.facts()), nil
+}
+
+// Kind is the StoredSource's.
+func (c *CommittedSource) Kind() forgeapi.CredKind { return c.src.Kind() }
+
+// State is the StoredSource's.
+func (c *CommittedSource) State() forgeapi.CredState { return c.src.State() }
+
+// Destination is the StoredSource's.
+func (c *CommittedSource) Destination() forgeapi.Destination { return c.src.want }
+
+// token answers the token Token reveals, under the key's owner, whose
+// observer calls run once it and the store's locks are released.
+func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
+	var b observe.Batch
+	defer s.store.deliver(&b)
+	w := s.store.writer()
+	c, err := w.acquire(ctx, s.key)
+	if err != nil {
+		return masked.Secret{}, s.failed(&b, opToken, err)
+	}
+	defer w.leave(c)
+	ctx = observe.With(ctx, &b)
+	for range maxTurns {
+		e, foreign, err := w.load(&b, c)
+		switch {
+		case err != nil:
+			return masked.Secret{}, s.failed(&b, opToken, err)
+		case foreign:
+			return masked.Secret{}, s.reconnect(opToken, textForeignClaim)
+		}
+		if refused := s.check(opToken, &e); refused != nil {
+			return masked.Secret{}, refused
+		}
+		rec := e.Record
+		switch state, end := rec.Standing(time.Now()); {
+		case end != EndNone:
+			return masked.Secret{}, s.reconnect(opToken, end.text())
+		case state == forgeapi.CredValid:
+			return rec.Token, nil
+		}
+		token, again, err := s.refresh(ctx, &b, c, &rec)
+		if !again {
+			return token, err
 		}
 	}
-	rec, err := s.read(ctx)
-	if err != nil {
-		return masked.Secret{}, err
-	}
-	switch state, end := rec.Standing(time.Now()); {
-	case end != EndNone:
-		return masked.Secret{}, s.reconnect(end.text())
-	case state == forgeapi.CredValid:
-		return rec.Token, nil
-	case s.issuer == nil:
-		return masked.Secret{}, s.unrefreshed
-	}
-	return s.refresh(ctx, &b, &rec)
+	return masked.Secret{}, s.refusal(opToken, "", codes.KindTransient, textReplaced)
 }
 
-// read answers the record the app keeps, refusing one that is not this
-// source's to serve.
-func (s *StoredSource) read(ctx context.Context) (Record, error) {
-	rec, err := s.keep.Load(ctx)
+// refresh sends cur's refresh under a claim and settles the claim by its
+// verdict. again is a record a public write replaced meanwhile, which the
+// caller reads afresh.
+func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody, cur *Record) (token masked.Secret, again bool, err error) {
+	if s.issuer == nil {
+		return masked.Secret{}, false, s.unrefreshed
+	}
+	w := s.store.writer()
+	claim, ok, err := w.claim(b, c, cur)
 	switch {
-	case errors.Is(err, ErrNoRecord):
-		return Record{}, s.reconnect(textGone)
 	case err != nil:
-		return Record{}, s.failed(err, textKeepFailed)
-	case rec.Destination != s.atRest || rec.WebBaseURL != s.want.Web() || rec.Family != s.family:
-		return Record{}, s.reconnect(textOtherConnection)
+		return masked.Secret{}, false, s.failed(b, opToken, err)
+	case !ok:
+		return masked.Secret{}, true, nil
 	}
-	known := s.last.Kind != forgeapi.CredKindUnknown
-	if known && !rec.Same(&s.last) {
-		return Record{}, s.replaced()
-	}
-	if known && s.last.Refused {
-		rec.Refused = true // learned from the issuer, whether or not the app could store it
-	}
-	s.keepLast(&rec, nil)
-	return rec, nil
-}
-
-func (s *StoredSource) keepLast(rec, unsaved *Record) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.last, s.unsaved = *rec, unsaved
-}
-
-// refresh sends rec's refresh token once. Only an issuer that says the token
-// is dead ends the record; an answer that was lost is asked for again by the
-// next call, which then learns the truth.
-func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, rec *Record) (masked.Secret, error) {
-	r := s.issuer.refresh(ctx, rec)
+	r := s.issuer.refresh(ctx, &claim)
 	switch r.verdict {
 	case verdictRotated:
-		return s.store(ctx, b, &r.next, r.status)
-	case verdictRefused:
-		ended := *rec
-		ended.Refused = true
-		s.keepLast(&ended, nil)
-		switch stored, err := s.save(ctx, rec, &ended); {
-		case err == nil && !stored:
-			return masked.Secret{}, s.replaced()
-		case err != nil:
-			b.Add(func() {
-				s.logger.Warn("forgeapi credential ended, and the app could not store that", "family", s.family.String())
-			})
-		}
-		s.outcome(b, forgeapi.CredReconnectRequired, r.status, r.failure)
-		return masked.Secret{}, r.err
-	case verdictOpen:
+		return s.settle(b, c, &claim, &r)
+	case verdictUnsent, verdictDeclined:
+		return s.release(b, c, &r)
+	case verdictRefused, verdictSpent:
 	}
-	if !attemptRefused(r.err) {
-		s.outcome(b, forgeapi.CredRefreshDue, r.status, r.failure)
+	if _, ok, err := w.owe(b, c, &r.owed); err == nil && !ok {
+		return masked.Secret{}, true, nil
 	}
-	if r.unsent && !attemptRefused(r.err) && time.Now().Before(rec.Expiry) {
-		return rec.Token, nil
-	}
-	return masked.Secret{}, r.err
+	w.outcome(b, &claim, forgeapi.CredReconnectRequired, r.status, r.failure)
+	return masked.Secret{}, false, r.err
 }
 
-// store saves next over the record last read and answers its token. A pair
-// the app could not store is held for the next call and given to nobody: a
-// program that ends then would have used a token its store does not know.
-func (s *StoredSource) store(ctx context.Context, b *observe.Batch, next *Record, status int) (masked.Secret, error) {
-	stored, err := s.save(ctx, &s.last, next)
+// settle stores the successor r answered over claim and answers its token.
+// A store that refused it holds it for the owner's next read.
+func (s *StoredSource) settle(b *observe.Batch, c *custody, claim *Record, r *refreshed) (masked.Secret, bool, error) {
+	w := s.store.writer()
+	rec, ok, err := w.owe(b, c, &r.owed)
 	switch {
 	case err != nil:
-		s.keepLast(&s.last, next)
-		s.outcome(b, forgeapi.CredRefreshDue, status, textNotStored)
-		return masked.Secret{}, s.failed(err, textNotStored)
-	case !stored:
-		s.keepLast(&s.last, nil)
-		return masked.Secret{}, s.replaced()
+		w.outcome(b, claim, forgeapi.CredRefreshDue, r.status, textNotStored)
+		return masked.Secret{}, false, s.failed(b, opToken, err)
+	case !ok:
+		return masked.Secret{}, true, nil
 	}
-	s.keepLast(next, nil)
-	s.outcome(b, forgeapi.CredValid, status, "")
-	return next.Token, nil
+	w.outcome(b, &rec, forgeapi.CredValid, r.status, "")
+	return rec.Token, false, nil
 }
 
-// save has the app put next in the place of prev. A save that landed although
-// it answered an error is found when it is tried again: next is there already.
-func (s *StoredSource) save(ctx context.Context, prev, next *Record) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveLimit)
-	defer cancel()
-	stored, err := s.keep.Save(ctx, *prev, *next)
-	if err != nil || stored {
-		return stored, err
+// release gives back the claim of a refresh that issued nothing. Only a
+// committed release hands out a token: one that failed or compared false
+// proves nothing of the record now stored. An attempt hook's refusal is
+// answered unchanged and counts no outcome.
+func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (masked.Secret, bool, error) {
+	w := s.store.writer()
+	rec, ok, err := w.owe(b, c, &r.owed)
+	refused := attemptRefused(r.err)
+	switch {
+	case refused:
+		return masked.Secret{}, false, r.err
+	case err != nil && r.verdict == verdictDeclined:
+		return masked.Secret{}, false, r.err
+	case err != nil:
+		return masked.Secret{}, false, s.failed(b, opToken, err)
+	case !ok:
+		return masked.Secret{}, true, nil
 	}
-	kept, err := s.keep.Load(ctx)
-	if errors.Is(err, ErrNoRecord) {
-		return false, nil
+	w.outcome(b, &rec, forgeapi.CredRefreshDue, r.status, r.failure)
+	if r.verdict == verdictUnsent && time.Now().Before(rec.Expiry) {
+		return rec.Token, false, nil
 	}
-	return err == nil && kept.Same(next) && kept.Refused == next.Refused, err
-}
-
-// outcome counts and logs one refresh that ended at reached, never naming a
-// token.
-func (s *StoredSource) outcome(b *observe.Batch, reached forgeapi.CredState, status int, failure string) {
-	level := slog.LevelWarn
-	if reached == forgeapi.CredValid {
-		level = slog.LevelInfo
-	}
-	b.Add(func() {
-		if s.refreshed != nil {
-			s.refreshed(s.family, reached)
-		}
-		s.logger.Log(context.Background(), level, "forgeapi credential refresh", "family", s.family.String(),
-			"instance", s.want.Web(), "state", reached.String(), "status", status, "failure", failure)
-	})
+	return masked.Secret{}, false, r.err
 }
 
 func attemptRefused(err error) bool {
@@ -349,29 +353,75 @@ func attemptRefused(err error) bool {
 	return ok && fe.Code == forgeapi.CodeAttemptRefused
 }
 
-// failed answers the app's own err, which errors.Is reaches; a context's
-// error is answered unchanged.
-func (s *StoredSource) failed(err error, text string) error {
-	if text == textKeepFailed && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+// stateOf is where v's record sits at now, with the refusal StoredToken
+// answers for it.
+func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, error) {
+	if err := s.check(opStoredToken, &v.entry); err != nil {
+		return forgeapi.CredReconnectRequired, err
+	}
+	switch {
+	case v.foreign:
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textForeignClaim)
+	case v.sending:
+		return forgeapi.CredRefreshing, s.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
+	case v.owed && v.owedMark == UsabilitySpent:
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textSpent)
+	case v.owed && v.owedMark != UsabilityUnmarked:
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textRefusedGrant)
+	case v.owed:
+		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textHeld)
+	}
+	rec := &v.entry.Record
+	state, end := rec.Standing(now)
+	switch {
+	case end != EndNone:
+		return state, s.reconnect(opStoredToken, end.text())
+	case state == forgeapi.CredRefreshDue && expired(rec, now):
+		return state, s.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
+	}
+	return state, nil
+}
+
+// check refuses an entry that holds no credential of this source's: none,
+// one whose secrets open under no key, or one saved for another connection.
+func (s *StoredSource) check(op string, e *Entry) error {
+	r := &e.Record
+	switch {
+	case !e.Present:
+		return s.reconnect(op, textGone)
+	case e.Unopenable:
+		return s.reconnect(op, textUnopenable)
+	case r.Binding != s.binding || r.Destination != s.atRest || r.WebBaseURL != s.want.Web() || r.Family != s.family:
+		return s.reconnect(op, textOtherConnection)
+	}
+	return nil
+}
+
+// failed answers a store's err as the source does, logging its DiagID
+// through b; a context's own error is answered unchanged.
+func (s *StoredSource) failed(b *observe.Batch, op string, err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	id, family := transport.DiagID(), s.family
+	s.store.writer().log(b, func(l *slog.Logger) {
+		l.Warn("forgeapi credential store failed", "op", op, "family", family.String(),
+			"code", forgeapi.CodeStoreFailed, "diag_id", id)
+	})
 	return link.ErrorOf(&transport.Failure{
-		Op: opToken, Code: forgeapi.CodeStoreFailed, Family: transport.Product(s.family), Source: true,
-		Kind: codes.KindTransient, Retryable: true, Message: transport.Own(text), Refusal: err,
+		Op: op, Code: forgeapi.CodeStoreFailed, Family: transport.Product(family), Source: true,
+		Kind: codes.KindTransient, Retryable: true, Message: transport.Own(textStoreFailed), DiagID: id,
+		Refusal: err,
 	})
 }
 
-func (s *StoredSource) replaced() error {
-	return s.refusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReplaced)
+func (s *StoredSource) reconnect(op, text string) error {
+	return s.refusal(op, forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text)
 }
 
-func (s *StoredSource) reconnect(text string) error {
-	return s.refusal(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text)
-}
-
-func (s *StoredSource) refusal(code string, kind codes.Kind, text string) error {
+func (s *StoredSource) refusal(op, code string, kind codes.Kind, text string) error {
 	return link.ErrorOf(&transport.Failure{
-		Op: opToken, Code: code, Family: transport.Product(s.family), Source: true,
+		Op: op, Code: code, Family: transport.Product(s.family), Source: true,
 		Kind: kind, Retryable: transport.Retryable(kind, 0), Message: transport.Own(text),
 	})
 }

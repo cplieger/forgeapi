@@ -164,6 +164,32 @@ func (c *giteaClient) pullHead(ctx context.Context, op string, addr *giteaAddres
 	return record.Head.SHA, nil
 }
 
+func (c *giteaClient) editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error) {
+	const op = "EditPR"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return PullRequest{}, err
+	}
+	if err := checkPREdit(req, prInputs{dueDate: true}); err != nil {
+		return PullRequest{}, err
+	}
+	body := map[string]any{}
+	if req.Title != nil {
+		body[keyTitle] = *req.Title
+	}
+	if req.Body != nil {
+		body["body"] = *req.Body
+	}
+	switch {
+	case req.DueDate == nil:
+	case req.DueDate.IsZero():
+		body["unset_due_date"] = true
+	default:
+		body["due_date"] = req.DueDate.UTC().Format(time.RFC3339)
+	}
+	return c.writePull(ctx, op, giteaPullEditRow, http.MethodPatch, repo, giteaPullPath(pr), body)
+}
+
 // giteaWIPPrefixes are the work-in-progress title prefixes both products
 // read a draft by unless the instance configures others
 // (modules/setting/repository.go:229 at Gitea v1.27.3), compared ignoring
@@ -211,5 +237,71 @@ func (c *giteaClient) setDraft(ctx context.Context, repo RepoRef, pr PRRef, draf
 		return c.core.Fail(ctx, op, transport.REST(http.MethodPatch), nil, CodeAnswerMismatch, codes.KindUpstream,
 			"the edited title did not move the pull request's draft state")
 	}
+	return err
+}
+
+// giteaReviewEvents is the review route's event for each review
+// (modules/structs/pull_review.go:16-25 at v1.27.3).
+var giteaReviewEvents = map[ReviewEvent]string{ReviewApprove: "APPROVED", ReviewRequestChanges: "REQUEST_CHANGES", ReviewComment: "COMMENT"}
+
+func (c *giteaClient) submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error {
+	const op = "SubmitReview"
+	ctx = call(ctx, c.core, op, reviewVariant(req.Event))
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	body := struct {
+		Event    string `json:"event"`
+		Body     string `json:"body,omitempty"`
+		CommitID string `json:"commit_id,omitempty"`
+	}{giteaReviewEvents[req.Event], req.Body, req.HeadSHA}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{index}/reviews", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + giteaPullPath(pr) + "/reviews", Body: body,
+	})
+	return err
+}
+
+func (c *giteaClient) requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error {
+	const op = "RequestReview"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{index}/requested_reviewers", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + giteaPullPath(pr) + "/requested_reviewers",
+		Body: struct {
+			Reviewers []string `json:"reviewers"`
+		}{logins},
+	})
+	return err
+}
+
+// updateBranch merges the target in, or rebases, by the update route's
+// style. The route takes no head pin, so a pinned head is compared to the
+// pull request's head first, which leaves a push between the two unseen.
+func (c *giteaClient) updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error {
+	const op = "UpdateBranch"
+	ctx = call(ctx, c.core, op, branchVariant(req))
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	if req.HeadSHA != "" {
+		addr := &giteaAddress{named: repo}
+		head, err := c.pullHead(ctx, op, addr, pr)
+		if err != nil {
+			return err
+		}
+		if head != req.HeadSHA {
+			return c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeStaleHead, codes.KindConflict,
+				"the pull request's head is no longer the one this caller pinned")
+		}
+	}
+	style := "merge"
+	if req.Rebase {
+		style = "rebase"
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{index}/update", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + giteaPullPath(pr) + "/update", Query: url.Values{"style": {style}},
+	})
 	return err
 }

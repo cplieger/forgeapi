@@ -2,13 +2,16 @@ package conformance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +82,31 @@ var workItemLiveMutations = map[string]liveMutation{
 		},
 		fixes: func(s subject) map[string]any { return openedIssue(s, forgeapi.IssueStateOpen) },
 	},
+	"Client.EditIssue": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLaneIssue(t, l, s, "the case edits") },
+		fixes:   func(s subject) map[string]any { return openedIssue(s, forgeapi.IssueStateOpen) },
+	},
+	"Client.LockIssue": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLaneIssue(t, l, s, "the case locks") },
+	},
+	"Client.UnlockIssue": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			openLaneIssue(t, l, s, "the case unlocks")
+			if declared, err := l.declaresLock(t.Context()); err != nil {
+				t.Fatalf("Setup: reading the instance's API document: %v", err)
+			} else if !declared {
+				t.Logf("the instance's API document declares no issue lock route, so the case meets the refusal with nothing locked")
+				return
+			}
+			if err := l.lockIssue(t.Context(), s.issue.Number); err != nil {
+				t.Fatalf("Setup: locking the issue the case unlocks: %v", err)
+			}
+		},
+	},
+	"Client.AddComment": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLaneIssue(t, l, s, "the case comments on") },
+		fixes:   func(subject) map[string]any { return map[string]any{"Body": commentBody} },
+	},
 	"Client.AddLabels": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLaneIssue(t, l, s, "the case labels") },
 		made:    func(t *testing.T, l *lane, s subject, _ any) { checkCarries(t, l, s, true) },
@@ -91,6 +119,31 @@ var workItemLiveMutations = map[string]liveMutation{
 			}
 		},
 		made: func(t *testing.T, l *lane, s subject, _ any) { checkCarries(t, l, s, false) },
+	},
+	"Client.CreateLabel": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneLabelNamed(t, l, s, "label", false) },
+		fixes: func(s subject) map[string]any {
+			return map[string]any{"Name": s.label, "Color": labelColor, "Description": labelDesc}
+		},
+	},
+	"Client.EditLabel": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneLabelNamed(t, l, s, "edit-label", true) },
+		fixes: func(s subject) map[string]any {
+			return map[string]any{"Name": s.label, "Color": labelColor, "Description": labelDesc}
+		},
+	},
+	"Client.DeleteLabel": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneLabelNamed(t, l, s, "del-label", true) },
+	},
+	"Client.SetCommitStatus": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			s.ref = mustBranchWithCommit(t, l, laneName("status"))
+		},
+		fixes: func(subject) map[string]any {
+			return map[string]any{
+				"Name": statusContext, "Description": statusDesc, "TargetURL": statusTarget, "State": forgeapi.CheckPassing,
+			}
+		},
 	},
 	"Client.RerunFailedRun": {prepare: prepareRerun},
 	"Client.CancelRun":      {prepare: prepareCancel, answered: finishedFirst},
@@ -107,6 +160,69 @@ var workItemLiveMutations = map[string]liveMutation{
 		fixes: func(s subject) map[string]any {
 			return map[string]any{"TagName": s.tag, "Name": s.prefix + releaseName, "Body": releaseBody, "Draft": false}
 		},
+	},
+	"Client.EditRelease": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneReleaseNamed(t, l, s, "edit-release") },
+		fixes: func(s subject) map[string]any {
+			return map[string]any{"TagName": s.tag, "Name": s.prefix + releaseName, "Body": releaseBody}
+		},
+	},
+	"Client.DeleteRelease": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneReleaseNamed(t, l, s, "del-release") },
+	},
+	"Client.AddReleaseAsset": {
+		prepare: func(t *testing.T, l *lane, s *subject) { laneReleaseNamed(t, l, s, "asset") },
+		fixes:   func(subject) map[string]any { return map[string]any{"Name": assetName} },
+	},
+	"Client.DeleteReleaseAsset": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			r := laneReleaseNamed(t, l, s, "del-asset")
+			if err := l.addAsset(t.Context(), r, assetName); err != nil {
+				t.Fatalf("Setup: adding the asset the case deletes: %v", err)
+			}
+		},
+	},
+	"Client.CreateTag": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			s.tag, s.ref = laneName("tag"), trunk(t, l)
+			tag := s.tag
+			l.later(t, "deleting the tag the case created", func(ctx context.Context) error { return l.deleteTag(ctx, tag) })
+		},
+		fixes: func(s subject) map[string]any { return map[string]any{"Name": s.tag, "Message": tagMessage} },
+	},
+	"Client.DeleteTag": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			s.tag = laneName("del-tag")
+			tag := s.tag
+			l.later(t, "deleting the tag the setup created", func(ctx context.Context) error { return l.deleteTag(ctx, tag) })
+			if err := l.createTag(t.Context(), tag); err != nil {
+				t.Fatalf("Setup: creating the tag the case deletes: %v", err)
+			}
+		},
+	},
+	"Client.EditRepo": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			r, err := l.repository(t.Context())
+			if err != nil {
+				t.Fatalf("Setup: reading the sandbox's description: %v", err)
+			}
+			l.later(t, "restoring the sandbox's description", func(ctx context.Context) error { return l.describe(ctx, r.Description) })
+			s.edit = forgeapi.RepoEdit{Description: new(laneTitlePrefix() + repoDesc)}
+		},
+		fixes: func(s subject) map[string]any { return map[string]any{"Description": *s.edit.Description} },
+	},
+	"Client.ArchiveRepo": {
+		prepare: func(t *testing.T, l *lane, _ *subject) { unarchiveLater(t, l) },
+		fixes:   func(subject) map[string]any { return map[string]any{"Archived": true} },
+	},
+	"Client.UnarchiveRepo": {
+		prepare: func(t *testing.T, l *lane, _ *subject) {
+			unarchiveLater(t, l)
+			if err := l.archive(t.Context(), true); err != nil {
+				t.Fatalf("Setup: archiving the sandbox the case unarchives: %v", err)
+			}
+		},
+		fixes: func(subject) map[string]any { return map[string]any{"Archived": false} },
 	},
 }
 
@@ -141,6 +257,42 @@ func openLaneIssue(t *testing.T, l *lane, s *subject, what string) {
 	}
 	l.later(t, "closing the issue the setup opened", func(ctx context.Context) error { return l.closeIssue(ctx, n) })
 	s.issue = forgeapi.IssueRef{Number: n}
+}
+
+// laneLabelNamed points the subject at a repository label the run owns,
+// registers its removal and, where made is set, makes it first.
+func laneLabelNamed(t *testing.T, l *lane, s *subject, kind string, made bool) {
+	t.Helper()
+	s.label = laneName(kind)
+	name := s.label
+	l.later(t, "deleting the label "+name, func(ctx context.Context) error { return l.removeLabel(ctx, name) })
+	if made {
+		if err := l.createLabel(t.Context(), name); err != nil {
+			t.Fatalf("Setup: creating the label %s: %v", name, err)
+		}
+	}
+}
+
+// laneReleaseNamed makes a release the run owns under the run's title, with
+// its tag, registers their removal and points the subject at it.
+func laneReleaseNamed(t *testing.T, l *lane, s *subject, kind string) laneRelease {
+	t.Helper()
+	titled(s)
+	s.tag = laneName(kind)
+	tag := s.tag
+	l.later(t, "removing the release the setup created and its tag", func(ctx context.Context) error { return l.removeRelease(ctx, tag) })
+	r, err := l.createRelease(t.Context(), tag, s.prefix+releaseName)
+	if err != nil {
+		t.Fatalf("Setup: creating the release %s: %v", tag, err)
+	}
+	return r
+}
+
+// unarchiveLater registers the sandbox's unarchiving, which a case archiving
+// it needs before any later case writes there.
+func unarchiveLater(t *testing.T, l *lane) {
+	t.Helper()
+	l.later(t, "unarchiving the sandbox", func(ctx context.Context) error { return l.archive(ctx, false) })
 }
 
 // trunk is the sandbox's default branch, a setup's failure where it cannot be
@@ -279,6 +431,57 @@ func finishedFirst(t *testing.T, l *lane, s subject, err error) string {
 			t.Fatalf("waiting to read run %d again: %v", s.run.ID, waitErr)
 		}
 	}
+}
+
+// lockIssue locks one issue with the lane's credential: GitHub's and the Gitea
+// family's lock routes, which Forgejo's takes only with a reason, and
+// GitLab's update.
+func (l *lane) lockIssue(ctx context.Context, n int) error {
+	switch l.product {
+	case spec.GitLab:
+		_, err := l.call(ctx, http.MethodPut, l.issuePath(n), map[string]bool{"discussion_locked": true}, nil)
+		return err
+	case spec.Forgejo:
+		_, err := l.call(ctx, http.MethodPut, l.issuePath(n)+"/lock", map[string]string{"reason": "resolved"}, nil)
+		return err
+	case spec.GitHub, spec.Gitea:
+	}
+	_, err := l.call(ctx, http.MethodPut, l.issuePath(n)+"/lock", map[string]string{"lock_reason": "resolved"}, nil)
+	return err
+}
+
+// laneDocumentBytes bounds the Gitea family's API document, which measures
+// near a megabyte on both products.
+const laneDocumentBytes = 4 << 20
+
+// declaresLock reports whether the issue lock route is the instance's: on the
+// Gitea family, whether its API document declares the route, which Forgejo
+// does from 17 alone, and on GitHub and GitLab always.
+func (l *lane) declaresLock(ctx context.Context) (bool, error) {
+	if l.product != spec.Gitea && l.product != spec.Forgejo {
+		return true, nil
+	}
+	address := strings.TrimSuffix(l.api, "/api/v1") + "/swagger.v1.json"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return false, err
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("GET %s = status %d", address, resp.StatusCode)
+	}
+	var doc struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, laneDocumentBytes)).Decode(&doc); err != nil {
+		return false, fmt.Errorf("GET %s: decoding the document: %w", address, err)
+	}
+	_, ok := doc.Paths["/repos/{owner}/{repo}/issues/{index}/lock"]
+	return ok, nil
 }
 
 // TestEveryMutationHasItsLiveSetup holds the live setups to the contract in

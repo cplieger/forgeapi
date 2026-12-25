@@ -2,7 +2,7 @@ package forgeapi
 
 import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // Header is one consumer-set request header on a [Connection]. The Value is a

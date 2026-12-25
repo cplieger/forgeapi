@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // countedCredential counts the tokens it was asked for.
@@ -384,19 +384,52 @@ func TestAFormsSecretsAreRedactedFromItsAnswersText(t *testing.T) {
 	}
 }
 
-func TestARequestAsksForJSON(t *testing.T) {
-	got := make(chan string, 1)
+func TestARawBodyIsSentAsItsBytesUnderItsContentType(t *testing.T) {
+	type seen struct{ contentType, body string }
+	got := make(chan seen, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got <- r.Header.Get("Accept")
+		body, _ := io.ReadAll(r.Body)
+		got <- seen{r.Header.Get("Content-Type"), string(body)}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{}`)
 	}))
 	t.Cleanup(srv.Close)
 	c := openTestConn(t, Config{WebBaseURL: srv.URL})
-	if _, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/a/b", Into: new(struct{})}); err != nil {
-		t.Fatal(err)
+	req := &Request{
+		Op: "AddReleaseAsset", Method: http.MethodPost, Path: "/assets", Exchange: ExchangeWrite, Replay: ReplayNone,
+		Raw: []byte("\x00\x01{not json"), ContentType: "application/zip",
 	}
-	if accept := <-got; accept != "application/json" {
-		t.Errorf("Accept = %q, want application/json", accept)
+	if _, err := c.Do(Call(t.Context(), req.Op), req); err != nil {
+		t.Fatalf("the raw write = %v, want nil", err)
+	}
+	if s := <-got; s.contentType != "application/zip" || s.body != "\x00\x01{not json" {
+		t.Errorf("the instance saw %q under %q, want the raw bytes under application/zip", s.body, s.contentType)
+	}
+}
+
+func TestARawBodyBesideAnotherBodyOrWithNoContentTypeIsRefused(t *testing.T) {
+	raw := func() *Request {
+		return &Request{
+			Op: "AddReleaseAsset", Method: http.MethodPost, Path: "/assets", Exchange: ExchangeWrite, Replay: ReplayNone,
+			Raw: []byte("bytes"), ContentType: "application/octet-stream",
+		}
+	}
+	withBody, withForm, untyped := raw(), raw(), raw()
+	withBody.Body = map[string]string{"a": "b"}
+	withForm.Form, withForm.NoCredential = url.Values{"a": {"b"}}, true
+	untyped.ContentType = ""
+	for name, req := range map[string]*Request{"a_json_body": withBody, "a_form_body": withForm, "no_content_type": untyped} {
+		t.Run(name, func(t *testing.T) {
+			srv, seen := scriptedServer(t, answerWith(http.StatusOK, nil, `{}`))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL})
+			_, err := c.Do(Call(t.Context(), req.Op), req)
+			fe := failureOfErr(t, err)
+			if fe.Code != codes.RequestInvalid || fe.Dispatch != DispatchUnsent {
+				t.Errorf("the request = %q, dispatch %v, want %q, unsent", fe.Code, fe.Dispatch, codes.RequestInvalid)
+			}
+			if seen.Load() != 0 {
+				t.Errorf("the instance saw %d request(s), want none", seen.Load())
+			}
+		})
 	}
 }

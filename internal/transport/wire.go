@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/outbound/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // payloadKey carries an exchange's encoded body past every layer above

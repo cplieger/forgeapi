@@ -36,7 +36,6 @@ type (
 		CreatedAt        time.Time      `json:"created_at"`
 		UpdatedAt        time.Time      `json:"updated_at"`
 		ClosedAt         *time.Time     `json:"closed_at"`
-		Assignees        []RestUser     `json:"assignees"`
 		Labels           []RestLabel    `json:"labels"`
 		Comments         *int           `json:"comments"`
 		Locked           bool           `json:"locked"`
@@ -44,6 +43,17 @@ type (
 		Type             *RestIssueType `json:"type"`
 		// PullRequest is the key that makes a record a pull request.
 		PullRequest *struct{} `json:"pull_request"`
+	}
+
+	// RestComment is an issue comment record
+	// (https://docs.github.com/en/rest/issues/comments?apiVersion=2026-03-10).
+	RestComment struct {
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		User      *RestUser `json:"user"`
+		Body      string    `json:"body"`
+		WebURL    string    `json:"html_url"`
+		ID        int64     `json:"id"`
 	}
 )
 
@@ -114,7 +124,6 @@ var IssueMine = Document{
         issueType { name }
         duplicateOf { number repository { databaseId } }
         author { __typename login }
-        assignees(first: 10) { nodes { login } }
         labels(first: 100) { nodes { name color description } }
         comments { totalCount }
         repository { nameWithOwner }
@@ -164,11 +173,6 @@ type (
 		TotalCount int `json:"totalCount"`
 	}
 
-	// DocUsers is a connection of users, by their logins.
-	DocUsers struct {
-		Nodes []DocActor `json:"nodes"`
-	}
-
 	// DocLabels is a labels connection.
 	DocLabels struct {
 		Nodes []RestLabel `json:"nodes"`
@@ -195,7 +199,6 @@ type (
 		IssueType        *RestIssueType  `json:"issueType"`
 		DuplicateOf      *DocLinkedIssue `json:"duplicateOf"`
 		Author           *DocActor       `json:"author"`
-		Assignees        *DocUsers       `json:"assignees"`
 		Labels           *DocLabels      `json:"labels"`
 		Comments         *DocCount       `json:"comments"`
 		Repository       *DocRepoRef     `json:"repository"`

@@ -130,7 +130,6 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"MergeAfter", g.MergeAfter, dueDate),
 		eq(prefix+"State", g.State, forgeapi.PRStateOpen),
 		eq(prefix+"Draft", g.Draft, false),
-		eq(prefix+"Reviewers", g.Reviewers, []string{author}),
 		eq(prefix+"ReviewRequested", g.ReviewRequested, true),
 		eq(prefix+"Action.Mergeable", g.Action.Mergeable, forgeapi.SupportYes),
 		eq(prefix+"Action.Checks", g.Action.Checks, forgeapi.CheckPassing),

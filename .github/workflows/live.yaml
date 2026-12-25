@@ -26,7 +26,8 @@ name: live
 # but for the classic job's issue create on the NO_ISSUES repository, which GitHub
 # refuses 410 with nothing written. It leaves the sandbox as it found it: the suite
 # removes what an aborted run left under the lane's marks, lists the sandbox, closes
-# what each case opened, deletes the branches, tags and releases it made, and fails when the closing
+# what each case opened, deletes the branches, tags, releases and labels it made,
+# restores the description and archive state it changed, and fails when the closing
 # listing differs from the opening one. One run at a time, so the run's own prefix is
 # one run's.
 #
@@ -104,7 +105,9 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITHUB_TOKEN in the live environment, so no GitHub case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/actions/ ./github/security/
+          # The Actions cases set a repository variable, which the fine-grained
+          # token holds no Variables permission for, so they run in this job alone.
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/ ./github/actions/ ./github/security/
 
   # The same cases through a fine-grained token. It runs after the classic job, never
   # beside it: both write to one sandbox, and each run's opening sweep removes every
@@ -150,7 +153,7 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITHUB_FG_TOKEN in the live environment, so no fine-grained GitHub case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/
 
   gitlab:
     name: live (GitLab)
@@ -389,6 +392,31 @@ jobs:
               exit 1
               ;;
           esac
+          # The file's two commits, newest first, as its writes answer them, are the
+          # history the path history case holds the reads to: a record kept outside
+          # the reads it checks. full_id prints the field at $1 only where it is a
+          # full object id as a JSON string, and need_id stops the step on anything else.
+          full_id() {
+            jq -r "$1"' | if type == "string" and test("\\A([0-9a-f]{40}|[0-9a-f]{64})\\z") and (test("\\A0+\\z") | not) then . else "" end'
+          }
+          need_id() {
+            [ -n "$1" ] && return
+            .github/scripts/workflow-command.sh error "live lane" "a write of the path reads' file answered no full $2 id"
+            exit 1
+          }
+          content=$(printf 'A file the path reads read.\n' | base64 -w0)
+          create=$(curl -fsS -K "${conf}" -H 'Content-Type: application/json' \
+            -d "{\"branch\":\"main\",\"content\":\"${content}\",\"message\":\"Add the path reads' file\"}" \
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt")
+          blob=$(full_id '.content.sha' <<< "${create}")
+          created=$(full_id '.commit.sha' <<< "${create}")
+          need_id "${blob}" blob
+          need_id "${created}" commit
+          content=$(printf 'A file the path reads read, changed once.\n' | base64 -w0)
+          updated=$(curl -fsS -K "${conf}" -H 'Content-Type: application/json' -X PUT \
+            -d "{\"branch\":\"main\",\"sha\":\"${blob}\",\"content\":\"${content}\",\"message\":\"Change the path reads' file\"}" \
+            "${FORGE_URL}/api/v1/repos/${repo}/contents/docs/a.txt" | full_id '.commit.sha')
+          need_id "${updated}" commit
           content=$(printf 'The branch the seed pull request is opened from.\n' | base64 -w0)
           api -d "{\"branch\":\"main\",\"new_branch\":\"seed\",\"content\":\"${content}\",\"message\":\"Seed the second branch\"}" \
             "${FORGE_URL}/api/v1/repos/${repo}/contents/seed.md"
@@ -422,6 +450,9 @@ jobs:
             echo "FORGEAPI_LIVE_${upper}_REPO=${repo}"
             echo "FORGEAPI_LIVE_${upper}_SANDBOX=${repo}"
             echo "FORGEAPI_LIVE_${upper}_REF=main"
+            echo "FORGEAPI_LIVE_${upper}_FILE=docs/a.txt"
+            echo "FORGEAPI_LIVE_${upper}_DIR=docs"
+            echo "FORGEAPI_LIVE_${upper}_HISTORY=${updated},${created}"
             echo "FORGEAPI_LIVE_${upper}_PR=${pr}"
             echo "FORGEAPI_LIVE_${upper}_ISSUE=${issue}"
             echo "FORGEAPI_LIVE_${upper}_LABEL=forgeapi-a"

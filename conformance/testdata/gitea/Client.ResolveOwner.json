@@ -1,0 +1,20 @@
+{
+  "//": "cut from the organization response Gitea documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, ids and URLs replaced with the canonical subject; an instance before 28 reads the organization route first, which answers the organization, so the users route is never read",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/orgs/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "username": "example",
+        "full_name": "Example",
+        "visibility": "public"
+      }
+    }
+  ]
+}

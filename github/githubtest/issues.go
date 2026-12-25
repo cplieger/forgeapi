@@ -49,13 +49,11 @@ type Issue struct {
 	// other Actor types.
 	Author     string
 	AuthorType string
-	// Assignees are the logins of the users it is assigned to.
-	Assignees []string
-	Labels    []Label
-	ID        int64
-	Number    int
-	Comments  int
-	Locked    bool
+	Labels     []Label
+	ID         int64
+	Number     int
+	Comments   int
+	Locked     bool
 	// PullRequest makes the record a pull request's.
 	PullRequest bool
 }
@@ -89,7 +87,7 @@ func (s *Issues) Add(repo string, issue *Issue) {
 		s.held = map[string][]Issue{}
 	}
 	held := *issue
-	held.Labels, held.Assignees = slices.Clone(issue.Labels), slices.Clone(issue.Assignees)
+	held.Labels = slices.Clone(issue.Labels)
 	s.held[repo] = append(s.held[repo], held)
 	s.lastID = max(s.lastID, issue.ID)
 }
@@ -121,9 +119,15 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", writing(s.create))
 	m.HandleFunc("GET "+issue, authed(s.read))
 	m.HandleFunc("PATCH "+issue, writing(s.withIssue(s.update)))
+	m.HandleFunc("PUT "+issue+"/lock", writing(s.withIssue(lockIssue(true))))
+	m.HandleFunc("DELETE "+issue+"/lock", writing(s.withIssue(lockIssue(false))))
+	m.HandleFunc("POST "+issue+"/comments", writing(s.withIssue(s.comment)))
 	m.HandleFunc("POST "+issue+"/labels", writing(s.labelItem))
 	m.HandleFunc("DELETE "+issue+"/labels/{name}", writing(s.withIssue(removeLabel)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/labels", authed(s.listLabels))
+	m.HandleFunc("POST /repos/{owner}/{repo}/labels", writing(s.createLabel))
+	m.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{name}", writing(s.withLabel(s.updateLabel)))
+	m.HandleFunc("DELETE /repos/{owner}/{repo}/labels/{name}", writing(s.withLabel(s.deleteLabel)))
 }
 
 func labelRecord(l *Label) map[string]any {
@@ -328,6 +332,43 @@ func (s *Issues) update(w http.ResponseWriter, r *http.Request, is *Issue) {
 	send(w, s.f.issueRecord(repoOf(r), is))
 }
 
+// lockIssue sets the issue's lock, with the lock_reason a lock names, and
+// answers 204 (https://docs.github.com/en/rest/issues/issues#lock-an-issue).
+func lockIssue(locked bool) func(http.ResponseWriter, *http.Request, *Issue) {
+	return func(w http.ResponseWriter, r *http.Request, is *Issue) {
+		var body struct {
+			Reason string `json:"lock_reason"`
+		}
+		if locked && r.ContentLength != 0 && json.NewDecoder(r.Body).Decode(&body) != nil {
+			raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+			return
+		}
+		is.Locked, is.LockReason = locked, body.Reason
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// comment adds one comment by the fake's user and answers it
+// (https://docs.github.com/en/rest/issues/comments#create-an-issue-comment).
+func (s *Issues) comment(w http.ResponseWriter, r *http.Request, is *Issue) {
+	var body struct {
+		Body string `json:"body"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Body == "" {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	now := s.f.now()
+	s.lastID++
+	is.Comments++
+	repo := repoOf(r)
+	sendAt(w, http.StatusCreated, map[string]any{
+		keyID: s.lastID, keyBody: body.Body, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
+		keyWebURL: s.f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number) + "#issuecomment-" + strconv.FormatInt(s.lastID, 10),
+		keyUser:   map[string]any{keyLogin: s.f.login(), keyID: s.f.userID(), keyType: typeUser},
+	})
+}
+
 // addLabels adds the labels the body names and answers the issue's labels
 // (https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue).
 func (s *Issues) addLabels(w http.ResponseWriter, r *http.Request, is *Issue) {
@@ -367,14 +408,119 @@ func sendIssueLabels(w http.ResponseWriter, is *Issue) {
 	send(w, rows)
 }
 
+// labelBody is the label create and update body
+// (https://docs.github.com/en/rest/issues/labels#create-a-label).
+type labelBody struct {
+	Name        *string `json:"name"`
+	NewName     *string `json:"new_name"`
+	Color       *string `json:"color"`
+	Description *string `json:"description"`
+}
+
+// createLabel adds a label, 422 where the name is missing or taken.
+func (s *Issues) createLabel(w http.ResponseWriter, r *http.Request) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == nil || *body.Name == "" {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	now := s.f.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	repo := repoOf(r)
+	if slices.ContainsFunc(s.labels[repo], func(l Label) bool { return l.Name == *body.Name }) {
+		raw(w, http.StatusUnprocessableEntity, alreadyExists)
+		return
+	}
+	s.lastID++
+	l := Label{ID: s.lastID, Name: *body.Name, Color: defaultLabelColor, CreatedAt: now, UpdatedAt: now}
+	if body.Color != nil {
+		l.Color = *body.Color
+	}
+	if body.Description != nil {
+		l.Description = *body.Description
+	}
+	if s.labels == nil {
+		s.labels = map[string][]Label{}
+	}
+	s.labels[repo] = append(s.labels[repo], l)
+	sendAt(w, http.StatusCreated, labelRecord(&l))
+}
+
+// withLabel answers the route's label to next with s.mu held, and 404
+// where the repository defines none of that name.
+func (s *Issues) withLabel(next func(http.ResponseWriter, *http.Request, int)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.labels[repoOf(r)], func(l Label) bool { return l.Name == r.PathValue("name") })
+		if i < 0 {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		next(w, r, i)
+	}
+}
+
+// updateLabel writes the fields the body names, the issues carrying the
+// label carrying the change
+// (https://docs.github.com/en/rest/issues/labels#update-a-label).
+func (s *Issues) updateLabel(w http.ResponseWriter, r *http.Request, i int) {
+	var body labelBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	repo := repoOf(r)
+	l := &s.labels[repo][i]
+	was := l.Name
+	if body.NewName != nil {
+		l.Name = *body.NewName
+	}
+	if body.Color != nil {
+		l.Color = *body.Color
+	}
+	if body.Description != nil {
+		l.Description = *body.Description
+	}
+	l.UpdatedAt = s.f.now()
+	s.relabel(repo, was, l)
+	send(w, labelRecord(l))
+}
+
+// deleteLabel removes the label from the repository and every issue and
+// answers 204 (https://docs.github.com/en/rest/issues/labels#delete-a-label).
+func (s *Issues) deleteLabel(w http.ResponseWriter, r *http.Request, i int) {
+	repo := repoOf(r)
+	name := s.labels[repo][i].Name
+	s.labels[repo] = slices.Delete(s.labels[repo], i, i+1)
+	s.relabel(repo, name, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// relabel puts to on every issue of repo carrying the label named was, or
+// removes it where to is nil; s.mu is held.
+func (s *Issues) relabel(repo, was string, to *Label) {
+	for i := range s.held[repo] {
+		is := &s.held[repo][i]
+		j := slices.IndexFunc(is.Labels, func(l Label) bool { return l.Name == was })
+		switch {
+		case j < 0:
+		case to == nil:
+			is.Labels = slices.Delete(is.Labels, j, j+1)
+		default:
+			is.Labels[j] = *to
+		}
+	}
+}
+
 func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 	labels := make([]map[string]any, 0, len(is.Labels))
 	for _, l := range is.Labels {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	rec := map[string]any{
-		keyAssignees: restUsers(is.Assignees),
-		keyID:        is.ID, keyNumber: is.Number, keyState: is.State, keyTitle: is.Title, keyBody: is.Body,
+		keyID: is.ID, keyNumber: is.Number, keyState: is.State, keyTitle: is.Title, keyBody: is.Body,
 		keyUser:      map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
@@ -509,7 +655,7 @@ func issueNode(web, repo string, is *Issue) map[string]any {
 		keyURL: web + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyCreatedDoc: stamp(is.CreatedAt), keyUpdatedDoc: stamp(is.UpdatedAt),
 		"closedAt": stamp(is.ClosedAt), "lastEditedAt": nil, "publishedAt": stamp(is.CreatedAt),
 		keyState: upper(is.State), "stateReason": nullable(enumOf(is.StateReason)), "locked": is.Locked,
-		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil, keyAssignees: loginNodes(is.Assignees),
+		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil,
 		keyAuthor:     map[string]any{typename: is.AuthorType, keyLogin: is.Author},
 		keyLabels:     map[string]any{keyNodes: labels},
 		keyComments:   map[string]any{keyTotalCount: is.Comments},

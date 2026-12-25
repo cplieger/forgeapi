@@ -1,28 +1,37 @@
 package actions_test
 
 import (
+	"context"
 	"math"
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/actions"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // The live lane's GitHub variables, the conformance suite's: the instance,
-// a token and the sandbox repository. Unset, every case skips, so the default run is offline.
+// a token that may write to the sandbox, the sandbox repository and the
+// run's mark. Unset, every case skips, so the default run is offline.
 const (
 	liveURLVar     = "FORGEAPI_LIVE_GITHUB_URL"
 	liveTokenVar   = "FORGEAPI_LIVE_GITHUB_TOKEN"
 	liveSandboxVar = "FORGEAPI_LIVE_GITHUB_SANDBOX"
+	liveRunVar     = "FORGEAPI_LIVE_RUN"
 )
 
+// livePrefix starts the name of every variable the lane sets, so a run
+// removes what an aborted one left.
+const livePrefix = "FORGEAPI_LIVE_"
+
 // TestLiveActions reads the sandbox's workflows, their runs and jobs and its
-// unfinished runs, and tells a runner it does not hold from a scope it cannot
-// see.
+// unfinished runs, tells a runner it does not hold from a scope it cannot
+// see, and sets, reads and deletes one variable, leaving the sandbox as it
+// found it.
 func TestLiveActions(t *testing.T) {
 	base, tok, sandbox := os.Getenv(liveURLVar), os.Getenv(liveTokenVar), os.Getenv(liveSandboxVar)
 	if base == "" || tok == "" || sandbox == "" {
@@ -42,7 +51,7 @@ func TestLiveActions(t *testing.T) {
 	repo := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: sandbox}
 
 	t.Run("offered", func(t *testing.T) {
-		for _, f := range []actions.Feature{actions.FeatureQueue, actions.FeatureRunners, actions.FeatureWorkflows} {
+		for _, f := range []actions.Feature{actions.FeatureQueue, actions.FeatureRunners, actions.FeatureVariables, actions.FeatureWorkflows} {
 			if s, ev := actions.Offered(c, f); s != forgeapi.SupportYes {
 				t.Errorf("Offered(%d) = (%v, %+v), want yes", f, s, ev)
 			}
@@ -70,6 +79,7 @@ func TestLiveActions(t *testing.T) {
 			t.Errorf("ReadRunner(MaxInt64) = (%v, %q), want not found, %q", e.Kind, e.Code, forgeapi.CodeGone)
 		}
 	})
+	t.Run("a_variable_set_read_and_deleted", func(t *testing.T) { liveVariable(t, c, repo) })
 }
 
 func liveWorkflows(t *testing.T, c *forgeapi.Client, repo forgeapi.RepoRef) {
@@ -85,13 +95,13 @@ func liveWorkflows(t *testing.T, c *forgeapi.Client, repo forgeapi.RepoRef) {
 			t.Errorf("ReadWorkflow(%q) = (%+v, %v), want workflow %d", name, got, err, wf.ID)
 		}
 	}
-	runs, err := c.ListRuns(t.Context(), repo, forgeapi.WithPageBound(5))
+	runs, err := actions.ListWorkflowRuns(t.Context(), c, repo, strconv.FormatInt(wf.ID, 10), forgeapi.WithPageBound(5))
 	if err != nil {
-		t.Fatalf("ListRuns = %v", err)
+		t.Fatalf("ListWorkflowRuns = %v", err)
 	}
 	for _, r := range runs.Items {
 		if r.Repo.Selector != repo.Selector || r.State == forgeapi.RunUnknown {
-			t.Errorf("ListRuns answered run %d of %q in state %v", r.Ref.ID, r.Repo.Selector, r.State)
+			t.Errorf("ListWorkflowRuns answered run %d of %q in state %v", r.Ref.ID, r.Repo.Selector, r.State)
 		}
 	}
 	if len(runs.Items) == 0 {
@@ -105,6 +115,57 @@ func liveWorkflows(t *testing.T, c *forgeapi.Client, repo forgeapi.RepoRef) {
 	for _, j := range jobs.Items {
 		if j.RunID != run.Ref.ID || j.RunAttempt < 1 {
 			t.Errorf("ListJobs(%d) answered job %d of run %d, attempt %d", run.Ref.ID, j.ID, j.RunID, j.RunAttempt)
+		}
+	}
+}
+
+func liveVariable(t *testing.T, c *forgeapi.Client, repo forgeapi.RepoRef) {
+	t.Helper()
+	scope := actions.RepoVariables(repo)
+	sweep(t, c, &scope)
+	name := livePrefix + strings.NewReplacer("-", "_").Replace(strings.ToUpper(os.Getenv(liveRunVar)))
+	if name == livePrefix {
+		name += "LOCAL"
+	}
+	t.Cleanup(func() {
+		if err := actions.DeleteVariable(context.WithoutCancel(t.Context()), c, &scope, name); err != nil {
+			t.Errorf("Cleanup: DeleteVariable(%s) = %v", name, err)
+		}
+	})
+	read := func(want string) {
+		t.Helper()
+		v, found, err := actions.ReadVariable(t.Context(), c, &scope, name)
+		if err != nil || found != (want != "") || v.Value != want {
+			t.Errorf("ReadVariable(%s) = (%q, %t, %v), want %q", name, v.Value, found, err, want)
+		}
+	}
+	read("")
+	for _, value := range []string{"created", "updated"} {
+		if err := actions.SetVariable(t.Context(), c, &scope, &actions.VariableValue{Name: name, Value: value}); err != nil {
+			t.Fatalf("SetVariable(%s=%s) = %v", name, value, err)
+		}
+		read(value)
+	}
+	if err := actions.DeleteVariable(t.Context(), c, &scope, name); err != nil {
+		t.Fatalf("DeleteVariable(%s) = %v", name, err)
+	}
+	read("")
+}
+
+// sweep deletes every variable of scope an earlier run of the lane left.
+func sweep(t *testing.T, c *forgeapi.Client, scope *actions.VariableScope) {
+	t.Helper()
+	all, err := forgeapi.ListAll(t.Context(), func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[actions.Variable], error) {
+		return actions.ListVariables(ctx, c, scope, opts...)
+	}, func(v actions.Variable) string { return v.Name })
+	if err != nil {
+		t.Fatalf("Setup: ListVariables = %v", err)
+	}
+	for _, v := range all {
+		if strings.HasPrefix(v.Name, livePrefix) {
+			if err := actions.DeleteVariable(t.Context(), c, scope, v.Name); err != nil {
+				t.Fatalf("Setup: DeleteVariable(%s) = %v", v.Name, err)
+			}
 		}
 	}
 }

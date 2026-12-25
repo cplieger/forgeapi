@@ -147,7 +147,7 @@ func TestGitHubAVersionsReadTheValidationRefusesSendsNoBusinessRequest(t *testin
 		name, body string
 		refused    bool
 	}{
-		{name: "too_many_strings", body: strs(300_001), refused: true},
+		{name: "one_hundred_thousand_and_one_strings", body: strs(100_001), refused: true},
 		{name: "an_object_repeating_a_member", body: `[{"a":1,"a":2}]`, refused: true},
 		{name: "one_hundred_thousand_strings_without_the_pin", body: strs(100_000)},
 	} {

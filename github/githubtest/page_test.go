@@ -3,7 +3,6 @@ package githubtest_test
 import (
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -148,31 +147,4 @@ func TestAListFarPastItsStartAnswersNoOverflow(t *testing.T) {
 	if nodes := doc.Data.Repository.Labels.Nodes; len(nodes) != 1 || nodes[0].Name != "second" {
 		t.Errorf("RepoLabels after 1, first MaxInt = %+v, want the second label alone", nodes)
 	}
-}
-
-func fetch(t *testing.T, target string) (int, []byte) {
-	t.Helper()
-	status, _, body := fetchAs(t, target)
-	return status, body
-}
-
-func fetchAs(t *testing.T, target string, accept ...string) (int, http.Header, []byte) {
-	t.Helper()
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, strings.NewReader(""))
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	r.Header.Set("Authorization", "Bearer ghp_example")
-	for _, line := range accept {
-		if line != "" {
-			r.Header.Add("Accept", line)
-		}
-	}
-	resp, err := http.DefaultClient.Do(r)
-	if err != nil {
-		t.Fatalf("GET %s: %v", target, err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, resp.Header, b
 }

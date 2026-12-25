@@ -1,0 +1,21 @@
+{
+  "//": "cut from the namespace response GitLab documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, ids and URLs replaced with the canonical subject; the namespace kind names the group",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/namespaces/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "path": "example",
+        "kind": "group",
+        "full_path": "example",
+        "web_url": "https://forge.example/groups/example"
+      }
+    }
+  ]
+}

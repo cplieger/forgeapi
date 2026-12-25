@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 // The three writer sets whose UNION is [forgeapi.ReservedHeaders], split by who

@@ -103,21 +103,3 @@ func routes(f *githubtest.Fake, n int) []string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
-
-// seeded is a fake holding every alert of GitHub's examples, the account
-// holding r.
-func seeded(t *testing.T, p forgeapi.Product, r role) *githubtest.Fake {
-	t.Helper()
-	f := estate(t, p, r)
-	for file, class := range map[string]githubtest.AlertClass{
-		"code-scanning-alert-items.json":        githubtest.AlertCode,
-		"dependabot-alerts-for-repository.json": githubtest.AlertDependabot,
-		"secret-scanning-alert-list.json":       githubtest.AlertSecret,
-		"secret-scanning-alert-open.json":       githubtest.AlertSecret,
-	} {
-		for _, rec := range records(t, file) {
-			f.Security.Add(repoName, class, rec)
-		}
-	}
-	return f
-}

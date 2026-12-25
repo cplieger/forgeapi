@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/outbound/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // TestAProxysOwnPortOpensNoPortToTheForge holds the connection's port set

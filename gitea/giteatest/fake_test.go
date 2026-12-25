@@ -65,7 +65,14 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
 	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
-	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main", "example-feature", "example-other"}})
+	// The canonical commit's parent, a root holding no file: no list under a
+	// path lists it.
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Checks.AddCommit(repo, &giteatest.Commit{
+		SHA: sha, Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature", "example-other"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]giteatest.File{"docs/a.txt": {Content: []byte("hello")}},
+	})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
 	})
@@ -89,7 +96,8 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 // routeQueries is the query each recorded route is sent with where its
 // answer depends on one, as the client sends it, by method and path.
 var routeQueries = map[string]string{
-	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
+	"GET /api/v1/repos/issues/search":                       "type=issues&state=open&created=true",
+	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
 }
 
 // fileQueries is the query a recorded read of one fixture is sent with
@@ -106,15 +114,33 @@ var writeRequests = map[string]string{
 	"DELETE /api/v1/repos/example/example/pulls/1/merge":                   ``,
 	"POST /api/v1/repos/example/example/issues":                            `{"title":"Example issue","body":"Example issue body.","labels":[31]}`,
 	"PATCH /api/v1/repos/example/example/issues/1":                         `{"state":"closed"}`,
+	"PUT /api/v1/repos/example/example/issues/1/lock":                      `{"lock_reason":"resolved","reason":"resolved"}`,
+	"DELETE /api/v1/repos/example/example/issues/1/lock":                   ``,
+	"POST /api/v1/repos/example/example/issues/1/comments":                 `{"body":"Example comment."}`,
 	"POST /api/v1/repos/example/example/issues/1/labels":                   `{"labels":[31]}`,
 	"DELETE /api/v1/repos/example/example/issues/1/labels/31":              ``,
 	"DELETE /api/v1/repos/example/example/issues/1/labels/example-label":   ``,
+	"POST /api/v1/repos/example/example/labels":                            `{"name":"other-label","color":"#ededed","description":"Example label."}`,
+	"PATCH /api/v1/repos/example/example/labels/31":                        `{"description":"Example label."}`,
+	"DELETE /api/v1/repos/example/example/labels/31":                       ``,
+	"POST /api/v1/repos/example/example/statuses/" + sha:                   `{"state":"success","context":"example/build","description":"Example build.","target_url":"https://ci.example/build/1"}`,
 	"POST /api/v1/repos/example/example/actions/runs/{}/cancel":            ``,
 	"POST /api/v1/repos/example/example/actions/runs/{}/rerun-failed-jobs": ``,
 	"POST /api/v1/repos/example/example/actions/runs/{}/rerun":             ``,
 	"POST /api/v1/repos/example/example/releases":                          `{"tag_name":"v1.0.1","target_commitish":"main","name":"Example release","body":"Example release notes."}`,
+	"PATCH /api/v1/repos/example/example/releases/41":                      `{"name":"Example release"}`,
+	"DELETE /api/v1/repos/example/example/releases/tags/v1.0.0":            ``,
+	"POST /api/v1/repos/example/example/releases/41/assets":                `example bytes`,
+	"DELETE /api/v1/repos/example/example/releases/41/assets/51":           ``,
+	"POST /api/v1/repos/example/example/tags":                              `{"tag_name":"v1.0.1","target":"main","message":"Example tag."}`,
+	"DELETE /api/v1/repos/example/example/tags/v1.0.0":                     ``,
+	"PATCH /api/v1/repos/example/example":                                  `{"description":"Example repository."}`,
+	"PUT /api/v1/repos/example/example/topics":                             `{"topics":["example"]}`,
 	"POST /api/v1/repos/example/example/pulls":                             `{"head":"example-other","base":"main","title":"Example pull request","body":"Example body.","labels":[31]}`,
 	"PATCH /api/v1/repos/example/example/pulls/1":                          `{"title":"WIP: Example pull request"}`,
+	"POST /api/v1/repos/example/example/pulls/1/reviews":                   `{"event":"COMMENT","body":"Example comment."}`,
+	"POST /api/v1/repos/example/example/pulls/1/requested_reviewers":       `{"reviewers":["example-reviewer"]}`,
+	"POST /api/v1/repos/example/example/pulls/1/update":                    ``,
 }
 
 // unserved is the fixture routes this fake does not answer, with why.
@@ -356,6 +382,64 @@ func kindOf(v any) string {
 	return "other"
 }
 
+// Both products serve a public repository's commits to an anonymous reader
+// and answer a private one's 404 (routers/api/v1/api.go reqRepoReader).
+func TestAnAnonymousClientResolvesOnlyAPublicRepositorysRefs(t *testing.T) {
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			secret := example
+			secret.ID, secret.Name, secret.Private = 4, "secret", true
+			f.AddRepo(&secret)
+			f.Checks.AddCommit("example/secret", &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+			c := f.Client(t, "")
+			if got, err := c.ResolveRef(t.Context(), exampleRef, "main"); err != nil || got.SHA != sha {
+				t.Errorf("anonymous ResolveRef of the public repository = (%+v, %v), want %s", got, err, sha)
+			}
+			_, err := c.ResolveRef(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/secret"}, "main")
+			if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+				t.Errorf("anonymous ResolveRef of the private repository = %v, want not found", e.Kind)
+			}
+		})
+	}
+}
+
+// Both products resolve a ref by git's rules (GetSingleCommit reads it
+// through the repository): a full or unique abbreviated id, a branch or a
+// tag, bare or qualified as heads/ and tags/, an annotated tag peeled to its
+// commit; the combined status of a tag is its commit's.
+func TestTheFakeResolvesEveryRefFormTheGiteaFamilyTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.0", Commit: tagged, Message: "Annotated."})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.1", Commit: tagged})
+			c := f.Client(t, "example-token")
+			for ref, want := range map[string]string{
+				sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
+				tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+				"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
+			} {
+				if got, err := c.ResolveRef(t.Context(), exampleRef, ref); err != nil || got.SHA != want {
+					t.Errorf("ResolveRef(%q) = (%q, %v), want %s", ref, got.SHA, err, want)
+				}
+			}
+			for _, ref := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+				_, err := c.ResolveRef(t.Context(), exampleRef, ref)
+				if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+					t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", ref, e.Kind)
+				}
+			}
+			f.Checks.AddStatus(repo, tagged, &giteatest.Status{ID: 2, State: "failure", Context: "example/lint", CreatedAt: day, UpdatedAt: day})
+			if checks, err := c.CommitStatus(t.Context(), exampleRef, "v2.0.0"); err != nil || checks.Total != 1 || checks.Failing != 1 {
+				t.Errorf("CommitStatus(v2.0.0) = (%+v, %v), want the tagged commit's one failing status", checks, err)
+			}
+		})
+	}
+}
+
 // Both products make a tag from any revision, another tag included, an
 // annotated source tag peeled (routers/api/v1/repo/tag.go:204 GetCommit),
 // and open a pull request only between branches: a head naming a tag or a
@@ -363,22 +447,28 @@ func kindOf(v any) string {
 // the same name (routers/api/v1/repo/pull.go:427), and each guess is an
 // exact lookup, so a branch literally named refs/heads/odd is that branch
 // and a branch named refs/tags/v9 is no tag v9 (modules/git/repo_ref.go:74-94).
-func TestTheFakeReleasesFromATagAndOpensAPullRequestBetweenBranches(t *testing.T) {
+func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
 	const odd = "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 	for name, p := range products {
 		t.Run(name, func(t *testing.T) {
 			f := seeded(t, p)
-			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged})
-			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: odd, Branches: []string{"refs/heads/odd", "refs/tags/v9"}})
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: odd, Message: "Odd branches", Parents: []string{sha}, Branches: []string{"refs/heads/odd", "refs/tags/v9"}})
 			f.Releases.AddTag(repo, &giteatest.Tag{Name: "heavy", Commit: tagged, Message: "Annotated."})
 			f.Releases.AddTag(repo, &giteatest.Tag{Name: "example-other", Commit: tagged})
 			c := f.Client(t, "example-token")
+			for tagName, source := range map[string]string{"from-light": "v1.0.0", "from-heavy": "heavy"} {
+				want := map[string]string{"v1.0.0": sha, "heavy": tagged}[source]
+				if tag, err := c.CreateTag(t.Context(), exampleRef, forgeapi.NewTag{Name: tagName, Target: source}); err != nil || tag.Commit != want {
+					t.Errorf("CreateTag(%s from %s) = (%q, %v), want %s", tagName, source, tag.Commit, err, want)
+				}
+			}
 			if _, err := c.CreateRelease(t.Context(), exampleRef, forgeapi.NewRelease{TagName: "v3.0.0", Name: "Three", Target: "heavy"}); err != nil {
 				t.Fatalf("CreateRelease from the tag heavy = %v", err)
 			}
-			if !slices.ContainsFunc(f.Releases.Tags(repo), func(tag giteatest.Tag) bool { return tag.Name == "v3.0.0" && tag.Commit == tagged }) {
-				t.Errorf("the release's tags = %+v, want v3.0.0 at %s", f.Releases.Tags(repo), tagged)
+			if got, err := c.ResolveRef(t.Context(), exampleRef, "v3.0.0"); err != nil || got.SHA != tagged {
+				t.Errorf("the release's tag names (%q, %v), want %s", got.SHA, err, tagged)
 			}
 			pr, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: "example-other", TargetBranch: "main", Title: "Other"})
 			if err != nil || pr.HeadSHA != sha {
@@ -427,6 +517,34 @@ func TestTheFakeReleasesFromATagAndOpensAPullRequestBetweenBranches(t *testing.T
 	}
 }
 
+// Both products store a status written by any revision at that revision's
+// commit (CreateCommitStatus reads it through GetCommit).
+func TestAStatusWrittenByATagIsTheTaggedCommits(t *testing.T) {
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/statuses/v1.0.0", strings.NewReader(`{"state":"failure","context":"example/tagged"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the status: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("POST the status = %d, want 201", resp.StatusCode)
+			}
+			checks, err := f.Client(t, "example-token").CommitStatus(t.Context(), exampleRef, sha)
+			if err != nil || checks.Failing != 1 {
+				t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by the tag v1.0.0", sha, checks, err)
+			}
+		})
+	}
+}
+
 func asError(t *testing.T, err error) *forgeapi.Error {
 	t.Helper()
 	e, ok := errors.AsType[*forgeapi.Error](err)
@@ -453,7 +571,10 @@ func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := seeded(t, forgeapi.ProductGitea)
 			for i, state := range c.states {
-				f.Checks.AddStatus(repo, sha, &giteatest.Status{ID: int64(10 + i), State: state, Context: "ctx" + strconv.Itoa(i), CreatedAt: day, UpdatedAt: day})
+				body := `{"state":"` + state + `","context":"ctx` + strconv.Itoa(i) + `"}`
+				if status, got := send(t, http.MethodPost, f.APIURL()+"/repos/"+repo+"/statuses/"+sha, body); status != http.StatusCreated {
+					t.Fatalf("Setup: status write = %d %s", status, got)
+				}
 			}
 			_, got := send(t, http.MethodGet, f.APIURL()+"/repos/"+repo+"/commits/"+sha+"/status", "")
 			var combined struct {
@@ -558,9 +679,10 @@ func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
 // v1.24.0, v1.25.0 and v1.26.0 ship), Forgejo's lock and whole-run re-run
 // from 17 (forgejo-src v16.0.5 and v17.0.0). A dev build of a release's .0
 // may predate the route, so it reads as the release before.
-func TestEachProductDeclaresAndServesTheRerunFromItsRelease(t *testing.T) {
+func TestEachProductDeclaresAndServesTheLockAndRerunFromItsRelease(t *testing.T) {
 	const (
 		document = "/swagger.v1.json"
+		lockPath = "/repos/{owner}/{repo}/issues/{index}/lock"
 		runsPath = "/repos/{owner}/{repo}/actions/runs"
 	)
 	type route struct{ declared, sent string }
@@ -570,23 +692,23 @@ func TestEachProductDeclaresAndServesTheRerunFromItsRelease(t *testing.T) {
 	}
 	forgejoReruns := []route{{"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun", "/rerun"}}
 	for _, c := range []struct {
-		version     string
-		product     forgeapi.Product
-		runs, rerun bool
+		version           string
+		product           forgeapi.Product
+		lock, runs, rerun bool
 	}{
-		{"1.23.8", forgeapi.ProductGitea, false, false},
-		{"1.24.0+dev-12-gabcdef0", forgeapi.ProductGitea, false, false},
-		{"1.24.0", forgeapi.ProductGitea, false, false},
-		{"1.25.0", forgeapi.ProductGitea, true, false},
-		{"1.26.0+dev-1-gabcdef0", forgeapi.ProductGitea, true, false},
-		{"1.26.0", forgeapi.ProductGitea, true, true},
-		{"1.26.1+dev-1-gabcdef0", forgeapi.ProductGitea, true, true},
-		{"28", forgeapi.ProductGitea, true, true},
-		{"28.0.0", forgeapi.ProductGitea, true, true},
-		{"16.0.5+gitea-1.22.0", forgeapi.ProductForgejo, true, false},
-		{"17.0.0-dev-1234-gabcdef0+gitea-1.22.0", forgeapi.ProductForgejo, true, false},
-		{"17+gitea-1.22.0", forgeapi.ProductForgejo, true, true},
-		{"17.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true, true},
+		{"1.23.8", forgeapi.ProductGitea, false, false, false},
+		{"1.24.0+dev-12-gabcdef0", forgeapi.ProductGitea, false, false, false},
+		{"1.24.0", forgeapi.ProductGitea, true, false, false},
+		{"1.25.0", forgeapi.ProductGitea, true, true, false},
+		{"1.26.0+dev-1-gabcdef0", forgeapi.ProductGitea, true, true, false},
+		{"1.26.0", forgeapi.ProductGitea, true, true, true},
+		{"1.26.1+dev-1-gabcdef0", forgeapi.ProductGitea, true, true, true},
+		{"28", forgeapi.ProductGitea, true, true, true},
+		{"28.0.0", forgeapi.ProductGitea, true, true, true},
+		{"16.0.5+gitea-1.22.0", forgeapi.ProductForgejo, false, true, false},
+		{"17.0.0-dev-1234-gabcdef0+gitea-1.22.0", forgeapi.ProductForgejo, false, true, false},
+		{"17+gitea-1.22.0", forgeapi.ProductForgejo, true, true, true},
+		{"17.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true, true, true},
 	} {
 		t.Run(c.product.String()+"_"+c.version, func(t *testing.T) {
 			f := seeded(t, c.product)
@@ -601,6 +723,17 @@ func TestEachProductDeclaresAndServesTheRerunFromItsRelease(t *testing.T) {
 			}
 			if status != http.StatusOK || json.Unmarshal(got, &doc) != nil {
 				t.Fatalf("GET %s = %d %s, want the API document", document, status, got)
+			}
+			if _, ok := doc.Paths[lockPath]; ok != c.lock {
+				t.Errorf("document declares the lock %v, want %v", ok, c.lock)
+			}
+			lock := f.APIURL() + "/repos/" + repo + "/issues/1/lock"
+			status, _ = send(t, http.MethodPut, lock, `{"lock_reason":"resolved","reason":"resolved"}`)
+			if served := status != http.StatusNotFound; served != c.lock {
+				t.Errorf("PUT lock = %d, served %v, want %v", status, served, c.lock)
+			}
+			if status, _ := sendAs(t, "", http.MethodPut, lock, `{"reason":"resolved"}`); !c.lock && status != http.StatusNotFound {
+				t.Errorf("anonymous PUT lock = %d, want the unregistered route's 404", status)
 			}
 			if _, ok := doc.Paths[runsPath]; ok != c.runs {
 				t.Errorf("document declares %s %v, want %v", runsPath, ok, c.runs)
@@ -662,7 +795,7 @@ func TestGitea28AnswersATagMessageAsGitStoresIt(t *testing.T) {
 // every page, and Gitea from 1.26 alone links the next page. The client
 // reads a commit and a pull request head with no status as no check.
 func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
-	const bare = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d" // a commit that holds no status
+	const bare = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d" // the seeded root, which holds no status
 	for _, test := range []struct {
 		name, version string
 		p             forgeapi.Product
@@ -677,7 +810,6 @@ func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := seeded(t, test.p)
 			f.SetVersion(test.version)
-			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: bare})
 			for i := range 50 {
 				f.Checks.AddStatus(repo, sha, &giteatest.Status{ID: int64(100 + i), State: "success", Context: "example/c" + strconv.Itoa(i), CreatedAt: day, UpdatedAt: day})
 			}
@@ -744,12 +876,12 @@ func TestEachReleaseAnswersACommitWithNoStatusAsItsRouteDoes(t *testing.T) {
 func TestABareMajorIsItsFirstRelease(t *testing.T) {
 	gitea := seeded(t, forgeapi.ProductGitea)
 	gitea.SetVersion("28")
-	if status, got := send(t, http.MethodPost, gitea.APIURL()+"/repos/"+repo+"/actions/runs/32/cancel", ""); status == http.StatusNotFound {
-		t.Errorf("Gitea 28 POST cancel = %d %s, want the route served", status, got)
+	if status, got := send(t, http.MethodPost, gitea.APIURL()+"/repos/"+repo+"/actions/runs/31/approve", ""); status == http.StatusNotFound {
+		t.Errorf("Gitea 28 POST approve = %d %s, want the route served", status, got)
 	}
 	forgejo := seeded(t, forgeapi.ProductForgejo)
 	forgejo.SetVersion("17")
-	if status, got := send(t, http.MethodPost, forgejo.APIURL()+"/repos/"+repo+"/actions/runs/31/rerun", ""); status == http.StatusNotFound {
-		t.Errorf("Forgejo 17 POST rerun = %d %s, want the route served", status, got)
+	if status, got := send(t, http.MethodPut, forgejo.APIURL()+"/repos/"+repo+"/issues/1/lock", `{"reason":"resolved"}`); status == http.StatusNotFound {
+		t.Errorf("Forgejo 17 PUT lock = %d %s, want the route served", status, got)
 	}
 }

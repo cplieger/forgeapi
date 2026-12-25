@@ -196,12 +196,12 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 	}{
 		{
 			name: "gitlabs_metadata_read_over_the_bound", witness: gitlabWitnessHeader,
-			routes: map[string]string{gitlabMetadata: boundedStrings(300_001)},
+			routes: map[string]string{gitlabMetadata: boundedStrings(100_001)},
 			want:   []string{gitlabMetadata},
 		},
 		{
 			name: "ghes_versions_read_over_the_bound", witness: githubWitnessHeader,
-			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: boundedStrings(300_001)},
+			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: boundedStrings(100_001)},
 			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
 		},
 		{
@@ -209,7 +209,11 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: `[{"a":1,"a":2}]`},
 			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
 		},
-
+		{
+			name: "ghes_versions_read_repeating_a_member_case_folded", witness: githubWitnessHeader,
+			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: `[{"a":1,"A":2}]`},
+			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
+		},
 		{
 			name: "ghes_versions_read_with_trailing_data", witness: githubWitnessHeader,
 			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: ghesServedPin + ` []`},
@@ -232,7 +236,7 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 		},
 		{
 			name: "a_pinned_forgejo_version_read_over_the_bound", family: forgeapi.FamilyGitea,
-			routes: map[string]string{versionRoute: boundedStrings(300_001)},
+			routes: map[string]string{versionRoute: boundedStrings(100_001)},
 			want:   []string{versionRoute},
 		},
 		{
@@ -240,7 +244,11 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API","title":"Gitea API"},"paths":{}}`},
 			want:   append(slices.Clone(walk), documentRoute),
 		},
-
+		{
+			name:   "a_walked_gitea_document_repeating_a_path_case_folded",
+			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API"},"paths":{"/a":{},"/A":{}}}`},
+			want:   append(slices.Clone(walk), documentRoute),
+		},
 		{
 			name: "a_pinned_forgejo_route_repeating_a_member", family: forgeapi.FamilyGitea,
 			routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"17.0.3","Version":"17.0.3"}`},
@@ -304,7 +312,7 @@ func TestAVersionsReadTheValidationAcceptsOpensWithThePinOff(t *testing.T) {
 // that sent it answers the refusal and sends nothing of its own.
 func TestGitHubDotComAnswersARefusedVersionsReadWithNothingOfItsOwn(t *testing.T) {
 	wire := forgeFake(t, githubWitnessHeader, map[string]string{
-		"GET /versions":        boundedStrings(300_001),
+		"GET /versions":        boundedStrings(100_001),
 		"GET /repos/example/a": `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization"}}`,
 	})
 	client, err := openOnWire(t, forgeapi.Connection{WebBaseURL: "https://github.com"}, wire)
@@ -396,7 +404,7 @@ func TestReadRepoRefusesABodyTheValidationRefusesOnEveryFamily(t *testing.T) {
 			refused bool
 		}{
 			{name: "one_hundred_thousand_elements", body: filled(t, p.template, 100_000)},
-			{name: "too_many_elements", body: filled(t, p.template, 300_001), refused: true},
+			{name: "one_hundred_thousand_and_one_elements", body: filled(t, p.template, 100_001), refused: true},
 			{name: "a_repeated_member", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"id":3,`, 1), refused: true},
 			{name: "a_member_repeated_case_folded", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"ID":3,`, 1), refused: true},
 			{name: "trailing_data", body: plain + ` {}`, refused: true},
@@ -444,8 +452,8 @@ func TestGitHubOwnerListRefusesADocumentTheValidationRefuses(t *testing.T) {
 		refused        bool
 	}{
 		{name: "at_the_bound_in_extensions", template: `{"data":{` + owner + `},"extensions":{"cost":[PAD]}}`, total: 100_000},
-		{name: "over_the_bound_in_extensions", template: `{"data":{` + owner + `},"extensions":{"cost":[PAD]}}`, total: 300_001, refused: true},
-		{name: "over_the_bound_in_data", template: `{"data":{` + owner + `,"padding":[PAD]}}`, total: 300_001, refused: true},
+		{name: "over_the_bound_in_extensions", template: `{"data":{` + owner + `},"extensions":{"cost":[PAD]}}`, total: 100_001, refused: true},
+		{name: "over_the_bound_in_data", template: `{"data":{` + owner + `,"padding":[PAD]}}`, total: 100_001, refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBoundedFake(t, githubWitnessHeader, map[string]boundedAnswer{
@@ -491,7 +499,7 @@ func TestADenialBodyTheValidationRefusesIsNeverAnEmptyMessage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := boundedProducts()[0]
-			client, f := openProduct(t, p, boundedAnswer{status: http.StatusForbidden, header: tc.header, body: boundedStrings(300_001)}, forgeapi.WithRetries(3))
+			client, f := openProduct(t, p, boundedAnswer{status: http.StatusForbidden, header: tc.header, body: boundedStrings(100_001)}, forgeapi.WithRetries(3))
 			_, err := client.ReadRepo(t.Context(), forgeapi.ByRef(boundedRef(p.family)))
 			fe, ok := errors.AsType[*forgeapi.Error](err)
 			if !ok || fe.Code != tc.code || fe.Status != http.StatusForbidden || fe.Retryable {
@@ -510,7 +518,7 @@ func TestALimitAnswerTheValidationRefusesKeepsItsHold(t *testing.T) {
 	for _, p := range boundedProducts() {
 		t.Run(p.name, func(t *testing.T) {
 			client, f := openProduct(t, p, boundedAnswer{
-				status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"60"}}, body: boundedStrings(300_001),
+				status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"60"}}, body: boundedStrings(100_001),
 			}, forgeapi.WithRetries(0))
 			sel := forgeapi.ByRef(boundedRef(p.family))
 			_, err := client.ReadRepo(t.Context(), sel)

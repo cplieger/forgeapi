@@ -14,7 +14,8 @@ import (
 type Attempt struct {
 	// Op is the operation's name, "ListRepos" or "Whoami".
 	Op string
-	// Variant is the variant the call's inputs selected: the operation's own name where it has one,
+	// Variant is the variant the call's inputs selected, the name
+	// [Client.PoolOf] takes: the operation's own name where it has one,
 	// "ListRepos:owner" where its inputs choose between several.
 	Variant string
 	// Pool is the pool this exchange is charged to: its row's for the

@@ -193,7 +193,7 @@ func tableDocument(e *spec.Entry) (string, bool) {
 // The expected ref comes from the fixture, never from the offline ref the
 // verdict resolves.
 func TestARoutesRefIsTheOneItsCaseNames(t *testing.T) {
-	refs := map[string]string{"Client.CommitStatus": headSHA}
+	refs := map[string]string{"Client.ReadFile": targetBranch, "Client.ListDir": targetBranch, "Client.CommitStatus": headSHA}
 	other := map[string]string{targetBranch: headSHA, headSHA: targetBranch}
 	checked := map[string]int{}
 	for _, e := range baseTable() {

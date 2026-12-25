@@ -31,7 +31,7 @@ var closed = map[Class][]State{
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
-// Pools and prices, by the variant [forgeapi.Attempt.Variant] names:
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	security.ConfirmFinding:code  GitHub core, estimate 1, 1 point (ClassCode)
 //	security.ConfirmFinding:dependency  GitHub core, estimate 1, 1 point (ClassDependency)

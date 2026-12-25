@@ -85,6 +85,9 @@ func readVariant(t *testing.T, c *Conn, op, v, pool, path string) error {
 // pool can only come from the row.
 func TestAnAttemptCarriesItsRowsPoolBeforeAnyAnswer(t *testing.T) {
 	c, _, seen := poolConn(t, ProductGitHub, map[string][2]string{"/user/repos": {"core", "4000"}}, 10)
+	if got := c.PoolOf("ListRepos", &Row{Name: "GET /user/repos", Pool: "core"}); got != "core" {
+		t.Errorf("PoolOf before any answer = %q, want core", got)
+	}
 	if err := readVariant(t, c, "ListRepos", "ListRepos:credential", "core", "/user/repos"); err != nil {
 		t.Fatalf("ListRepos = %v, want nil", err)
 	}
@@ -122,30 +125,39 @@ func TestARestReadIsAdmittedWhileTheDocumentPoolIsHeld(t *testing.T) {
 // a label no constant spells leaves the row's pool. Another row of the
 // operation keeps its own pool throughout.
 func TestAKnownPoolRefinesARowAndAnUnknownLabelNever(t *testing.T) {
-	const (
-		row   = "throttle_authenticated_api"
-		files = "throttle_authenticated_files_api"
-	)
-	c, fake, seen := poolConn(t, ProductGitLab, map[string][2]string{"/projects": {files, "900"}, "/groups/example/projects": {row, "900"}}, 10)
-	read := func(path string) {
+	const row = "throttle_authenticated_api"
+	projects := Row{Name: "GET /projects", Pool: row}
+	other := Row{Name: "GET /groups/{owner}/projects", Pool: row}
+	c, fake, seen := poolConn(t, ProductGitLab, map[string][2]string{"/projects": {"throttle_authenticated_files_api", "900"}}, 10)
+	read := func() {
 		t.Helper()
-		if err := readVariant(t, c, "ListRepos", "ListRepos:credential", row, path); err != nil {
+		if err := readVariant(t, c, "ListRepos", "ListRepos:credential", row, "/projects"); err != nil {
 			t.Fatalf("Setup: ListRepos = %v, want nil", err)
 		}
 	}
-	answers := func(label string) {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		fake.answers["/projects"] = [2]string{label, "900"}
+	read()
+	if got := c.PoolOf("ListRepos", &projects); got != "throttle_authenticated_files_api" {
+		t.Errorf("PoolOf after a files-throttle answer = %q, want throttle_authenticated_files_api", got)
 	}
-	read("/projects")
-	read("/groups/example/projects")
-	answers(row)
-	read("/projects")
-	answers("my_throttle")
-	read("/projects")
-	read("/projects")
-	want := []string{row, row, files, row, row}
+	if got := c.PoolOf("ListRepos", &other); got != row {
+		t.Errorf("PoolOf another row of the operation = %q, want its own %s", got, row)
+	}
+	fake.mu.Lock()
+	fake.answers["/projects"] = [2]string{row, "900"}
+	fake.mu.Unlock()
+	read()
+	if got := c.PoolOf("ListRepos", &projects); got != row {
+		t.Errorf("PoolOf after an answer naming the row's own throttle = %q, want %s", got, row)
+	}
+	fake.mu.Lock()
+	fake.answers["/projects"] = [2]string{"my_throttle", "900"}
+	fake.mu.Unlock()
+	read()
+	read()
+	if got := c.PoolOf("ListRepos", &projects); got != row {
+		t.Errorf("PoolOf after an unknown label = %q, want %s", got, row)
+	}
+	want := []string{row, "throttle_authenticated_files_api", row, row}
 	if len(*seen) != len(want) {
 		t.Fatalf("attempts = %+v, want %d", *seen, len(want))
 	}

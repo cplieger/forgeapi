@@ -49,7 +49,6 @@ type (
 		ClosedAt         *time.Time  `json:"closed_at"`
 		Labels           IssueLabels `json:"labels"`
 		Author           *RestUser   `json:"author"`
-		Assignees        []RestUser  `json:"assignees"`
 		UserNotesCount   *int        `json:"user_notes_count"`
 		DueDate          string      `json:"due_date"`
 		DiscussionLocked *bool       `json:"discussion_locked"`
@@ -60,20 +59,27 @@ type (
 		References       *References `json:"references"`
 	}
 
+	// RestNote is a note record (lib/api/entities/note.rb), whose author is a
+	// UserBasic.
+	RestNote struct {
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		Author    *RestUser `json:"author"`
+		Body      string    `json:"body"`
+		ID        int64     `json:"id"`
+	}
+
 	// References is an issuable's references; Full is "<project path>#<iid>"
 	// (lib/api/entities/issuable_references.rb:14-16).
 	References struct {
 		Full string `json:"full"`
 	}
 
-	// RestProjectID is a project row of a user's projects: its identity, and who
-	// may use its issues and its merge requests, "disabled" for nobody
-	// (lib/api/entities/project.rb).
+	// RestProjectID is a project row of a user's projects under simple=true,
+	// read for its id and path alone.
 	RestProjectID struct {
-		PathWithNamespace        string `json:"path_with_namespace"`
-		ID                       int64  `json:"id"`
-		IssuesAccessLevel        string `json:"issues_access_level"`
-		MergeRequestsAccessLevel string `json:"merge_requests_access_level"`
+		PathWithNamespace string `json:"path_with_namespace"`
+		ID                int64  `json:"id"`
 	}
 )
 

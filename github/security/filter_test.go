@@ -3,6 +3,7 @@ package security_test
 import (
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -209,5 +210,51 @@ func TestAContinuationOfAnotherFilterIsRefused(t *testing.T) {
 	}
 	if got := len(sent(f, n)); got != 0 {
 		t.Errorf("sent %d requests, want none", got)
+	}
+}
+
+func TestListInstancesListsEveryPlaceAnAlertStands(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom, roleWrite)
+	f.Security.AddInstance(repoName, 4, map[string]any{
+		"ref": "refs/pull/5/merge", "analysis_key": "k", "environment": "{}", "category": "c", "state": "open",
+		"commit_sha": "abc", "message": map[string]any{"text": "here too"}, "classifications": []any{"library"},
+		"location": map[string]any{"path": "lib/x.ts", "start_line": 3, "end_line": 4, "start_column": 1, "end_column": 9},
+	})
+	c := f.Client(t, "tok")
+	all, err := security.ListInstances(t.Context(), c, widgetRef, "4", security.InstanceFilter{})
+	if err != nil || len(all.Items) != 2 {
+		t.Fatalf("ListInstances = %d, %v; want both", len(all.Items), err)
+	}
+	if got := all.Items[1]; got.Ref != "refs/pull/5/merge" || got.Message != "here too" || got.Location.Path != "lib/x.ts" ||
+		got.Location.EndColumn != 9 || !slices.Equal(got.Classifications, []security.Classification{security.ClassificationLibrary}) {
+		t.Errorf("second instance = %+v, want the pull request's", got)
+	}
+	n := len(f.Requests())
+	pr, err := security.ListInstances(t.Context(), c, widgetRef, "4", security.InstanceFilter{PR: 5})
+	if err != nil || len(pr.Items) != 1 || pr.Items[0].CommitSHA != "abc" {
+		t.Errorf("ListInstances(PR 5) = %+v, %v; want the one", pr.Items, err)
+	}
+	if q := sent(f, n)[0].Query; !slices.Contains(strings.Split(q, "&"), "pr=5") {
+		t.Errorf("query = %q, want pr=5", q)
+	}
+}
+
+func TestListLocationsListsEveryPlaceASecretWasFound(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom, roleAdmin)
+	f.Security.AddLocation(repoName, 2, map[string]any{"type": "issue_comment", "details": map[string]any{
+		"issue_comment_url": "https://api.github.com/repos/octocat/Hello-World/issues/comments/1081119451",
+		"html_url":          "https://github.com/octocat/Hello-World/issues/1#issuecomment-1081119451",
+	}})
+	page, err := security.ListLocations(t.Context(), f.Client(t, "tok"), widgetRef, "2")
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("ListLocations = %d, %v; want both", len(page.Items), err)
+	}
+	if got := page.Items[0]; got.Kind != security.LocationCommit || got.Path != "/example/secrets.txt" || got.EndColumn != 64 {
+		t.Errorf("first = %+v, want the commit", got)
+	}
+	if got := page.Items[1]; got.Kind != security.LocationIssueComment ||
+		got.URL != "https://api.github.com/repos/octocat/Hello-World/issues/comments/1081119451" ||
+		got.WebURL != "https://github.com/octocat/Hello-World/issues/1#issuecomment-1081119451" {
+		t.Errorf("second = %+v, want the issue comment", got)
 	}
 }

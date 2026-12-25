@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/masked"
 )
 
 const (
@@ -22,6 +22,8 @@ const (
 	errBadRefreshToken = "bad_refresh_token"
 	// errInvalidGrant is RFC 6749 section 5.2's terminal answer.
 	errInvalidGrant = "invalid_grant"
+	// errInvalidClient is RFC 6749 section 5.2's refusal of the client.
+	errInvalidClient = "invalid_client"
 
 	refreshGrantType = "refresh_token"
 	formRefreshToken = "refresh_token"
@@ -160,10 +162,22 @@ func (a *tokenAnswer) scopes() []string {
 	return strings.FieldsFunc(a.Scope, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
+// oversized reports whether a pair [tokenAnswer.rotates] admits passes the
+// bounds a stored record is held to: a token over 8192 bytes, or scopes
+// over 4 KiB.
+func (a *tokenAnswer) oversized() bool {
+	total := 0
+	for _, s := range a.scopes() {
+		total += len(s)
+	}
+	return len(a.AccessToken.Reveal()) > maxTokenBytes || len(a.RefreshToken.Reveal()) > maxTokenBytes || total > maxScopeBytes
+}
+
 // storable reports whether every value of a pair [tokenAnswer.rotates]
-// admits is within the bounds of a record.
+// admits is one the file holds.
 func (a *tokenAnswer) storable() bool {
-	return validToken([]byte(a.AccessToken.Reveal())) && validToken([]byte(a.RefreshToken.Reveal())) && storableScopes(a.scopes())
+	return validToken([]byte(a.AccessToken.Reveal())) && validToken([]byte(a.RefreshToken.Reveal())) &&
+		!slices.ContainsFunc(a.scopes(), func(s string) bool { return !validScope(s) })
 }
 
 // successor is claim with the pair a answered, received at now. Expiry is
@@ -183,7 +197,7 @@ func successor(claim *Record, a *tokenAnswer, now time.Time) Record {
 	if scopes := a.scopes(); len(scopes) > 0 {
 		next.Scopes = scopes
 	}
-	next.Refused = false
+	next.Usability = UsabilityUnmarked
 	return next
 }
 

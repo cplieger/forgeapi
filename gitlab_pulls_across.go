@@ -25,7 +25,7 @@ type gitlabAcrossPull struct {
 
 // gitlabPullsAcross is the merge request kind of the cross-repository walks.
 func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull] {
-	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", access: func(p *gitlabwire.RestProjectID) string { return p.MergeRequestsAccessLevel }, normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
+	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
 		if home.Selector == "" {
 			home = gitlabReferenced(r.References)
 		}
@@ -35,7 +35,6 @@ func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, git
 		}
 		for _, u := range r.Reviewers {
 			out.reviewers = append(out.reviewers, u.ID)
-			out.item.Reviewers = append(out.item.Reviewers, u.Username)
 		}
 		return out
 	}}
@@ -178,7 +177,6 @@ func (c *gitlabClient) normalizeRESTPull(r *gitlabwire.RestPullRow, repo RepoRef
 	if r.Author != nil {
 		out.Author, out.AuthorKind = r.Author.Username, gitlabAccountKind(r.Author.Bot)
 	}
-	out.Assignees = gitlabUsernames(r.Assignees)
 	if r.SourceProjectID != nil && *r.SourceProjectID == r.TargetProjectID {
 		out.SourceRepo = repo
 	}

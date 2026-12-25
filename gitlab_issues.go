@@ -163,20 +163,11 @@ func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Iss
 	if r.Author != nil {
 		out.Author = r.Author.Username
 	}
-	out.Assignees = gitlabUsernames(r.Assignees)
 	if r.MovedToID != nil {
 		out.MovedTo = *r.MovedToID
 	}
 	if r.Links != nil {
 		out.DuplicateOf = c.issueLink(r.Links.ClosedAsDuplicateOf)
-	}
-	return out
-}
-
-// gitlabUsernames are the usernames of users.
-func gitlabUsernames(users []gitlabwire.RestUser) (out []string) {
-	for i := range users {
-		out = append(out, users[i].Username)
 	}
 	return out
 }

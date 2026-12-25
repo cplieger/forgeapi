@@ -19,9 +19,9 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
-	"github.com/cplieger/forgeapi/v3/internal/leaktest"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 const (
@@ -298,6 +298,17 @@ func plantedCases(t *testing.T) []plantedCase {
 	oneRepo := func() any { return new(githubwire.RestRepo) }
 	repoList := func() any { return new([]githubwire.RestRepo) }
 	projectList := func() any { return new([]gitlabwire.RestProject) }
+	edit := func(ref RepoRef, req RepoEdit) func(context.Context, *Client) (any, error) {
+		return func(ctx context.Context, c *Client) (any, error) { return c.EditRepo(ctx, ref, req) }
+	}
+	archive := func(ref RepoRef) func(context.Context, *Client) (any, error) {
+		return func(ctx context.Context, c *Client) (any, error) { return c.ArchiveRepo(ctx, ref) }
+	}
+	unarchive := func(ref RepoRef) func(context.Context, *Client) (any, error) {
+		return func(ctx context.Context, c *Client) (any, error) { return c.UnarchiveRepo(ctx, ref) }
+	}
+	description := RepoEdit{Description: new(keptText)}
+	ghTopics := map[string]movedReply{githubVersionsRoute: {body: githubServedVersions}, "PUT /api/v3/repos/example/example/topics": {body: `{"names":[]}`}}
 	oneProject := &plantedHeld{into: func() any { return new(gitlabwire.RestProject) }, at: []transport.Part{transport.Literal("/projects/"), transport.ProjectPath(gitlabTestSelector)}}
 	return []plantedCase{
 		{product: spec.GitHub, op: "ReadRepo", row: "GET /repos/{owner}/{repo}", route: repos, body: plantedJSON(t, repo), replies: ghRead, call: read(ByRef(githubTestRef())), kept: true, held: held(oneRepo, "/repos/example/example")},
@@ -327,6 +338,13 @@ func plantedCases(t *testing.T) []plantedCase {
 		{product: spec.GitHub, op: "GrantCaps", row: "GET /repos/{owner}/{repo}/secret-scanning/alerts", route: repos + "/secret-scanning/alerts", body: plantedJSON(t, []any{map[string]any{
 			"number": 1, "state": "open", "secret_type": "example_token", "secret": droppedValue,
 		}}), replies: probe, cred: fineGrained, call: grant("example", "secret_scanning_alerts:read")},
+		{product: spec.GitHub, op: "EditRepo", row: "PATCH /repos/{owner}/{repo}", route: "PATCH /api/v3/repos/example/example", body: plantedJSON(t, repo), replies: ghRead, call: edit(githubTestRef(), description), kept: true},
+		{product: spec.GitHub, op: "EditRepo", row: "GET /repos/{owner}/{repo}", route: repos, body: plantedJSON(t, repo), replies: ghTopics, call: edit(githubTestRef(), RepoEdit{Topics: &[]string{}}), kept: true},
+		{product: spec.GitHub, op: "ArchiveRepo", row: "PATCH /repos/{owner}/{repo}", route: "PATCH /api/v3/repos/example/example", body: plantedJSON(t, repo), replies: ghRead, call: archive(githubTestRef()), kept: true},
+		{product: spec.GitHub, op: "UnarchiveRepo", row: "PATCH /repos/{owner}/{repo}", route: "PATCH /api/v3/repos/example/example", body: plantedJSON(t, repo), replies: ghRead, call: unarchive(githubTestRef()), kept: true},
+		{product: spec.GitLab, op: "EditRepo", row: "PUT /projects/{id}", route: "PUT /api/v4/projects/" + gitlabTestEncoded, body: plantedJSON(t, project), replies: glRead, call: edit(gitlabRepoRef(gitlabTestSelector), description), kept: true},
+		{product: spec.GitLab, op: "ArchiveRepo", row: "POST /projects/{id}/archive", route: "POST /api/v4/projects/" + gitlabTestEncoded + "/archive", body: plantedJSON(t, project), replies: glRead, call: archive(gitlabRepoRef(gitlabTestSelector)), kept: true},
+		{product: spec.GitLab, op: "UnarchiveRepo", row: "POST /projects/{id}/unarchive", route: "POST /api/v4/projects/" + gitlabTestEncoded + "/unarchive", body: plantedJSON(t, project), replies: glRead, call: unarchive(gitlabRepoRef(gitlabTestSelector)), kept: true},
 		{product: spec.GitLab, op: "ReadRepo", row: "GET /projects/{id}", route: projects, body: plantedJSON(t, project), replies: glRead, call: read(ByRef(gitlabRepoRef(gitlabTestSelector))), kept: true, held: oneProject},
 		{product: spec.GitLab, op: "RepoAffordances", row: "GET /projects/{id}", route: projects, body: plantedJSON(t, project), replies: glRead, call: affordances(gitlabRepoRef(gitlabTestSelector)), held: oneProject},
 		{product: spec.GitLab, op: "ListRepos", row: "GET /projects", route: gitlabProjectsListRoute, body: plantedJSON(t, []any{project}), replies: glRead, call: listed(), kept: true, held: held(projectList, "/projects")},
@@ -394,7 +412,7 @@ func plantedHeldEntry(t *testing.T, tc *plantedCase, cred CredentialSource, held
 	if !resp.Revalidated {
 		t.Fatalf("the second read of %s was not served from the read cache", tc.route)
 	}
-	if leaktest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
+	if maskedtest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
 		t.Errorf("the held entry = %s, want the decoded description and no dropped member's value", resp.Body)
 	}
 }
@@ -456,7 +474,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 							t.Fatalf("Setup: %s sent %v, never the row's %s", tc.op, sent(), tc.route)
 						}
 						text := out.text()
-						if leaktest.Leak(text, droppedValue) {
+						if maskedtest.Leak(text, droppedValue) {
 							t.Errorf("an output carries the dropped member's value:\n%s", text)
 						}
 						if tc.kept && v.name == "answered" && !strings.Contains(text, keptText) {
@@ -478,7 +496,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 						if got := sent(); !slices.Contains(got, tc.route+" If-None-Match") {
 							t.Fatalf("Setup: %s twice sent %v, want the second revalidated", tc.op, got)
 						}
-						if text := out.text(); leaktest.Leak(text, droppedValue) || !strings.Contains(text, keptText) {
+						if text := out.text(); maskedtest.Leak(text, droppedValue) || !strings.Contains(text, keptText) {
 							t.Errorf("the outputs of the held answer = %s, want the decoded description and no dropped member's value", text)
 						}
 						plantedHeldEntry(t, &tc, tc.app.cred, tc.app.held, false)

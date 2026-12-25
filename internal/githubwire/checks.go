@@ -108,6 +108,17 @@ type (
 		StartedAt   *time.Time `json:"startedAt"`
 		CompletedAt *time.Time `json:"completedAt"`
 	}
+
+	// RestStatus is a commit status as its create route answers it
+	// (https://docs.github.com/en/rest/commits/statuses?apiVersion=2026-03-10#create-a-commit-status).
+	RestStatus struct {
+		CreatedAt   time.Time `json:"created_at"`
+		UpdatedAt   time.Time `json:"updated_at"`
+		State       string    `json:"state"`
+		Description string    `json:"description"`
+		TargetURL   string    `json:"target_url"`
+		Context     string    `json:"context"`
+	}
 )
 
 // Cost is the points the document charged, as its rate-limit block states.

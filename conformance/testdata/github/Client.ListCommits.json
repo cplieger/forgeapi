@@ -1,0 +1,60 @@
+{
+  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type and \"List commits\", read 2026-12-19; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the first route reads the case's branch, main, which the canonical commit carries, and the list after it names that commit's id and the canonical file, whose one commit it answers, with no next link",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/repos/example/example/commits/main",
+      "accept": "application/vnd.github.sha",
+      "status": 200,
+      "text": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+    },
+    {
+      "method": "GET",
+      "path": "/repos/example/example/commits",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+          "html_url": "https://forge.example/example/example/commit/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+          "commit": {
+            "author": {
+              "name": "Example User",
+              "date": "2026-01-01T00:00:00Z"
+            },
+            "committer": {
+              "date": "2026-01-02T00:00:00Z"
+            },
+            "message": "Example commit.\n\nThe example body."
+          },
+          "parents": [
+            {
+              "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+            }
+          ]
+        }
+      ],
+      "query": {
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "path": "docs/a.txt",
+        "page": "1",
+        "per_page": "100"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

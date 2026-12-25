@@ -132,6 +132,7 @@ func TestARefusalReadsATextPageAsNoJSONRatherThanUnread(t *testing.T) {
 	}{
 		{name: "a_repeated_member", body: `{"message":"a","message":"b"}`, want: true},
 		{name: "a_json_document_not_unicode", body: " \n{\"message\":\"a\xffb\"}", want: true},
+		{name: "a_list_with_data_after_it", body: `[1] [2]`, want: true},
 		{name: "a_text_page_opening_with_a_number", body: "403 Forbidden\n"},
 		{name: "a_text_page_not_unicode", body: "403 acc\xe8s refus\xe9\n"},
 		{name: "a_text_page_opening_with_a_literal", body: "null pointer\n"},

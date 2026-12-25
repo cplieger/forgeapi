@@ -57,10 +57,15 @@ func gateFake(t *testing.T) (*Fake, string) {
 // Authorization, none where "", and its body.
 type gateCall struct{ method, path, auth, body string }
 
-// gateDo is f's answer to call.
+// gateDo is f's answer to call; a path under [uploadPrefix] goes to the
+// upload host.
 func gateDo(t *testing.T, f *Fake, call gateCall) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), call.method, call.path, strings.NewReader(call.body))
+	if rest, upload := strings.CutPrefix(call.path, uploadPrefix); upload {
+		req = httptest.NewRequestWithContext(t.Context(), call.method, rest, strings.NewReader(call.body))
+		req.Host = dotComUploads
+	}
 	if call.auth != "" {
 		req.Header.Set("Authorization", call.auth)
 	}
@@ -78,14 +83,14 @@ const (
 )
 
 // TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo walks
-// every repository route: a caller the gate refuses
+// every repository route, upload routes included: a caller the gate refuses
 // reaches no route and no miss, and one it admits reaches the route its
 // request fills, which proves the dispatch, not the route's answer.
 func TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo(t *testing.T) {
 	f, installation := gateFake(t)
-	routes := f.mux.Under(repoRoot)
-	if len(routes) < 37 {
-		t.Fatalf("Setup: the route table holds %d repository routes, want at least 37", len(routes))
+	routes := append(f.mux.Under(repoRoot), f.mux.Under(uploadPrefix+repoRoot)...)
+	if len(f.mux.Under(repoRoot)) < 50 || len(f.mux.Under(uploadPrefix+repoRoot)) == 0 {
+		t.Fatalf("Setup: the route table holds %d repository and upload routes", len(routes))
 	}
 	for _, pattern := range routes {
 		fill := func(repo string) (method, path string) {
@@ -298,14 +303,19 @@ func TestASearchReadsALoginInAnyCase(t *testing.T) {
 	f.Issues.Add("other/decoy", &Issue{ID: 5, Number: 7, State: "open", Title: "t", Author: "someone"})
 	for _, pr := range []PullRequest{
 		{Number: 2, State: docOpen, Author: "example-user"},
-		{Number: 3, State: docOpen, Author: "someone", Requested: []string{"example-user", "third"}},
+		{Number: 3, State: docOpen, Author: "someone"},
 		{Number: 4, State: "MERGED", Author: "example-user"},
 		{Number: 5, State: "CLOSED", Author: "someone", Requested: []string{"third"}},
 	} {
 		pr.Title, pr.HeadRef, pr.BaseRef = "t", "main", "main"
 		f.Pulls.Add("example/private", &pr)
 	}
-	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main", Requested: []string{"third", "example-user"}})
+	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main"})
+	for _, ask := range [][2]string{{"example/private/pulls/3", `["EXAMPLE-USER","third"]`}, {"other/decoy/pulls/8", `["third","EXAMPLE-USER"]`}} {
+		if got := gateDo(t, f, gateCall{method: http.MethodPost, path: "/repos/" + ask[0] + "/requested_reviewers", auth: userToken, body: `{"reviewers":` + ask[1] + `}`}); got.Code != http.StatusCreated {
+			t.Fatalf("Setup: asking %s to review %s = %d %s", ask[1], ask[0], got.Code, got.Body)
+		}
+	}
 	const private = "example/private#"
 	for _, test := range []struct {
 		operation, query string
@@ -324,6 +334,9 @@ func TestASearchReadsALoginInAnyCase(t *testing.T) {
 			t.Errorf("%s %q = %v, want %v", test.operation, test.query, got, test.hits)
 		}
 	}
+	if got := f.Pulls.Get("example/private", 3).Requested; !slices.Equal(got, []string{"example-user", "third"}) {
+		t.Errorf("the reviewers asked as EXAMPLE-USER and third = %q, want the held logins example-user and third", got)
+	}
 	const asked = "data.repository.pullRequest.reviewRequests.nodes."
 	for _, test := range []struct {
 		owner, name string
@@ -334,6 +347,43 @@ func TestASearchReadsALoginInAnyCase(t *testing.T) {
 		if first, second := answerAt(t, answerPath{answer: read, path: asked + "0.requestedReviewer.isViewer"}), answerAt(t, answerPath{answer: read, path: asked + "1.requestedReviewer.isViewer"}); first != test.viewer[0] || second != test.viewer[1] {
 			t.Errorf("PRRead of %s/%s#%d answers isViewer %v and %v, want %v: %s", test.owner, test.name, test.number, first, second, test.viewer, read)
 		}
+	}
+}
+
+func TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor(t *testing.T) {
+	f, _ := gateFake(t)
+	f.SetUser(&User{ID: 9, Login: "Example-User"})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 10, Login: "Reviewer", Kind: forgeapi.OwnerUser})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 11, Login: "someone", Kind: forgeapi.OwnerUser})
+	f.Pulls.Add("example/private", &PullRequest{Number: 2, Title: "t", State: docOpen, Author: "example-user", HeadRef: "main", BaseRef: "main", Requested: []string{"SOMEONE"}})
+	ask := func(reviewers string) *httptest.ResponseRecorder {
+		t.Helper()
+		return gateDo(t, f, gateCall{method: http.MethodPost, path: "/repos/example/private/pulls/2/requested_reviewers", auth: userToken, body: `{"reviewers":` + reviewers + `}`})
+	}
+	for _, refused := range []string{`["reviewer","unknown"]`, `["example"]`, `["EXAMPLE-USER"]`, `[]`} {
+		if got := ask(refused); got.Code != http.StatusUnprocessableEntity {
+			t.Errorf("asking %s to review = %d %s, want 422", refused, got.Code, got.Body)
+		}
+		if got := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(got, []string{"SOMEONE"}) {
+			t.Errorf("the reviewers after asking %s = %q, want the one asked before, SOMEONE", refused, got)
+		}
+	}
+	got := ask(`["reviewer","REVIEWER","someone"]`)
+	var answer struct {
+		Requested []struct {
+			Login string `json:"login"`
+		} `json:"requested_reviewers"`
+	}
+	logins := []string{}
+	if got.Code != http.StatusCreated || json.Unmarshal(got.Body.Bytes(), &answer) != nil {
+		t.Fatalf("asking reviewer under two spellings and someone = %d %s, want 201", got.Code, got.Body)
+	}
+	for _, r := range answer.Requested {
+		logins = append(logins, r.Login)
+	}
+	want := []string{"SOMEONE", "Reviewer"}
+	if held := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(held, want) || !slices.Equal(logins, want) {
+		t.Errorf("the reviewers asked = %q, answered %q, want %q: Reviewer once by its held login, someone not again", held, logins, want)
 	}
 }
 
@@ -458,6 +508,10 @@ func TestARepositoryIsNamedInAnyCase(t *testing.T) {
 	}
 	if body := gateDo(t, f, gateCall{method: http.MethodPost, path: "/graphql", auth: userToken, body: `{"operationName":"PRRead","query":"q","variables":{"owner":"example","name":"private","number":2}}`}).Body.String(); !strings.Contains(body, `"headRepository":{"nameWithOwner":"example/private"}`) {
 		t.Errorf("PRRead of a pull request whose head repository is named Example/PRIVATE = %s, want headRepository example/private", body)
+	}
+	f.Owners.SetPlan("example", "team")
+	if got := gateDo(t, f, gateCall{method: http.MethodGet, path: "/orgs/EXAMPLE", auth: userToken}); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"login":"example"`) || !strings.Contains(got.Body.String(), `"plan":{"name":"team"}`) {
+		t.Errorf("GET /orgs/EXAMPLE = %d %s, want the organization example on its plan team", got.Code, got.Body)
 	}
 }
 

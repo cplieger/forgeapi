@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/limits"
-	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/jsonx/v2"
 )
 
 // numberArray renders a JSON array of n numbers. An array is a sequence of
@@ -33,44 +33,146 @@ var decodeRow = &Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}
 // metaRow drops nothing, so a map or an any may take its answer.
 var metaRow = &Row{Name: "GET /meta"}
 
-// TestDecodeRefusesTooManyValues states the bound: a list of 299,999 numbers
-// decodes and one more is refused, though its bytes would pass.
-func TestDecodeRefusesTooManyValues(t *testing.T) {
-	var got []int
-	if err := Decode(decodeRow, numberArray(299_999), &got); err != nil || len(got) != 299_999 {
-		t.Fatalf("a list of 299,999 = %d numbers, %v, want them all", len(got), err)
+// TestDecodeRefusesABodyOverTheElementBound is the statement the element bound
+// makes: 100,000 elements decode and 100,001 are refused, a body inside the byte
+// cap included. The figures are literal, so a bound raised past 100,000 fails.
+func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
+	at := numberArray(100_000)
+	over := numberArray(100_001)
+	if len(over) > maxBodyBytes {
+		t.Fatalf("Setup: the fixture is %d bytes, which the body cap of %d would refuse first", len(over), maxBodyBytes)
 	}
+
+	var got []int
+	if err := Decode(decodeRow, at, &got); err != nil {
+		t.Fatalf("a body of 100,000 elements = %v, want nil", err)
+	}
+	if len(got) != 100_000 {
+		t.Fatalf("decoded %d elements, want 100,000", len(got))
+	}
+
 	prior := []int{7}
-	if err := Decode(decodeRow, numberArray(300_000), &prior); !errors.Is(err, jsonx.ErrTooMany) || len(prior) != 1 {
-		t.Errorf("a list of 300,000 = %d numbers, %v, want ErrTooMany and the destination untouched", len(prior), err)
+	err := Decode(decodeRow, over, &prior)
+	if !errors.Is(err, jsonx.ErrLimit) {
+		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
+	}
+	le, ok := errors.AsType[*jsonx.LimitError](err)
+	if !ok || le.Kind != jsonx.KindElements {
+		t.Errorf("error = %v, want a *jsonx.LimitError of KindElements", err)
+	}
+	if le != nil && le.Limit != 100_000 {
+		t.Errorf("the bound reported = %d, want 100,000", le.Limit)
+	}
+	if !strings.HasPrefix(err.Error(), "decoding response: ") {
+		t.Errorf("error = %q, want it wrapped as a decode failure", err)
+	}
+	if len(prior) != 1 || prior[0] != 7 {
+		t.Errorf("the destination = %v, want the untouched [7]", prior)
 	}
 }
 
-// TestDecodeRefusesADocumentReadersDisagreeOn holds a second value, a name
-// that stands twice and text that is not Unicode to a refusal: another reader
-// of the same bytes could see another document.
-func TestDecodeRefusesADocumentReadersDisagreeOn(t *testing.T) {
-	for name, body := range map[string]string{
-		"a_second_object": `{"name":"a"} {"name":"b"}`, "a_second_list": `[1] [2]`, "a_repeated_name": `{"name":"a","name":"b"}`,
-		"an_invalid_byte_in_a_value": "{\"name\":\"secret\xff\"}", "an_invalid_byte_in_a_name": "{\"secret\xff\":\"a\"}",
-		"a_lone_surrogate": `{"name":"secret\ud800"}`,
+// TestDecodeRefusesTrailingData pins the whole-body rule json.Unmarshal keeps.
+// A plain json.Decoder reads the first value and leaves the rest unread, so a
+// second value arrived unreported before.
+func TestDecodeRefusesTrailingData(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "a_second_object", body: `{"name":"a"} {"name":"b"}`},
+		{name: "a_second_value_of_another_kind", body: `{"name":"a"}[]`},
+		{name: "a_second_array", body: `[1] [2]`},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			var into any
-			if err := Decode(metaRow, []byte(body), &into); err == nil || !limits.DecodeRefused([]byte(body), err) {
-				t.Errorf("Decode(%q) = %v, want a refusal a resend meets again", body, err)
+			err := Decode(&Row{Name: "GET /meta"}, []byte(test.body), &into)
+			if !errors.Is(err, jsonx.ErrTrailingData) {
+				t.Fatalf("Decode(%q) = %v, want ErrTrailingData", test.body, err)
+			}
+			if into != nil {
+				t.Errorf("the destination = %v, want it untouched", into)
 			}
 		})
 	}
+}
+
+// TestDecodeRefusesARepeatedKey pins the refusal a forge response carrying two
+// spellings of one field now gets, instead of one field silently filled from
+// the second occurrence.
+func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	var into struct {
 		ID int `json:"id"`
 	}
-	if err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into); err == nil {
-		t.Error("one field in two spellings was read, and one of them lost")
+	err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into)
+	if !errors.Is(err, jsonx.ErrDuplicateKey) {
+		t.Fatalf("Decode = %v, want ErrDuplicateKey", err)
 	}
+	if into.ID != 0 {
+		t.Errorf("the destination = %+v, want it untouched", into)
+	}
+}
+
+// TestDecodeIntoAMapRefusesOnlyAnExactRepeat holds a map destination to its
+// own key rule: names a map keeps apart are two members, so only an exact
+// repeat is refused, where a struct folds case as Go's decoder matches fields.
+func TestDecodeIntoAMapRefusesOnlyAnExactRepeat(t *testing.T) {
 	var kept map[string]int
-	if err := Decode(metaRow, []byte(`{"Bug":1,"bug":2}`), &kept); err != nil || len(kept) != 2 {
-		t.Errorf("two names of a map = %v, %v, want both", kept, err)
+	if err := Decode(metaRow, []byte(`{"Bug":1,"bug":2}`), &kept); err != nil {
+		t.Fatalf("Decode(two names equal case-folded) = %v, want nil", err)
+	}
+	if len(kept) != 2 || kept["Bug"] != 1 || kept["bug"] != 2 {
+		t.Errorf("the map = %v, want both keys", kept)
+	}
+
+	prior := map[string]int{"x": 7}
+	err := Decode(metaRow, []byte(`{"bug":1,"bug":2}`), &prior)
+	if !errors.Is(err, jsonx.ErrDuplicateKey) {
+		t.Fatalf("Decode(an exact repeat) = %v, want ErrDuplicateKey", err)
+	}
+	if len(prior) != 1 || prior["x"] != 7 {
+		t.Errorf("the destination = %v, want the untouched map", prior)
+	}
+}
+
+// TestDecodeRefusesTextThatIsNotUnicode pins the text rule: invalid UTF-8 and
+// an escaped surrogate with no partner are refused, naming none of the body,
+// while a noncharacter is valid Unicode a forge answer may carry.
+func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "an_invalid_byte_in_a_value", body: "{\"name\":\"secret\xff\"}"},
+		{name: "an_invalid_byte_in_a_name", body: "{\"secret\xff\":\"a\"}"},
+		{name: "a_lone_high_surrogate", body: `{"name":"secret\ud800"}`},
+		{name: "a_lone_low_surrogate", body: `{"name":"secret\udc00"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			into := map[string]string{"x": "y"}
+			err := Decode(metaRow, []byte(test.body), &into)
+			if !errors.Is(err, jsonx.ErrInvalidUTF8) {
+				t.Fatalf("Decode(%q) = %v, want ErrInvalidUTF8", test.body, err)
+			}
+			if !limits.DecodeRefused([]byte(test.body), err) {
+				t.Errorf("limits.DecodeRefused(%v) = false, want true", err)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("error = %q, want none of the body in it", err)
+			}
+			if len(into) != 1 || into["x"] != "y" {
+				t.Errorf("the destination = %v, want it untouched", into)
+			}
+		})
+	}
+
+	var into struct {
+		Name string `json:"name"`
+	}
+	if err := Decode(metaRow, []byte(`{"name":"a\ufffeb"}`), &into); err != nil {
+		t.Fatalf("Decode(a noncharacter) = %v, want nil", err)
+	}
+	if into.Name != "a\ufffeb" {
+		t.Errorf("Name = %q, want the noncharacter kept", into.Name)
 	}
 }
 

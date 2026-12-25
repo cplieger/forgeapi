@@ -40,9 +40,10 @@ type Conn interface {
 	// List opens req.Op's call as variant and sends req as one page of a
 	// GitHub or GitLab REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
-	// operation and the options. decode reads a page's answer. It answers the
+	// operation and the options; runs says the list is of runs, which alone
+	// takes a run state. decode reads a page's answer. It answers the
 	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
-	List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
 	// FreshVersion is a GitLab instance's version read now as the own
 	// preflight of variant's operation, never the held one, for a write whose request
 	// the version chooses: the held refusal or failure inside its window with
@@ -169,6 +170,11 @@ func Peeked(ctx context.Context) bool {
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
 var ConnOf func(c any) Conn
+
+// ListSettings is opts, a []forgeapi.ListOption, resolved as every list
+// resolves them, or the refusal a list answers them with. The root sets it
+// at init.
+var ListSettings func(opts any) (transport.ListSettings, error)
 
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.

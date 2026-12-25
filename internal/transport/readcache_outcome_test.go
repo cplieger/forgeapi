@@ -80,6 +80,7 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 		{name: "an_undecodable_body", change: func(s *setup) {
 			s.origin.body, s.origin.etag = `not json`, `"v2"`
 		}},
+		{name: "an_answer_a_rewriter_changed", change: func(s *setup) { s.changeAnswer.Store(true) }},
 		{name: "a_request_a_rewriter_changed", change: func(s *setup) { s.changeRequest.Store(true) }},
 		{name: "a_transport_failure", change: func(s *setup) { s.abort.Store(true) }},
 		{name: "a_resend_answered_304_again", change: func(s *setup) {
@@ -95,6 +96,10 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 				<-ctx.Done()
 				return "", ctx.Err()
 			}
+		}},
+		{name: "a_resend_under_a_rotated_token", change: func(s *setup) {
+			resend(s)
+			s.cred.third = func(context.Context) (string, error) { return "rotated-token", nil }
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

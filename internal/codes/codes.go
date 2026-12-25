@@ -95,8 +95,9 @@ const (
 	// [KindNotFound].
 	PRNotFound = "pr_not_found"
 	// OwnerUnresolved is an owner the instance does not resolve for this
-	// credential, named to a list scoped by [WithOwner]: absent, invisible, or
-	// of a kind with no owner route. A product that cannot tell no such owner from nothing open answers a list
+	// credential, named to [Client.ResolveOwner] or to a list scoped by
+	// [WithOwner]: absent, invisible, or of a kind with no owner route. A
+	// product that cannot tell no such owner from nothing open answers a list
 	// an empty page, as its per-forge block says.
 	OwnerUnresolved = "owner_unresolved"
 	// AnswerMismatch is an answer that names another resource than the
@@ -214,8 +215,9 @@ const (
 	// every list before any request, because one upstream answers a zero with an empty page that
 	// says there is more.
 	PageBoundInvalid = "page_bound_invalid"
-	// ListOwnerInvalid is an owner that cannot be sent under [WithOwner]: an empty
-	// owner or one outside the shared form, refused before any request, and an owner on a list with no owner scope,
+	// ListOwnerInvalid is an owner that cannot be sent, under [WithOwner] or to
+	// [Client.ResolveOwner]: an empty owner or one outside the shared form,
+	// refused before any request, and an owner on a list with no owner scope,
 	// or a path where the family's owner is one name, refused by the list.
 	ListOwnerInvalid = "list_owner_invalid"
 	// ListStateInvalid is a [WithState] filter no list takes, refused before
@@ -384,6 +386,15 @@ const (
 	// anything is sent. Kind is [KindUnknown], Status zero and Retryable
 	// false: the same request is refused again.
 	RequestInvalid = "request_invalid"
+	// PathKindRefused is a repository read whose path, or a component of
+	// it, names an entry of a kind the read does not take: a directory,
+	// symlink, submodule or unknown entry where [Client.ReadFile] reads a
+	// regular file, a file where a path continues or [Client.ListDir]
+	// lists, and never followed. It is refused after the tree read, before
+	// any byte of the entry is read. Kind is [KindUnknown], Status zero and
+	// Retryable false; the message names the component by its position and
+	// its kind.
+	PathKindRefused = "path_kind_refused"
 
 	// CapabilityUnsupported is an operation refused, with no request sent,
 	// because detection found the instance lacks a capability it requires. Only

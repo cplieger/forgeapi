@@ -1,0 +1,39 @@
+{
+  "//": "cut from the review GitHub documents for \"Create a review for a pull request\" in its REST description for API version 2026-03-10, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, its state COMMENTED; the versions route is Open.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/repos/example/example/pulls/1/reviews",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 80,
+        "node_id": "PRR_kwDOexample80",
+        "user": {
+          "login": "example-user",
+          "type": "User"
+        },
+        "body": "Example comment.",
+        "state": "COMMENTED",
+        "html_url": "https://forge.example/example/example/pull/1#pullrequestreview-80",
+        "commit_id": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "submitted_at": "2026-01-02T00:00:00Z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

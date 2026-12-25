@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,7 +21,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/textsafe"
 )
 
 // The lane's marks. Everything a live mutation makes in a sandbox carries one
@@ -109,6 +108,7 @@ type lane struct {
 	logf    func(format string, args ...any)
 	product spec.Product
 	api     string
+	uploads string
 	repo    string
 	token   string
 	trunk   string
@@ -126,6 +126,7 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 		client:  &http.Client{Timeout: laneRequestBound, Transport: &http.Transport{}},
 		product: p,
 		api:     laneAPIRoot(p, base),
+		uploads: laneUploadRoot(base),
 		repo:    repo,
 		token:   token,
 		logf:    func(string, ...any) {},
@@ -168,6 +169,17 @@ func laneAPIRoot(p spec.Product, base string) string {
 	case spec.Gitea, spec.Forgejo:
 	}
 	return base + "/api/v1"
+}
+
+// laneUploadRoot is where GitHub takes a release asset's bytes: a host of its
+// own on github.com and /api/uploads on an appliance ("Upload a release
+// asset", https://docs.github.com/en/rest/releases/assets).
+func laneUploadRoot(base string) string {
+	base = strings.TrimSuffix(base, "/")
+	if u, err := url.Parse(base); err == nil && u.Hostname() == "github.com" {
+		return "https://uploads.github.com"
+	}
+	return base + "/api/uploads"
 }
 
 // sandboxLane is the lane for one product where the live lane may write
@@ -222,11 +234,11 @@ func (l *lane) call(ctx context.Context, method, path string, body, out any, als
 		}
 		payload = b
 	}
-	return l.send(ctx, method, l.api+path, payload, out, also...)
+	return l.send(ctx, method, l.api+path, payload, "application/json", out, also...)
 }
 
-// send is call for an address and an encoded body.
-func (l *lane) send(ctx context.Context, method, address string, payload []byte, out any, also ...int) (int, error) {
+// send is call for any address and any body type.
+func (l *lane) send(ctx context.Context, method, address string, payload []byte, contentType string, out any, also ...int) (int, error) {
 	var body io.Reader
 	if payload != nil {
 		body = bytes.NewReader(payload)
@@ -237,7 +249,7 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 	}
 	req.Header.Set("Accept", "application/json")
 	if payload != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	switch l.product {
 	case spec.Gitea, spec.Forgejo:
@@ -316,8 +328,7 @@ const laneSnippetBytes = 300
 // what the instance objected to. The body is the instance's text, which can
 // echo the request's credential, so the token is redacted before the cut.
 func laneSnippet(raw []byte, token string) string {
-	s := textsafe.Line(textsafe.Redact(string(raw), token), math.MaxInt)
-	s = textsafe.Line(textsafe.Redact(s, token), laneSnippetBytes)
+	s, _ := textsafe.RedactSingleLineCapped(string(raw), laneSnippetBytes, "...", token)
 	return s
 }
 
@@ -351,6 +362,67 @@ func (l *lane) repository(ctx context.Context) (laneRepository, error) {
 	var r laneRepository
 	_, err := l.call(ctx, http.MethodGet, l.repoPath(""), nil, &r)
 	return r, err
+}
+
+// describe sets the sandbox's description.
+func (l *lane) describe(ctx context.Context, description string) error {
+	body := map[string]string{"description": description}
+	if l.product == spec.GitLab {
+		_, err := l.call(ctx, http.MethodPut, l.repoPath(""), body, nil)
+		return err
+	}
+	_, err := l.call(ctx, http.MethodPatch, l.repoPath(""), body, nil)
+	return err
+}
+
+// archive archives or unarchives the sandbox, either an answer when the
+// sandbox is already in that state on every product, and returns once a read
+// of the repository shows the state asked for, so the next case's write meets
+// a settled repository. GitHub answers a re-archive sent while its unarchive
+// is still settling with a 422 naming no field, so that answer is retried
+// within the same bound.
+func (l *lane) archive(ctx context.Context, archived bool) error {
+	deadline := time.Now().Add(l.settle)
+	if err := l.archiveWrite(ctx, archived, deadline); err != nil {
+		return err
+	}
+	for {
+		r, err := l.repository(ctx)
+		switch {
+		case err != nil:
+			return err
+		case r.Archived == archived:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the repository %s still read archived %t %s after the write asking for %t", l.repo, r.Archived, l.settle, archived)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// archiveWrite sends the archive state once, and again on each GitHub 422 until
+// deadline.
+func (l *lane) archiveWrite(ctx context.Context, archived bool, deadline time.Time) error {
+	if l.product == spec.GitLab {
+		verb := "/unarchive"
+		if archived {
+			verb = "/archive"
+		}
+		_, err := l.call(ctx, http.MethodPost, l.repoPath(verb), nil, nil)
+		return err
+	}
+	for {
+		status, err := l.call(ctx, http.MethodPatch, l.repoPath(""), map[string]bool{"archived": archived}, nil)
+		if err == nil || l.product != spec.GitHub || status != http.StatusUnprocessableEntity || time.Now().After(deadline) {
+			return err
+		}
+		l.logf("retrying the archive write: %v", err)
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // githubHead is the commit a GitHub branch points at.
@@ -618,6 +690,29 @@ func (l *lane) deleteGitHubRef(ctx context.Context, ref string) error {
 	}
 }
 
+// createTag makes a lightweight tag at the default branch's head.
+func (l *lane) createTag(ctx context.Context, name string) error {
+	trunk, err := l.defaultBranch(ctx)
+	if err != nil {
+		return err
+	}
+	switch l.product {
+	case spec.GitHub:
+		head, err := l.githubHead(ctx, trunk)
+		if err != nil {
+			return err
+		}
+		_, err = l.call(ctx, http.MethodPost, l.repoPath("/git/refs"), map[string]string{"ref": "refs/tags/" + name, "sha": head}, nil)
+		return err
+	case spec.GitLab:
+		_, err := l.call(ctx, http.MethodPost, l.repoPath("/repository/tags"), map[string]string{"tag_name": name, "ref": trunk}, nil)
+		return err
+	case spec.Gitea, spec.Forgejo:
+	}
+	_, err = l.call(ctx, http.MethodPost, l.repoPath("/tags"), map[string]string{"tag_name": name, "target": trunk}, nil)
+	return err
+}
+
 // deleteTag removes one tag.
 func (l *lane) deleteTag(ctx context.Context, name string) error {
 	var err error
@@ -637,6 +732,48 @@ func (l *lane) deleteTag(ctx context.Context, name string) error {
 type laneRelease struct {
 	tag string
 	id  int64
+}
+
+// createRelease makes a release and its tag at the default branch's head.
+func (l *lane) createRelease(ctx context.Context, tag, name string) (laneRelease, error) {
+	trunk, err := l.defaultBranch(ctx)
+	if err != nil {
+		return laneRelease{}, err
+	}
+	var row laneRow
+	if l.product == spec.GitLab {
+		_, err = l.call(ctx, http.MethodPost, l.repoPath("/releases"), map[string]string{
+			"tag_name": tag, "ref": trunk, "name": name, "description": releaseBody,
+		}, &row)
+	} else {
+		_, err = l.call(ctx, http.MethodPost, l.repoPath("/releases"), map[string]string{
+			"tag_name": tag, "target_commitish": trunk, "name": name, "body": releaseBody,
+		}, &row)
+	}
+	r := laneRelease{tag: tag}
+	if err == nil && l.product != spec.GitLab {
+		if r.id, err = strconv.ParseInt(string(row.ID), 10, 64); err != nil {
+			err = fmt.Errorf("the release created for %s answered no id: %w", tag, err)
+		}
+	}
+	return r, err
+}
+
+// addAsset puts one asset on a release: a link on GitLab, whose release
+// assets are links, and the bytes elsewhere, GitHub's to its upload root.
+func (l *lane) addAsset(ctx context.Context, r laneRelease, name string) error {
+	query := "?name=" + url.QueryEscape(name)
+	switch l.product {
+	case spec.GitLab:
+		_, err := l.call(ctx, http.MethodPost, l.repoPath("/releases/"+url.PathEscape(r.tag)+"/assets/links"), map[string]string{"name": name, "url": assetURL}, nil)
+		return err
+	case spec.GitHub:
+		_, err := l.send(ctx, http.MethodPost, l.uploads+l.repoPath("/releases/"+strconv.FormatInt(r.id, 10)+"/assets")+query, []byte("example"), assetType, nil)
+		return err
+	case spec.Gitea, spec.Forgejo:
+	}
+	_, err := l.send(ctx, http.MethodPost, l.api+l.repoPath("/releases/"+strconv.FormatInt(r.id, 10)+"/assets")+query, []byte("example"), assetType, nil)
+	return err
 }
 
 // deleteRelease removes one release, leaving its tag, which deleteTag
@@ -687,6 +824,16 @@ type repoLabel struct {
 	id   int64
 }
 
+// createLabel makes a repository label.
+func (l *lane) createLabel(ctx context.Context, name string) error {
+	color := strings.TrimPrefix(labelColor, "#")
+	if l.product != spec.GitHub {
+		color = labelColor
+	}
+	_, err := l.call(ctx, http.MethodPost, l.repoPath("/labels"), map[string]string{"name": name, "color": color}, nil)
+	return err
+}
+
 // deleteLabel removes one repository label: GitHub and GitLab by its name,
 // the Gitea family by its id.
 func (l *lane) deleteLabel(ctx context.Context, label repoLabel) error {
@@ -698,6 +845,24 @@ func (l *lane) deleteLabel(ctx context.Context, label repoLabel) error {
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/labels/"+url.PathEscape(label.name)), nil, nil, gone...)
 	}
 	return err
+}
+
+// removeLabel removes the repository label of one name where it is still
+// there, finding its id in the listing on the Gitea family.
+func (l *lane) removeLabel(ctx context.Context, name string) error {
+	if l.product != spec.Gitea && l.product != spec.Forgejo {
+		return l.deleteLabel(ctx, repoLabel{name: name})
+	}
+	st, err := l.state(ctx)
+	if err != nil {
+		return err
+	}
+	for _, label := range st.labels {
+		if label.name == name {
+			return l.deleteLabel(ctx, label)
+		}
+	}
+	return nil
 }
 
 // laneItem is one open issue as the listing reads it.

@@ -2,7 +2,9 @@ package transport
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/jsonx/v2"
 )
 
 // refusingThenServing answers its first request with a 502 and every later one with
@@ -89,14 +92,14 @@ func TestADecodeLineCarriesItsClassAndNoInput(t *testing.T) {
 		body string
 		want string
 	}{
-		{name: "a_time_holding_the_credential", body: `{"at":"` + token + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
-		{name: "a_time_holding_a_path", body: `{"at":"` + path + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
-		{name: "a_custom_decoder_quoting_its_input", body: `{"custom":"` + path + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
+		{name: "a_time_holding_the_credential", body: `{"at":"` + token + `"}`, want: `^decoding response: a value its type refused$`},
+		{name: "a_time_holding_a_path", body: `{"at":"` + path + `"}`, want: `^decoding response: a value its type refused$`},
+		{name: "a_custom_decoder_quoting_its_input", body: `{"custom":"` + path + `"}`, want: `^decoding response: a value its type refused$`},
 		{name: "a_string_into_a_number", body: `{"n":"` + path + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
-		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"" + path + "\xff\"}", want: `^decoding response: malformed JSON at byte \d+$`},
+		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"" + path + "\xff\"}", want: `^decoding response: a string that is not Unicode text at byte \d+$`},
 		{name: "a_cut_document", body: `{"name":"` + path, want: `^decoding response: malformed JSON at byte \d+$`},
 		{name: "a_repeated_credential_name", body: `{"` + token + `":1,"` + token + `":2}`, want: `^decoding response: a member name repeated at byte \d+$`},
-		{name: "a_second_value", body: `{"name":"x"} "` + path + `"`, want: `^decoding response: malformed JSON at byte \d+$`},
+		{name: "a_second_value", body: `{"name":"x"} "` + path + `"`, want: `^decoding response: data after the value at byte \d+$`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -133,15 +136,39 @@ func TestADecodeLineCarriesItsClassAndNoInput(t *testing.T) {
 	}
 }
 
+func TestADecodeBoundNamesItsBoundAndOffset(t *testing.T) {
+	for _, test := range []struct {
+		cause error
+		name  string
+		want  string
+	}{
+		{name: "the_body_length", cause: &jsonx.LimitError{Kind: jsonx.KindBytes, Limit: 10}, want: "decoding response: body length over 10"},
+		{name: "the_element_count", cause: fmt.Errorf("decoding response: %w", &jsonx.LimitError{Kind: jsonx.KindElements, Limit: 5, Offset: 42}), want: "decoding response: element count over 5 at byte 42"},
+		{name: "the_nesting_depth", cause: &jsonx.LimitError{Kind: jsonx.KindDepth, Limit: 3, Offset: 7}, want: "decoding response: nesting depth over 3 at byte 7"},
+		{name: "an_unnamed_bound", cause: &jsonx.LimitError{Limit: 1}, want: "decoding response: a decode bound over 1"},
+		{name: "an_empty_body", cause: errEmptyBody, want: "empty response body"},
+		{name: "a_syntax_error", cause: &json.SyntaxError{Offset: 9}, want: "decoding response: malformed JSON at byte 9"},
+		{name: "a_malformed_document_with_no_offset", cause: jsonx.ErrMalformed, want: "decoding response: malformed JSON"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := decodeText(test.cause).String(); got != test.want {
+				t.Errorf("decodeText(%v) = %q, want %q", test.cause, got, test.want)
+			}
+		})
+	}
+}
+
 func TestADecodeLineCarriesTheOffsetTheDecoderReports(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		body string
 		want string
 	}{
+		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"name":`))},
+		{name: "a_later_string_that_is_not_unicode", body: "{\"id\":1,\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"id":1,"name":`))},
 		{name: "a_trailing_comma", body: `{"name":"x",}`, want: "decoding response: malformed JSON at byte " + strconv.Itoa(len(`{"name":"x"`))},
 		{name: "a_repeated_member", body: `{"name":"x","name":"y"}`, want: "decoding response: a member name repeated at byte " + strconv.Itoa(len(`{"name":"x",`))},
-		{name: "a_second_value", body: `{"name":"x"} 1`, want: "decoding response: malformed JSON at byte " + strconv.Itoa(len(`{"name":"x"} `))},
+		{name: "a_second_value", body: `{"name":"x"} 1`, want: "decoding response: data after the value at byte " + strconv.Itoa(len(`{"name":"x"} `))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var into struct {

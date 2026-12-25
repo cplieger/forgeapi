@@ -22,8 +22,7 @@ func mergeRequestFields(gate string) string {
       labels(first: 100) { count pageInfo { hasNextPage } nodes { title color description } }
       userNotesCount
       approvedBy @include(if: $reviews) { count }
-      assignees(first: 100) { nodes { username } }
-      reviewers(first: 100) { pageInfo { hasNextPage } nodes { id username mergeRequestInteraction { reviewState } } }
+      reviewers(first: 100) { pageInfo { hasNextPage } nodes { id mergeRequestInteraction { reviewState } } }
       headPipeline { status }`
 }
 
@@ -167,7 +166,6 @@ type (
 		Labels              *DocLabels    `json:"labels"`
 		UserNotesCount      *int          `json:"userNotesCount"`
 		ApprovedBy          *DocCount     `json:"approvedBy"`
-		Assignees           *DocAssignees `json:"assignees"`
 		Reviewers           *DocReviewers `json:"reviewers"`
 		HeadPipeline        *DocPipeline  `json:"headPipeline"`
 	}
@@ -214,13 +212,7 @@ type (
 		Interaction *struct {
 			ReviewState string `json:"reviewState"`
 		} `json:"mergeRequestInteraction"`
-		ID       string `json:"id"`
-		Username string `json:"username"`
-	}
-
-	// DocAssignees is who a merge request is assigned to.
-	DocAssignees struct {
-		Nodes []DocAuthor `json:"nodes"`
+		ID string `json:"id"`
 	}
 
 	// DocPipeline is a merge request's head pipeline.
@@ -235,7 +227,6 @@ type (
 		IID                 int         `json:"iid"`
 		ProjectID           int64       `json:"project_id"`
 		Title               string      `json:"title"`
-		Assignees           []RestUser  `json:"assignees"`
 		Description         string      `json:"description"`
 		State               string      `json:"state"`
 		Draft               bool        `json:"draft"`
@@ -293,6 +284,20 @@ var (
 		Name: "SetDraft",
 		Text: `mutation SetDraft($projectPath: ID!, $iid: String!, $draft: Boolean!) {
   mergeRequestSetDraft(input: {projectPath: $projectPath, iid: $iid, draft: $draft}) { errors }
+}
+`,
+	}
+	RequestChanges = Document{
+		Name: "RequestChanges",
+		Text: `mutation RequestChanges($projectPath: ID!, $iid: String!) {
+  mergeRequestRequestChanges(input: {projectPath: $projectPath, iid: $iid}) { errors }
+}
+`,
+	}
+	AddReviewers = Document{
+		Name: "AddReviewers",
+		Text: `mutation AddReviewers($projectPath: ID!, $iid: String!, $reviewers: [String!]!) {
+  mergeRequestSetReviewers(input: {projectPath: $projectPath, iid: $iid, reviewerUsernames: $reviewers, operationMode: APPEND}) { errors }
 }
 `,
 	}

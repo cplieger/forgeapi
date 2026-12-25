@@ -278,6 +278,12 @@ func literal(s *spec.Slot, values []string) (string, bool) {
 	if len(values) == 0 {
 		return "", true
 	}
+	if s.GlobalID != "" {
+		if _, _, ok := gitlabwire.GlobalID(values[0]); len(values) != 1 || !ok || !strings.HasPrefix(values[0], s.GlobalID) {
+			return "", false
+		}
+		return s.Arg + `: "` + values[0] + `"`, true
+	}
 	for _, v := range values {
 		if !slices.Contains(s.Members, v) {
 			return "", false

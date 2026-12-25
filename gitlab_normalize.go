@@ -77,7 +77,6 @@ func gitlabNormalizeAffordances(r *gitlabwire.RestProject) RepoAffordances {
 		MergeStrategies: gitlabwire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: gitlabIssuesSupport(r)},
-			CapHasRuns:   {s: gitlabAccessSupport(r.BuildsAccessLevel)},
 			CapCanPush:   archivedOr(r.Archived, new(gitlabPushSupport(r))),
 		},
 		DefaultBranch: r.DefaultBranch,
@@ -91,13 +90,7 @@ func gitlabIssuesSupport(r *gitlabwire.RestProject) Support {
 	if r.IssuesEnabled != nil {
 		return gitlabSupportOf(*r.IssuesEnabled)
 	}
-	return gitlabAccessSupport(r.IssuesAccessLevel)
-}
-
-// gitlabAccessSupport reads whether a project has a feature from who may use
-// it, unknown where the record does not say.
-func gitlabAccessSupport(level string) Support {
-	switch transport.FoldASCII(level) {
+	switch transport.FoldASCII(r.IssuesAccessLevel) {
 	case "enabled", "private":
 		return SupportYes
 	case "disabled":

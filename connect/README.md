@@ -2,76 +2,99 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/connect.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/connect) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi?filename=connect%2Fgo.mod)](https://github.com/cplieger/forgeapi/blob/main/connect/go.mod)
 
-connect lets a person give your self-hosted app a GitHub App of their own, in a few clicks. It brings the calls for that, to put into the list of calls of an app built on [`api`](https://pkg.go.dev/github.com/cplieger/go/api).
+connect is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as seven [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi and its `creds` store.
 
-**Early test version: names and behaviour still change with every release.**
+It is its own module beside forgeapi, so an app that does not serve these rows never builds httpwire. It is in development: its `connect/v1.0.0-dev.N` tags change without notice until its first stable tag. It is licensed under Apache-2.0.
 
-Everybody who runs your app gets an App of their own, and its key stays with them. An App that all your users share would let whoever controls it into the repositories of all of them. The work is done by [`appsetup`](https://pkg.go.dev/github.com/cplieger/forgeapi/v3/appsetup); use that alone if your app is not built on `api`.
+## Why use it
+
+connect is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner connects a forge account from a settings screen.
+
+- A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a connection someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
+- The credential and the connection's own settings are one record of one `creds` store, written in one conditional write, so they never disagree.
+- A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination or grant is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
+- A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since connect keeps nothing about the first attempt's revoke.
+- A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end the token where the token can end itself.
+- The check answers every grant verdict with its evidence, the owners the account reaches, and whether that list is whole.
+
+## Install
 
 ```sh
 go get github.com/cplieger/forgeapi/connect@latest
 ```
 
-## How it goes
+## Usage
 
-1. Somebody who may change your app's sites begins it: `github_apps.start`, with the account the App is for. An agent can do that too.
-2. The answer is a link to a page with one button. The person who may make Apps for that account opens it. It can be somebody else, without an account in your app.
-3. GitHub shows its form, filled in. One press makes the App, and GitHub sends the person back to a page of your app.
-4. The App waits, with its owner and its permissions, in `github_apps.list`. Nothing uses it yet.
-5. `github_apps.accept` hands it to your app to store, or `github_apps.drop` forgets it.
-6. The App's owner installs it and chooses the repositories, with the link from the answer. Until then it reaches none.
-
-Step 5 is there because the way back proves nothing about who came. An App of another account than the one asked for is refused before it gets that far.
-
-GitHub can send the person back to an address that only their home network knows, as long as it is `https`. Where even that does not work, `github_apps.by_hand` answers a link to GitHub's form, and `github_apps.bring` takes the App's number and the key file the person made there. It then waits for a yes like any other.
-
-## In your app
+Build a `Connector` over your credential store, then list its rows in your table through one `AdapterUse`:
 
 ```go
-calls, err := connect.Calls(connect.Config{
-	Setups:  appsetup.New(),
-	Needs:   "sites.manage", // a grave permission of yours
-	Ask:     a.ask,
-	Store:   a.store,
-	Address: a.address,         // "https://scout.example" from your settings, or "" while you know none
-	Page:    "/settings/sites", // where a person comes back to
-	Codes:   []api.Code{SiteTaken},
-	Changes: changes, // open pages hear of a new App at once, as github_apps
+c, err := connect.New(connect.Config{
+    Store:         store, // a creds.Store, such as a creds.FileStore
+    Authorize:     mayChangeConnections,
+    ClientOptions: []forgeapi.Option{forgeapi.WithLogger(logger)},
 })
-```
-
-`Ask` says what the App is to be. `want` holds the account, a server other than github.com, and wishes in words of your own:
-
-```go
-func (a *App) ask(ctx context.Context, want *connect.GitHubAppWant) (appsetup.Ask, error) {
-	if want.Server != "" {
-		return appsetup.Ask{}, api.Faulty("server", "not_allowed")
-	}
-	may := map[string]string{"checks": "read", "pull_requests": "read"}
-	for i, wish := range want.Wishes {
-		if wish != "merge" {
-			return appsetup.Ask{}, api.Faulty(fmt.Sprintf("wishes[%d]", i), "not_allowed", "merge")
-		}
-		may["pull_requests"], may["contents"] = "write", "write"
-	}
-	return appsetup.Ask{
-		Site: forgeapi.Connection{WebBaseURL: "https://github.com"},
-		Name: "scout-" + a.name, Homepage: "https://github.com/me/scout", Permissions: may,
-	}, nil
+if err != nil {
+    return err
 }
+adapter, err := connect.Adapter(c, connect.Rows[ConnectionWire]{
+    Access: read, Change: change,
+    Caller: callerOf, // who sends the request, from your guard's principal
+    Draft:  draftOf,  // your connection type to a connect.Draft and its settings
+    Grant:  oauthApp, // the OAuth application a device sign-in asks for; nil for none
+})
+if err != nil {
+    return err
+}
+table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mount: []string{
+    connect.RowDetect, connect.RowCheck, connect.RowConnect, connect.RowDelete,
+    connect.RowDeviceBegin, connect.RowDeviceRead, connect.RowDeviceCancel,
+}})
 ```
 
-`Store` puts the App into your database, its key sealed, found again by `WebBaseURL` and `OwnerID`. Refuse an account you hold an App of already, in the same transaction that saves; the new one then waits on, and nothing is replaced by accident.
+`ConnectionWire` is your own wire type for a connection: its address and the settings your app keeps beside the token. `Draft` turns it into a `connect.Draft`, filling in every secret the draft keeps from the saved connection's settings, and answers the settings JSON a save stores. Register connect's enums (`Support`, `TokenKind`, `EvidenceSource`, `OwnerKind`, `Family`, `Product`, `DeviceStatus`) with `wiregen.StringEnum`.
 
-**Take `Address` from your settings, never from the `Host` of a request:** GitHub sends the code for the App's key there. And if you allow a server other than github.com, remember that a key brought by hand is tried on it, so let only somebody with the grave permission name one.
+`Authorize` answers whether a principal may save or remove connections. Return an error wrapping `connect.ErrNotAuthorized` to refuse one: the rows answer it `connection_forbidden` (403), and any other error `internal_error`.
 
-What stays with your app:
+An app that saves connections through its own settings screen skips `forge.delete` in `AdapterUse.Skip` and calls `Connector.Remove` with the version `Connector.Version` answered.
 
-- **The page you name in `Page`.** It gets `?github_app=` with `waiting` or the name of a refusal: `github_app_not_open`, `github_app_other_account` or `github_failed`. Show words of your own for these and nothing for any other: anybody can open that address with any word. Show them without a sign-in too, for the person may have no account in your app. As long as your app has no page, leave `Page` empty: a small page of its own then says how it went.
-- **After the yes.** `appsetup.Places` says where the App is installed and what is missing, and `appsetup.CheckKey` checks a new key for the same App.
-- **An App for any account,** for people who may not make one in their organisation. You offer it with `Config.AnyAccount`. Then anybody can install it and put their texts before your app, so work only with accounts the person named.
+## API
 
-What waits is kept in memory for an hour and is gone after a restart. The link, GitHub's way back and the key are never logged by these calls.
+- `New` builds a `Connector` from a `Config`, and `Adapter` answers its rows for a table.
+- `Connector.Detect`, `Check`, `Save` and `Remove` are the rows' work in Go; `StartDevice`, `ReadDevice` and `CancelDevice` run a device sign-in.
+- `Connector.Close` ends every device sign-in and waits for its poller to return; every later call answers `ErrClosed`.
+- `Connector.Version` answers a saved connection's `Version`, whose text form `forge.delete` takes back.
+- `Checked.Result` answers a check as its wire record, `CheckResult`.
+
+The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/connect).
+
+## Scope limits
+
+- A remove ends the token at the forge only where the token can end itself with what connect holds: a GitLab device sign-in, a static GitLab token, and a static Gitea token on Gitea 1.27.0 or later. `revoked` is false for every other credential, and the person ends it in the forge's settings:
+  - a GitHub personal access token, fine-grained or classic;
+  - a GitHub OAuth token from a device sign-in, since GitHub's revoke takes the OAuth application's client secret;
+  - a GitHub App installation, whose saved record holds no token;
+  - a Forgejo token, which Forgejo deletes only under the account's password, and a token on Gitea before 1.27.0.
+- A failed revoke is not tried again. The removal stands, `revoked` is false, and one Warn line names the family, the code and a diagnostic id.
+- An OAuth issuer's `error_description` and `error_uri` are dropped: no answer or log line carries an issuer's free text.
+- A connection's settings are at most 64 KiB, one JSON object whose numbers are integers.
+- A check ticket opens for 15 minutes and only in the process that sealed it, so a restart asks the person to check again.
+- A GitLab token's last-used addresses are personal data. The check answers them to the account's own caller, and every log rendering of a check prints a placeholder in their place.
+- After a restore of a whole store that carries no floor, connect cannot tell the restored records from the present ones. Reconnect each forge after such a restore.
+
+## Documentation
+
+- [The rows](docs/connect.md) covers each row, its codes, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
+- [Upgrading](docs/migrating.md) lists what each breaking change of connect asks a consumer to change.
+
+## Contributing
+
+Issues and pull requests are welcome. The [shared contributing rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md) apply.
+
+## Disclaimer
+
+This project is built with care and follows security best practices, but it is intended for personal / self-hosted use. No guarantees of fitness for production environments. Use at your own risk.
+
+This project was built with AI assistance. The human maintainer defines architecture, supervises implementation, and makes all final decisions.
 
 ## License
 

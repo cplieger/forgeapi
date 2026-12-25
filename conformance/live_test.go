@@ -176,6 +176,11 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Skipf("%s is unset, so no live instance is named for %s", liveURLVar(e.Product), e.Product)
 	}
 	s := liveSubject(e.Product)
+	if op.path != nil {
+		if err := livePaths(&s); err != nil {
+			t.Fatalf("Setup: %s on %s reads a path: %v", e.Method, e.Product, err)
+		}
+	}
 	if op.mutation {
 		if reason := sandboxGate(e.Product, s); reason != "" {
 			t.Skipf("%s writes to the instance: %s", e.Method, reason)
@@ -275,7 +280,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	if op.items != nil {
 		items = op.items(got)
 	}
-	low, high := price(&e, items, op.names)
+	low, high := price(&e, items, op.pricedNames(s))
 	if spent < low || spent > high {
 		t.Errorf("%s on %s against %s sent %d request(s), want %d to %d for %d item(s)",
 			e.Method, e.Product, base, spent, low, high, items)
@@ -289,6 +294,11 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 	for _, failure := range liveCellFailures(e, op, got, fixed, rows) {
 		t.Errorf("%s against %s", failure, base)
+	}
+	if op.holds != nil {
+		for _, failure := range op.holds(&e, s, got) {
+			t.Errorf("%s on %s against %s: %s", e.Method, e.Product, base, failure)
+		}
 	}
 	t.Logf("%s on %s against %s answered in %d request(s) with %d item(s)", e.Method, e.Product, base, spent, items)
 }

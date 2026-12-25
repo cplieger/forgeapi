@@ -12,7 +12,7 @@ import (
 // duplicate_issue_id); GitLab v19.6.3-ee lib/api/issues.rb:351-389 (POST with
 // title, description, labels) and :396-421 (state_event close or reopen),
 // lib/api/helpers.rb:200-201 (a moved project's write answered 405); Gitea
-// v1.27.3 routers/api/v1/repo/issue.go (CreateIssue by label id, the edit
+// v1.27.3 routers/api/v1/repo/issue.go (CreateIssue by label id, EditIssue
 // with state), CreateIssueOption and EditIssueOption.
 
 const githubIssueRecord = `{"id":11,"number":1,"state":"open","title":"t","labels":[{"name":"bug","color":"d73a4a"}],"user":{"login":"u","type":"User"}}`
