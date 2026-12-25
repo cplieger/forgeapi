@@ -203,9 +203,9 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // so that a project created or removed between two pages moves no other,
 // and each one's open items, ending at a project whose items continue. A
 // project that has the kind switched off is passed over: GitLab answers 403
-// for its list. An empty first page of projects is GitLab's answer for a private profile too
-// ("List a user's projects", doc/api/projects.md), so it is marked
-// [PartialProfileHidden].
+// for its list. An empty first page of projects is GitLab's answer for a
+// private profile too ("List a user's projects", doc/api/projects.md), so it
+// is marked [PartialProfileHidden].
 func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
 	projects, morePages, err := c.userWalkProjects(ctx, op, at, user)
 	if err != nil {
