@@ -34,9 +34,11 @@ type Answer struct { //nolint:govet // fieldalignment: in reading order
 	Expires  time.Time // zero where it has no end
 }
 
-// Find answers an [Ask], usually by asking the running app. false means that
-// the app has nothing for this address, and git goes on to its other helpers.
-// An error stops git, and the person reads its text.
+// Find answers an [Ask], usually by asking the running app. The address is no
+// proof of anything: the app decides which connections this caller may use.
+// false means that it has nothing for this address, and git goes on to its
+// other helpers. An error stops git, and whoever ran git reads its text, so
+// write it for a person and put nothing of the failure's own text in it.
 type Find func(ctx context.Context, ask Ask) (Answer, bool, error)
 
 // Serve answers one git invocation: action is git's operation argument, in its

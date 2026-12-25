@@ -57,7 +57,9 @@ type Keep interface {
 // refresh at a time: a second caller waits and gets the new token. The new
 // pair is stored before anybody gets it. A record saved for another
 // destination is refused before anything is sent. It is safe for concurrent
-// use. Build one source for each connection, and a new one after a new sign-in.
+// use. Build one source for each connection and share it: two sources of one
+// record would each send its refresh token, and the site may then end the
+// sign-in. Build a new one after a new sign-in.
 type StoredSource struct { //nolint:govet // fieldalignment: what mu guards stands together
 	keep        Keep
 	unrefreshed error
@@ -210,7 +212,9 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 	ctx = observe.With(ctx, &b)
 
 	if s.unsaved != nil {
-		return s.store(ctx, &b, s.unsaved, 0)
+		if _, err := s.store(ctx, &b, s.unsaved, 0); err != nil {
+			return masked.Secret{}, err
+		}
 	}
 	rec, err := s.read(ctx)
 	if err != nil {
@@ -241,7 +245,7 @@ func (s *StoredSource) read(ctx context.Context) (Record, error) {
 	}
 	known := s.last.Kind != forgeapi.CredKindUnknown
 	if known && !rec.Same(&s.last) {
-		return Record{}, s.refusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReplaced)
+		return Record{}, s.replaced()
 	}
 	if known && s.last.Refused {
 		rec.Refused = true // learned from the issuer, whether or not the app could store it
@@ -268,7 +272,10 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, rec *Recor
 		ended := *rec
 		ended.Refused = true
 		s.keepLast(&ended, nil)
-		if _, err := s.save(ctx, rec, &ended); err != nil {
+		switch stored, err := s.save(ctx, rec, &ended); {
+		case err == nil && !stored:
+			return masked.Secret{}, s.replaced()
+		case err != nil:
 			b.Add(func() {
 				s.logger.Warn("forgeapi credential ended, and the app could not store that", "family", s.family.String())
 			})
@@ -298,17 +305,27 @@ func (s *StoredSource) store(ctx context.Context, b *observe.Batch, next *Record
 		return masked.Secret{}, s.failed(err, textNotStored)
 	case !stored:
 		s.keepLast(&s.last, nil)
-		return masked.Secret{}, s.refusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReplaced)
+		return masked.Secret{}, s.replaced()
 	}
 	s.keepLast(next, nil)
 	s.outcome(b, forgeapi.CredValid, status, "")
 	return next.Token, nil
 }
 
+// save has the app put next in the place of prev. A save that landed although
+// it answered an error is found when it is tried again: next is there already.
 func (s *StoredSource) save(ctx context.Context, prev, next *Record) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveLimit)
 	defer cancel()
-	return s.keep.Save(ctx, *prev, *next)
+	stored, err := s.keep.Save(ctx, *prev, *next)
+	if err != nil || stored {
+		return stored, err
+	}
+	kept, err := s.keep.Load(ctx)
+	if errors.Is(err, ErrNoRecord) {
+		return false, nil
+	}
+	return err == nil && kept.Same(next) && kept.Refused == next.Refused, err
 }
 
 // outcome counts and logs one refresh that ended at reached, never naming a
@@ -342,6 +359,10 @@ func (s *StoredSource) failed(err error, text string) error {
 		Op: opToken, Code: forgeapi.CodeStoreFailed, Family: transport.Product(s.family), Source: true,
 		Kind: codes.KindTransient, Retryable: true, Message: transport.Own(text), Refusal: err,
 	})
+}
+
+func (s *StoredSource) replaced() error {
+	return s.refusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReplaced)
 }
 
 func (s *StoredSource) reconnect(text string) error {

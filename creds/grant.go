@@ -235,8 +235,7 @@ func start(ctx context.Context, b *observe.Batch, core *transport.Conn, ends *de
 		return nil, sourced(fe)
 	}
 	now := time.Now()
-	var a codesAnswer
-	_ = transport.Decode(&transport.Row{}, body, &a)
+	a := wholeAnswer[codesAnswer](body)
 	if err != nil || status < 200 || status >= 300 || !a.issued() {
 		return nil, refusedAnswer(startOp, family, h, a.Error, now, textNoDeviceCodes)
 	}
@@ -473,8 +472,7 @@ func (g *grant) unanswered(err error, fe *transport.Failure) error {
 func (g *grant) answered(h heard, body []byte, now time.Time) (Record, bool, error) {
 	status := h.status
 	wait := waitOf(&h.reading, now)
-	var a pollAnswer
-	_ = transport.Decode(&transport.Row{}, body, &a)
+	a := wholeAnswer[pollAnswer](body)
 	switch {
 	case a.Error != nil:
 		return Record{}, false, g.member(h, *a.Error, a.Interval, wait, now)

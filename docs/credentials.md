@@ -109,7 +109,13 @@ A credential that no longer authenticates answers nil. It refuses every other re
 - false: nothing for this address. git goes on to its other helpers.
 - an error: git stops, and the person reads its text on one line.
 
-Whoever may run git chooses the address, so decide in the app which connections this caller may use. For a GitHub App, `AppSource.Mint` makes a token that reaches one repository. git's `store` and `erase` change nothing.
+**Make it git's only helper.** After a sign-in worked, git hands the token to every helper it knows, and one of them, such as git's own `store`, may write it to a file in clear. An empty entry first clears the list:
+
+```sh
+git -c credential.helper= -c credential.helper='!/usr/local/bin/myapp git-credential' -c credential.useHttpPath=true fetch
+```
+
+Whoever may run git chooses the address, so decide in the app which connections this caller may use, and write an error's text for that person. For a GitHub App, `AppSource.Mint` makes a token that reaches one repository. git's `store` and `erase` change nothing.
 
 ## What the library leaves out
 

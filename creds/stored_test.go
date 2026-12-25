@@ -200,6 +200,33 @@ func TestAPairThatCouldNotBeStoredIsGivenToNobody(t *testing.T) {
 	}
 }
 
+// The save reached the disk, and only its answer was lost.
+func TestASaveThatLandedIsRecognised(t *testing.T) {
+	f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("bearer")))
+	s, m := storedAt(t, f, forgeapi.FamilyGitHub, time.Now().Add(aged))
+	m.onSave = func() error {
+		m.rec.Token, m.rec.RefreshToken = masked.NewSecret("access-2"), masked.NewSecret("refresh-2")
+		m.rec.Expiry = time.Now().Add(8 * time.Hour)
+		return errors.New("not sure")
+	}
+	wantCode(t, s, forgeapi.CodeStoreFailed)
+	m.refuse(nil)
+	wantToken(t, s, "access-2")
+}
+
+// The disk was full for so long that the waiting token has run out.
+func TestAnExpiredWaitingPairIsRefreshed(t *testing.T) {
+	short := `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":1,"token_type":"bearer"}`
+	f := newFakeIssuer(t, answerJSON(http.StatusOK, short))
+	s, m := storedAt(t, f, forgeapi.FamilyGitLab, time.Now().Add(aged))
+	m.refuse(errors.New("the disk is full"))
+	wantCode(t, s, forgeapi.CodeStoreFailed)
+	m.refuse(nil)
+	time.Sleep(1100 * time.Millisecond)
+	f.script(answerJSON(http.StatusOK, strings.NewReplacer("access-2", "access-3", "refresh-2", "refresh-3").Replace(rotation("bearer"))))
+	wantToken(t, s, "access-3")
+}
+
 // The caller hangs up in the middle; what the site answered is stored all the same.
 func TestACallerThatEndsDoesNotLoseThePair(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -267,6 +294,8 @@ func TestOtherAnswersSettleNothing(t *testing.T) {
 		{"wrong_application", forgeapi.CodeValidation, answerJSON(http.StatusUnauthorized, `{"error":"invalid_client"}`), forgeapi.KindUpstream},
 		{"dead_token_with_another_status", forgeapi.CodeValidation, answerJSON(http.StatusForbidden, `{"error":"invalid_grant"}`), forgeapi.KindUpstream},
 		{"another_token_type", forgeapi.CodeValidation, answerJSON(http.StatusOK, rotation("mac")), forgeapi.KindUpstream},
+		{"half_an_answer", forgeapi.CodeValidation, answerJSON(http.StatusOK, strings.TrimSuffix(rotation("bearer"), "}")+`,"created_at":"late"}`), forgeapi.KindUpstream},
+		{"half_a_refusal", "", answerJSON(http.StatusBadRequest, `{"error":"invalid_grant","expires_in":"late"}`), forgeapi.KindTransient},
 		{"no_token", forgeapi.CodeValidation, answerJSON(http.StatusOK, `{}`), forgeapi.KindUpstream},
 		{"a_token_with_a_line_end", forgeapi.CodeValidation, answerJSON(http.StatusOK, strings.Replace(rotation("bearer"), "access-2", `a\nb`, 1)), forgeapi.KindUpstream},
 	} {
@@ -306,6 +335,19 @@ func TestSomebodySignedInAgain(t *testing.T) {
 		wantCode(t, s, forgeapi.CodeCredentialChanged)
 		if got := m.kept(); got.Token.Reveal() != "other-1" {
 			t.Errorf("the new sign-in was overwritten with %q", got.Token.Reveal())
+		}
+	})
+	t.Run("before_a_refusal_arrives", func(t *testing.T) {
+		var m *memory
+		f := newFakeIssuer(t, func(w http.ResponseWriter, r *http.Request) {
+			again(m)
+			answerJSON(http.StatusBadRequest, `{"error":"invalid_grant"}`)(w, r)
+		})
+		s, m2 := storedAt(t, f, forgeapi.FamilyGitLab, time.Now().Add(aged))
+		m = m2
+		wantCode(t, s, forgeapi.CodeCredentialChanged)
+		if m.kept().Refused {
+			t.Error("the new sign-in was marked as ended")
 		}
 	})
 }

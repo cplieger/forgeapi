@@ -66,8 +66,7 @@ func (i *issuer) judge(rec *Record, resp *transport.Response, err error, now tim
 // decode refuses, or none, leaves the zero answer: no pair and no member.
 func (i *issuer) answered(rec *Record, h heard, body []byte, now time.Time) refreshed {
 	wait := waitOf(&h.reading, now)
-	var a tokenAnswer
-	_ = transport.Decode(&transport.Row{}, body, &a)
+	a := wholeAnswer[tokenAnswer](body)
 	success := h.status >= 200 && h.status < 300
 	switch {
 	case a.Error != nil && a.AccessToken == nil && i.refusedGrant(h.status, *a.Error):
@@ -168,4 +167,14 @@ func waitOf(r *limits.Reading, now time.Time) time.Duration {
 		return max(limits.ResetAt(r.Reset).Sub(now), 0)
 	}
 	return 0
+}
+
+// wholeAnswer is an issuer's answer, or the zero answer where any part of body does
+// not fit: half an answer settles nothing.
+func wholeAnswer[T any](body []byte) T {
+	var a, none T
+	if err := transport.Decode(&transport.Row{}, body, &a); err != nil {
+		return none
+	}
+	return a
 }
