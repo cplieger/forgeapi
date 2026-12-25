@@ -1114,6 +1114,7 @@ type Ask struct {
 	Permissions map[string]string
 	By string
 }
+func ByHand(ask Ask) (string, error)
 func CheckKey(ctx context.Context, site forgeapi.Connection, app App, key masked.Secret, opts ...forgeapi.Option) error
 func Compare(asked, held map[string]string) (missing, beyond []string)
 var ErrAsk = errors.New("appsetup: the ask is not complete")
@@ -1148,6 +1149,7 @@ type Setups struct {
 	// contains unexported members
 }
 func (s *Setups) Accept(id string, store func(App) error) error
+func (s *Setups) Bring(ctx context.Context, ask Ask, issuer string, key masked.Secret) (Proposal, error)
 func (s *Setups) Drop(id string)
 func (s *Setups) Form(link string) (Form, error)
 func (s *Setups) Proposals() []Proposal

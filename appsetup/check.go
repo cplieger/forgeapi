@@ -107,7 +107,11 @@ func open(ctx context.Context, site forgeapi.Connection, app *App, key masked.Se
 	if site.WebBaseURL != app.WebBaseURL {
 		return nil, fmt.Errorf("%w: the App lives on another server", ErrAsk)
 	}
-	k, err := creds.ParseAppKeyPEM(app.ClientID, []byte(key.Reveal()))
+	return openAs(ctx, site, app.ClientID, key, opts)
+}
+
+func openAs(ctx context.Context, site forgeapi.Connection, issuer string, key masked.Secret, opts []forgeapi.Option) (*forgeapi.Client, error) { //nolint:gocritic // hugeParam: as DestinationOf
+	k, err := creds.ParseAppKeyPEM(issuer, []byte(key.Reveal()))
 	if err != nil {
 		return nil, err
 	}

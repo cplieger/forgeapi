@@ -665,12 +665,12 @@ NewStaticSource: giteatest.Fake.Client
 Open: appsetup.Setups.fetch
 Option: appsetup.CheckKey
 Owner: apps.App
-Owner.ForgeID: appsetup.Setups.fetch
-Owner.Kind: appsetup.Setups.fetch
-Owner.Login: appsetup.Setups.fetch
+Owner.ForgeID: appsetup.propose
+Owner.Kind: appsetup.propose
+Owner.Login: appsetup.propose
 Owner.WebURL: forgeapi.giteaClient.normalizeRepo
 OwnerKind: forgeapi.Owner
-OwnerOrg: appsetup.Setups.fetch
+OwnerOrg: appsetup.propose
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownerOf
 PRRef: forgeapi.Client.CancelAutoMerge
@@ -1143,12 +1143,12 @@ InstallationToken.Token: creds.AppSource.Mint
 Keep: creds.NewStoredSource
 Keep.Load: creds.StoredSource.read
 Keep.Save: creds.StoredSource.save
-NewAppJWTSource: appsetup.open
+NewAppJWTSource: appsetup.openAs
 NewAppKey: apps.installationClientUnder (test)
 NewAppSource: apps.installationClientUnder (test)
 NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
-ParseAppKeyPEM: appsetup.open
+ParseAppKeyPEM: appsetup.openAs
 ParseDestinationDigest: creds.TestADigestSurvivesTheAppsStore (test)
 Record: creds.DeviceGrant.Poll
 Record.Account: creds.TestADueTokenIsRefreshedAndStoredFirst (test)

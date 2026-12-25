@@ -273,3 +273,47 @@ func TestPlacesAndANewKey(t *testing.T) {
 		t.Errorf("a server the App does not live on = %v", err)
 	}
 }
+
+// The app has no open port: the person fills in nothing, makes the key on
+// GitHub's page and pipes it to the app.
+func TestAnAppMadeByHand(t *testing.T) {
+	key := newKey(t)
+	site, opts, f := github(t, key, octo, asked)
+	f.Apps.SetApp(&githubtest.App{ID: 11, Slug: "scout-home", ClientID: "Iv23abc", Owner: octo, Permissions: map[string]string{"metadata": "read", "checks": "read"}})
+	a := ask(&site, "octo-org", true)
+	a.ReturnURL = "" // nobody can come back
+	link, err := appsetup.ByHand(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if !strings.HasPrefix(link, site.WebBaseURL+"/organizations/octo-org/settings/apps/new?") || q.Get("name") != "scout-home" || q.Get("public") != "false" ||
+		q.Get("webhook_active") != "false" || q.Get("pull_requests") != "write" || q.Get("checks") != "read" {
+		t.Errorf("the link = %s", link)
+	}
+	s := appsetup.New(opts...)
+	for _, issuer := range []string{"11", "Iv23abc"} {
+		p, err := s.Bring(t.Context(), a, issuer, masked.NewSecret(key))
+		if err != nil || p.App.ID != 11 || p.App.ClientID != "Iv23abc" || !slices.Equal(p.Missing, []string{"pull_requests: write"}) || !p.App.Key.IsZero() {
+			t.Fatalf("Bring(%s) = %+v, %v", issuer, p, err)
+		}
+		var got appsetup.App
+		if err := s.Accept(p.ID, func(app appsetup.App) error { got = app; return nil }); err != nil || got.Key.Reveal() != key {
+			t.Errorf("Accept = %v", err)
+		}
+	}
+	a.Account = "another-org"
+	if _, err := s.Bring(t.Context(), a, "11", masked.NewSecret(key)); !errors.Is(err, appsetup.ErrOtherAccount) || len(s.Proposals()) != 0 {
+		t.Errorf("an App of another account = %v", err)
+	}
+	if _, err := s.Bring(t.Context(), a, "11", masked.NewSecret("no key")); err == nil || strings.Contains(err.Error(), "no key") {
+		t.Errorf("a text that is no key = %v", err)
+	}
+	if _, err := s.Start(a); !errors.Is(err, appsetup.ErrAsk) {
+		t.Errorf("Start without a way back = %v", err)
+	}
+}

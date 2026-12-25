@@ -19,6 +19,9 @@
 // key while they are open: log neither, and answer the person who comes back
 // with a fixed sentence, not with the proposal or the text of an error.
 //
+// Where no browser can come back to the app, the person uses the page of
+// [ByHand], makes the key there, and [Setups.Bring] takes it from here on.
+//
 // Everything open is kept in memory, for an hour, and is gone after a restart.
 package appsetup
 
@@ -31,6 +34,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -173,6 +177,9 @@ func (s *Setups) Start(ask Ask) (Start, error) { //nolint:gocritic // hugeParam:
 	if err := ask.check(); err != nil {
 		return Start{}, err
 	}
+	if !secure(ask.ReturnURL) {
+		return Start{}, fmt.Errorf("%w: the way back is an https address", ErrAsk)
+	}
 	ask.Permissions = maps.Clone(ask.Permissions)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -199,10 +206,8 @@ func (s *Setups) dropOldest() bool {
 }
 
 func (a *Ask) check() error {
-	for _, address := range []string{a.Site.WebBaseURL, a.ReturnURL} {
-		if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return fmt.Errorf("%w: the site and the way back are https addresses", ErrAsk)
-		}
+	if !secure(a.Site.WebBaseURL) {
+		return fmt.Errorf("%w: the site is an https address", ErrAsk)
 	}
 	for name, level := range a.Permissions {
 		if !slices.Contains(levels, level) {
@@ -218,6 +223,71 @@ func (a *Ask) check() error {
 		return fmt.Errorf("%w: the login of the account is needed", ErrAsk)
 	}
 	return nil
+}
+
+func secure(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+}
+
+// page is GitHub's form for a new App of a's account.
+func (a *Ask) page() string {
+	to := strings.TrimSuffix(a.Site.WebBaseURL, "/")
+	if a.Organization {
+		to += "/organizations/" + a.Account
+	}
+	return to + "/settings/apps/new"
+}
+
+// ByHand answers a link to GitHub's form filled in from ask, for a person
+// whose browser cannot come back to the app. They press the button there,
+// make a private key on the App's page, and give the app the key file and the
+// App's number for [Setups.Bring]. ReturnURL is not used.
+func ByHand(ask Ask) (string, error) { //nolint:gocritic // hugeParam: as Start
+	if err := ask.check(); err != nil {
+		return "", err
+	}
+	q := url.Values{
+		"name": {ask.Name}, "url": {ask.Homepage}, "webhook_active": {"false"}, "public": {strconv.FormatBool(ask.AnyAccount)},
+	}
+	if ask.InstalledURL != "" {
+		q.Set("setup_url", ask.InstalledURL)
+	}
+	for name, level := range ask.Permissions {
+		q.Set(name, level)
+	}
+	return ask.page() + "?" + q.Encode(), nil
+}
+
+// Bring takes an App the person made by hand: issuer is its number or client
+// ID, key the content of the key file. It asks GitHub whose App that is, holds
+// it to ask as [Setups.Return] does, and keeps a proposal.
+func (s *Setups) Bring(ctx context.Context, ask Ask, issuer string, key masked.Secret) (Proposal, error) { //nolint:gocritic // hugeParam: as Start
+	if err := ask.check(); err != nil {
+		return Proposal{}, err
+	}
+	s.mu.Lock()
+	s.sweep()
+	if len(s.starts)+len(s.proposals)+s.busy >= most && !s.dropOldest() {
+		s.mu.Unlock()
+		return Proposal{}, ErrTooMany
+	}
+	s.busy++
+	s.mu.Unlock()
+	return s.keep(s.brought(ctx, &ask, issuer, key))
+}
+
+func (s *Setups) brought(ctx context.Context, ask *Ask, issuer string, key masked.Secret) (*proposal, error) {
+	client, err := openAs(ctx, ask.Site, issuer, key, s.opts)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	made, err := apps.ReadApp(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	return propose(ask, &made, key)
 }
 
 // Form answers what the page of link shows and sends, or [ErrNotOpen].
@@ -240,11 +310,7 @@ func (s *Setups) Form(link string) (Form, error) {
 	if err != nil {
 		return Form{}, fmt.Errorf("appsetup: %w", err)
 	}
-	to := strings.TrimSuffix(st.ask.Site.WebBaseURL, "/")
-	if st.ask.Organization {
-		to += "/organizations/" + st.ask.Account
-	}
-	return Form{To: to + "/settings/apps/new?state=" + st.state, Fields: map[string]string{"manifest": string(text)}}, nil
+	return Form{To: st.ask.page() + "?state=" + st.state, Fields: map[string]string{"manifest": string(text)}}, nil
 }
 
 // Return takes state and code from the address GitHub sent the person back
@@ -260,7 +326,11 @@ func (s *Setups) Return(ctx context.Context, state, code string) (Proposal, erro
 	if !ok {
 		return Proposal{}, ErrNotOpen
 	}
-	p, err := s.fetch(ctx, st, code)
+	return s.keep(s.fetch(ctx, st, code))
+}
+
+// keep ends one busy way and keeps the proposal it brought.
+func (s *Setups) keep(p *proposal, err error) (Proposal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy--
@@ -284,23 +354,28 @@ func (s *Setups) fetch(ctx context.Context, st *start, code string) (*proposal, 
 	if err != nil {
 		return nil, err
 	}
-	owner := made.App.Owner
-	if !strings.EqualFold(owner.Login, st.ask.Account) || (owner.Kind == forgeapi.OwnerOrg) != st.ask.Organization {
+	return propose(&st.ask, &made.App, made.Key)
+}
+
+// propose holds the App GitHub answered to ask.
+func propose(ask *Ask, made *apps.App, key masked.Secret) (*proposal, error) {
+	owner := made.Owner
+	if !strings.EqualFold(owner.Login, ask.Account) || (owner.Kind == forgeapi.OwnerOrg) != ask.Organization {
 		return nil, ErrOtherAccount
 	}
-	install := made.App.InstallURL
-	if !strings.HasPrefix(install, strings.TrimSuffix(site.WebBaseURL, "/")+"/") {
+	install := made.InstallURL
+	if !strings.HasPrefix(install, strings.TrimSuffix(ask.Site.WebBaseURL, "/")+"/") {
 		install = ""
 	}
-	p := &proposal{key: made.Key, shown: Proposal{
-		ID: rand.Text(), By: st.ask.By, Ends: time.Now().Add(openFor),
+	p := &proposal{key: key, shown: Proposal{
+		ID: rand.Text(), By: ask.By, Ends: time.Now().Add(openFor),
 		App: App{
-			ID: made.App.ID, ClientID: made.App.ClientID, Slug: made.App.Slug, Name: made.App.Name, InstallURL: install,
-			WebBaseURL: site.WebBaseURL, Permissions: made.App.Permissions,
-			OwnerID: owner.ForgeID, OwnerLogin: owner.Login, OwnerIsOrg: st.ask.Organization,
+			ID: made.ID, ClientID: made.ClientID, Slug: made.Slug, Name: made.Name, InstallURL: install,
+			WebBaseURL: ask.Site.WebBaseURL, Permissions: made.Permissions,
+			OwnerID: owner.ForgeID, OwnerLogin: owner.Login, OwnerIsOrg: ask.Organization,
 		},
 	}}
-	p.shown.Missing, p.shown.Beyond = Compare(st.ask.Permissions, made.App.Permissions)
+	p.shown.Missing, p.shown.Beyond = Compare(ask.Permissions, made.Permissions)
 	return p, nil
 }
 
