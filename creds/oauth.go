@@ -22,8 +22,6 @@ const (
 	errBadRefreshToken = "bad_refresh_token"
 	// errInvalidGrant is RFC 6749 section 5.2's terminal answer.
 	errInvalidGrant = "invalid_grant"
-	// errInvalidClient is RFC 6749 section 5.2's refusal of the client.
-	errInvalidClient = "invalid_client"
 
 	refreshGrantType = "refresh_token"
 	formRefreshToken = "refresh_token"

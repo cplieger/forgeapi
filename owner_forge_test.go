@@ -88,13 +88,7 @@ func (f *ownerForge) query(route string) url.Values {
 }
 
 const (
-	githubOrgsRoute     = "GET /api/v3/user/orgs"
-	githubInstallsRoute = "GET /api/v3/user/installations"
-	gitlabGroupsRoute   = "GET /api/v4/groups"
-	giteaUserRoute      = "GET /api/v1/user"
-	giteaOrgsRoute      = "GET /api/v1/user/orgs"
-	ownerUserBody       = `{"id":42,"login":"example-user","html_url":"https://forge.example/example-user"}`
-	gitlabCurrentBody   = `{"data":{"currentUser":{"webUrl":"https://forge.example/example-user","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/42","fullPath":"example-user"}}}}`
+	ownerUserBody = `{"id":42,"login":"example-user","html_url":"https://forge.example/example-user"}`
 )
 
 func githubOwnerForge() *ownerForge {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/pem"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,19 +64,6 @@ func (f *fakeIssuer) script(answer http.HandlerFunc) {
 func connection(srv *httptest.Server, family forgeapi.Family) forgeapi.Connection {
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 	return forgeapi.Connection{WebBaseURL: srv.URL, Family: family, CABytes: ca}
-}
-
-// openIssuerAt opens an issuer over srv with private addresses allowed and
-// opts after them.
-func openIssuerAt(t *testing.T, srv *httptest.Server, family forgeapi.Family, opts ...forgeapi.Option) *issuer {
-	t.Helper()
-	conn := connection(srv, family)
-	i, err := newIssuer(&conn, append([]forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, opts...))
-	if err != nil {
-		t.Fatalf("Setup: newIssuer = %v", err)
-	}
-	t.Cleanup(i.Close)
-	return i
 }
 
 // answerJSON answers status with body as JSON, after header's lines.

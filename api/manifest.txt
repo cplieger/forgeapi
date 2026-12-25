@@ -1181,10 +1181,8 @@ StoredSource.Kind: creds.TestAFreshTokenIsServedAsItIs (test)
 StoredSource.State: creds.TestAFreshTokenIsServedAsItIs (test)
 StoredSource.Token: creds.TestACallerThatEndsDoesNotLoseThePair (test)
 appIdentity: creds.AppSource.facts
-issuer.Close: creds.StoredSource.openIssuer
 jwtIdentity: creds.NewAppJWTSource
 newAcquisition: creds.AppJWTSource.Acquire
-newIssuer: creds.StoredSource.openIssuer
 
 ## package gitcred (github.com/cplieger/forgeapi/v3/gitcred)
 

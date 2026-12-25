@@ -22,9 +22,6 @@ type (
 	droppedLeaf struct {
 		Secret string `json:"secret"`
 	}
-	droppedHidden struct {
-		secret string //nolint:unused // the field the walk must not count
-	}
 	droppedSkipped struct {
 		Secret string `json:"-"`
 	}
@@ -84,9 +81,6 @@ type (
 	droppedConflict struct {
 		droppedUntagged
 		droppedUntaggedTwin
-	}
-	droppedQuotedName struct {
-		Member string `json:"'secret'"`
 	}
 	droppedStrict struct {
 		Member string `json:"Secret,case:strict"`

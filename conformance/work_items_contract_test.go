@@ -12,18 +12,15 @@ import (
 
 // The canonical issue every issue fixture carries.
 const (
-	issueNumber  = 1
-	issueForgeID = 11
-	issueTitle   = "Example issue"
-	issueBody    = "Example issue body."
-	issueWebURL  = "https://forge.example/example/example/issues/1"
-	issueType    = "Bug"
-	labelColor   = "#ededed"
-	labelDesc    = "Example label."
-	commentCount = 3
-	// The canonical comment the comment fixtures carry.
-	commentForgeID = 21
-	commentBody    = "Example comment."
+	issueNumber    = 1
+	issueForgeID   = 11
+	issueTitle     = "Example issue"
+	issueBody      = "Example issue body."
+	issueWebURL    = "https://forge.example/example/example/issues/1"
+	issueType      = "Bug"
+	labelColor     = "#ededed"
+	labelDesc      = "Example label."
+	commentCount   = 3
 	labelTextColor = "#333333"
 )
 
