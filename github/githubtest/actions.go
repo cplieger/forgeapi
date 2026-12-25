@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -322,13 +321,17 @@ func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*W
 }
 
 // createdRange reads the created filter in the two forms the client sends,
-// ">=time" and "time..time"
+// ">=time" and "time..time", both times spelled alike
 // (https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates).
 // A bound it does not hold is the zero time.
 func createdRange(filter string) (from, to time.Time) {
-	first, last, _ := strings.Cut(strings.TrimPrefix(filter, ">="), "..")
-	from, _ = time.Parse(time.RFC3339, first)
-	to, _ = time.Parse(time.RFC3339, last)
+	if at, err := time.Parse(">="+time.RFC3339, filter); err == nil {
+		return at, time.Time{}
+	}
+	if half := (len(filter) - len("..")) / 2; half > 0 {
+		from, _ = time.Parse(time.RFC3339, filter[:half])
+		to, _ = time.Parse(time.RFC3339, filter[len(filter)-half:])
+	}
 	return from, to
 }
 
