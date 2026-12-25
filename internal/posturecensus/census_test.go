@@ -274,46 +274,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := c.Whoami(ctx)
 		return err
 	},
-	"./github/actions AddRunnerGroupRunner": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.AddRunnerGroupRunner(ctx, c, "", ghactions.GroupRunner{})
-	},
-	"./github/actions AddRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.AddRunnerLabels(ctx, c, ghactions.Scope{}, 0, nil)
-		return err
-	},
-	"./github/actions AddSelfHostedRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.AddSelfHostedRepo(ctx, c, "", 0)
-	},
-	"./github/actions ApproveRun": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.ApproveRun(ctx, c, forgeapi.RepoRef{}, 0)
-	},
-	"./github/actions CreateRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.CreateRunnerGroup(ctx, c, "", &ghactions.NewRunnerGroup{})
-		return err
-	},
-	"./github/actions DeleteRunner": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.DeleteRunner(ctx, c, ghactions.Scope{}, 0)
-	},
-	"./github/actions DeleteRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.DeleteRunnerGroup(ctx, c, "", 0)
-	},
-	"./github/actions DeleteVariable": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.DeleteVariable(ctx, c, &ghactions.VariableScope{}, "")
-	},
-	"./github/actions DisableWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.DisableWorkflow(ctx, c, forgeapi.RepoRef{}, "")
-	},
-	"./github/actions DispatchWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.DispatchWorkflow(ctx, c, forgeapi.RepoRef{}, "", &ghactions.Dispatch{})
-		return err
-	},
-	"./github/actions EnableWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.EnableWorkflow(ctx, c, forgeapi.RepoRef{}, "")
-	},
-	"./github/actions InboundDomains": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.InboundDomains(ctx, c)
-		return err
-	},
 	"./github/actions ListJobs": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListJobs(ctx, c, forgeapi.RepoRef{}, 0, ghactions.Attempts(0))
 		return err
@@ -326,10 +286,6 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghactions.ListRunnerGroupRepos(ctx, c, "", 0)
 		return err
 	},
-	"./github/actions ListRunnerGroupRunners": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ListRunnerGroupRunners(ctx, c, "", 0)
-		return err
-	},
 	"./github/actions ListRunnerGroups": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListRunnerGroups(ctx, c, "")
 		return err
@@ -338,98 +294,16 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 		_, err := ghactions.ListRunners(ctx, c, ghactions.Scope{})
 		return err
 	},
-	"./github/actions ListSelfHostedRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ListSelfHostedRepos(ctx, c, "")
-		return err
-	},
-	"./github/actions ListVariableRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ListVariableRepos(ctx, c, &ghactions.VariableScope{}, "")
-		return err
-	},
-	"./github/actions ListVariables": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ListVariables(ctx, c, &ghactions.VariableScope{})
-		return err
-	},
-	"./github/actions ListWorkflowRuns": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ListWorkflowRuns(ctx, c, forgeapi.RepoRef{}, "")
-		return err
-	},
 	"./github/actions ListWorkflows": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ListWorkflows(ctx, c, forgeapi.RepoRef{})
-		return err
-	},
-	"./github/actions PendingDeployments": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.PendingDeployments(ctx, c, forgeapi.RepoRef{}, 0)
 		return err
 	},
 	"./github/actions ReadRunner": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ReadRunner(ctx, c, ghactions.Scope{}, 0)
 		return err
 	},
-	"./github/actions ReadRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.ReadRunnerGroup(ctx, c, "", 0)
-		return err
-	},
-	"./github/actions ReadVariable": func(ctx context.Context, c *forgeapi.Client) error {
-		_, _, err := ghactions.ReadVariable(ctx, c, &ghactions.VariableScope{}, "")
-		return err
-	},
 	"./github/actions ReadWorkflow": func(ctx context.Context, c *forgeapi.Client) error {
 		_, err := ghactions.ReadWorkflow(ctx, c, forgeapi.RepoRef{}, "")
-		return err
-	},
-	"./github/actions RemoveCustomRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.RemoveCustomRunnerLabels(ctx, c, ghactions.Scope{}, 0)
-		return err
-	},
-	"./github/actions RemoveRunnerGroupRunner": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.RemoveRunnerGroupRunner(ctx, c, "", ghactions.GroupRunner{})
-	},
-	"./github/actions RemoveRunnerLabel": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.RemoveRunnerLabel(ctx, c, ghactions.Scope{}, 0, "")
-		return err
-	},
-	"./github/actions RemoveSelfHostedRepo": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.RemoveSelfHostedRepo(ctx, c, "", 0)
-	},
-	"./github/actions RerunRun": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.RerunRun(ctx, c, forgeapi.RepoRef{}, 0, ghactions.Rerun{})
-	},
-	"./github/actions ReviewDeployments": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.ReviewDeployments(ctx, c, forgeapi.RepoRef{}, 0, &ghactions.DeploymentReview{})
-	},
-	"./github/actions SelfHostedPolicy": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.SelfHostedPolicy(ctx, c, "")
-		return err
-	},
-	"./github/actions SetRunnerGroupRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetRunnerGroupRepos(ctx, c, "", 0, nil)
-	},
-	"./github/actions SetRunnerGroupRunners": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetRunnerGroupRunners(ctx, c, "", 0, nil)
-	},
-	"./github/actions SetRunnerLabels": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.SetRunnerLabels(ctx, c, ghactions.Scope{}, 0, nil)
-		return err
-	},
-	"./github/actions SetSelfHostedPolicy": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetSelfHostedPolicy(ctx, c, "", ghactions.Enabled(0))
-	},
-	"./github/actions SetSelfHostedRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetSelfHostedRepos(ctx, c, "", nil)
-	},
-	"./github/actions SetVariable": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetVariable(ctx, c, &ghactions.VariableScope{}, &ghactions.VariableValue{})
-	},
-	"./github/actions SetVariableRepos": func(ctx context.Context, c *forgeapi.Client) error {
-		return ghactions.SetVariableRepos(ctx, c, &ghactions.VariableScope{}, "", nil)
-	},
-	"./github/actions UpdateRunnerGroup": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.UpdateRunnerGroup(ctx, c, "", 0, &ghactions.RunnerGroupChange{})
-		return err
-	},
-	"./github/actions WorkflowUsage": func(ctx context.Context, c *forgeapi.Client) error {
-		_, err := ghactions.WorkflowUsage(ctx, c, forgeapi.RepoRef{}, "")
 		return err
 	},
 	"./github/apps AddUserInstallationRepo": func(ctx context.Context, c *forgeapi.Client) error {

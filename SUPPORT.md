@@ -84,46 +84,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `actions.ListJobs` | supported | unsupported | unsupported | unsupported |
 | `actions.ReadRunner` | supported | unsupported | unsupported | unsupported |
 | `actions.ListRunners` | supported | unsupported | unsupported | unsupported |
-| `actions.DeleteRunner` | supported | unsupported | unsupported | unsupported |
-| `actions.AddRunnerLabels` | supported | unsupported | unsupported | unsupported |
-| `actions.SetRunnerLabels` | supported | unsupported | unsupported | unsupported |
-| `actions.RemoveCustomRunnerLabels` | supported | unsupported | unsupported | unsupported |
-| `actions.RemoveRunnerLabel` | supported | unsupported | unsupported | unsupported |
 | `actions.ListRunnerGroups` | supported | unsupported | unsupported | unsupported |
-| `actions.ReadRunnerGroup` | supported | unsupported | unsupported | unsupported |
-| `actions.CreateRunnerGroup` | supported | unsupported | unsupported | unsupported |
-| `actions.UpdateRunnerGroup` | supported | unsupported | unsupported | unsupported |
-| `actions.DeleteRunnerGroup` | supported | unsupported | unsupported | unsupported |
 | `actions.ListRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
-| `actions.SetRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
-| `actions.ListRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
-| `actions.SetRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
-| `actions.AddRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
-| `actions.RemoveRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
-| `actions.SelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
-| `actions.SetSelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
-| `actions.ListSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
-| `actions.SetSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
-| `actions.AddSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
-| `actions.RemoveSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
-| `actions.InboundDomains` | supported | unsupported | unsupported | unsupported |
-| `actions.ListVariables` | supported | unsupported | unsupported | unsupported |
-| `actions.ReadVariable` | supported | unsupported | unsupported | unsupported |
-| `actions.SetVariable` | supported | unsupported | unsupported | unsupported |
-| `actions.DeleteVariable` | supported | unsupported | unsupported | unsupported |
-| `actions.ListVariableRepos` | supported | unsupported | unsupported | unsupported |
-| `actions.SetVariableRepos` | supported | unsupported | unsupported | unsupported |
 | `actions.ListWorkflows` | supported | unsupported | unsupported | unsupported |
 | `actions.ReadWorkflow` | supported | unsupported | unsupported | unsupported |
-| `actions.EnableWorkflow` | supported | unsupported | unsupported | unsupported |
-| `actions.DisableWorkflow` | supported | unsupported | unsupported | unsupported |
-| `actions.DispatchWorkflow` | supported | unsupported | unsupported | unsupported |
-| `actions.WorkflowUsage` | supported | unsupported | unsupported | unsupported |
-| `actions.ListWorkflowRuns` | supported | unsupported | unsupported | unsupported |
-| `actions.RerunRun` | supported | unsupported | unsupported | unsupported |
-| `actions.ApproveRun` | supported | unsupported | unsupported | unsupported |
-| `actions.PendingDeployments` | supported | unsupported | unsupported | unsupported |
-| `actions.ReviewDeployments` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `github/apps`
 
@@ -277,59 +241,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `actions.ReadRunner:org` | an OrgScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListRunners:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListRunners:org` | an OrgScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteRunner:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteRunner:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.AddRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.AddRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.SetRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.SetRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveCustomRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveCustomRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveRunnerLabel:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveRunnerLabel:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.ListRunnerGroups` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ReadRunnerGroup` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.CreateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.UpdateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.ListRunnerGroupRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetRunnerGroupRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.ListRunnerGroupRunners` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetRunnerGroupRunners` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.AddRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.SelfHostedPolicy` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetSelfHostedPolicy` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.ListSelfHostedRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetSelfHostedRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.AddSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.RemoveSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.InboundDomains` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
-| `actions.ListVariables:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ListVariables:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ListVariables:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ReadVariable:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ReadVariable:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ReadVariable:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.SetVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.SetVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DeleteVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.ListVariableRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.SetVariableRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.ListWorkflows` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ReadWorkflow` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.EnableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DisableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.DispatchWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.WorkflowUsage` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ListWorkflowRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.RerunRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.ApproveRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
-| `actions.PendingDeployments` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `actions.ReviewDeployments` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ReadApp` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ListInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ReadInstallation` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |

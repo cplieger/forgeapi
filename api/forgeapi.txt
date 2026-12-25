@@ -1653,64 +1653,17 @@ type User struct {
 
 ## package actions (./github/actions)
 
-func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error)
-func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error)
-func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error)
-func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (err error)
 type Attempts int
 func (a Attempts) String() string
 const AttemptsAll Attempts = iota + 2
 const AttemptsLatest Attempts = iota + 1
 const AttemptsUnknown Attempts = iota
-func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (_ RunnerGroup, err error)
-func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (err error)
-func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (err error)
-func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (err error)
-type DeploymentReview struct {
-	Comment string
-	EnvironmentIDs []int64
-	Verdict Verdict
-}
-func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error)
-type Dispatch struct {
-	Inputs map[string]string
-	Ref string
-}
-func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (_ Dispatched, err error)
-type Dispatched struct {
-	WebURL string
-	RunID int64
-}
-type Domains struct {
-	Full []string
-	Wildcard []string
-}
-func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (err error)
-type Enabled int
-func (e Enabled) String() string
-const EnabledAll Enabled = iota + 1
-const EnabledNone Enabled = iota + 3
-const EnabledSelected Enabled = iota + 2
-const EnabledUnknown Enabled = iota
-func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope
 type Feature int
-const FeatureApproveRun Feature = iota + 10
-const FeatureDeploymentReviews Feature = iota + 11
-const FeatureInboundDomains Feature = iota + 5
 const FeatureQueue Feature = iota + 1
-const FeatureRerunRun Feature = iota + 9
 const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
-const FeatureSelfHostedPolicy Feature = iota + 4
 const FeatureUnknown Feature = iota
-const FeatureVariables Feature = iota + 6
-const FeatureWorkflowUsage Feature = iota + 8
-const FeatureWorkflows Feature = iota + 7
-type GroupRunner struct {
-	Group int64
-	Runner int64
-}
-func InboundDomains(ctx context.Context, c *forgeapi.Client) (_ Domains, err error)
+const FeatureWorkflows Feature = iota + 4
 type Job struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -1754,68 +1707,19 @@ const LabelUnknown LabelKind = iota
 func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (_ forgeapi.Page[Job], err error)
 func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (_ forgeapi.Page[QueuedRun], err error)
 func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error)
 func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[RunnerGroup], err error)
 func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Runner], err error)
-func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Repository], err error)
-func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, opts ...forgeapi.ListOption) (_ forgeapi.Page[Variable], err error)
-func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, opts ...forgeapi.ListOption) (_ forgeapi.Page[forgeapi.Run], err error)
 func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (_ forgeapi.Page[Workflow], err error)
-type NewRunnerGroup struct {
-	Name string
-	NetworkConfigurationID string
-	RepoIDs []int64
-	RunnerIDs []int64
-	SelectedWorkflows []string
-	Visibility Visibility
-	AllowsPublicRepos bool
-	RestrictedToWorkflows bool
-}
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
 func OrgScope(org string) Scope
-func OrgVariables(org string) VariableScope
-type PendingDeployment struct {
-	WaitTimerStartedAt time.Time
-	EnvironmentName string
-	EnvironmentURL string
-	Reviewers []Reviewer
-	EnvironmentID int64
-	WaitTimer time.Duration
-	CanApprove bool
-}
-func PendingDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) (_ []PendingDeployment, err error)
 type QueuedRun struct {
 	ReferencedOwners []string
 	Run forgeapi.Run
 	RepoID int64
 }
 func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ Runner, err error)
-func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (_ RunnerGroup, err error)
-func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (v Variable, found bool, err error)
 func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Workflow, err error)
-func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (_ []Label, err error)
-func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) (err error)
-func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) (_ []Label, err error)
-func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) (err error)
 func RepoScope(repo forgeapi.RepoRef) Scope
-func RepoVariables(repo forgeapi.RepoRef) VariableScope
-type Rerun struct {
-	DebugLogging bool
-}
-func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, r Rerun) (err error)
-func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, review *DeploymentReview) (err error)
-type Reviewer struct {
-	Login string
-	Name string
-	ID int64
-	Kind ReviewerKind
-}
-type ReviewerKind int
-func (k ReviewerKind) String() string
-const ReviewerTeam ReviewerKind = iota + 2
-const ReviewerUnknown ReviewerKind = iota
-const ReviewerUser ReviewerKind = iota + 1
 type Runner struct {
 	Name string
 	OS string
@@ -1842,25 +1746,9 @@ type RunnerGroup struct {
 	RestrictedToWorkflows bool
 	WorkflowRestrictionsReadOnly bool
 }
-type RunnerGroupChange struct {
-	Visibility *Visibility
-	AllowsPublicRepos *bool
-	RestrictedToWorkflows *bool
-	SelectedWorkflows *[]string
-	NetworkConfigurationID *string
-	Name string
-}
 type Scope struct {
 	// contains unexported members
 }
-func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (_ Enabled, err error)
-func SetRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, repoIDs []int64) (err error)
-func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, runnerIDs []int64) (err error)
-func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) (_ []Label, err error)
-func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) (err error)
-func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) (err error)
-func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *VariableValue) (err error)
-func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, repoIDs []int64) (err error)
 type Step struct {
 	StartedAt time.Time
 	CompletedAt time.Time
@@ -1869,30 +1757,6 @@ type Step struct {
 	Status JobStatus
 	Conclusion forgeapi.CheckState
 }
-func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (_ RunnerGroup, err error)
-type Usage struct {
-	Billable map[string]time.Duration
-}
-type Variable struct {
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Name string
-	Value string
-	Visibility Visibility
-}
-type VariableScope struct {
-	// contains unexported members
-}
-type VariableValue struct {
-	Name string
-	Value string
-	RepoIDs []int64
-	Visibility Visibility
-}
-type Verdict int
-const VerdictApproved Verdict = iota + 1
-const VerdictRejected Verdict = iota + 2
-const VerdictUnknown Verdict = iota
 type Visibility int
 func (v Visibility) String() string
 const VisibilityAll Visibility = iota + 1
@@ -1918,7 +1782,6 @@ const WorkflowDisabledManually WorkflowState = iota + 5
 type WorkflowState int
 func (s WorkflowState) String() string
 const WorkflowStateUnknown WorkflowState = iota
-func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (_ Usage, err error)
 
 ## package apps (./github/apps)
 

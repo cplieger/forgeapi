@@ -26,10 +26,8 @@ type call struct {
 	name string
 }
 
-// every is each function of this package, its writes last.
+// every is each function of this package.
 func every() []call {
-	group := actions.GroupRunner{Group: 2, Runner: 23}
-	labels := []string{"gpu"}
 	return []call{
 		{name: "actions.ListQueuedRuns", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := actions.ListQueuedRuns(ctx, c, octoRepo)
@@ -51,40 +49,8 @@ func every() []call {
 			_, err := actions.ListRunnerGroups(ctx, c, "octo-org")
 			return err
 		}},
-		{name: "actions.ReadRunnerGroup", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ReadRunnerGroup(ctx, c, "octo-org", 2)
-			return err
-		}},
 		{name: "actions.ListRunnerGroupRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := actions.ListRunnerGroupRepos(ctx, c, "octo-org", 2)
-			return err
-		}},
-		{name: "actions.ListRunnerGroupRunners", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ListRunnerGroupRunners(ctx, c, "octo-org", 2)
-			return err
-		}},
-		{name: "actions.SelfHostedPolicy", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.SelfHostedPolicy(ctx, c, "octo-org")
-			return err
-		}},
-		{name: "actions.ListSelfHostedRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ListSelfHostedRepos(ctx, c, "octo-org")
-			return err
-		}},
-		{name: "actions.InboundDomains", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.InboundDomains(ctx, c)
-			return err
-		}},
-		{name: "actions.ListVariables", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ListVariables(ctx, c, repoVars)
-			return err
-		}},
-		{name: "actions.ReadVariable", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, _, err := actions.ReadVariable(ctx, c, repoVars, "USERNAME")
-			return err
-		}},
-		{name: "actions.ListVariableRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ListVariableRepos(ctx, c, orgVars, "USERNAME")
 			return err
 		}},
 		{name: "actions.ListWorkflows", run: func(ctx context.Context, c *forgeapi.Client) error {
@@ -94,100 +60,6 @@ func every() []call {
 		{name: "actions.ReadWorkflow", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := actions.ReadWorkflow(ctx, c, octoRepo, "161335")
 			return err
-		}},
-		{name: "actions.WorkflowUsage", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.WorkflowUsage(ctx, c, octoRepo, "161335")
-			return err
-		}},
-		{name: "actions.ListWorkflowRuns", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.ListWorkflowRuns(ctx, c, octoRepo, "161335")
-			return err
-		}},
-		{name: "actions.AddRunnerLabels", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.AddRunnerLabels(ctx, c, orgScope, 23, labels)
-			return err
-		}},
-		{name: "actions.SetRunnerLabels", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.SetRunnerLabels(ctx, c, orgScope, 23, labels)
-			return err
-		}},
-		{name: "actions.RemoveRunnerLabel", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.RemoveRunnerLabel(ctx, c, orgScope, 23, "gpu")
-			return err
-		}},
-		{name: "actions.RemoveCustomRunnerLabels", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.RemoveCustomRunnerLabels(ctx, c, orgScope, 23)
-			return err
-		}},
-		{name: "actions.CreateRunnerGroup", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.CreateRunnerGroup(ctx, c, "octo-org", &actions.NewRunnerGroup{Name: "expensive-hardware", Visibility: actions.VisibilityAll})
-			return err
-		}},
-		{name: "actions.UpdateRunnerGroup", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.UpdateRunnerGroup(ctx, c, "octo-org", 2, &actions.RunnerGroupChange{Name: "octo-runner-group"})
-			return err
-		}},
-		{name: "actions.SetRunnerGroupRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetRunnerGroupRepos(ctx, c, "octo-org", 2, []int64{1296269})
-		}},
-		{name: "actions.SetRunnerGroupRunners", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetRunnerGroupRunners(ctx, c, "octo-org", 2, []int64{23})
-		}},
-		{name: "actions.AddRunnerGroupRunner", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.AddRunnerGroupRunner(ctx, c, "octo-org", group)
-		}},
-		{name: "actions.RemoveRunnerGroupRunner", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.RemoveRunnerGroupRunner(ctx, c, "octo-org", group)
-		}},
-		{name: "actions.SetSelfHostedPolicy", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetSelfHostedPolicy(ctx, c, "octo-org", actions.EnabledSelected)
-		}},
-		{name: "actions.SetSelfHostedRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetSelfHostedRepos(ctx, c, "octo-org", []int64{1296269})
-		}},
-		{name: "actions.AddSelfHostedRepo", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.AddSelfHostedRepo(ctx, c, "octo-org", 1296269)
-		}},
-		{name: "actions.RemoveSelfHostedRepo", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.RemoveSelfHostedRepo(ctx, c, "octo-org", 1296269)
-		}},
-		{name: "actions.SetVariable", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetVariable(ctx, c, repoVars, &actions.VariableValue{Name: "USERNAME", Value: "octocat"})
-		}},
-		{name: "actions.SetVariableRepos", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.SetVariableRepos(ctx, c, orgVars, "USERNAME", []int64{1296269})
-		}},
-		{name: "actions.DeleteVariable", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.DeleteVariable(ctx, c, repoVars, "USERNAME")
-		}},
-		{name: "actions.EnableWorkflow", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.EnableWorkflow(ctx, c, octoRepo, "161335")
-		}},
-		{name: "actions.DisableWorkflow", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.DisableWorkflow(ctx, c, octoRepo, "161335")
-		}},
-		{name: "actions.DispatchWorkflow", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.DispatchWorkflow(ctx, c, octoRepo, "161335", &actions.Dispatch{Ref: "main"})
-			return err
-		}},
-		{name: "actions.PendingDeployments", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := actions.PendingDeployments(ctx, c, octoRepo, 30433642)
-			return err
-		}},
-		{name: "actions.RerunRun", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.RerunRun(ctx, c, octoRepo, 30433642, actions.Rerun{})
-		}},
-		{name: "actions.ApproveRun", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.ApproveRun(ctx, c, octoRepo, 30433642)
-		}},
-		{name: "actions.ReviewDeployments", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.ReviewDeployments(ctx, c, octoRepo, 30433642, &actions.DeploymentReview{EnvironmentIDs: []int64{161171787}, Verdict: actions.VerdictApproved})
-		}},
-		{name: "actions.DeleteRunnerGroup", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.DeleteRunnerGroup(ctx, c, "octo-org", 2)
-		}},
-		{name: "actions.DeleteRunner", run: func(ctx context.Context, c *forgeapi.Client) error {
-			return actions.DeleteRunner(ctx, c, orgScope, 23)
 		}},
 	}
 }
@@ -211,9 +83,8 @@ func TestTheCasesCallEveryFunctionOfThePackage(t *testing.T) {
 
 // allFeatures is every Feature this package names.
 var allFeatures = []actions.Feature{
-	actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy,
-	actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows, actions.FeatureWorkflowUsage,
-	actions.FeatureRerunRun, actions.FeatureApproveRun, actions.FeatureDeploymentReviews,
+	actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups,
+	actions.FeatureWorkflows,
 }
 
 // static is conn with a static source of token built for it under opts as
@@ -310,43 +181,29 @@ func own(f *githubtest.Fake, n int) []string {
 
 // TestEveryFunctionIsServedOnGitHubComAndGHES320 sends each function on a
 // fake holding nothing: each sends a request of its own, whatever GitHub
-// answers it, except [actions.WorkflowUsage] and [actions.ApproveRun] on
-// GHES, where no description lists their routes (3.14 to 3.23), and
-// [actions.InboundDomains], whose own route is the metadata read.
+// answers it.
 func TestEveryFunctionIsServedOnGitHubComAndGHES320(t *testing.T) {
 	for _, p := range []forgeapi.Product{forgeapi.ProductGitHubCom, forgeapi.ProductGHES} {
 		t.Run(p.String(), func(t *testing.T) {
 			f := githubtest.New(t, p)
 			f.SetInstalledVersion("3.20.0")
-			f.Actions.SetInboundDomains([]string{"github.com"}, nil)
 			c := f.Client(t, token, forgeapi.WithMutationInterval(0))
 			for _, fn := range every() {
 				n := len(f.Requests())
 				err := fn.run(t.Context(), c)
-				switch {
-				case (fn.name == "actions.WorkflowUsage" || fn.name == "actions.ApproveRun") && p == forgeapi.ProductGHES:
-					if e := asError(t, err); e.Kind != forgeapi.KindUnsupported || len(f.Requests()) != n {
-						t.Errorf("%s on GHES = %v after %v, want unsupported with nothing sent", fn.name, err, f.Requests()[n:])
-					}
-				case fn.name == "actions.InboundDomains":
-					if err != nil || f.Sent("GET /meta") == 0 {
-						t.Errorf("%s = %v, want the metadata read answered", fn.name, err)
-					}
-				default:
-					if e, ok := errors.AsType[*forgeapi.Error](err); ok && e.Kind == forgeapi.KindUnsupported {
-						t.Errorf("%s = (%v, %q), want it served", fn.name, e.Kind, e.Code)
-					}
-					if len(own(f, n)) == 0 {
-						t.Errorf("%s sent nothing of its own", fn.name)
-					}
+				if e, ok := errors.AsType[*forgeapi.Error](err); ok && e.Kind == forgeapi.KindUnsupported {
+					t.Errorf("%s = (%v, %q), want it served", fn.name, e.Kind, e.Code)
+				}
+				if len(own(f, n)) == 0 {
+					t.Errorf("%s sent nothing of its own", fn.name)
 				}
 			}
 		})
 	}
 }
 
-// TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn: every route but the
-// metadata read is on the oldest Enterprise Server edition GitHub's
+// TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn: every route is
+// on the oldest Enterprise Server edition GitHub's
 // documentation serves (3.0), so an older instance is refused each one
 // after the version read.
 func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
@@ -354,23 +211,10 @@ func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
 	f.SetInstalledVersion("2.22.0")
 	c := f.Client(t, token)
 	for _, fn := range every() {
-		if fn.name == "actions.InboundDomains" {
-			continue
-		}
 		n := len(f.Requests())
 		e := asError(t, fn.run(t.Context(), c))
-		floor := "3.0"
-		switch fn.name {
-		case "actions.WorkflowUsage", "actions.ApproveRun":
-			floor = ""
-		case "actions.PendingDeployments", "actions.ReviewDeployments":
-			floor = "3.2"
-		case "actions.SelfHostedPolicy", "actions.SetSelfHostedPolicy", "actions.ListSelfHostedRepos",
-			"actions.SetSelfHostedRepos", "actions.AddSelfHostedRepo", "actions.RemoveSelfHostedRepo":
-			floor = "3.19"
-		}
-		if e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported || e.Evidence.Floor != floor {
-			t.Errorf("%s = (%v, %q, floor %q), want unsupported, floor %q", fn.name, e.Kind, e.Code, e.Evidence.Floor, floor)
+		if e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported || e.Evidence.Floor != "3.0" {
+			t.Errorf("%s = (%v, %q, floor %q), want unsupported, floor 3.0", fn.name, e.Kind, e.Code, e.Evidence.Floor)
 		}
 		if got := own(f, n); len(got) != 0 {
 			t.Errorf("%s sent %v, want nothing of its own", fn.name, got)
@@ -384,7 +228,7 @@ func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
 func TestOfferedAnswersEachFeatureOnEachProduct(t *testing.T) {
 	t.Run("no_feature_named", func(t *testing.T) {
 		c, _ := dotCom(t)
-		for _, f := range []actions.Feature{actions.FeatureUnknown, actions.FeatureDeploymentReviews + 1} {
+		for _, f := range []actions.Feature{actions.FeatureUnknown, actions.FeatureWorkflows + 1} {
 			if s, ev := actions.Offered(c, f); s != forgeapi.SupportUnknown || ev.Detail != "no feature named" {
 				t.Errorf("Offered(%d) = (%v, %+v), want unknown, no feature named", f, s, ev)
 			}
@@ -403,25 +247,8 @@ func TestOfferedAnswersEachFeatureOnEachProduct(t *testing.T) {
 	})
 	for _, v := range []struct {
 		version string
-		yes     []actions.Feature
-	}{
-		{"3.20.0", []actions.Feature{
-			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy,
-			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
-			actions.FeatureRerunRun, actions.FeatureDeploymentReviews,
-		}},
-		{"3.18.0", []actions.Feature{
-			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups,
-			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
-			actions.FeatureRerunRun, actions.FeatureDeploymentReviews,
-		}},
-		{"3.1.0", []actions.Feature{
-			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups,
-			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
-			actions.FeatureRerunRun,
-		}},
-		{"2.22.0", []actions.Feature{actions.FeatureInboundDomains}},
-	} {
+		want    forgeapi.Support
+	}{{"3.20.0", forgeapi.SupportYes}, {"3.0.0", forgeapi.SupportYes}, {"2.22.0", forgeapi.SupportNo}} {
 		t.Run("ghes_"+v.version, func(t *testing.T) {
 			f := githubtest.New(t, forgeapi.ProductGHES)
 			f.SetInstalledVersion(v.version)
@@ -434,12 +261,8 @@ func TestOfferedAnswersEachFeatureOnEachProduct(t *testing.T) {
 				t.Fatalf("Caps = (%v, %q), want the version read", caps.VersionState, caps.Version)
 			}
 			for _, feature := range allFeatures {
-				want := forgeapi.SupportNo
-				if slices.Contains(v.yes, feature) {
-					want = forgeapi.SupportYes
-				}
-				if s, _ := actions.Offered(c, feature); s != want {
-					t.Errorf("Offered(%d) = %v, want %v", feature, s, want)
+				if s, _ := actions.Offered(c, feature); s != v.want {
+					t.Errorf("Offered(%d) = %v, want %v", feature, s, v.want)
 				}
 			}
 		})

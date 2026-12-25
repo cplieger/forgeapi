@@ -10,12 +10,12 @@ import (
 	"github.com/cplieger/go/core/masked"
 )
 
-// ExampleListWorkflowRuns lists one workflow's finished runs and reads how
-// each ended.
+// ExampleListWorkflows lists a repository's workflows and reads which are
+// switched off.
 //
 // The example carries no Output comment, so the toolchain compiles it and
 // does not run it: it names github.com, which a test does not reach.
-func ExampleListWorkflowRuns() {
+func ExampleListWorkflows() {
 	ctx := context.Background()
 
 	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
@@ -33,17 +33,17 @@ func ExampleListWorkflowRuns() {
 	defer client.Close()
 
 	repo := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octo-org/octo-repo"}
-	runs, err := actions.ListWorkflowRuns(ctx, client, repo, "ci.yaml", forgeapi.WithRunState(forgeapi.RunCompleted))
+	workflows, err := actions.ListWorkflows(ctx, client, repo)
 	var ferr *forgeapi.Error
 	switch {
 	case errors.As(err, &ferr) && ferr.Kind == forgeapi.KindUnsupported:
-		fmt.Println("this forge serves no workflow runs")
+		fmt.Println("this forge serves no workflows")
 		return
 	case err != nil:
 		fmt.Println(err)
 		return
 	}
-	for _, run := range runs.Items {
-		fmt.Println(run.Ref.Number, run.HeadSHA, run.Conclusion)
+	for _, w := range workflows.Items {
+		fmt.Println(w.Name, w.State)
 	}
 }

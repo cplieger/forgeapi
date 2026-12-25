@@ -556,38 +556,6 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	return page, nil
 }
 
-// Listing is a list call's options as every list resolves them.
-type Listing struct {
-	// After is the continuation the call resumes at, empty for the first
-	// page.
-	After forgeapi.Cursor
-	// PageBound is the rows a page asks for.
-	PageBound int
-	// State is the run state [forgeapi.WithRunState] names, where StateSet.
-	State    forgeapi.RunState
-	StateSet bool
-}
-
-// Resolve is opts resolved as every list resolves them, or the refusal a
-// list answers them with, with nothing sent; no extension list takes
-// [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
-func Resolve(opts []forgeapi.ListOption) (Listing, error) {
-	set, err := link.ListSettings(opts)
-	if err != nil {
-		return Listing{}, errorOf(err)
-	}
-	if set.SinceSet {
-		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
-	}
-	if set.TagPrefixSet {
-		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
-	}
-	return Listing{
-		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
-		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet,
-	}, nil
-}
-
 // The GitHub wire shapes the base decodes for an extension, named here
 // because an extension may import no internal package but this one
 // (https://docs.github.com/en/rest/actions/workflow-runs).
