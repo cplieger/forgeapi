@@ -18,7 +18,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (
@@ -111,8 +111,7 @@ type GrantRequest struct {
 // the accessors answer copies for display. Poll and Close may be called from
 // any goroutine.
 type DeviceGrant struct {
-	g      *grant
-	events *Events
+	g *grant
 }
 
 // grantState is how far a grant got; the zero value is a pending grant.
@@ -311,12 +310,6 @@ func (d *DeviceGrant) Expires() time.Time { return d.g.expires }
 // asked for. It never waits for a poll in flight.
 func (d *DeviceGrant) Interval() time.Duration { return time.Duration(d.g.shown.Load()) }
 
-// Deferred answers a view of the same grant whose Poll captures its counters
-// and log lines into e rather than running them at its return, so a caller
-// holding a lock of its own runs them with e.Deliver once it released it. A
-// nil e answers a view that runs them at each call's return.
-func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant { return &DeviceGrant{g: d.g, events: e} }
-
 // Poll waits for the next poll's instant, never closer than the interval to
 // another poll of the grant, then sends one; the wait ends with nothing sent
 // at the expiry ([forgeapi.CodeGrantExpired]), at ctx's end or at Close
@@ -329,7 +322,7 @@ func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant { return &DeviceGrant{g: 
 // zero where none was read or sent.
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 	var b observe.Batch
-	defer d.deliver(&b)
+	defer b.Deliver()
 	return d.g.poll(observe.With(ctx, &b))
 }
 
@@ -338,14 +331,6 @@ func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 // Close waits only for a poll's exchange in flight, and a record that poll
 // won stays its caller's.
 func (d *DeviceGrant) Close() { d.g.stop() }
-
-func (d *DeviceGrant) deliver(b *observe.Batch) {
-	if d.events != nil {
-		d.events.take(b)
-		return
-	}
-	b.Deliver()
-}
 
 func (g *grant) poll(ctx context.Context) (Record, bool, error) {
 	for {

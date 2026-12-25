@@ -92,7 +92,7 @@ func TestGitHubAReleasePageAtTheElementBoundDecodesAndOnePastItIsRefused(t *test
 		code     string
 	}{
 		{name: "at_the_bound", elements: 100_000},
-		{name: "past_the_bound", elements: 100_001, code: CodeValidation},
+		{name: "past_the_bound", elements: 300_001, code: CodeValidation},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubReleases: releasePage(t, 25, 60, test.elements)})

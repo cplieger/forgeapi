@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/forgeapi/v3/internal/leaktest"
 )
 
 const (
@@ -421,7 +421,7 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 	value, _ := json.Marshal(got)
 	out.mu.Lock()
 	defer out.mu.Unlock()
-	if text := fmt.Sprintf("%+v", got) + string(value) + out.logs.String(); maskedtest.Leak(text, plantedToken) {
+	if text := fmt.Sprintf("%+v", got) + string(value) + out.logs.String(); leaktest.Leak(text, plantedToken) {
 		t.Errorf("an output carries the clone token:\n%s", text)
 	}
 }

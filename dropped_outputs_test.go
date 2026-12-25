@@ -19,9 +19,9 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/leaktest"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked/maskedtest"
 )
 
 const (
@@ -412,7 +412,7 @@ func plantedHeldEntry(t *testing.T, tc *plantedCase, cred CredentialSource, held
 	if !resp.Revalidated {
 		t.Fatalf("the second read of %s was not served from the read cache", tc.route)
 	}
-	if maskedtest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
+	if leaktest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
 		t.Errorf("the held entry = %s, want the decoded description and no dropped member's value", resp.Body)
 	}
 }
@@ -474,7 +474,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 							t.Fatalf("Setup: %s sent %v, never the row's %s", tc.op, sent(), tc.route)
 						}
 						text := out.text()
-						if maskedtest.Leak(text, droppedValue) {
+						if leaktest.Leak(text, droppedValue) {
 							t.Errorf("an output carries the dropped member's value:\n%s", text)
 						}
 						if tc.kept && v.name == "answered" && !strings.Contains(text, keptText) {
@@ -496,7 +496,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 						if got := sent(); !slices.Contains(got, tc.route+" If-None-Match") {
 							t.Fatalf("Setup: %s twice sent %v, want the second revalidated", tc.op, got)
 						}
-						if text := out.text(); maskedtest.Leak(text, droppedValue) || !strings.Contains(text, keptText) {
+						if text := out.text(); leaktest.Leak(text, droppedValue) || !strings.Contains(text, keptText) {
 							t.Errorf("the outputs of the held answer = %s, want the decoded description and no dropped member's value", text)
 						}
 						plantedHeldEntry(t, &tc, tc.app.cred, tc.app.held, false)

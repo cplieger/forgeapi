@@ -8,7 +8,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/actions"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/forgeapi/v3/internal/leaktest"
 )
 
 // plantedToken is the clone token GitHub sends a caller with push access
@@ -41,7 +41,7 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 				t.Fatalf("Setup: the list = (%+v, %v), want repository 3", got, err)
 			}
 			value, _ := json.Marshal(got)
-			if text := fmt.Sprintf("%+v", got) + string(value); maskedtest.Leak(text, plantedToken) {
+			if text := fmt.Sprintf("%+v", got) + string(value); leaktest.Leak(text, plantedToken) {
 				t.Errorf("an output carries the clone token:\n%s", text)
 			}
 		})

@@ -25,7 +25,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 	glmerge "github.com/cplieger/forgeapi/v3/gitlab/merge"
 	glsecurity "github.com/cplieger/forgeapi/v3/gitlab/security"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Expected values: Error.Anonymous's godoc: every error a client builds

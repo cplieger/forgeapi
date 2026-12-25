@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/apps"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // credKind is the credential a function's routes take.

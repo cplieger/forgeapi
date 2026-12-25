@@ -1,16 +1,12 @@
-// Package gitcred answers git's credential-helper protocol from a credential
-// directory another process writes, so a git operation against a connected
-// forge authenticates with that connection's token.
+// Package gitcred answers git's credential-helper protocol, so that a git
+// command against a connected site signs in with that connection's token.
 //
-// It is the protocol and the matching alone. Registering the helper in git's
-// configuration, the command line git runs it with, and where the directory
-// lives are the consumer's: its helper subcommand opens the directory with
-// [creds.OpenFileStoreReadOnly] and hands [Helper.Serve] git's operation
-// argument and its standard streams. Where a connection is saved under a path
-// (https://host/gitlab), git must send the repository's path, which it does
-// under credential.useHttpPath for that origin. A non-ASCII host matches
-// nothing: use its punycode form (xn--bcher-kva.example).
+// git starts the helper as a program of its own for every command. The app
+// writes that small program: it hands [Serve] git's operation argument, its
+// standard streams and a function that asks the running app. The app decides
+// for each address whether it has a credential for it. Only the app holds and
+// renews credentials; the helper keeps none.
 //
-// The helper hands out the access token alone, never the refresh token, and
-// never renews or writes anything: the process holding the store's writer does.
+// git sends the path of the repository only under credential.useHttpPath.
+// Set it where one host serves connections with different rights.
 package gitcred

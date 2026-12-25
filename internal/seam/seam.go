@@ -23,7 +23,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/relay"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Conn is an extension's handle on one client's connection. Only [Of]

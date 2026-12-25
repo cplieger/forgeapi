@@ -307,7 +307,7 @@ func TestAPinnedFamilyIsHeldToItsWitness(t *testing.T) {
 // A 2xx body the bounded decode refuses ends the walk unchanged, whichever
 // family's read it answered: no later family's read stands in for it.
 func TestAPermanentDecodeRefusalEndsTheWalk(t *testing.T) {
-	over := `[` + strings.Repeat(`"x",`, 100_000) + `"x"]`
+	over := `[` + strings.Repeat(`"x",`, 300_000) + `"x"]`
 	for _, tc := range []struct {
 		routes map[string]string
 		name   string

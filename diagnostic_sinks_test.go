@@ -65,12 +65,9 @@ var transportSinks = map[string]map[int]string{
 // name ([sinkCheck.nameOf]), whose text a consumer configured or passed, or the
 // transport quoted, rather than upstream text no quoter saw, with why.
 var configured = map[string]string{
-	modulePath + ".Error.origin":            "errorOf's copy of the transport's Failure, whose text the transport quoted",
-	modulePath + ".kindOf":                  "a credential source's kind and the web base the consumer built its destination from",
-	modulePath + "/creds.Record.WebBaseURL": "a stored record's web base, which the consumer saved from the connection it built",
-	modulePath + ".Destination.Web":         "a destination's web base, canonicalised from the connection the consumer built",
-	modulePath + "/gitcred.base.instance":   "a stored record's host and port, cut from the web base the consumer saved",
-	modulePath + "/gitcred.base.basePath":   "a stored record's path, cut from the web base the consumer saved",
+	modulePath + ".Error.origin":    "errorOf's copy of the transport's Failure, whose text the transport quoted",
+	modulePath + ".kindOf":          "a credential source's kind and the web base the consumer built its destination from",
+	modulePath + ".Destination.Web": "a destination's web base, canonicalised from the connection the consumer built",
 }
 
 // producer is the one function that may move an answer's text into a Limit: the

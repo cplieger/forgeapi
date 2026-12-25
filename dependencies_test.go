@@ -22,13 +22,10 @@ var admitted = map[string]string{
 	"github.com/cplieger/go/httpclient/v2": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
 	"github.com/cplieger/go/httpcache":     "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
 	"github.com/cplieger/go/ssrf/v2":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
-	"github.com/cplieger/go/jsonx/v2":      "bounding what an untrusted response costs to decode",
-	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",
-	"github.com/cplieger/go/urlform":       "one refusal at entry, a pasted instance URL whose browser reading differs from net/url's, and the ASCII-only host gate and case fold an identifier from outside is compared under",
-	"github.com/cplieger/go/masked":        "the secret type every connection and credential secret is kept in",
-	"github.com/cplieger/go/sealed/v2":     "the credential store's secrets sealed at rest under the app's own key",
-	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the credential store's private directory, atomic replace and writer lease",
-	"github.com/cplieger/go/slogx":         "a requirement of sealed, linked into the credential store's builds through it",
+	"github.com/cplieger/go/core":          "masked secrets, the limit on what an answer costs to decode, clean one-line text, and hosts compared by ASCII letters alone",
+	"github.com/cplieger/go/filesafe":      "a requirement of the old outbound modules, gone when outbound takes their place",
+	"github.com/cplieger/go/textsafe":      "a requirement of the old outbound modules, gone when outbound takes their place",
+	"github.com/cplieger/go/urlform":       "a requirement of the old outbound modules, gone when outbound takes their place",
 	"pgregory.net/rapid":                   "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
 	"golang.org/x/net":                     "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
 	"golang.org/x/text":                    "the Unicode tables golang.org/x/net's IDNA mapping reads, linked into every build through it",
@@ -44,8 +41,7 @@ var admitted = map[string]string{
 // why its type belongs on this library's surface: its major is adopted on purpose,
 // because translating it at the boundary would defeat what it is for.
 var surfaceTypes = map[string]string{
-	"github.com/cplieger/go/masked":    "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
-	"github.com/cplieger/go/sealed/v2": "the credential store seals with the app's own key, handed over as its Sealer, and joins the app's key rotation through sealed's re-seal hook, so translating either would hand the key or the hook's contract through a copy",
+	"github.com/cplieger/go/core/masked": "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
 }
 
 // TestDependencySetIsTheAdmittedOne holds the module graph to the allowlist above,

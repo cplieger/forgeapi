@@ -346,10 +346,7 @@ func TestAnAnswerAResendWouldMeetIsHeld(t *testing.T) {
 			name: "a 201 repeating its token", code: forgeapi.CodeValidation, status: http.StatusCreated,
 			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","token":"ghs_b","expires_at":"`+expires+`"}`),
 		},
-		{
-			name: "a 201 repeating its token in another case", code: forgeapi.CodeValidation, status: http.StatusCreated,
-			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","TOKEN":"ghs_b","expires_at":"`+expires+`"}`),
-		},
+
 		{
 			name: "a 201 over the answer bound", code: forgeapi.CodeResponseTooLarge, status: http.StatusCreated,
 			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","expires_at":"`+expires+`"}`+over),

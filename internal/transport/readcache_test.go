@@ -19,8 +19,8 @@ import (
 	"testing/iotest"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpcache"
-	"github.com/cplieger/go/masked"
 )
 
 // The tests in this file are written from RFC 9110 section 13.1 (the two

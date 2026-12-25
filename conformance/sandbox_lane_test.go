@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,7 +22,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // The lane's marks. Everything a live mutation makes in a sandbox carries one
@@ -328,7 +329,8 @@ const laneSnippetBytes = 300
 // what the instance objected to. The body is the instance's text, which can
 // echo the request's credential, so the token is redacted before the cut.
 func laneSnippet(raw []byte, token string) string {
-	s, _ := textsafe.RedactSingleLineCapped(string(raw), laneSnippetBytes, "...", token)
+	s := textsafe.Line(textsafe.Redact(string(raw), token), math.MaxInt)
+	s = textsafe.Line(textsafe.Redact(s, token), laneSnippetBytes)
 	return s
 }
 

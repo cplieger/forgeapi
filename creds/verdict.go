@@ -12,121 +12,84 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// verdict is what a refresh exchange did to the claim's pair, read from its
-// dispatch and, once answered, its status and body. A throttle never decides
-// it: a gateway in front of the issuer can answer 429 after the issuer
-// rotated the pair, and resending a rotated refresh token can make an issuer
-// that detects reuse revoke the live successor (RFC 9700 section 4.14.2).
+// verdict is what an issuer's answer to a refresh settles.
 type verdict int
 
 const (
-	// verdictUnsent left nothing on the wire: the claim is released.
-	verdictUnsent verdict = iota + 1
-	// verdictDeclined is an RFC 6749 section 5.2 refusal of the request,
-	// which issues nothing: the claim is released.
-	verdictDeclined
-	// verdictRotated answered a successor pair.
+	// verdictOpen settles nothing: the request was not sent, was refused before
+	// anything was issued, or its answer was lost. The next refresh sends the
+	// same token and learns whether it still counts.
+	verdictOpen verdict = iota
+	// verdictRotated answered a new pair.
 	verdictRotated
 	// verdictRefused answered the refresh token dead.
 	verdictRefused
-	// verdictSpent may have been processed with its answer lost.
-	verdictSpent
 )
 
 // The texts a refresh that did not rotate answers, none quoting the issuer.
 const (
-	textLost      = "the refresh may have been processed and its answer was lost"
-	textThrottled = "the refresh was throttled and may have been processed"
-	textOversized = "the issuer's refreshed credential is larger than a stored credential may be"
+	textLost      = "the answer to the refresh was lost"
+	textThrottled = "the refresh was throttled"
+	textUnusable  = "the issuer answered the refresh with no credential this library can use"
 	textRefused   = "the issuer refused the refresh token"
 	textUnsent    = "the refresh was not sent"
 )
 
-// declinedMembers are the error members RFC 6749 section 5.2 answers at 400
-// for a token request it refused before issuing anything, each with the text
-// the refresh answers; at 401 it answers invalid_client alone.
-var declinedMembers = map[string]string{
-	"invalid_request":        "the issuer answered invalid_request",
-	errInvalidClient:         "the issuer answered invalid_client",
-	"unauthorized_client":    "the issuer answered unauthorized_client",
-	"unsupported_grant_type": "the issuer answered unsupported_grant_type",
-	"invalid_scope":          "the issuer answered invalid_scope",
-}
-
-// refreshed is how one refresh exchange ended: the verdict, the record the
-// custody owes over the claim, the error the source answers where it did not
-// rotate, and the answered status and failure text for its outcome line.
+// refreshed is how one refresh ended: the verdict, the new record of a
+// verdictRotated, the error of any other, and the status and failure text for
+// its log line. unsent is a request that never left.
 type refreshed struct {
 	err     error
 	failure string
-	owed    Record
+	next    Record
 	verdict verdict
 	status  int
+	unsent  bool
 }
 
-// judge reads the exchange's answer to claim's refresh in order; the first
-// rule that holds decides, so conflicting evidence in one answer has one
-// outcome. now is the instant the answer arrived.
-func (i *issuer) judge(claim *Record, resp *transport.Response, err error, now time.Time) refreshed {
+// judge reads the answer to rec's refresh in order; the first rule that holds
+// decides. now is the instant the answer arrived.
+func (i *issuer) judge(rec *Record, resp *transport.Response, err error, now time.Time) refreshed {
 	fe, _ := errors.AsType[*transport.Failure](err)
 	switch {
 	case err == nil:
 	case fe == nil || fe.Dispatch == transport.DispatchPossible:
-		return i.spent(claim, heard{}, textLost, 0)
+		return i.open(forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textLost, 0)
 	case fe.Dispatch == transport.DispatchUnsent:
-		r := i.released(claim, verdictUnsent, 0, sourced(fe))
-		r.failure = textUnsent
-		return r
+		return refreshed{err: sourced(fe), failure: textUnsent, unsent: true}
 	}
 	h, body := answerOf(limits.Product(i.family), resp, fe)
-	return i.answered(claim, h, body, now)
+	return i.answered(rec, h, body, now)
 }
 
 // answered judges an answer whose status line was read. A body the bounded
 // decode refuses, or none, leaves the zero answer: no pair and no member.
-func (i *issuer) answered(claim *Record, h heard, body []byte, now time.Time) refreshed {
-	status := h.status
+func (i *issuer) answered(rec *Record, h heard, body []byte, now time.Time) refreshed {
 	wait := waitOf(&h.reading, now)
 	var a tokenAnswer
 	_ = transport.Decode(&transport.Row{}, body, &a)
-	success := status >= 200 && status < 300
+	success := h.status >= 200 && h.status < 300
 	switch {
-	case a.Error != nil && a.AccessToken != nil:
-		return i.spent(claim, h, textLost, wait)
+	case a.Error != nil && a.AccessToken == nil && i.refusedGrant(h.status, *a.Error):
+		return refreshed{
+			verdict: verdictRefused, status: h.status, failure: textRefused,
+			err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, textRefused, 0),
+		}
+	case success && a.Error == nil && a.rotates() && a.storable():
+		return refreshed{verdict: verdictRotated, next: successor(rec, &a, now), status: h.status}
+	case h.reading.Limited:
+		return i.open("", codes.KindRateLimited, h, textThrottled, wait)
 	case a.Error != nil:
-		return i.refusal(claim, h, *a.Error, wait)
-	case success && a.rotates() && a.oversized():
-		return i.spent(claim, h, textOversized, wait)
-	case success && a.rotates() && a.storable():
-		return refreshed{verdict: verdictRotated, owed: successor(claim, &a, now), status: status}
-	case h.reading.Limited:
-		return i.spent(claim, h, textThrottled, wait)
+		return i.open(forgeapi.CodeValidation, codes.KindUpstream, h, memberText(*a.Error), 0)
+	case success:
+		return i.open(forgeapi.CodeValidation, codes.KindUpstream, h, textUnusable, 0)
 	}
-	return i.spent(claim, h, textLost, wait)
+	return i.open("", codes.KindTransient, h, textServerFailure, 0)
 }
 
-// refusal judges an answer naming an error member and no token.
-func (i *issuer) refusal(claim *Record, h heard, member string, wait time.Duration) refreshed {
-	switch text := i.declined(h.status, member); {
-	case i.refusedGrant(h.status, member):
-		r := i.spent(claim, h, textRefused, wait)
-		r.verdict, r.owed.Usability = verdictRefused, UsabilityReconnectRequired
-		return r
-	case text != "":
-		r := i.released(claim, verdictDeclined, h.status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, h, text, wait))
-		r.failure = text
-		return r
-	case h.reading.Limited:
-		return i.spent(claim, h, textThrottled, wait)
-	}
-	return i.spent(claim, h, textLost, wait)
-}
-
-// released is a verdict that releases the claim, answering err.
-func (*issuer) released(claim *Record, v verdict, status int, err error) refreshed {
-	owed := *claim
-	owed.Usability = UsabilityUnmarked
-	return refreshed{verdict: v, owed: owed, status: status, err: err}
+// open is a refresh that settled nothing.
+func (i *issuer) open(code string, kind codes.Kind, h heard, text string, wait time.Duration) refreshed {
+	return refreshed{status: h.status, failure: text, err: i.failure(code, kind, h, text, wait)}
 }
 
 // refusedGrant reports an answer saying the refresh token is dead: RFC 6749
@@ -137,40 +100,13 @@ func (i *issuer) refusedGrant(status int, member string) bool {
 		i.family == forgeapi.FamilyGitHub && status == http.StatusOK && member == errBadRefreshToken
 }
 
-// declined answers the text of one of RFC 6749 section 5.2's status and
-// member pairs, on a family whose token endpoint answers in that shape, and
-// "" for any other answer. GitHub answers its errors at 200, and documents
-// none of them as proof a refresh issued nothing, so none of its answers is
-// declined.
-func (i *issuer) declined(status int, member string) string {
-	switch {
-	case i.family == forgeapi.FamilyGitHub:
-	case status == http.StatusBadRequest:
-		return declinedMembers[member]
-	case status == http.StatusUnauthorized && member == errInvalidClient:
-		return declinedMembers[member]
-	}
-	return ""
-}
-
-// spent is a verdict that marks the claim spent and answers
-// CodeReconnectRequired with text and the wait the answer stated.
-func (i *issuer) spent(claim *Record, h heard, text string, wait time.Duration) refreshed {
-	owed := *claim
-	owed.Usability = UsabilitySpent
-	return refreshed{
-		verdict: verdictSpent, owed: owed, status: h.status, failure: text,
-		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, text, wait),
-	}
-}
-
 // failure is a refusal the refresh itself answers: Source true, h the
 // issuer's answer, the zero heard where none was read, and the wait where one
 // was stated.
 func (i *issuer) failure(code string, kind codes.Kind, h heard, text string, wait time.Duration) error {
 	return link.ErrorOf(h.on(&transport.Failure{
 		Op: refreshOp, Code: code, Family: transport.Product(i.family), Source: true,
-		Kind: kind, Message: transport.Own(text), RetryAfter: wait,
+		Kind: kind, Retryable: transport.Retryable(kind, 0), Message: transport.Own(text), RetryAfter: wait,
 	}))
 }
 

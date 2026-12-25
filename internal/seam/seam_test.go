@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Expected values: GitHub's REST answers and its API version pin

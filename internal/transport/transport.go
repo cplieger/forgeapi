@@ -18,6 +18,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -37,12 +39,12 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/core/jsonx"
+	corelink "github.com/cplieger/go/core/link"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/jsonx/v2"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/ssrf/v2"
-	"github.com/cplieger/go/urlform"
 )
 
 const (
@@ -54,7 +56,7 @@ const (
 	// against every array element and object member at every depth, so a body
 	// that is array-heavy or deeply nested is refused before the decode builds
 	// it.
-	maxDecodeElements = 100_000
+	maxDecodeElements = limits.MaxValues
 
 	// maxMessageBytes bounds the upstream message this library carries on an
 	// error after sanitizing it.
@@ -721,7 +723,7 @@ func parseBase(raw string, set *Settings) (*url.URL, error) {
 	if raw == "" {
 		return nil, local(codes.ConnectionInvalid, "no web base URL")
 	}
-	if urlform.Classify(raw).Class != urlform.ClassAbsolute {
+	if _, err := corelink.Web(raw, nil); err != nil || !strings.Contains(raw, "://") {
 		return nil, local(codes.ConnectionInvalid, "web base URL is not an absolute scheme-and-host URL")
 	}
 	u, err := url.Parse(raw)
@@ -2215,7 +2217,7 @@ func marshal(v any) ([]byte, error) {
 // Decode reads body, or a part of it, from an answer to a request declared as
 // row into v, for a caller that decodes the answer itself. It refuses a v that
 // can fill a member row drops, as [Conn.Do] refuses such a [Request.Into], and
-// a body over the decode bounds ([decode]); a refusal leaves v as it was.
+// a body over the decode bounds ([decode]); after a refusal v holds nothing to use.
 func Decode(row *Row, body []byte, v any) error {
 	if why := droppedRead(row, v); why != "" {
 		return &readsDroppedError{why: why}
@@ -2223,23 +2225,14 @@ func Decode(row *Row, body []byte, v any) error {
 	return decode(body, v)
 }
 
-// decode reads one response body under the decode bounds: the bytes, the
-// elements at every depth, the nesting depth, anything after the value, a
-// string that is not Unicode text, and a member name repeated as v's type
-// compares names (case-folded for a struct, exactly for a map or an any).
-// Nothing is built into v unless the whole body passes, so a refusal leaves v
-// as it was.
+// decode reads one response body whose length its reader bounded. It refuses
+// too many values, anything after the document, a string that is not Unicode
+// text, and a member name that stands twice, whatever the case of its letters.
 func decode(body []byte, v any) error {
 	if len(body) == 0 {
 		return errEmptyBody
 	}
-	// MaxDepth is left zero to take jsonx's own default: a forge response
-	// nests far below it, and a bound a later jsonx release adds is bounded
-	// here too.
-	err := jsonx.Unmarshal(body, v, jsonx.Limits{
-		MaxBytes:    maxBodyBytes,
-		MaxElements: maxDecodeElements,
-	})
+	err := jsonx.Unmarshal(body, v, maxDecodeElements)
 	if err != nil {
 		return fmt.Errorf("decoding response: %w", err)
 	}
@@ -2479,44 +2472,19 @@ func decodeText(cause error) Quoted {
 	case errors.Is(cause, errEmptyBody):
 		return own(errEmptyBody.Error())
 	}
-	if bound, ok := errors.AsType[*jsonx.LimitError](cause); ok {
-		return own(prefix + boundWord(bound.Kind) + " over " + strconv.Itoa(bound.Limit) + atByte(int64(bound.Offset)))
+	if errors.Is(cause, jsonx.ErrTooMany) {
+		return own(prefix + "more than " + strconv.Itoa(maxDecodeElements) + " values")
 	}
-	if mistyped, ok := errors.AsType[*json.UnmarshalTypeError](cause); ok {
-		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.Offset))
+	if mistyped, ok := errors.AsType[*jsonv2.SemanticError](cause); ok {
+		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.ByteOffset))
 	}
-	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
-		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
-	}
-	var at string
-	if positioned, ok := errors.AsType[*jsonx.OffsetError](cause); ok {
-		at = atByte(int64(positioned.Offset))
-	}
-	switch {
-	case errors.Is(cause, jsonx.ErrDuplicateKey):
-		return own(prefix + "a member name repeated" + at)
-	case errors.Is(cause, jsonx.ErrTrailingData):
-		return own(prefix + "data after the value" + at)
-	case errors.Is(cause, jsonx.ErrInvalidUTF8):
-		return own(prefix + "a string that is not Unicode text" + at)
-	case errors.Is(cause, jsonx.ErrMalformed):
-		return own(prefix + "malformed JSON" + at)
+	if syntax, ok := errors.AsType[*jsontext.SyntacticError](cause); ok {
+		if errors.Is(cause, jsontext.ErrDuplicateName) {
+			return own(prefix + "a member name repeated" + atByte(syntax.ByteOffset))
+		}
+		return own(prefix + "malformed JSON" + atByte(syntax.ByteOffset))
 	}
 	return own(prefix + "a value its type refused")
-}
-
-// boundWord names the decode bound kind names.
-func boundWord(kind jsonx.Kind) string {
-	switch kind {
-	case jsonx.KindBytes:
-		return "body length"
-	case jsonx.KindElements:
-		return "element count"
-	case jsonx.KindDepth:
-		return "nesting depth"
-	default:
-		return "a decode bound"
-	}
 }
 
 // atByte is the offset suffix of a decode line, empty for none.

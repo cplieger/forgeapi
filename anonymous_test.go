@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // countingServer answers Open's Gitea-family version read, and 404 to every

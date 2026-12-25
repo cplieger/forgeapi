@@ -409,10 +409,7 @@ type Counters struct {
 	RedirectHopCapExceeded func(family Family)
 	RedirectPortRefused func(family Family)
 	Deferred func(family Family, op string)
-	NonDurableCredentialWrite func(family Family)
 	RefreshOutcome func(family Family, state CredState)
-	HelperDecline func(reason string)
-	HelperErase func(family Family)
 }
 type CredKind int
 func (k CredKind) String() string
@@ -1299,14 +1296,6 @@ type AppSourceConfig struct {
 	Installation Installation
 	Grant AppGrant
 }
-type CommittedSource struct {
-	// contains unexported members
-}
-func (c *CommittedSource) Acquire(context.Context) (forgeapi.Acquisition, error)
-func (c *CommittedSource) Destination() forgeapi.Destination
-func (c *CommittedSource) Kind() forgeapi.CredKind
-func (c *CommittedSource) State() forgeapi.CredState
-func (c *CommittedSource) Token(context.Context) (string, error)
 type DestinationDigest struct {
 	// contains unexported members
 }
@@ -1314,11 +1303,11 @@ func (d DestinationDigest) Format(f fmt.State, _ rune)
 func (d DestinationDigest) IsZero() bool
 func (d DestinationDigest) LogValue() slog.Value
 func (d DestinationDigest) MarshalJSON() ([]byte, error)
+func (d DestinationDigest) Reveal() string
 type DeviceGrant struct {
 	// contains unexported members
 }
 func (d *DeviceGrant) Close()
-func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant
 func (d *DeviceGrant) Expires() time.Time
 func (d *DeviceGrant) Interval() time.Duration
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error)
@@ -1333,81 +1322,10 @@ const EndGrantLapsed EndReason = iota + 3
 const EndNone EndReason = iota
 type EndReason int
 func (r EndReason) String() string
-const EndRefused EndReason = iota + 5
-const EndSpent EndReason = iota + 4
-type Entry struct {
-	Record Record
-	AbsentAt uint64
-	Present bool
-	Unopenable bool
-}
-var ErrClosed = errors.New("creds: store closed")
-var ErrDirNotPrivate = errors.New("creds: credential directory not private")
-var ErrFileInvalid = errors.New("creds: credential file invalid")
-var ErrFloorFailed = errors.New("creds: floor failed")
-var ErrFloorSuperseded = errors.New("creds: floor superseded")
-var ErrNoSealer = errors.New("creds: no sealing key")
-var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
-var ErrNotDurable = errors.New("creds: write not proved durable")
+const EndRefused EndReason = iota + 4
+var ErrNoRecord = errors.New("creds: no record")
 var ErrRecordInvalid = errors.New("creds: record invalid")
-var ErrRefreshInFlight = errors.New("creds: refresh in flight")
-var ErrRolledBack = errors.New("creds: credential store rolled back")
-var ErrStorageFailed = errors.New("creds: storage failed")
-var ErrStoreExhausted = errors.New("creds: store exhausted")
-var ErrStoreFull = errors.New("creds: store full")
-var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
-var ErrWriterLost = errors.New("creds: writer lost")
-type Events struct {
-	// contains unexported members
-}
-func (e *Events) Deliver()
-type FileFloor struct {
-	// contains unexported members
-}
-func (f *FileFloor) Abandon(step Step) error
-func (f *FileFloor) Close() error
-func (f *FileFloor) Load() (FloorState, error)
-func (f *FileFloor) Reserve(step Step) error
-func (f *FileFloor) Settle(step Step) error
-type FileStore struct {
-	// contains unexported members
-}
-func (s *FileStore) AwaitRefresh(ctx context.Context, key string) error
-func (s *FileStore) Close() error
-func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error)
-func (s *FileStore) Deferred(e *Events) Store
-func (s *FileStore) ID() [16]byte
-func (s *FileStore) Keys() ([]string, error)
-func (s *FileStore) Load(key string) (Entry, error)
-func (s *FileStore) LoadSettled(key string) (Entry, error)
-func (s *FileStore) Mark() Mark
-func (s *FileStore) OldRecordFile() (path string, present bool)
-func (s *FileStore) PendingCount(ctx context.Context, in sealed.ResealInput) (int, error)
-func (s *FileStore) Remove(key string, prev Record) (bool, error)
-func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
-func (s *FileStore) Scope() [16]byte
-func (s *FileStore) Sync() error
-type Floor interface {
-	Load() (FloorState, error)
-	Reserve(step Step) error
-	Settle(step Step) error
-	Abandon(step Step) error
-}
-type FloorState struct {
-	Pending *Step
-	Settled Generations
-}
 func FullGrant() AppGrant
-type Gen struct {
-	Binding, Revision uint64
-	Absent bool
-	Digest [32]byte
-}
-type Generations struct {
-	Keys map[string]Gen
-	NextBinding uint64
-	Store [16]byte
-}
 type GrantRequest struct {
 	ClientID string
 	Scopes []string
@@ -1430,32 +1348,21 @@ type InstallationToken struct {
 	RepositorySelection RepositorySelection
 	HasMultipleSingleFiles bool
 }
-type Mark struct {
-	Store [16]byte
-	Seq uint64
-	Digest [32]byte
+type Keep interface {
+	Load(ctx context.Context) (Record, error)
+	Save(ctx context.Context, prev, next Record) (bool, error)
 }
 func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Option) (*AppJWTSource, error)
 func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error)
 func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, opts ...forgeapi.Option) (*AppSource, error)
-func NewSettings(data []byte) (Settings, error)
-func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error)
+func NewStoredSource(conn forgeapi.Connection, keep Keep, opts ...forgeapi.Option) (*StoredSource, error)
 func OnlyInstallation() Installation
-func OpenFileFloor(dir string, opts ...Option) (*FileFloor, error)
-func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
-func OpenFileStoreReadOnly(dir string, key *sealed.Opener, opts ...Option) (*ReadOnlyFileStore, error)
-type Option interface {
-	// contains unexported members
-}
 func ParseAppKeyPEM(issuer string, pemBytes []byte) (*AppKey, error)
-type ReadOnlyFileStore struct {
-	// contains unexported members
-}
-func (r *ReadOnlyFileStore) Close() error
-func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error)
+func ParseDestinationDigest(text string) DestinationDigest
 type Record struct {
 	Family forgeapi.Family
 	WebBaseURL string
+	Destination DestinationDigest
 	Kind forgeapi.CredKind
 	Token masked.Secret
 	Issued time.Time
@@ -1466,93 +1373,41 @@ type Record struct {
 	ClientID string
 	Scopes []string
 	Account string
-	Usability Usability
-	Binding uint64
-	Revision uint64
-	Destination DestinationDigest
-	GrantDigest [32]byte
-	Settings Settings
-	SettingsRevision uint64
+	Refused bool
 }
-func (r *Record) Equal(o *Record) bool
+func (r *Record) Same(o *Record) bool
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason)
 const RepositoriesAll RepositorySelection = iota + 1
 const RepositoriesSelected RepositorySelection = iota + 2
 const RepositoriesUnknown RepositorySelection = iota
 type RepositorySelection int
 func (r RepositorySelection) String() string
-func ResealHook(dir string, opts ...Option) sealed.ResealHook
-func ResetFileStore(dir string, f Floor, opts ...Option) error
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error
-type Settings struct {
-	// contains unexported members
-}
-func (s Settings) Equal(o Settings) bool
-func (s Settings) Format(f fmt.State, verb rune)
-func (s Settings) IsZero() bool
-func (s Settings) LogValue() slog.Value
-func (s Settings) MarshalJSON() ([]byte, error)
-func (s Settings) Reveal() []byte
-func (*Settings) UnmarshalJSON([]byte) error
-type Snapshot struct {
-	// contains unexported members
-}
-func (s Snapshot) Keys() []string
-func (s Snapshot) Load(key string) Entry
-func (s Snapshot) Mark() Mark
-func (s Snapshot) Stale() int
 func StartDeviceGrant(ctx context.Context, conn forgeapi.Connection, family forgeapi.Family, req GrantRequest, opts ...forgeapi.Option) (*DeviceGrant, error)
-type Step struct {
-	Key string
-	Gen Gen
-	NextBinding uint64
-	Over [32]byte
-	Store [16]byte
-	Reset bool
-}
-type Store interface {
-	Load(key string) (Entry, error)
-	LoadSettled(key string) (Entry, error)
-	Keys() ([]string, error)
-	Create(key string, absentAt uint64, rec Record) (Record, bool, error)
-	Replace(key string, prev, next Record) (Record, bool, error)
-	Remove(key string, prev Record) (bool, error)
-	AwaitRefresh(ctx context.Context, key string) error
-	Sync() error
-	ID() [16]byte
-	Scope() [16]byte
-	Deferred(e *Events) Store
-	// contains unexported members
-}
 type StoredSource struct {
 	// contains unexported members
 }
 func (s *StoredSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error)
-func (s *StoredSource) Committed() *CommittedSource
 func (s *StoredSource) Destination() forgeapi.Destination
 func (s *StoredSource) Kind() forgeapi.CredKind
 func (s *StoredSource) State() forgeapi.CredState
-func (s *StoredSource) StoredToken() (token masked.Secret, state forgeapi.CredState, err error)
 func (s *StoredSource) Token(ctx context.Context) (string, error)
-type Usability int
-func (u Usability) String() string
-const UsabilityReconnectRequired Usability = iota + 1
-const UsabilityRefreshing Usability = iota + 3
-const UsabilitySpent Usability = iota + 2
-const UsabilityUnmarked Usability = iota
-func WithCounters(c forgeapi.Counters) Option
-func WithFloor(f Floor) Option
-func WithLogger(l *slog.Logger) Option
-func WithOldRecordDir(dir string) Option
-func WithSealer(s *sealed.Sealer) Option
 
 ## package gitcred (./gitcred)
 
-type Helper struct {
-	// contains unexported members
+type Answer struct {
+	Expires time.Time
+	Username string
+	Password masked.Secret
 }
-func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error
-func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
+type Ask struct {
+	Scheme string
+	Host string
+	Path string
+}
+type Find func(ctx context.Context, ask Ask) (Answer, bool, error)
+func Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer, find Find) error
+func Username(family forgeapi.Family, account string) string
 
 ## package actions (./gitea/actions)
 

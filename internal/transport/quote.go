@@ -4,13 +4,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/textproto"
 	"net/url"
 	"slices"
 	"sync"
 
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // Quoted is text an instance, a proxy, the network or a credential source
@@ -97,8 +98,10 @@ func (q *quoter) quote(text string) Quoted {
 			secrets[i] = secret.Reveal()
 		}
 	}
-	out, _ := textsafe.RedactSingleLineCapped(text, maxMessageBytes, "...", secrets...)
-	return Quoted{text: out}
+	// Twice, since a secret with a space in it may only stand there once a
+	// control character became one; and before the cut, which would leave half.
+	text = textsafe.Line(textsafe.Redact(text, secrets...), math.MaxInt)
+	return Quoted{text: textsafe.Line(textsafe.Redact(text, secrets...), maxMessageBytes)}
 }
 
 // holds says whether text carries a secret q redacts. A value admitted by its

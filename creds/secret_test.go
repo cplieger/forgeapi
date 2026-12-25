@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -15,12 +14,12 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/forgeapi/v3/internal/leaktest"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (
-	plantedKeyBody    = "MIIEplantedClientKeyBodyOnlyThisTestHolds"
+	plantedDigest     = "5ec2e7ab5ec2e7ab5ec2e7ab5ec2e7ab5ec2e7ab5ec2e7ab5ec2e7ab5ec2e7ab"
 	plantedToken      = "planted-access-token-value"
 	plantedRefresh    = "planted-refresh-token-value"
 	plantedDeviceCode = "planted-device-code-value"
@@ -55,53 +54,27 @@ func checkPrintsNone(t *testing.T, name string, v any, secrets ...string) {
 	t.Helper()
 	for how, got := range renderings(t, v) {
 		for _, secret := range secrets {
-			if maskedtest.Leak(got, secret) {
+			if leaktest.Leak(got, secret) {
 				t.Errorf("%s through %s shows a planted secret: %s", name, how, got)
 			}
 		}
 	}
 }
 
-// plantedSettings holds a TLS client key and a proxy password.
-func plantedSettings(t *testing.T) creds.Settings {
-	t.Helper()
-	pem := "-----BEGIN PRIVATE KEY-----\n" + plantedKeyBody + "\n-----END PRIVATE KEY-----\n"
-	data, err := json.Marshal(map[string]string{"client_key": pem, "proxy_password": "planted-proxy-password"})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	return mustSettings(t, string(data))
-}
-
-// TestTheRecordTypesPrintNoSecret plants a TLS client key in Settings and
-// tokens in a Record, then reads every printer of the record, its entry and
-// its parts.
+// TestTheRecordTypesPrintNoSecret plants tokens in a Record, then reads every
+// printer of it and its parts.
 func TestTheRecordTypesPrintNoSecret(t *testing.T) {
-	rec := fullRecord(t)
-	rec.Token, rec.RefreshToken, rec.Settings = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh), plantedSettings(t)
-	entry := creds.Entry{Record: rec, Present: true}
+	rec := creds.Record{
+		Family: forgeapi.FamilyGitLab, WebBaseURL: "https://gitlab.example", Account: "person", Issued: time.Now(),
+		Token: masked.NewSecret(plantedToken), RefreshToken: masked.NewSecret(plantedRefresh), Destination: creds.ParseDestinationDigest(plantedDigest),
+	}
 	if !strings.Contains(fmt.Sprintf("%+v", rec), "Account:person") {
 		t.Fatal("Setup: the record's printer shows none of its fields, so the leak checks prove nothing")
 	}
-	secrets := []string{plantedKeyBody, plantedToken, plantedRefresh, "planted-proxy-password"}
-	values := map[string]any{"record": rec, "record_pointer": &rec, "entry": entry, "settings": rec.Settings, "destination": rec.Destination}
+	secrets := []string{plantedToken, plantedRefresh, plantedDigest}
+	values := map[string]any{"record": rec, "record_pointer": &rec, "destination": rec.Destination}
 	for name, v := range values {
 		checkPrintsNone(t, name, v, secrets...)
-	}
-
-	allow := maskedtest.Allow{
-		Masked: []reflect.Type{reflect.TypeFor[creds.DestinationDigest]()},
-		Types:  []reflect.Type{reflect.TypeFor[time.Time]()},
-		Fields: []maskedtest.Field{
-			{In: reflect.TypeFor[creds.Record](), Name: "WebBaseURL"},
-			{In: reflect.TypeFor[creds.Record](), Name: "ClientID"},
-			{In: reflect.TypeFor[creds.Record](), Name: "Scopes"},
-			{In: reflect.TypeFor[creds.Record](), Name: "Account"},
-			{In: reflect.TypeFor[creds.Record](), Name: "GrantDigest"},
-		},
-	}
-	for _, line := range maskedtest.Unmasked(allow, reflect.TypeFor[creds.Record](), reflect.TypeFor[creds.Entry](), reflect.TypeFor[creds.Settings]()) {
-		t.Errorf("a field can carry a secret in clear: %s", line)
 	}
 }
 
@@ -141,19 +114,6 @@ func TestTheSourceTypesPrintNoSecret(t *testing.T) {
 	secrets := append([]string{plantedDeviceCode, plantedMinted}, keySecrets...)
 	for name, v := range values {
 		checkPrintsNone(t, name, v, secrets...)
-	}
-
-	allow := maskedtest.Allow{
-		Types: []reflect.Type{reflect.TypeFor[time.Time]()},
-		Fields: []maskedtest.Field{
-			{In: reflect.TypeFor[creds.InstallationToken](), Name: "Permissions"},
-			{In: reflect.TypeFor[creds.InstallationToken](), Name: "SingleFile"},
-			{In: reflect.TypeFor[creds.InstallationToken](), Name: "Repositories"},
-			{In: reflect.TypeFor[creds.InstallationToken](), Name: "SingleFilePaths"},
-		},
-	}
-	for _, line := range maskedtest.Unmasked(allow, reflect.TypeFor[creds.InstallationToken]()) {
-		t.Errorf("a field can carry a secret in clear: %s", line)
 	}
 }
 

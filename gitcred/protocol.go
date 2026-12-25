@@ -20,7 +20,7 @@ var (
 	errBlockUnread   = errors.New("gitcred: the attribute block git wrote could not be read")
 )
 
-// The attributes a remote is read from, and the names a refused input
+// The attributes an [Ask] is read from, and the names a refused input
 // reports.
 const (
 	attrProtocol = "protocol"
@@ -60,71 +60,44 @@ func readAttributes(in io.Reader) (attributes, error) {
 	}
 }
 
-// origin is what a remote and a web base URL are matched on: the scheme and
-// the effective port as decimal text, the host ASCII-only and folded by ASCII
-// case alone, an IP address in netip's spelling.
-type origin struct {
-	scheme string
-	host   string
-	port   string
-}
-
-// defaultPorts are the effective ports of a URL that names none.
+// defaultPorts are the ports of a URL that names none.
 var defaultPorts = map[string]string{"http": "80", "https": "443"}
 
-func originOf(scheme, host, port string) (origin, bool) {
-	if port == "" {
-		port = defaultPorts[scheme]
+// askOf reads what git asks for from attrs, or answers the attribute that
+// refuses it. Every rule reads git's decoded text and decodes nothing: a %
+// in it is a second layer of encoding or a caller that did not decode, and
+// is refused rather than decoded again.
+func askOf(attrs attributes) (a Ask, refused string) {
+	scheme := attrs[attrProtocol]
+	if scheme != "https" && scheme != "http" {
+		return Ask{}, attrProtocol
 	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || n == 0 {
-		return origin{}, false
+	host, port, ok := hostPort(attrs[attrHost])
+	if !ok {
+		return Ask{}, attrHost
 	}
-	if !transport.ASCIIHost(host) {
-		return origin{}, false
+	if port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return Ask{}, attrHost
+		}
+		port = strconv.FormatUint(n, 10)
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		host = addr.String()
 	}
-	return origin{scheme: scheme, host: transport.FoldASCII(host), port: strconv.FormatUint(n, 10)}, true
-}
-
-// remote is the repository git asks for, as its decoded attributes name it.
-// hasPath is false where git sent no path attribute, which it does only
-// under credential.useHttpPath.
-type remote struct {
-	origin
-	path    []string
-	hasPath bool
-}
-
-// remoteOf reads the remote from attrs, or answers the attribute that
-// refuses it. Every rule reads git's decoded text and decodes nothing: a %
-// in it is a second layer of encoding or a caller that did not decode, and
-// is refused rather than decoded again.
-func remoteOf(attrs attributes) (r remote, refused string) {
-	scheme := attrs[attrProtocol]
-	if scheme != "https" && scheme != "http" {
-		return remote{}, attrProtocol
+	host = transport.FoldASCII(host)
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
 	}
-	host, port, ok := hostPort(attrs[attrHost])
-	if !ok {
-		return remote{}, attrHost
+	if port != "" && port != defaultPorts[scheme] {
+		host += ":" + port
 	}
-	o, ok := originOf(scheme, host, port)
-	if !ok {
-		return remote{}, attrHost
+	path := strings.TrimSuffix(attrs[attrPath], "/")
+	if !plainPath(path) {
+		return Ask{}, attrPath
 	}
-	r = remote{origin: o}
-	raw, sent := attrs[attrPath]
-	if !sent {
-		return r, ""
-	}
-	if r.path, ok = segments(raw); !ok {
-		return remote{}, attrPath
-	}
-	r.hasPath = true
-	return r, ""
+	return Ask{Scheme: scheme, Host: host, Path: path}, ""
 }
 
 // hostPort splits git's host attribute: a host name of letters, digits, "-",
@@ -175,21 +148,18 @@ func digits(s string) bool {
 	return true
 }
 
-// segments splits a path, one trailing "/" dropped first, into segments none
-// of which is empty, "." or "..", or holds a "\", a "%", a control character
-// or NUL. An empty path is the origin's root, no segments.
-func segments(raw string) ([]string, bool) {
-	raw = strings.TrimSuffix(raw, "/")
-	if raw == "" {
-		return nil, true
+// plainPath reports whether path is empty or has only segments none of which
+// is empty, "." or "..", or holds a "\\", a "%", a control character or NUL.
+func plainPath(path string) bool {
+	if path == "" {
+		return true
 	}
-	parts := strings.Split(raw, "/")
-	for _, p := range parts {
+	for p := range strings.SplitSeq(path, "/") {
 		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `\%`) || hasControl(p) {
-			return nil, false
+			return false
 		}
 	}
-	return parts, true
+	return true
 }
 
 func hasControl(s string) bool {
@@ -199,52 +169,4 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
-}
-
-// base is a record's web base URL as the helper matches it. served is
-// false where the base's escaped path breaks the rules a remote's path is
-// held to: such a record is served to no remote, though it still counts as
-// a path-scoped record on its origin.
-type base struct {
-	origin
-	instance string // the URL's host and port as saved, for a log line and a decline
-	path     []string
-	served   bool
-}
-
-// baseOf reads a record's web base URL, or answers false where it names no
-// origin, which no remote matches. The path is split as the person saved it
-// (URL.EscapedPath), never as Go decodes it: a base /git%2Flab is not the
-// two segments git and lab.
-func baseOf(raw string) (base, bool) {
-	u, ok := transport.ParseOriginAndPath(raw)
-	if !ok || u.Host == "" {
-		return base{}, false
-	}
-	o, ok := originOf(transport.FoldASCII(u.Scheme), u.Hostname(), u.Port())
-	if !ok {
-		return base{}, false
-	}
-	path, served := segments(strings.TrimPrefix(u.EscapedPath(), "/"))
-	return base{origin: o, instance: u.Host, path: path, served: served}, true
-}
-
-// basePath is b's path as a log line and a decline name it.
-func (b *base) basePath() string { return "/" + strings.Join(b.path, "/") }
-
-// scoped reports whether b names a path below its origin's root.
-func (b *base) scoped() bool { return !b.served || len(b.path) > 0 }
-
-// covers reports whether b is the web base of r: the same origin, and r's
-// path starting with every segment of b's, compared case-sensitively.
-func (b *base) covers(r *remote) bool {
-	if !b.served || b.origin != r.origin || len(b.path) > len(r.path) {
-		return false
-	}
-	for i, seg := range b.path {
-		if r.path[i] != seg {
-			return false
-		}
-	}
-	return true
 }

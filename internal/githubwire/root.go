@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/link"
 )
 
 // dotcomHost is github.com, whose API and web bases are two different hosts.
@@ -71,10 +71,10 @@ func bareOrigin(u *url.URL) (string, bool) {
 		return "", false
 	}
 	host := u.Hostname()
-	if !urlform.IsASCIIHost(host) {
+	if strings.ContainsFunc(host, func(c rune) bool { return c >= 0x80 }) {
 		return "", false
 	}
-	return urlform.FoldHostASCII(host), true
+	return link.Lower(host), true
 }
 
 // UploadRoot is where a connection sends a release asset's bytes, derived

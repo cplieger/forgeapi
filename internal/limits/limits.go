@@ -5,7 +5,8 @@ package limits
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"math"
 	"net/http"
@@ -14,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/link"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/jsonx/v2"
-	"github.com/cplieger/go/urlform"
 )
 
 // Product is the product an answer came from. Its members are in the
@@ -203,15 +204,25 @@ func ResetAt(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-// DecodeRefused reports whether err is jsonx refusing body, a JSON document in
-// form (an object or a list), for a repeated member, a bound, data after the
-// value or text that is not Unicode: what a resend is answered with again. A
-// body that is not the destination's shape is never refused, nor is a text
-// page, even one jsonx reads as a number with data after it ("404 page not
-// found"): its status says what it is.
+// MaxValues is the most values and names one answer may hold. A page of 25
+// GitHub releases with 68 files each has about 110,000.
+const MaxValues = 300_000
+
+// DecodeRefused reports whether err is this library refusing body, a whole
+// JSON object or list, for a repeated member, too many values, data after it
+// or text that is not Unicode: what a resend is answered with again. A body
+// that is cut off or is not the destination's shape is never refused, nor is a
+// text page, even one that begins as a number ("404 page not found"): its
+// status says what it is.
 func DecodeRefused(body []byte, err error) bool {
-	return jsonForm(body) && (errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
-		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8))
+	if err == nil || !jsonForm(body) {
+		return false
+	}
+	if _, shape := errors.AsType[*json.SemanticError](err); shape {
+		return false
+	}
+	_, whole := jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)).ReadValue()
+	return whole == nil
 }
 
 // jsonForm reports whether body's first byte past JSON's whitespace opens an
@@ -233,7 +244,7 @@ func refusalMessage(body []byte) (message string, unread bool) {
 	var refusal struct {
 		Message string `json:"message"`
 	}
-	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
+	if err := jsonx.Unmarshal(body, &refusal, MaxValues); err != nil {
 		return "", DecodeRefused(body, err)
 	}
 	return refusal.Message, false
@@ -242,7 +253,7 @@ func refusalMessage(body []byte) (message string, unread bool) {
 // SecondaryMessage reports whether a message is the one GitHub answers a
 // secondary limit with: it carries [secondaryTerm] in any ASCII case.
 func SecondaryMessage(message string) bool {
-	return strings.Contains(urlform.FoldHostASCII(message), secondaryTerm)
+	return strings.Contains(link.Lower(message), secondaryTerm)
 }
 
 // EnvelopeError is one error of a GitHub document's envelope, as a limit
@@ -284,10 +295,10 @@ func DocumentLimited(status int, header http.Header, errs []EnvelopeError) (limi
 // r as it is.
 func ReadDocument(r *Reading, status int, header http.Header, body []byte) {
 	var envelope struct {
-		Data   json.RawMessage `json:"data"`
+		Data   jsontext.Value  `json:"data"`
 		Errors []EnvelopeError `json:"errors"`
 	}
-	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil || len(envelope.Errors) == 0 {
+	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, MaxValues) != nil || len(envelope.Errors) == 0 {
 		return
 	}
 	if data := bytes.TrimSpace(envelope.Data); len(data) > 0 && !bytes.Equal(data, []byte("null")) {
@@ -308,7 +319,7 @@ func DocumentCost(body []byte) (int, bool) {
 			} `json:"rateLimit"`
 		} `json:"data"`
 	}
-	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil {
+	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, MaxValues) != nil {
 		return 0, false
 	}
 	if rl := envelope.Data.RateLimit; rl != nil && rl.Cost != nil && *rl.Cost >= 0 {
