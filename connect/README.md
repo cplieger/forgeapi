@@ -67,7 +67,7 @@ func (a *App) ask(ctx context.Context, want *connect.GitHubAppWant) (appsetup.As
 
 What stays with your app:
 
-- **The page you name in `Page`.** It gets `?github_app=` with `waiting` or the name of a refusal: `github_app_not_open`, `github_app_other_account` or `github_failed`. Show words of your own for these and nothing for any other: anybody can open that address with any word. Show them without a sign-in too, for the person may have no account in your app. As long as your app has no page, leave `Page` empty: the person then reads one line of text.
+- **The page you name in `Page`.** It gets `?github_app=` with `waiting` or the name of a refusal: `github_app_not_open`, `github_app_other_account` or `github_failed`. Show words of your own for these and nothing for any other: anybody can open that address with any word. Show them without a sign-in too, for the person may have no account in your app. As long as your app has no page, leave `Page` empty: a small page of its own then says how it went.
 - **After the yes.** `appsetup.Places` says where the App is installed and what is missing, and `appsetup.CheckKey` checks a new key for the same App.
 - **An App for any account,** for people who may not make one in their organisation. You offer it with `Config.AnyAccount`. Then anybody can install it and put their texts before your app, so work only with accounts the person named.
 

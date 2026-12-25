@@ -397,13 +397,27 @@ func (f *Fake) SetUser(u *User) {
 
 // AddRepo adds a copy of r, which GET /user/repos lists, GET /repos/{owner}/{repo} and
 // GET /repositories/{id} answer, and the RepoOwned document lists under its
-// owner. A private repository answers an anonymous request 404.
+// owner. A private repository answers an anonymous request 404. It replaces the
+// one the fake holds under r's ID and name, as when it is archived.
 func (f *Fake) AddRepo(r *Repo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	held := *r
 	held.Topics = slices.Clone(r.Topics)
-	f.repos = append(f.repos, held)
+	f.repos = put(f.repos, held, func(x *Repo) bool {
+		return x.ID == r.ID && x.Owner.Login == r.Owner.Login && x.Name == r.Name
+	})
+}
+
+// put is all with one in place of the first that same names, or behind them.
+func put[T any](all []T, one T, same func(*T) bool) []T {
+	for i := range all {
+		if same(&all[i]) {
+			all[i] = one
+			return all
+		}
+	}
+	return append(all, one)
 }
 
 // Repo is the repository named owner/name as the fake holds it now, false

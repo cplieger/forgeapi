@@ -36,7 +36,6 @@ const (
 	base       = "/api/github-apps"
 	pagePath   = base + "/page"
 	returnPath = base + "/return"
-	donePath   = base + "/done"
 
 	// Outcome is the name in the query of [Config.Page] that says how the way
 	// back from GitHub ended.
@@ -86,8 +85,8 @@ type Config struct {
 	// Page is the page of the app to which a person comes back from GitHub.
 	// ?github_app= says how it went: waiting, or the name of a refusal. The
 	// page shows words of its own for it and no more: anybody can open it with
-	// any word. An app without a page leaves it empty: then the person gets a
-	// line of text that says how it went.
+	// any word. An app without a page leaves it empty: then a small page of
+	// its own says how it went.
 	Page string
 	// Codes are the refusals of Ask and Store.
 	Codes []api.Code
@@ -127,10 +126,6 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	noPage := cfg.Page == ""
-	if noPage {
-		cfg.Page = donePath
-	}
 	c := &calls{Config: cfg, changed: func() {}}
 	var shows []string
 	if cfg.Changes != nil {
@@ -143,22 +138,20 @@ func Calls(cfg Config) ([]api.Call, error) { //nolint:gocritic // hugeParam: a C
 	own := func(codes ...api.Code) []api.Code { return append(slices.Clone(cfg.Codes), codes...) }
 	list := row("list", "GET", base+"/waiting", cfg.Needs, "Lists the Apps that were made at GitHub and wait for a yes.", api.Do(c.list))
 	list.Shows = shows
-	rows := []api.Call{
+	back := row("return", "GET", returnPath, api.Public, "Takes the browser back from GitHub and leads to a page of the app.", api.Do(c.back))
+	if cfg.Page == "" {
+		back.About, back.Handle = "Takes the browser back from GitHub and says how it went.", api.Do(c.backTo)
+	}
+	return []api.Call{
 		row("start", "POST", base, cfg.Needs, "Begins to make a GitHub App of one's own. Answers a link with one button on it, for the person who shall make it: open it in a browser, within an hour. Afterwards the App stands in github_apps.list.", api.Do(c.start), own(NoAddress, TooMany)...),
 		row("page", "GET", pagePath, api.Public, "The page behind the link of github_apps.start. Its button goes to GitHub.", api.Do(c.page), NotOpen),
-		row("return", "GET", returnPath, api.Public, "Takes the browser back from GitHub and leads to a page of the app.", api.Do(c.back)),
+		back,
 		row("by_hand", "POST", base+"/by-hand", cfg.Needs, "For a browser that cannot come back here: answers a link to GitHub's own form, filled in. Make the App there, then a private key on its page, and send both with github_apps.bring.", api.Do(c.byHand), own()...),
 		row("bring", "POST", base+"/bring", cfg.Needs, "Takes an App made by hand, with its key. GitHub is asked whose it is, and it waits for a yes like any other.", api.Do(c.bring), own(TooMany, OtherAccount, WrongKey, GitHubFailed)...),
 		list,
 		row("accept", "POST", base+"/waiting/{id}/accept", cfg.Needs, "Accepts an App that waits: from now on the app works with it. Look at its owner and permissions first. Afterwards its owner installs it at GitHub, with the link in the answer.", api.Do(c.accept), own(NotOpen)...),
 		row("drop", "DELETE", base+"/waiting/{id}", cfg.Needs, "Drops an App that waits, with its key. At GitHub its owner deletes it.", api.Do(c.drop)),
-	}
-	if noPage {
-		done := row("done", "GET", donePath, api.Public, "Says to the person who came back from GitHub how it went.", api.Do(done))
-		done.Types = []string{"text/plain; charset=utf-8"}
-		rows = append(rows, done)
-	}
-	return rows, nil
+	}, nil
 }
 
 func (c *calls) start(ctx context.Context, in struct{ Body GitHubAppWant }) (GitHubAppLink, error) {
@@ -219,37 +212,41 @@ func (c *calls) page(_ context.Context, in opened) (api.Form, error) {
 	}, nil
 }
 
+type wayBack struct{ Query api.AnyQuery }
+
 // back never answers an error: the browser comes from outside, and the page it
 // lands on has the words.
-func (c *calls) back(ctx context.Context, in struct{ Query api.AnyQuery }) (api.Redirect, error) {
+func (c *calls) back(ctx context.Context, in wayBack) (api.Redirect, error) {
 	outcome := Waiting
-	if err := c.fetch(ctx, url.Values(in.Query)); err != nil {
-		outcome = GitHubFailed.Name
-		if known, ok := errors.AsType[*api.Error](refusal(err)); ok {
-			outcome = known.Code.Name
-		}
-		if outcome != NotOpen.Name { // that one anybody can cause, as often as they like
-			c.Log.WarnContext(ctx, "no GitHub App came back from GitHub", "outcome", outcome, "error", err)
-		}
+	if code := c.taken(ctx, in); code != nil {
+		outcome = code.Name
 	}
 	return api.Redirect(c.Page + "?" + Outcome + "=" + outcome), nil
 }
 
-type outcome struct {
-	Word string `query:"github_app,optional" max:"100"`
+// backTo is back for an app without a page.
+func (c *calls) backTo(ctx context.Context, in wayBack) (api.Form, error) {
+	if code := c.taken(ctx, in); code != nil {
+		return api.Form{Title: "No App was taken", Text: code.About}, nil
+	}
+	return api.Form{Title: "The App is made", Text: "Go back to where you got the link. The App waits there for a yes."}, nil
 }
 
-func done(_ context.Context, in outcome) (api.File, error) {
-	text := "Go back to where you got the link."
-	if in.Word == Waiting {
-		text = "The App is made. Go back to where you got the link: the App waits there for a yes."
+// taken takes what GitHub sent the browser back with, and answers why nothing
+// came of it, nil when an App waits now.
+func (c *calls) taken(ctx context.Context, in wayBack) *api.Code {
+	err := c.fetch(ctx, url.Values(in.Query))
+	if err == nil {
+		return nil
 	}
-	for _, code := range []api.Code{NotOpen, OtherAccount, GitHubFailed} {
-		if in.Word == code.Name {
-			text = "No App was taken. " + code.About
-		}
+	code := GitHubFailed
+	if known, ok := errors.AsType[*api.Error](refusal(err)); ok {
+		code = known.Code
 	}
-	return api.File{Content: strings.NewReader(text + "\n")}, nil
+	if code.Name != NotOpen.Name { // that one anybody can cause, as often as they like
+		c.Log.WarnContext(ctx, "no GitHub App came back from GitHub", "outcome", code.Name, "error", err)
+	}
+	return &code
 }
 
 func (c *calls) fetch(ctx context.Context, q url.Values) error {

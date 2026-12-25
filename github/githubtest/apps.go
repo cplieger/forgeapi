@@ -107,11 +107,13 @@ func (a *Apps) SetApp(app *App) {
 
 // AddInstallation adds a copy of in, which the App's installation routes
 // and GET /user/installations answer and which mints installation tokens
-// at POST /app/installations/{installation_id}/access_tokens.
+// at POST /app/installations/{installation_id}/access_tokens. It replaces the
+// one the fake holds under in's ID, as when its account changes what it
+// reaches.
 func (a *Apps) AddInstallation(in *Installation) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.installs = append(a.installs, held(in))
+	a.installs = put(a.installs, held(in), func(x *Installation) bool { return x.ID == in.ID })
 }
 
 func held(in *Installation) Installation {

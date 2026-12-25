@@ -133,14 +133,16 @@ const (
 	valueQueued       = "queued"
 )
 
-// AddRun adds a copy of r, which the repository's run list answers where
-// its status filter names r's status or conclusion.
+// AddRun adds a copy of r, which the repository's run list answers where its
+// filters take it: status names r's status or conclusion, and created holds
+// r's creation. A run the repository has already under r's ID is replaced, as
+// when it ends or is started again.
 func (a *Actions) AddRun(r *WorkflowRun) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	held := *r
 	held.ReferencedWorkflows = slices.Clone(r.ReferencedWorkflows)
-	a.runs = append(a.runs, held)
+	a.runs = put(a.runs, held, func(x *WorkflowRun) bool { return x.Repo == r.Repo && x.ID == r.ID })
 }
 
 // SetRunWindow makes the run list serve at most n rows under a status
@@ -295,11 +297,13 @@ func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
 // which holds that its status filter names.
 func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*WorkflowRun) bool) {
 	repo, status := repoOf(r), r.URL.Query().Get(keyStatus)
+	from, to := createdRange(r.URL.Query().Get("created"))
 	a.mu.Lock()
 	var rows []map[string]any
 	for i := range a.runs {
 		run := &a.runs[i]
-		if run.Repo == repo && holds(run) && (status == "" || run.Status == status || run.Conclusion == status) {
+		if run.Repo == repo && holds(run) && (status == "" || run.Status == status || run.Conclusion == status) &&
+			!run.CreatedAt.Before(from) && (to.IsZero() || !run.CreatedAt.After(to)) {
 			rows = append(rows, runRecord(run))
 		}
 	}
@@ -310,6 +314,21 @@ func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*W
 		rows = rows[:window]
 	}
 	send(w, map[string]any{keyTotal: total, "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})
+}
+
+// createdRange reads the created filter in the two forms the client sends,
+// ">=time" and "time..time", both times spelled alike
+// (https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates).
+// A bound it does not hold is the zero time.
+func createdRange(filter string) (from, to time.Time) {
+	if at, err := time.Parse(">="+time.RFC3339, filter); err == nil {
+		return at, time.Time{}
+	}
+	if half := (len(filter) - len("..")) / 2; half > 0 {
+		from, _ = time.Parse(time.RFC3339, filter[:half])
+		to, _ = time.Parse(time.RFC3339, filter[len(filter)-half:])
+	}
+	return from, to
 }
 
 func runRecord(run *WorkflowRun) map[string]any {
