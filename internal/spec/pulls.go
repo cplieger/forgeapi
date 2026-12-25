@@ -190,7 +190,7 @@ func myPRsEntries() []Entry {
 				baseRead(GitLab, "GET /merge_requests", "page", "per_page", "scope", "state", "with_labels_details"),
 				gitlabDoc,
 				baseRead(GitLab, "GET /groups/{id}/merge_requests", "page", "per_page", "scope", "state", "with_labels_details"),
-				baseRead(GitLab, "GET /users/{owner}/projects", "simple", "order_by", "sort", "id_before", "page", "per_page"),
+				baseRead(GitLab, "GET /users/{owner}/projects", "order_by", "sort", "id_before", "page", "per_page"),
 				baseRead(GitLab, "GET /projects/{id}/merge_requests", "page", "per_page", "scope", "state", "with_labels_details"),
 				baseRead(GitLab, "GET /projects/{id}"),
 				baseRead(GitLab, "GET /user"),
