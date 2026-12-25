@@ -2866,11 +2866,16 @@ type entry struct {
 // [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
 // on a line that describes no exchange ([Exchange]). The diagnostic id is retained
 // only here, so it is on every failure line but a context sentinel's, which names no
-// operation. A success the retry seam retried is logged at Info, so the retry's
+// operation. An owner the instance does not resolve is logged at Debug. A success
+// the retry seam retried is logged at Info, so the retry's
 // cause reaches a log at that level.
 func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	level := slog.LevelDebug
 	switch {
+	case e.code == codes.OwnerUnresolved && e.status == http.StatusNotFound:
+		// An answer and no fault: a lookup that takes the next route after it,
+		// as for a person where an organization was asked for first, or an error
+		// its caller gets.
 	case e.status >= 400 || e.failed:
 		level = slog.LevelWarn
 	case e.sent.retriedOn.String() != "":
