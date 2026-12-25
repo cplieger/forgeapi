@@ -31,9 +31,10 @@ type QueuedRun struct {
 // action_required is the conclusion of a run from a fork waiting for
 // approval, which reads [forgeapi.RunWaiting].
 //
-// What waits is read before what runs: a run let go between two walks is then
-// in the later one, never in neither.
-var unfinished = []string{requested, actionRequired, waiting, pending, queued, inProgress}
+// What runs is read first and last, with what waits between: a run that is let
+// go, or that begins to wait for an approval, between two walks is then in one
+// of them, never in neither.
+var unfinished = []string{inProgress, requested, actionRequired, waiting, pending, queued, inProgress}
 
 // runsPerPage is the page size every walk asks for, GitHub's largest.
 const runsPerPage = 100
@@ -48,7 +49,7 @@ const runsPerPage = 100
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds (requested, action_required, waiting, pending, queued, in_progress), each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 6 to 7 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds (in_progress, requested, action_required, waiting, pending, queued, in_progress again), each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 7 to 8 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused

@@ -147,9 +147,9 @@ func TestListQueuedRunsAnswersEveryRunThatHasNotFinished(t *testing.T) {
 		!slices.Equal(first.ReferencedOwners, []string{"octocat", "octo-org"}) || first.Run.Repo.Selector != "octocat/Hello-World" {
 		t.Errorf("the documented run = %+v, want its id, repository id, workflow path and the two referenced owners", first)
 	}
-	// What waits before what runs, or a run let go between two walks is in neither.
+	// What runs first and last, or a run that changes between two walks is in neither.
 	wantSent := []string{
-		"requested per_page=100", "action_required per_page=100", "waiting per_page=100",
+		"in_progress per_page=100", "requested per_page=100", "action_required per_page=100", "waiting per_page=100",
 		"pending per_page=100", "queued per_page=100", "in_progress per_page=100",
 	}
 	if got := statuses(f); !slices.Equal(got, wantSent) {
@@ -189,8 +189,8 @@ func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 		if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != forgeapi.RunInProgress {
 			t.Errorf("ListQueuedRuns = (%+v, %v), want the run once, in progress", page.Items, err)
 		}
-		if n := f.Sent(runsPath); n != 6 {
-			t.Errorf("sent %d run reads, want 6", n)
+		if n := f.Sent(runsPath); n != 7 {
+			t.Errorf("sent %d run reads, want 7", n)
 		}
 	})
 	t.Run("an_unknown_status_counted", func(t *testing.T) {
