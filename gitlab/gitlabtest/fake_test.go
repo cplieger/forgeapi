@@ -108,11 +108,9 @@ var writeRequests = map[string]string{
 // answer, with why.
 var (
 	documentRequests = map[string]string{
-		"Client.ListOwners.json":        `{"operationName":"CurrentNamespace","variables":{}}`,
 		"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
 		"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
 		"Client.SetDraft.json":          `{"operationName":"SetDraft","variables":{"projectPath":"example/example","iid":"1","draft":true}}`,
-		"Client.RequestReview.json":     `{"operationName":"AddReviewers","variables":{"projectPath":"example/example","iid":"1","reviewers":["example-reviewer"]}}`,
 		"Client.RerunFailedChecks.json": `{"operationName":"RerunHead","variables":{"fullPath":"example/example","iid":"1"}}`,
 	}
 	unserved = map[string]string{

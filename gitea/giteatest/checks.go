@@ -138,7 +138,7 @@ func (s *Checks) routes(m *seam.Mux) {
 
 // revisions resolves a ref as git's object lookup does
 // (modules/git/repo_commit_nogogit.go ConvertToGitID) and shares each
-// commit's slices and tree, which nothing edits once the commit is added.
+// commit's slices, which nothing edits once the commit is added.
 func (s *Checks) revisions(repo string, refs heads) seam.Revisions[Commit] {
 	s.mu.Lock()
 	defer s.mu.Unlock()

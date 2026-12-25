@@ -98,7 +98,7 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 	return slices.Clone(s.statuses[repo+"@"+sha])
 }
 
-// revisions shares each commit's slices and tree, which nothing edits once
+// revisions shares each commit's slices, which nothing edits once
 // the commit is added. It takes Releases.mu and s.mu one after the other,
 // never both at once.
 func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {

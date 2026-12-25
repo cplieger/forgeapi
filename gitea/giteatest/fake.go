@@ -313,11 +313,10 @@ func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
 // SetVersion makes the version route answer v, "28.4.0" for Gitea 28 or a
 // Forgejo body carrying "+gitea-"; a Forgejo fake answers v on Forgejo's own
 // version route too, which a Gitea fake answers 404. The API document and the
-// routes follow v's release: Gitea's issue lock from 1.24, its run listing
-// from 1.25, its run re-runs from 1.26, Forgejo's lock and re-run from 17;
-// Gitea's run cancels and approval are routes only, served from 28, as is a
-// commit naming its root tree's own id. A dev build of a release's .0 reads
-// as the release before.
+// routes follow v's release: Gitea's run listing from 1.25, its run
+// re-runs from 1.26, Forgejo's re-run from 17; Gitea's run cancels are routes
+// only, served from 28. A dev build of a release's .0 reads as the release
+// before.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -714,8 +713,7 @@ func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
 }
 
 // swagger answers the API document's title, version, the run routes the
-// products declare, the run listing, the issue lock and the re-runs from
-// their releases:
+// products declare, the run listing and the re-runs from their releases:
 // Gitea's failed-job and whole-run re-runs (gitea-src
 // routers/api/v1/api.go:1352-1353), Forgejo's whole-run re-run
 // (forgejo-src routers/api/v1/api.go:943-944).

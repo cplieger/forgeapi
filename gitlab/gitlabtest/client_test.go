@@ -235,5 +235,4 @@ func TestFakeListsAnotherUsersAndAPublicGroupsIssuesToAStranger(t *testing.T) {
 			t.Errorf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the one open issue of %s", test.owner, page, err, test.repo)
 		}
 	}
-
 }

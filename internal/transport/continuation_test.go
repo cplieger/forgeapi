@@ -176,7 +176,7 @@ func TestMintUpstreamRefusesATokenNoContinuationCanCarry(t *testing.T) {
 // SHA-256 ids (gitaly-src 19.6.3 get_tree_entries.go, encodePageToken), makes
 // a continuation of 3,886 bytes, within the cap.
 func TestMintUpstreamCarriesTheTokenOfALongPathAndA255ByteName(t *testing.T) {
-	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListDir", Scope: pageRepo("example/repo")}, pageSettings(t))
+	call := openTestConn(t, Config{WebBaseURL: "https://forge.example"}).PageCall(CallName{Op: "ListRepos", Scope: pageRepo("example/repo")}, pageSettings(t))
 	token, err := json.Marshal(map[string]string{"file_name": strings.Repeat("d", 170) + "/" + strings.Repeat("e", 170) + "/" + strings.Repeat("f", 170) + "/" + strings.Repeat("<", 255), "tree_oid": strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatalf("Setup: %v", err)

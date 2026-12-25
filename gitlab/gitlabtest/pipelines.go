@@ -251,7 +251,7 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// revisions shares each commit's slices and tree, which nothing edits once
+// revisions shares each commit's slices, which nothing edits once
 // the commit is added.
 func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
 	s.mu.Lock()

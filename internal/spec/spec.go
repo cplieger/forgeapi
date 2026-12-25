@@ -163,7 +163,7 @@ type Entry struct {
 }
 
 // Op is the operation's name: a root method's without its receiver, an
-// extension's whole, "owners.ReadByID", so two packages' names never meet.
+// extension's whole, "actions.ListJobs", so two packages' names never meet.
 func (e *Entry) Op() string {
 	if e.Package != "" {
 		return e.Method
@@ -190,7 +190,7 @@ func (e *Entry) Row(name string) (Row, bool) {
 // operation's own name where it has one variant, and "<op>:<alternative>"
 // where its inputs choose between first rows; Selects says which inputs choose
 // it, empty on a sole variant. An extension operation's variant carries its
-// package's name, "owners.ReadByID". Row names the entry's row it starts on.
+// package's name, "actions.ListJobs". Row names the entry's row it starts on.
 type Variant struct {
 	Name    string
 	Selects string
