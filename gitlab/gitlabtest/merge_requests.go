@@ -247,6 +247,10 @@ func (s *MergeRequests) lists(m *seam.Mux) {
 		s.sendAcross(w, r, "all", func(path string, _ int64) bool { return strings.HasPrefix(path, ns.Path+"/") })
 	})
 	m.HandleFunc("GET /projects/{id}/merge_requests", s.f.inProject(func(w http.ResponseWriter, r *http.Request, p project) {
+		if p.noMerges {
+			forbidden(w)
+			return
+		}
 		s.sendAcross(w, r, "all", func(_ string, id int64) bool { return id == p.id })
 	}))
 }

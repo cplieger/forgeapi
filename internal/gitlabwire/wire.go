@@ -118,6 +118,7 @@ type (
 		DefaultBranch     string           `json:"default_branch"`
 		IssuesEnabled     *bool            `json:"issues_enabled"`
 		IssuesAccessLevel string           `json:"issues_access_level"`
+		BuildsAccessLevel string           `json:"builds_access_level"`
 		Permissions       *RestPermissions `json:"permissions"`
 		MergeMethod       string           `json:"merge_method"`
 		SquashOption      string           `json:"squash_option"`

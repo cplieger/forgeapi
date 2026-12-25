@@ -127,6 +127,8 @@ type project struct {
 	path string
 	head string
 	id   int64
+	// noMerges and noBuilds are the features switched off.
+	noMerges, noBuilds bool
 }
 
 // inProject answers the route's readable project to next, 404 "Project
@@ -141,7 +143,7 @@ func (f *Fake) inProject(next func(http.ResponseWriter, *http.Request, project))
 		var p project
 		held, ok := f.admit(r)
 		if ok {
-			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch}
+			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch, noMerges: held.NoMergeRequests, noBuilds: held.NoBuilds}
 		}
 		f.mu.Unlock()
 		if !ok {

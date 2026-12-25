@@ -65,11 +65,14 @@ type (
 		Full string `json:"full"`
 	}
 
-	// RestProjectID is a project row of a user's projects under simple=true,
-	// read for its id and path alone.
+	// RestProjectID is a project row of a user's projects: its identity, and who
+	// may use its issues and its merge requests, "disabled" for nobody
+	// (lib/api/entities/project.rb).
 	RestProjectID struct {
-		PathWithNamespace string `json:"path_with_namespace"`
-		ID                int64  `json:"id"`
+		PathWithNamespace        string `json:"path_with_namespace"`
+		ID                       int64  `json:"id"`
+		IssuesAccessLevel        string `json:"issues_access_level"`
+		MergeRequestsAccessLevel string `json:"merge_requests_access_level"`
 	}
 )
 
