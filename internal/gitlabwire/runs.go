@@ -6,7 +6,7 @@ import "time"
 // the single route's PipelineWithMetadata, which adds the run's times and
 // figures (lib/api/entities/ci/pipeline_basic.rb, pipeline.rb at
 // v19.6.3-ee). Durations are whole seconds, null until known.
-type RestPipeline struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+type RestPipeline struct {
 	ID             int64      `json:"id"`
 	IID            int64      `json:"iid"`
 	ProjectID      int64      `json:"project_id"`

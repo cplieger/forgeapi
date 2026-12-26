@@ -6,7 +6,7 @@ import "time"
 // pull_review.go at v1.27.3, the same keys at Forgejo v17.0.3.
 type (
 	// Pull is a pull request record.
-	Pull struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	Pull struct {
 		ID             int64       `json:"id"`
 		Number         int         `json:"number"`
 		User           *User       `json:"user"`

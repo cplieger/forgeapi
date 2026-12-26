@@ -145,7 +145,7 @@ var _ fmt.Stringer = RunTrigger(0)
 
 // Run is one CI run of one repository: a GitHub Actions workflow run, a
 // GitLab pipeline, a Gitea or Forgejo Actions run.
-type Run struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, addressing first
+type Run struct {
 	// Ref identifies the run within Repo.
 	Ref RunRef
 	// Repo is the repository the run belongs to.

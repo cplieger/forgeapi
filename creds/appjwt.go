@@ -35,8 +35,6 @@ var (
 // Anonymous [forgeapi.CodeConnectionInvalid], and a conn [forgeapi.Open]
 // refuses under an App credential Open's refusal: a plaintext base is
 // [forgeapi.CodePlaintextRefused] whatever [forgeapi.WithPlaintextHTTP] says.
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter, as DestinationOf takes it
 func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Option) (*AppJWTSource, error) {
 	switch {
 	case key == nil || key.issuer == "":

@@ -7,7 +7,7 @@ import "time"
 // tree entry of the repositories API.
 type (
 	// Commit is a repository commit.
-	Commit struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	Commit struct {
 		ID            string    `json:"id"`
 		Message       string    `json:"message"`
 		AuthorName    string    `json:"author_name"`

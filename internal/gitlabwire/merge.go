@@ -7,7 +7,7 @@ type (
 	// RestMergeTarget is the merge request record a merge, an arm and a
 	// cancel read and the merge route answers: its state, head, target, squash
 	// flags, auto-merge and the detailed merge status.
-	RestMergeTarget struct { //nolint:govet // fieldalignment: the field order is the entity's own
+	RestMergeTarget struct {
 		IID                 int       `json:"iid"`
 		ProjectID           int64     `json:"project_id"`
 		State               string    `json:"state"`

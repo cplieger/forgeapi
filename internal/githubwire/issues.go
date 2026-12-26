@@ -24,7 +24,7 @@ type (
 
 	// RestIssue is an issue record of the issue routes, whose population is
 	// issues and pull requests both.
-	RestIssue struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestIssue struct {
 		ID               int64          `json:"id"`
 		Number           int            `json:"number"`
 		State            string         `json:"state"`
@@ -180,7 +180,7 @@ type (
 
 	// DocSearchIssue is one search row: an Issue by its typename, or a
 	// member of another type the issue fragment selects nothing of.
-	DocSearchIssue struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocSearchIssue struct {
 		Typename         string          `json:"__typename"`
 		DatabaseID       int64           `json:"databaseId"`
 		Number           int             `json:"number"`

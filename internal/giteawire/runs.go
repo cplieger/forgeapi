@@ -7,7 +7,7 @@ import "time"
 // v28.4.0) and Forgejo its ActionRun (modules/structs/action.go at
 // v17.0.3), which share only the id, the status and the page URL, so of
 // each pair below one member arrives from either product.
-type Run struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+type Run struct {
 	ID           int64  `json:"id"`
 	RunNumber    int64  `json:"run_number"`
 	IndexInRepo  int64  `json:"index_in_repo"`

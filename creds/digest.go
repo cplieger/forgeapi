@@ -80,8 +80,6 @@ type DestinationDigest struct {
 
 // DigestDestination answers the stored form of [forgeapi.DestinationOf] for
 // conn under opts, or its refusal.
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter, as DestinationOf takes it
 func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (DestinationDigest, error) {
 	sum, err := link.DestinationAtRest(conn, opts)
 	if err != nil {

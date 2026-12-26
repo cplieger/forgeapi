@@ -474,8 +474,6 @@ func (s *fileStore) current() (*fileState, error) {
 // Binding and sets its Revision and SettingsRevision to 1. A rec setting
 // Binding or Revision, with a zero Destination or Settings, or marked
 // [UsabilityRefreshing] is [ErrRecordInvalid].
-//
-//nolint:gocritic // hugeParam: the record by value is the published signature's own parameter
 func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error) {
 	var b observe.Batch
 	defer s.deliver(&b)
@@ -514,8 +512,6 @@ func (s *fileStore) create(b *observe.Batch, key string, absentAt uint64, rec *R
 // RefreshToken is [ErrRefreshInFlight] over a prev marked
 // [UsabilityRefreshing], and [ErrRecordInvalid] with another Usability, as
 // are a foreign Binding, checked first, and Create's refusals of next.
-//
-//nolint:gocritic // hugeParam: the records by value are the published signature's own parameters
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error) {
 	var b observe.Batch
 	defer s.deliver(&b)
@@ -554,8 +550,6 @@ func (s *fileStore) replace(b *observe.Batch, key string, prev, next *Record) (R
 
 // Remove removes key's record where it equals prev, leaving prev's Binding
 // as the key's absence.
-//
-//nolint:gocritic // hugeParam: the record by value is the published signature's own parameter
 func (s *FileStore) Remove(key string, prev Record) (bool, error) {
 	var b observe.Batch
 	defer s.deliver(&b)

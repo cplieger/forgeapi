@@ -180,8 +180,6 @@ type pollAnswer struct {
 // that is not https whatever opts allow ([forgeapi.CodePlaintextRefused]) and
 // what [forgeapi.DestinationOf] refuses; an answered verification page other
 // than the family's own under the web base is [forgeapi.CodeGrantUnsupported].
-//
-//nolint:gocritic // hugeParam: the connection by value is the published signature's own parameter
 func StartDeviceGrant(ctx context.Context, conn forgeapi.Connection, family forgeapi.Family, req GrantRequest, opts ...forgeapi.Option) (*DeviceGrant, error) {
 	ends, ok := deviceEndpointsOf(family)
 	if !ok {

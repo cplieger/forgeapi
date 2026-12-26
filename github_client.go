@@ -11,7 +11,7 @@ import (
 )
 
 // githubClient is the GitHub driver: github.com and Enterprise Server, served by the same code.
-type githubClient struct { //nolint:govet // fieldalignment: the field order is this type's own reading order, the connection first and the flags it learns about its instance after, and no value of it is allocated per request
+type githubClient struct {
 	core *transport.Conn
 	// documentURL is where this connection's documents are posted, derived once
 	// from the API root: this product serves them beside the REST routes rather

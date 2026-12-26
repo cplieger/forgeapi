@@ -6,7 +6,7 @@ import "time"
 // basic_release_details.rb, releases/link.rb and tag.rb at v19.6.3-ee.
 type (
 	// RestRelease is a release record.
-	RestRelease struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestRelease struct {
 		Name            string     `json:"name"`
 		TagName         string     `json:"tag_name"`
 		Description     string     `json:"description"`

@@ -27,8 +27,6 @@ var _ BoundSource = StaticSource{}
 // Credential or Anonymous, and refuses what [DestinationOf] refuses. A client
 // opened on it sends the token as Authorization: Bearer, on a connection whose
 // destination is conn's.
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error) {
 	switch {
 	case token.IsZero():

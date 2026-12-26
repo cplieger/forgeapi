@@ -305,8 +305,6 @@ func (h *handle) endLocked(err error) {
 // consumed or ended handle answers its state's refusal, and a draft or
 // entry other than the one the sign-in started for ends it with
 // [ErrConnectionChanged].
-//
-//nolint:gocritic // hugeParam: an entry by value matches the creds API it reads
 func (h *handle) granted(op string, d *Draft, cand *candidate, e creds.Entry) (creds.Record, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

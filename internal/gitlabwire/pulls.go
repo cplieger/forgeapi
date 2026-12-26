@@ -141,7 +141,7 @@ type (
 	}
 
 	// DocPull is one merge request as the documents select it.
-	DocPull struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocPull struct {
 		IID                 string        `json:"iid"`
 		ProjectID           int64         `json:"projectId"`
 		Title               string        `json:"title"`
@@ -223,7 +223,7 @@ type (
 	// RestPullRow is a merge request row of the merge request lists, the
 	// MergeRequestBasic entity (lib/api/entities/merge_request_basic.rb at
 	// v19.6.3-ee); its labels are objects under with_labels_details.
-	RestPullRow struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestPullRow struct {
 		IID                 int         `json:"iid"`
 		ProjectID           int64       `json:"project_id"`
 		Title               string      `json:"title"`

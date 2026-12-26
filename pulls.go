@@ -127,7 +127,7 @@ var _ fmt.Stringer = MergeBlockReason(0)
 // ActionState is what one pull request's own controls need: whether it can
 // merge, what its checks say and what is in the way. Its check counts are
 // the fold [CommitChecks] states over the head commit's checks.
-type ActionState struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the merge verdict first
+type ActionState struct {
 	// Mergeable reports whether the forge would merge it as it stands,
 	// [SupportUnknown] where the read left it out or the forge has not
 	// computed it.
@@ -192,7 +192,7 @@ func (a *ActionState) setChecks(cc *CommitChecks) {
 // PullRequest is one pull request, which GitLab calls a merge request. A
 // field only some forges send is zero on the others, its godoc naming the
 // ones that send it.
-type PullRequest struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, addressing first
+type PullRequest struct {
 	// Ref addresses it.
 	Ref PRRef
 	// Repo is the repository it belongs to, as the answer named it.

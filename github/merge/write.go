@@ -178,7 +178,7 @@ func (o *Outcome) answered(x *seam.Conn) {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Merge  GitHub graphql, estimate 1, 1 point
-func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req Request) (outcome Outcome, err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as forgeapi.Client.MergePR takes its MergeRequest
+func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req Request) (outcome Outcome, err error) {
 	x := seam.Of(c)
 	defer func() { outcome.answered(x); err = x.Answer(err) }()
 	if s, _ := x.Support(opMerge); s == forgeapi.SupportNo {
@@ -595,7 +595,7 @@ func outcomeOf(o *forgeapi.MergeOutcome, branch string) Outcome {
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.CancelAutoMerge  GitHub graphql, estimate 1, 1 point
-func CancelAutoMerge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as Merge takes its Request
+func CancelAutoMerge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) {
 	x := seam.Of(c)
 	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opCancelAutoMerge); s == forgeapi.SupportNo {
@@ -639,7 +639,7 @@ func CancelAutoMerge(ctx context.Context, c *forgeapi.Client, repo forgeapi.Repo
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	merge.Dequeue  GitHub graphql, estimate 1, 1 point
-func Dequeue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as Merge takes its Request
+func Dequeue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int, req CancelRequest) (err error) {
 	x := seam.Of(c)
 	defer func() { err = x.Answer(err) }()
 	if s, _ := x.Support(opDequeue); s == forgeapi.SupportNo {

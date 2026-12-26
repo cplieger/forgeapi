@@ -7,7 +7,7 @@ import "time"
 // (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10).
 type (
 	// RestRelease is a release record.
-	RestRelease struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestRelease struct {
 		ID          int64       `json:"id"`
 		TagName     string      `json:"tag_name"`
 		Target      string      `json:"target_commitish"`

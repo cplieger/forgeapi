@@ -136,7 +136,7 @@ type budgetParent func(name string) string
 // mutation path cannot share one: the read path retries non-idempotent requests
 // and the mutation path takes exactly one attempt, because a replayed merge is a
 // duplicate no interval undoes.
-type Conn struct { //nolint:govet // fieldalignment: the field order is this type's own reading order, the logger and the credential first, and no value of it is allocated per request
+type Conn struct {
 	logger          *slog.Logger
 	credential      Credential
 	mapper          errorMapper

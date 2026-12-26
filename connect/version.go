@@ -26,15 +26,11 @@ type Version struct {
 }
 
 // VersionOf answers r's version within scope, a [creds.Store]'s Scope.
-//
-//nolint:gocritic // hugeParam: a record by value matches the creds API it reads
 func VersionOf(scope [16]byte, r creds.Record) Version {
 	return Version{scope: scope, binding: r.Binding, settingsRevision: r.SettingsRevision}
 }
 
 // VersionOf answers r's version within the Config.Store's Scope.
-//
-//nolint:gocritic // hugeParam: a record by value matches the creds API it reads
 func (c *Connector) VersionOf(r creds.Record) Version {
 	return VersionOf(c.cfg.Store.Scope(), r)
 }

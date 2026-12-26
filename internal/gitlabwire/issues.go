@@ -37,7 +37,7 @@ type (
 	}
 
 	// RestIssue is an issue record.
-	RestIssue struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestIssue struct {
 		ID               int64       `json:"id"`
 		IID              int         `json:"iid"`
 		ProjectID        int64       `json:"project_id"`

@@ -35,7 +35,7 @@ type TreePath struct {
 
 // File is one regular file's bytes at the commit a ref resolved to, as
 // [Client.ReadFile] read them.
-type File struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type File struct {
 	// Path is the path as it was asked for.
 	Path string
 	// Ref is the ref as it was asked for.

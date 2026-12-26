@@ -145,7 +145,7 @@ type IssueLink struct {
 
 // Issue is one issue. A field only some forges send is zero on the others,
 // its godoc naming the ones that send it.
-type Issue struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, addressing first
+type Issue struct {
 	// Ref addresses it.
 	Ref IssueRef
 	// Repo is the repository it belongs to.

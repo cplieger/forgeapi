@@ -14,7 +14,7 @@ import (
 
 // Release is one release of a repository. A field only some forges send is
 // zero on the others, its godoc naming the ones that send it.
-type Release struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the tag first
+type Release struct {
 	// TagName is the tag it points at.
 	TagName string
 	// Name is its title.
@@ -87,7 +87,7 @@ var _ fmt.Stringer = ReleaseKind(0)
 
 // Asset is one file or link a release carries. A field only some forges send
 // is zero on the others, its godoc naming the ones that send it.
-type Asset struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the name first
+type Asset struct {
 	// Name is its file name, or a link's name.
 	Name string
 	// DownloadURL is the forge's own address of its bytes: GitHub's, Gitea's
@@ -184,7 +184,7 @@ type AssetLink struct {
 // NewRelease describes a release to cut. An input the forge does not take
 // is refused [CodeRequestInvalid] before any request, its godoc naming the
 // forges that take it.
-type NewRelease struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the tag first
+type NewRelease struct {
 	// TagName is the tag it points at, created where it does not exist;
 	// required.
 	TagName string
@@ -746,7 +746,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
 //	AuthorKind            cannot supply     AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
-func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateIssue takes its NewIssue
+func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error) {
 	v, err := c.d.createRelease(ctx, repo, &req)
 	return v, c.errOf(err)
 }
@@ -854,7 +854,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
 //	AuthorKind            cannot supply     AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
-func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as EditIssue takes its IssueEdit
+func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error) {
 	v, err := c.d.editRelease(ctx, repo, tag, &req)
 	return v, c.errOf(err)
 }
@@ -927,7 +927,7 @@ func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
 // its bytes in Content or a link in URL, exactly one of the two. An input
 // the forge does not take is refused [CodeRequestInvalid] before any
 // request, its godoc naming the forges that take it.
-type NewAsset struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the name and the bytes first
+type NewAsset struct {
 	// Name is its file name, or a link's name; required.
 	Name string
 	// Content is its bytes, sent as they are. GitLab takes none: its
@@ -1089,7 +1089,7 @@ func assetNamed(ctx context.Context, core *transport.Conn, op string, names []st
 //	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
 //	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
 //	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
-func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateRelease takes its NewRelease
+func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error) {
 	v, err := c.d.addReleaseAsset(ctx, repo, tag, &req)
 	return v, c.errOf(err)
 }

@@ -31,7 +31,7 @@ type Connector struct {
 // New validates cfg and answers its Connector: a Store is required, each Check
 // needs a unique non-empty Name and a Run, and each Require entry is one of
 // forgeapi.GrantCapabilities. A refusal wraps [ErrConfigInvalid].
-func New(cfg Config) (*Connector, error) { //nolint:gocritic // hugeParam: read once at construction, and a value keeps the caller's config unshared
+func New(cfg Config) (*Connector, error) {
 	if cfg.Store == nil {
 		return nil, fmt.Errorf("%w: no Store", ErrConfigInvalid)
 	}
