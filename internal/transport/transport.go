@@ -2949,17 +2949,32 @@ type entry struct {
 	undecoded bool
 }
 
+// refused reports whether e records a refusal and not an answer. What a read that
+// is [Asking] goes on from is an answer, and so is a 404 for an owner the instance
+// does not resolve, where the caller takes the next route or gets the error. So is a
+// status of 400 or more without a diagnostic id: the request lists it in
+// [Request.Answers].
+func (e *entry) refused(ctx context.Context) bool {
+	if e.status == http.StatusNotFound && e.code == codes.OwnerUnresolved {
+		return false
+	}
+	if accepts, asking := ctx.Value(askingKey{}).(Accepts); asking && accepts(e.kind, e.code, e.answer) {
+		return false
+	}
+	return e.failed || e.status >= 400 && e.diag != ""
+}
+
 // emit writes the line. It never carries a token, a URL's userinfo, a header value
 // outside a closed shape and free of the exchange's secrets ([requestID],
 // [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
 // on a line that describes no exchange ([Exchange]). The diagnostic id is retained
 // only here, so it is on every failure line but a context sentinel's, which names no
-// operation. A success the retry seam retried is logged at Info, so the retry's
-// cause reaches a log at that level.
+// operation. A refusal is logged at Warn ([entry.refused]). A success the retry seam
+// retried is logged at Info, so the retry's cause reaches a log at that level.
 func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	level := slog.LevelDebug
 	switch {
-	case e.status >= 400 || e.failed:
+	case e.refused(ctx):
 		level = slog.LevelWarn
 	case e.sent.retriedOn.String() != "":
 		level = slog.LevelInfo
@@ -3064,6 +3079,25 @@ func (*checked) UnmarshalJSON([]byte) error { return nil }
 // answers for.
 func shapeOf(v any) string {
 	return fmt.Sprintf("%T", v)
+}
+
+// askingKey marks a context [Asking] made.
+type askingKey struct{}
+
+// Accepts reports whether a read goes on from a refusal of kind and code. at is the
+// answer that carried it, nil where none did or its body was not read whole.
+type Accepts func(kind codes.Kind, code string, at *Response) bool
+
+// NotFound is the [Accepts] of a read that asks whether something is there.
+func NotFound(kind codes.Kind, _ string, at *Response) bool {
+	return kind == codes.KindNotFound && at != nil
+}
+
+// Asking is ctx for a read that goes on from the refusals accepts holds, a
+// family's own route that is not served for example: the per-request record of
+// one is no warning.
+func Asking(ctx context.Context, accepts Accepts) context.Context {
+	return context.WithValue(ctx, askingKey{}, accepts)
 }
 
 // cacheNoteKey carries the per-request record's cache attribute.

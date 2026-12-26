@@ -57,14 +57,24 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 // family it establishes, or the failure that ends the walk.
 func walkFamilies(ctx context.Context, conn *Connection, opts []Option) (*Client, error) {
 	var refused error
-	for _, candidate := range detection {
-		client, last, err := tryFamily(ctx, conn, opts, candidate.open)
+	for i, candidate := range detection {
+		asked := ctx
+		if i+1 < len(detection) {
+			asked = transport.Asking(ctx, otherFamily)
+		}
+		client, last, err := tryFamily(asked, conn, opts, candidate.open)
 		if last {
 			return client, err
 		}
 		refused = err
 	}
 	return nil, undetected(refused, conn.Anonymous)
+}
+
+// otherFamily is what [walkFamilies] goes on from without a warning: a route the
+// instance does not serve, and a family it does not carry the witness of.
+func otherFamily(kind codes.Kind, code string, at *transport.Response) bool {
+	return code == CodeFamilyUndetected || transport.NotFound(kind, code, at)
 }
 
 // tryFamily asks the connection read of the family open builds, answering last true where the

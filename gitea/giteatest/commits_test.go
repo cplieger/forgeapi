@@ -1,9 +1,11 @@
 package giteatest_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -240,9 +242,14 @@ func TestListCommitsOfAPathNoCommitTouchedIsAnEmptyHistory(t *testing.T) {
 			if err := json.Unmarshal(body, &members); status != http.StatusNotFound || err != nil || !reflect.DeepEqual(members, c.members) {
 				t.Errorf("the list under a path no commit touched = %d %s, want 404 with members %v", status, body, c.members)
 			}
-			page, err := f.Client(t, "example-token").ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("docs/none.txt"))
+			var log bytes.Buffer
+			logged := forgeapi.WithLogger(slog.New(slog.NewTextHandler(&log, nil)))
+			page, err := f.Client(t, "example-token", logged).ListCommits(t.Context(), exampleRef, "main", forgeapi.WithPath("docs/none.txt"))
 			if err != nil || len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.Next != "" {
 				t.Errorf("ListCommits under a path no commit touched = (%+v, %v), want no row, Total 0 and no continuation", page, err)
+			}
+			if log.Len() != 0 {
+				t.Errorf("the list that worked warned:\n%s", &log)
 			}
 		})
 	}

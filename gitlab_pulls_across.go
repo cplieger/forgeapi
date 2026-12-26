@@ -126,15 +126,21 @@ func (c *gitlabClient) acrossPulls(ctx context.Context, op string, page *Page[gi
 // cannot read it, as for a deleted or private fork.
 func (c *gitlabClient) forkPath(ctx context.Context, op string, id int64) (RepoRef, error) {
 	var record gitlabwire.RestProject
-	_, err := c.readJSON(ctx, op, "GET /projects/{id}", []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(id, 10))}, &record)
+	_, err := c.readJSON(transport.Asking(ctx, gitlabUnreadable), op, "GET /projects/{id}", []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(id, 10))}, &record)
 	var fe *transport.Failure
 	switch {
 	case err == nil && ValidateSelector(FamilyGitLab, record.PathWithNamespace) == nil:
 		return gitlabRepoRef(record.PathWithNamespace), nil
-	case err == nil, errors.As(err, &fe) && (fe.Kind == codes.KindNotFound || fe.Kind == codes.KindForbidden):
+	case err == nil, errors.As(err, &fe) && gitlabUnreadable(fe.Kind, fe.Code, nil):
 		return RepoRef{}, nil
 	}
 	return RepoRef{}, err
+}
+
+// gitlabUnreadable is the refusals GitLab answers a token that cannot read a
+// project.
+func gitlabUnreadable(kind codes.Kind, _ string, _ *transport.Response) bool {
+	return kind == codes.KindNotFound || kind == codes.KindForbidden
 }
 
 // accountID is the token's own user id, read with GET /user once per

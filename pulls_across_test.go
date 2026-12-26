@@ -202,14 +202,21 @@ func TestGitLabAUserWithMergeRequestsOffEverywhereIsNotHidden(t *testing.T) {
 }
 
 func TestGitLabListMyPRsLeavesAForkItCannotReadUnnamed(t *testing.T) {
-	h := gitlabNewHarness(t, map[string]string{
-		"GET /api/v4/merge_requests": `[` + gitlabListedPull("1", "8", "") + `]`,
-		"GET /api/v4/projects/8":     `{"message":"404 Project Not Found"}`,
-	})
-	h.instance.status("GET /api/v4/projects/8", http.StatusNotFound)
-	page, err := h.client.ListMyPRs(t.Context())
-	if err != nil || page.Items[0].SourceRepo != (RepoRef{}) {
-		t.Errorf("ListMyPRs = (%+v, %v), want the unreadable fork left zero", page, err)
+	for name, status := range map[string]int{"not_found": http.StatusNotFound, "forbidden": http.StatusForbidden} {
+		t.Run(name, func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{
+				"GET /api/v4/merge_requests": `[` + gitlabListedPull("1", "8", "") + `]`,
+				"GET /api/v4/projects/8":     `{"message":"` + strconv.Itoa(status) + ` ` + http.StatusText(status) + `"}`,
+			})
+			h.instance.status("GET /api/v4/projects/8", status)
+			page, err := h.client.ListMyPRs(t.Context())
+			if err != nil || page.Items[0].SourceRepo != (RepoRef{}) {
+				t.Errorf("ListMyPRs = (%+v, %v), want the unreadable fork left zero", page, err)
+			}
+			if strings.Contains(h.logs.String(), "level=WARN") {
+				t.Errorf("the list that worked warned:\n%s", h.logs)
+			}
+		})
 	}
 }
 

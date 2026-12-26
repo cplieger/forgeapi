@@ -210,15 +210,19 @@ func (c *giteaClient) commitPage(ctx context.Context, op string, addr *giteaAddr
 	if set.PathSet {
 		query.Set("path", set.Path)
 	}
+	asked, first := ctx, set.After == "" && set.PathSet && walk.page == 1
+	if first {
+		asked = transport.Asking(ctx, giteaNotFoundAt)
+	}
 	var rows []giteawire.Commit
-	resp, err := c.get(ctx, op, "GET /repos/{owner}/{repo}/commits", addr.route("/commits"), query, 0, &rows)
+	resp, err := c.get(asked, op, "GET /repos/{owner}/{repo}/commits", addr.route("/commits"), query, 0, &rows)
 	served := giteaCommitPage{rows: rows, mismatch: func(message string) error {
 		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream, message)
 	}, resized: func(width int) error {
 		message := fmt.Sprintf("continuation records commit pages of %d rows and the forge now serves another size, so the page it names counts pages of another size; the walk starts again from the first page", width)
 		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeCursorInvalid, codes.KindUnknown, message)
 	}}
-	if set.After == "" && set.PathSet && walk.page == 1 && giteaNotFoundHere(resp, err) {
+	if first && giteaNotFoundHere(resp, err) {
 		served.none = true
 		return served, nil
 	}
@@ -241,7 +245,12 @@ func (c *giteaClient) commitPage(ctx context.Context, op string, addr *giteaAddr
 // while the 404 was read is not.
 func giteaNotFoundHere(resp *transport.Response, err error) bool {
 	fe, ok := errors.AsType[*transport.Failure](err)
-	return ok && fe.Kind == codes.KindNotFound && resp != nil && resp.Status == http.StatusNotFound && !resp.Redirected
+	return ok && giteaNotFoundAt(fe.Kind, fe.Code, resp)
+}
+
+// giteaNotFoundAt is [giteaNotFoundHere] of the refusal's kind.
+func giteaNotFoundAt(kind codes.Kind, _ string, resp *transport.Response) bool {
+	return kind == codes.KindNotFound && resp != nil && resp.Status == http.StatusNotFound && !resp.Redirected
 }
 
 // widthHeld checks that a resumed server page holds the rows the walk's
