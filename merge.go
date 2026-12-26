@@ -41,7 +41,7 @@ var _ fmt.Stringer = MergeIntent(0)
 // showed, never refilled from a later read: each is compared with what the
 // call's own read finds before any write, and a zero or empty one is
 // refused [CodeRequestInvalid] before any request.
-type MergeRequest struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the confirmed facts first
+type MergeRequest struct {
 	// RepoForgeID is the confirmed repository's forge id
 	// ([Repository.ForgeID]). A repository at the address holding another
 	// id answers [KindMoved] with [CodeRepoRefStale] and nothing written.
@@ -143,7 +143,7 @@ type MergeTicket string
 // than a bare error wherever the forge or the call's own read gave a
 // verdict; the error return is a failure no verdict came from (a refused
 // credential, a repository not visible, one that moved).
-type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the outcome first
+type MergeOutcome struct {
 	// State is the outcome.
 	State MergeOutcomeState
 	// Refusal is set on [MergeRefused], and on [MergeOutcomeUnknown] with
@@ -184,7 +184,7 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	MergePR  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
-func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreatePR takes its NewPullRequest
+func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error) {
 	if err := checkPRRef(pr); err != nil {
 		return MergeOutcome{}, c.errOf(err)
 	}
@@ -292,7 +292,7 @@ type AutoMergeRequest struct {
 
 // MergeStatus is one pull request's merge state, as [Client.MergeStatus]
 // reads it to reconcile a merge, an arm or a cancel.
-type MergeStatus struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the state first
+type MergeStatus struct {
 	// State is open, closed or merged.
 	State PRState
 	// MergeCommit is the commit the merge made, empty before a merge.

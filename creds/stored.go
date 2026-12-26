@@ -74,8 +74,6 @@ var (
 // setting Credential, Anonymous or no Family answers
 // [forgeapi.CodeConnectionInvalid], an invalid key or zero binding
 // [ErrRecordInvalid]. A wrapper forwards Destination, or Open skips its check.
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter, as DestinationOf takes it
 func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error) {
 	switch {
 	case conn.Credential != nil || conn.Anonymous:
@@ -98,7 +96,7 @@ func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding 
 		store: store, want: want, key: key, atRest: atRest, binding: binding, family: conn.Family,
 		identity: storedIdentity(store.writer().scope, key, binding, sum), destination: string(sum[:]),
 	}
-	if err = s.openIssuer(&conn, opts); err != nil {
+	if err := s.openIssuer(&conn, opts); err != nil {
 		return nil, err
 	}
 	return s, nil

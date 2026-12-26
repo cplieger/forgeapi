@@ -62,8 +62,6 @@ func WithLogger(l *slog.Logger) Option {
 // WithCounters receives the event counts of the store and of every
 // [StoredSource] over it: NonDurableCredentialWrite, and RefreshOutcome at
 // each refresh's end, a claim a writer that has ended left included.
-//
-//nolint:gocritic // hugeParam: the counter set is the published signature's own parameter
 func WithCounters(c forgeapi.Counters) Option {
 	return optionFunc(func(o *options) { o.counters = c })
 }

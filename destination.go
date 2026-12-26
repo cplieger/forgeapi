@@ -92,8 +92,6 @@ func destinationAtRest(conn *Connection, opts []Option) ([sha256.Size]byte, erro
 // are resolved, or the refusal [Open] would give the bases, the headers or the
 // proxy. Credential and Family are not part of it, though a pinned Family
 // fixes the API base.
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
 	return destinationOf(&conn, opts, func() hash.Hash { return hmac.New(sha256.New, destinationKey) })
 }

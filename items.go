@@ -16,7 +16,7 @@ import (
 var errNoAccountID = errors.New("the user record carries no positive id")
 
 // Account is the authenticated identity on one connection.
-type Account struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the token's facts and the identity first
+type Account struct {
 	// TokenFacts is what the forge states about the token itself: GitLab's
 	// token route for a personal, group or project token. It is nil where the
 	// family states nothing or the route answered no record.

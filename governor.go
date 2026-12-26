@@ -26,7 +26,7 @@ type RotationCursor string
 // inside one, each counted by [Counters.Deferred]. On GitHub and GitLab
 // the figures are the account's shared quota, which other applications spend
 // too; on Gitea, which reports none, Remaining is [BudgetRemainingUnknown].
-type BudgetState struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, remaining first
+type BudgetState struct {
 	// Remaining is the budget left in the current window, in the instance's own units:
 	// requests on a REST endpoint, points on a document endpoint, and on a product with
 	// more than one pool the pool the last response drew on, or the one a read was

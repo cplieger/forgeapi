@@ -61,8 +61,6 @@ type CheckResult struct {
 // LogValue renders r with its token as a placeholder and without its
 // ticket, so a logged answer carries neither the account's addresses nor
 // what a save takes back.
-//
-//nolint:gocritic // hugeParam: a value receiver, so a logged CheckResult value renders this way too
 func (r CheckResult) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),

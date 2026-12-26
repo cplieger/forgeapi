@@ -35,7 +35,7 @@ const (
 // answer that code to the revoke. A credential that no longer authenticates
 // answers nil, a lost answer is retryable, and a sent request's failure has
 // Source true and the forge's status and figures. Removing rec is the caller's.
-func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error { //nolint:gocritic // hugeParam: the published signature takes both by value
+func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {
 	var revoke func(context.Context, *forgeapi.Connection, *Record, []forgeapi.Option) error
 	switch {
 	case rec.Family == forgeapi.FamilyGitLab && rec.Kind == forgeapi.CredKindRotatingOAuth:

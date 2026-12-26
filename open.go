@@ -35,7 +35,7 @@ import (
 //
 //	Support(CapRerunChecks), before 17  cannot supply  no: Forgejo serves no re-run verb before 17, which its version settles, so RerunScope is unknown
 //	RerunScope(), from 17               cannot supply  RerunScopeWholeRun: Forgejo serves the whole-run re-run and no failed-jobs route, which its version settles
-func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) { //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
+func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
 	conn.snapshot()
 	instance, err := knownInstance(&conn, opts)
 	if err != nil {

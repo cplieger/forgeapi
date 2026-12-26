@@ -22,8 +22,6 @@ type Detected struct {
 // An anonymous connection carries no header, client certificate or proxy
 // login, so a conn holding one is refused [forgeapi.CodeConnectionInvalid]
 // with nothing sent: such a draft names its family and is checked instead.
-//
-//nolint:gocritic // hugeParam: read once per request, as forgeapi.Open takes it
 func (c *Connector) Detect(ctx context.Context, conn forgeapi.Connection) (Detected, error) {
 	if err := c.open(); err != nil {
 		return Detected{}, err

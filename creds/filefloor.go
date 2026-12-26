@@ -102,8 +102,6 @@ func (f *FileFloor) Load() (FloorState, error) {
 // Reserve records step as pending over the settled state its Over names. A
 // step adding a key the floor could not hold at every counter's widest is
 // [ErrStoreFull], nothing written.
-//
-//nolint:gocritic // hugeParam: the step by value is the Floor interface's own parameter
 func (f *FileFloor) Reserve(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -130,8 +128,6 @@ func (f *FileFloor) Reserve(step Step) error {
 
 // Settle applies step where it is the pending step. A retry after a reply
 // that was lost writes the floor's file again to prove it durable.
-//
-//nolint:gocritic // hugeParam: the step by value is the Floor interface's own parameter
 func (f *FileFloor) Settle(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -155,8 +151,6 @@ func (f *FileFloor) Settle(step Step) error {
 // Abandon clears the pending step where it is step. With no step pending, a
 // retry after a reply that was lost, it writes the floor's file again to
 // prove it durable.
-//
-//nolint:gocritic // hugeParam: the step by value is the Floor interface's own parameter
 func (f *FileFloor) Abandon(step Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

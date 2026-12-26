@@ -11,7 +11,7 @@ import (
 
 // CheckContext is one check reported on a commit: a commit status, or on
 // GitHub a check run. A time only some forges send is zero on the others.
-type CheckContext struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the name first
+type CheckContext struct {
 	// Name is the check's context or name as the forge reported it.
 	Name string
 	// Description is the forge's own description of its result.
@@ -43,7 +43,7 @@ type CheckContext struct { //nolint:govet // fieldalignment: field order is the 
 // combined state: Gitea and Forgejo compute theirs over the page returned
 // (routers/api/v1/repo/status.go), and GitHub's REST one leaves out check
 // runs.
-type CommitChecks struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the commit first
+type CommitChecks struct {
 	// Ref is the commit the checks belong to: the commit id the read resolved
 	// the asked ref to, the ref as asked only where the answer named none.
 	Ref string

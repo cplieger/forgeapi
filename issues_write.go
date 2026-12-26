@@ -311,7 +311,7 @@ type NewComment struct {
 
 // Comment is one comment on an issue. A field only some forges send is
 // zero on the others, its godoc naming the ones that send it.
-type Comment struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, identity first
+type Comment struct {
 	// ForgeID is the comment's own id on the instance.
 	ForgeID int64
 	// Body is its text.

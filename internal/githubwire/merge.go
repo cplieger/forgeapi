@@ -106,7 +106,7 @@ type (
 
 	// DocTargetRepo is the repository [MergeTarget] answered; Pull is nil
 	// where it holds no such number.
-	DocTargetRepo struct { //nolint:govet // fieldalignment: the field order is the document's own selection order
+	DocTargetRepo struct {
 		DatabaseID    int64          `json:"databaseId"`
 		NameWithOwner string         `json:"nameWithOwner"`
 		MergeAllowed  bool           `json:"mergeCommitAllowed"`
@@ -116,7 +116,7 @@ type (
 	}
 
 	// DocTargetPull is the pull request [MergeTarget] answered.
-	DocTargetPull struct { //nolint:govet // fieldalignment: the field order is the document's own selection order
+	DocTargetPull struct {
 		ID               string         `json:"id"`
 		State            string         `json:"state"`
 		HeadRefOID       string         `json:"headRefOid"`

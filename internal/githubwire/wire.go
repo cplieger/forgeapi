@@ -25,7 +25,7 @@ type (
 
 	// DocOwnedRepo is one node of an owner's repositories connection, which
 	// carries the three merge flags the REST listing row omits.
-	DocOwnedRepo struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocOwnedRepo struct {
 		DatabaseID         int64       `json:"databaseId"`
 		NameWithOwner      string      `json:"nameWithOwner"`
 		Description        string      `json:"description"`
@@ -82,7 +82,7 @@ type (
 
 	// DocRepoOwner is the owner [RepoOwned] names, a User or an Organization
 	// by its typename.
-	DocRepoOwner struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocRepoOwner struct {
 		Typename     string         `json:"__typename"`
 		Login        string         `json:"login"`
 		URL          string         `json:"url"`
@@ -155,7 +155,7 @@ type (
 	}
 
 	// RestRepo is a repository record.
-	RestRepo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestRepo struct {
 		ID            int64            `json:"id"`
 		FullName      string           `json:"full_name"`
 		Owner         RestUser         `json:"owner"`

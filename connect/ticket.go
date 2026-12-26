@@ -48,8 +48,6 @@ type expectation struct {
 }
 
 // expectationOf answers e's expectation.
-//
-//nolint:gocritic // hugeParam: an entry by value matches the creds API it reads
 func expectationOf(e creds.Entry) expectation {
 	if !e.Present {
 		return expectation{absentAt: e.AbsentAt}
@@ -59,8 +57,6 @@ func expectationOf(e creds.Entry) expectation {
 
 // holds reports whether e, read in scope, is the entry t expected: the same
 // record, refreshed or not, or the same absence.
-//
-//nolint:gocritic // hugeParam: an entry by value matches the creds API it reads
 func (t *ticket) holds(scope [16]byte, e creds.Entry) bool {
 	return t.scope == scope && expectationOf(e) == t.expected
 }

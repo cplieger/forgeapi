@@ -28,7 +28,7 @@ type Config struct {
 }
 
 // Header is one connection header as the wire sends it.
-type Header struct { //nolint:govet // fieldalignment: a header reads name then value
+type Header struct {
 	Name  string
 	Value masked.Secret
 }
@@ -201,7 +201,7 @@ const DefaultStatusTimePerInterval = 60 * time.Second
 
 // Settings is every option a client was opened with, resolved. Each root
 // option writes one field.
-type Settings struct { //nolint:govet // fieldalignment: the field order is the options' reading order
+type Settings struct {
 	Logger           *slog.Logger
 	Credential       Credential
 	Anonymous        bool
@@ -340,7 +340,7 @@ type Evidence struct {
 // Failure is every failure the transport answers, one field for each of the
 // root Error's in its order, plus the limit reading of the failing answer. Its
 // text fields are Quoted, so no unquoted text can be stored in one.
-type Failure struct { //nolint:govet,errname // fieldalignment: the field order is the root Error's; errname: a Failure reaches a caller only as the root's Error
+type Failure struct { //nolint:errname // a Failure reaches a caller only as the root's Error
 	Op         string
 	Code       string
 	Family     Product

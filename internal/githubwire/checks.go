@@ -94,7 +94,7 @@ type (
 
 	// DocContext is one node of the contexts union: a StatusContext carries
 	// context and state, a CheckRun name, status and conclusion.
-	DocContext struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocContext struct {
 		Typename    string     `json:"__typename"`
 		Context     string     `json:"context"`
 		Description string     `json:"description"`

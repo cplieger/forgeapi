@@ -132,7 +132,7 @@ type (
 	}
 
 	// RestProject is a project record.
-	RestProject struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestProject struct {
 		ID                int64            `json:"id"`
 		PathWithNamespace string           `json:"path_with_namespace"`
 		Namespace         RestNamespace    `json:"namespace"`

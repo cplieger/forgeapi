@@ -52,7 +52,7 @@ type (
 	}
 
 	// Repo is a repository record.
-	Repo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	Repo struct {
 		ID            int64        `json:"id"`
 		FullName      string       `json:"full_name"`
 		Owner         User         `json:"owner"`
@@ -114,7 +114,7 @@ type (
 
 // strategyFlags pairs each merge-option spelling with the repository-record flag
 // that switches it on, in the order a record lists them.
-var strategyFlags = []struct { //nolint:govet // fieldalignment: the spelling leads because the pair reads as a name and how to read it
+var strategyFlags = []struct {
 	name string
 	read func(*Repo) bool
 }{

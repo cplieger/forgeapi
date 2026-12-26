@@ -18,7 +18,7 @@ type (
 
 	// Issue is an issue record of the issue routes, whose population is
 	// issues and pull requests both.
-	Issue struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	Issue struct {
 		ID        int64      `json:"id"`
 		WebURL    string     `json:"html_url"`
 		Number    int        `json:"number"`

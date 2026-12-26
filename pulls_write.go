@@ -8,7 +8,7 @@ import (
 )
 
 // NewPullRequest is the pull request [Client.CreatePR] opens.
-type NewPullRequest struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the branches first
+type NewPullRequest struct {
 	// SourceBranch is the branch it merges, in the repository it is opened
 	// in.
 	SourceBranch string
@@ -166,7 +166,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	LatestBuildStartedAt, LatestBuildFinishedAt              cannot supply  zero: the pull request record carries no build time
 //	FirstDeployedToProductionAt                              cannot supply  zero: the pull request record carries no deployment time
 //	Action.AutoMergeArmed                                    cannot supply  SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)
-func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateIssue takes its NewIssue
+func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error) {
 	v, err := c.d.createPR(ctx, repo, &req)
 	if err != nil {
 		return v, c.errOf(err)

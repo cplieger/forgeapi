@@ -358,8 +358,6 @@ func WithLogger(l *slog.Logger) Option {
 // WithCounters installs the counter seam. See [Counters].
 //
 // Default: no counters, so every event is logged and none is counted.
-//
-//nolint:gocritic // hugeParam: the counter set is the published signature's own parameter
 func WithCounters(c Counters) Option {
 	return optionFunc(func(s *transport.Settings) { s.Counters = c.transport() })
 }

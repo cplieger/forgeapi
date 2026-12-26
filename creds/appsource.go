@@ -193,8 +193,6 @@ type hold struct {
 // [forgeapi.CodeConnectionInvalid], a config it cannot send
 // [forgeapi.CodeAppGrantInvalid], and a conn [forgeapi.Open] refuses under an
 // App credential Open's refusal, a plaintext base [forgeapi.CodePlaintextRefused].
-//
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter, as DestinationOf takes it
 func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, opts ...forgeapi.Option) (*AppSource, error) {
 	switch {
 	case key == nil || key.issuer == "":
@@ -209,14 +207,16 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
-	if err = link.AppConnection(conn, opts); err != nil {
+	err = link.AppConnection(conn, opts)
+	if err != nil {
 		return nil, err
 	}
 	want, err := forgeapi.DestinationOf(conn, opts...)
 	if err != nil {
 		return nil, err
 	}
-	if err = enterpriseCheck(&cfg.Installation, &grant, want.Web()); err != nil {
+	err = enterpriseCheck(&cfg.Installation, &grant, want.Web())
+	if err != nil {
 		return nil, err
 	}
 	core, err := link.Core(conn, opts, appCredential{key: key, app: appID(key.issuer)}, link.CoreAPI)

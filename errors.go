@@ -33,7 +33,7 @@ const DiagIDLength = 13
 // [CodeOutcomeUnknown] with the context's error in [Error.Refusal], the only
 // error it wraps, never a dependency's. Recover it with errors.As on a *Error
 // and branch on Code and Kind, never on Message.
-type Error struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type Error struct {
 	// Op is the operation that failed, spelled as the method that names it,
 	// such as "Whoami" or "ListRepos", and "Open" for detection's reads and a
 	// pinned family's witness. The set is closed because [Counters.Retried]
@@ -219,7 +219,7 @@ var _ error = (*Error)(nil)
 // Move is a repository that moved, named as far as the answer named it. With
 // To nil, reconnect and relist; a consumer holding ForgeID re-finds the
 // repository by it.
-type Move struct { //nolint:govet // fieldalignment: the id comes first because it is the part every move names
+type Move struct {
 	// ForgeID is the repository's own forge id, which a rename and a transfer
 	// keep; 0 where the answer named none.
 	ForgeID int64

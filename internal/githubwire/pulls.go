@@ -150,7 +150,7 @@ const dotcomStack = " stackEntry { position }"
 type (
 	// RestPull is a pull request record, the pull-request schema the
 	// create, update and single read answer.
-	RestPull struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+	RestPull struct {
 		Number         int          `json:"number"`
 		NodeID         string       `json:"node_id"`
 		State          string       `json:"state"`
@@ -250,7 +250,7 @@ type (
 	}
 
 	// DocPull is one pull request as the documents select it.
-	DocPull struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+	DocPull struct {
 		Number           int             `json:"number"`
 		Title            string          `json:"title"`
 		Body             string          `json:"body"`

@@ -6,7 +6,7 @@ import "time"
 // (https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run).
 type (
 	// WorkflowRun is one workflow run.
-	WorkflowRun struct { //nolint:govet // fieldalignment: the field order is the wire shape's own, so a reader compares this type against the bytes it decodes
+	WorkflowRun struct {
 		ID                  int64                `json:"id"`
 		Name                string               `json:"name"`
 		HeadBranch          string               `json:"head_branch"`

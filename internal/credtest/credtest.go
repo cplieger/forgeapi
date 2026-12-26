@@ -48,8 +48,6 @@ func Opener(t testing.TB, path string) *sealed.Opener {
 
 // Seed stores rec at key in s over the absence s holds there, and answers the
 // committed record, failing t where the store refuses it.
-//
-//nolint:gocritic // hugeParam: a record by value, as Create takes it
 func Seed(t testing.TB, s creds.Store, key string, rec creds.Record) creds.Record {
 	t.Helper()
 	e, err := s.Load(key)
@@ -68,8 +66,6 @@ func Seed(t testing.TB, s creds.Store, key string, rec creds.Record) creds.Recor
 // opts compares, its Settings {} and its Binding and Revision zero. A
 // rotating draft carries a refresh token and expires 8 hours after it was
 // issued, now.
-//
-//nolint:gocritic // hugeParam: the connection by value, as DestinationOf takes it
 func Record(t testing.TB, family forgeapi.Family, conn forgeapi.Connection, kind forgeapi.CredKind, opts ...forgeapi.Option) creds.Record {
 	t.Helper()
 	d, err := forgeapi.DestinationOf(conn, opts...)

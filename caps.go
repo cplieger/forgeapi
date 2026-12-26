@@ -283,7 +283,7 @@ var _ fmt.Stringer = Product(0)
 // answer differently: a capability can be disabled per repository on three of
 // the four products, unauthorized per credential, or unknown for want of a safe
 // probe.
-type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type ConnectionCaps struct {
 	// Family is the family the client serves. It is [FamilyUnknown] only on
 	// a zero value.
 	Family Family
@@ -313,8 +313,6 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 // Support answers whether this instance serves k, and the evidence behind
 // the answer. A key the connection holds no verdict for is SupportUnknown
 // with zero evidence.
-//
-//nolint:gocritic // hugeParam: on the value, so c.Caps().Support(k) compiles
 func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence) {
 	return answerAt(c.caps, k)
 }
@@ -322,8 +320,6 @@ func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence) {
 // Field answers whether this product, at this version, fills f, and the
 // evidence behind the answer. A field the connection holds no verdict for is
 // SupportUnknown with zero evidence.
-//
-//nolint:gocritic // hugeParam: on the value, so c.Caps().Field(f) compiles
 func (c ConnectionCaps) Field(f Field) (Support, Evidence) {
 	return answerAt(c.fields, f)
 }
@@ -333,8 +329,6 @@ func (c ConnectionCaps) Field(f Field) (Support, Evidence) {
 // than from Product, so a release adding a route changes it, and its own
 // evidence, which need not be [CapRerunChecks]'s. It is [RerunScopeUnknown]
 // wherever the connection sends no re-run.
-//
-//nolint:gocritic // hugeParam: on the value, so c.Caps().RerunScope() compiles
 func (c ConnectionCaps) RerunScope() (RerunScope, Evidence) {
 	return c.rerunScope, evidenceCopy(&c.rerunEv)
 }

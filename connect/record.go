@@ -37,8 +37,6 @@ type target struct {
 // targetOf answers conn's target under opts, or the refusal
 // [forgeapi.DestinationOf] gives. conn's Family must be known, since a
 // record names its family.
-//
-//nolint:gocritic // hugeParam: read once per request, as DestinationOf takes it
 func targetOf(conn forgeapi.Connection, opts []forgeapi.Option, grant [32]byte) (target, error) {
 	if conn.Family == forgeapi.FamilyUnknown {
 		return target{}, fmt.Errorf("%w: no family", ErrDraftInvalid)

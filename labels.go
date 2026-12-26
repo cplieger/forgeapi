@@ -11,7 +11,7 @@ import (
 
 // Label is one label of a repository, or one on an item. A field only some
 // forges send is zero on the others, its godoc naming the ones that send it.
-type Label struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the shared fields first
+type Label struct {
 	// Name is the label's name, which the label routes address it by.
 	Name string
 	// Color is its colour as #rrggbb in lower case, whatever spelling the

@@ -98,7 +98,6 @@ func (h batchHandler) handler() slog.Handler {
 
 func (batchHandler) Enabled(context.Context, slog.Level) bool { return true }
 
-//nolint:gocritic // hugeParam: slog.Handler's signature passes the record by value
 func (h batchHandler) Handle(ctx context.Context, r slog.Record) error {
 	r = r.Clone()
 	observe.Emit(ctx, func() {

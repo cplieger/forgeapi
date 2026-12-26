@@ -50,7 +50,7 @@ const RepoIDPrefix = "v1."
 // [DecodeRepoRef] recovers the selector, and lowercased so one repository has
 // one identifier. A rename or a transfer changes the selector and so the ID:
 // a stale one answers [CodeRepoRefStale] under [KindMoved] with [Error.Moved].
-type RepoRef struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type RepoRef struct {
 	// ID is the wire-facing derived identifier. It is not authorization:
 	// every resolution re-checks the connection's grant, and opacity is a
 	// consumer convenience.
@@ -197,7 +197,7 @@ func ValidateRef(ref string) error {
 // Connection is one instance a client talks to: where it is, and what it is
 // trusted with. A client is built per connection, because the port allowlist,
 // the address policy, the proxy and the TLS material below are all per instance.
-type Connection struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type Connection struct {
 	// WebBaseURL is required: the clone origin, matching the HTML URLs the
 	// instance serves. A credential helper registers against this, because it
 	// is the origin a git remote carries. It is an origin and a path: a URL
@@ -278,16 +278,12 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 // Format prints c as fmt prints a struct, each verb and flag kept, with
 // Credential rendered as its kind and the other secrets withheld as
 // [Connection.MarshalJSON] withholds them.
-//
-//nolint:gocritic // hugeParam: fmt.Formatter is implemented on the value, which a *Connection shares
 func (c Connection) Format(f fmt.State, verb rune) {
 	_, _ = fmt.Fprintf(f, fmt.FormatString(f, verb), c.view())
 }
 
 // LogValue renders c as slog renders a struct, with the secrets withheld as
 // [Connection.MarshalJSON] withholds them.
-//
-//nolint:gocritic // hugeParam: slog.LogValuer is implemented on the value, which a *Connection shares
 func (c Connection) LogValue() slog.Value { return slog.AnyValue(c.view()) }
 
 // MarshalJSON encodes c with Credential as its kind, each URL's userinfo
@@ -295,13 +291,11 @@ func (c Connection) LogValue() slog.Value { return slog.AnyValue(c.view()) }
 // host, or whose userinfo the parser does not separate, as "redacted"
 // whole), and only the CERTIFICATE blocks of CABytes and ClientCert: a
 // combined PEM file holds the private key beside the certificate.
-//
-//nolint:gocritic // hugeParam: json.Marshaler is implemented on the value, which a *Connection shares
 func (c Connection) MarshalJSON() ([]byte, error) { return json.Marshal(c.view()) }
 
 // connectionView is a Connection as it prints. Its fields mirror
 // Connection's in order; a field added there and not here is never printed.
-type connectionView struct { //nolint:govet // fieldalignment: the fields print in Connection's declared order
+type connectionView struct {
 	WebBaseURL    string
 	APIBaseURL    string
 	CABytes       []byte
@@ -316,7 +310,6 @@ type connectionView struct { //nolint:govet // fieldalignment: the fields print 
 	Family        Family
 }
 
-//nolint:gocritic // hugeParam: the printers are on the value
 func (c Connection) view() connectionView {
 	return connectionView{
 		WebBaseURL: printableURL(c.WebBaseURL), APIBaseURL: printableURL(c.APIBaseURL),

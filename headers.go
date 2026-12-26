@@ -12,7 +12,7 @@ import (
 // refused at connect time with [CodeConnectionInvalid]; a Name in [ReservedHeaders]
 // is refused with [CodeHeaderReserved]. Names compare case-insensitively, as HTTP
 // does.
-type Header struct { //nolint:govet // fieldalignment: a header reads name then value, the declared order api/forgeapi.txt records
+type Header struct {
 	// Name is the header's field name.
 	Name string
 	// Value is the value to send.
