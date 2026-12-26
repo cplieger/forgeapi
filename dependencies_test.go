@@ -29,6 +29,7 @@ var admitted = map[string]string{
 	"github.com/cplieger/go/sealed/v2":     "the credential store's secrets sealed at rest under the app's own key",
 	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the credential store's private directory, atomic replace and writer lease",
 	"github.com/cplieger/go/slogx":         "a requirement of sealed, linked into the credential store's builds through it",
+	"github.com/cplieger/go/proxyrule":     "a requirement of httpclient, which checks a proxy URL and tells the statuses worth a retry with it, linked into every build through it",
 	"pgregory.net/rapid":                   "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
 	"golang.org/x/net":                     "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
 	"golang.org/x/text":                    "the Unicode tables golang.org/x/net's IDNA mapping reads, linked into every build through it",

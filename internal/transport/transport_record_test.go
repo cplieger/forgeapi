@@ -80,8 +80,10 @@ func TestTheRecordDescribesTheStatusTheInstanceAnswered(t *testing.T) {
 		status int
 		level  string
 		cache  string
+		listed []int
 	}{
 		{name: "an_answer", status: http.StatusOK, level: "DEBUG", cache: "miss"},
+		{name: "a_refusal_the_request_reads_as_an_answer", status: http.StatusNotFound, level: "DEBUG", cache: "miss", listed: []int{http.StatusNotFound}},
 		{name: "a_not_modified_answer_nothing_asked_for", status: http.StatusNotModified, level: "DEBUG", cache: "miss"},
 		{name: "the_first_client_error", status: http.StatusBadRequest, level: "WARN", cache: "miss"},
 	} {
@@ -89,7 +91,7 @@ func TestTheRecordDescribesTheStatusTheInstanceAnswered(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(test.status)
-				if test.status == http.StatusOK {
+				if test.status == http.StatusOK || test.listed != nil {
 					_, _ = io.WriteString(w, `{}`)
 				}
 			}))
@@ -97,7 +99,7 @@ func TestTheRecordDescribesTheStatusTheInstanceAnswered(t *testing.T) {
 			var buf bytes.Buffer
 			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
 			var into map[string]any
-			_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
+			_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into, Answers: test.listed})
 			line := onlyRecord(t, &buf)
 			if got := line["level"]; got != test.level {
 				t.Errorf("the record of a %d = level %v, want %s", test.status, got, test.level)
@@ -106,6 +108,31 @@ func TestTheRecordDescribesTheStatusTheInstanceAnswered(t *testing.T) {
 				t.Errorf("the record of a %d = cache %v, want %s", test.status, got, test.cache)
 			}
 		})
+	}
+}
+
+// A status the request reads as an answer is no warning until the caller
+// refuses it.
+func TestAListedAnswerWarnsOnceItIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	var buf bytes.Buffer
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
+	req := &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Answers: []int{http.StatusForbidden}}
+	resp, err := c.Do(t.Context(), req)
+	if err != nil {
+		t.Fatalf("a listed 403 = %v, want it as an answer", err)
+	}
+	if err := c.Refused(t.Context(), req, resp); err == nil {
+		t.Error("Refused = nil, want the refusal")
+	}
+	lines := records(t, &buf)
+	if len(lines) != 2 || lines[0]["level"] != "DEBUG" || lines[1]["level"] != "WARN" {
+		t.Errorf("the records of a listed 403 and of its refusal = %v, want one at DEBUG, then one at WARN", lines)
 	}
 }
 

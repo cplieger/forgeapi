@@ -211,6 +211,20 @@ func TestGiteaListCommitsReadsNoOther404AsAnEmptyHistory(t *testing.T) {
 		if err == nil || page.Total != nil {
 			t.Errorf("ListCommits whose 404 body was cut = (%+v, %v), want the lost answer refused", page, err)
 		}
+		if !strings.Contains(h.logs.String(), "level=WARN") {
+			t.Errorf("the refusal of the lost answer left no warning:\n%s", h.logs)
+		}
+	})
+	t.Run("an_address_the_forge_redirected_to", func(t *testing.T) {
+		list := gtCommitsAt(gtList{page: 1, limit: 50, path: "docs"})
+		h := giteaCommitsHarness(t, map[string]giteaReply{list: {location: strings.TrimPrefix(gtAt, "GET ") + "history"}, gtAt + "history": notFound})
+		page, err := h.driver.listCommits(t.Context(), giteaTestRef(), "main", WithPageBound(2), WithPath("docs"))
+		if codeOf(err) != CodeRepoOrPRNotVisible || page.Total != nil {
+			t.Errorf("ListCommits redirected within the repository to a 404 = (%+v, %v), want the repository's not-found refusal", page, err)
+		}
+		if !strings.Contains(h.logs.String(), "level=WARN") {
+			t.Errorf("the refusal left no warning:\n%s", h.logs)
+		}
 	})
 }
 

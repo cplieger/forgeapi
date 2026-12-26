@@ -23,9 +23,17 @@ type gitlabAcrossPull struct {
 	fork      int64
 }
 
+// gitlabReadableMRs keeps the projects that have merge requests on and, where
+// they are for members alone, a member asking
+// (app/finders/projects_finder.rb, by_feature_availability).
+const gitlabReadableMRs projectFilter = "with_merge_requests_enabled"
+
 // gitlabPullsAcross is the merge request kind of the cross-repository walks.
+// GitLab answers 403 for the merge requests of a project that has them
+// switched off or for its members alone, where it answers an empty list for
+// its issues (lib/api/merge_requests.rb, lib/api/issues.rb).
 func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull] {
-	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
+	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", readable: gitlabReadableMRs, normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
 		if home.Selector == "" {
 			home = gitlabReferenced(r.References)
 		}
@@ -118,7 +126,7 @@ func (c *gitlabClient) acrossPulls(ctx context.Context, op string, page *Page[gi
 // cannot read it, as for a deleted or private fork.
 func (c *gitlabClient) forkPath(ctx context.Context, op string, id int64) (RepoRef, error) {
 	var record gitlabwire.RestProject
-	_, err := c.readJSON(ctx, op, "GET /projects/{id}", []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(id, 10))}, &record)
+	_, err := c.readJSON(transport.Asking(ctx, gitlabUnreadable), op, "GET /projects/{id}", []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(id, 10))}, &record)
 	var fe *transport.Failure
 	switch {
 	case err == nil && ValidateSelector(FamilyGitLab, record.PathWithNamespace) == nil:
@@ -127,6 +135,12 @@ func (c *gitlabClient) forkPath(ctx context.Context, op string, id int64) (RepoR
 		return RepoRef{}, nil
 	}
 	return RepoRef{}, err
+}
+
+// gitlabUnreadable is the refusals GitLab answers for a project the token's
+// user cannot see. A scope the token lacks is its owner's to mend.
+func gitlabUnreadable(kind codes.Kind, code string, at *transport.Response) bool {
+	return at != nil && (kind == codes.KindNotFound || kind == codes.KindForbidden && code != CodeScopeInsufficient)
 }
 
 // accountID is the token's own user id, read with GET /user once per

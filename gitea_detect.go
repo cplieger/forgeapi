@@ -469,7 +469,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire
 		Op: op, Method: http.MethodGet, AbsoluteURL: target,
 		MaxBytes: giteaMaxSwaggerBytes,
 	})
-	resp, err := c.core.Do(ctx, req)
+	resp, err := c.core.Do(transport.Asking(ctx, transport.NotFound), req)
 	held = &giteaDocument{}
 	if err != nil {
 		fe, ok := giteaNotFound(err)
@@ -523,7 +523,7 @@ func (c *giteaClient) forgejoRoute(ctx context.Context, op string, last giteaRea
 		return giteaRouteUnplaced, last, nil
 	}
 	var body giteawire.Version
-	resp, err := c.core.Do(ctx, declare(c.core, "GET /api/forgejo/v1/version", &transport.Request{
+	resp, err := c.core.Do(transport.Asking(ctx, transport.NotFound), declare(c.core, "GET /api/forgejo/v1/version", &transport.Request{
 		Op: op, Method: http.MethodGet, AbsoluteURL: target, Into: &body,
 	}))
 	if err != nil {
