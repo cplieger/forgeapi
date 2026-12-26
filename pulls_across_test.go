@@ -129,6 +129,78 @@ func TestGitLabListMyPRsNamesEachForkOnceAndTheTokensOwnReviews(t *testing.T) {
 	}
 }
 
+// GitLab answers 403 for the merge requests of a project that has them
+// switched off or for its members alone (lib/api/merge_requests.rb:
+// authorize! :read_merge_request), and with_merge_requests_enabled leaves such
+// a project out of the user's (app/finders/projects_finder.rb:
+// with_merge_requests_available_for_user).
+func TestGitLabAProjectWithMergeRequestsOffHidesNoOtherProjects(t *testing.T) {
+	h := gitlabNewHarness(t, nil)
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Next-Page", "")
+		status, body := http.StatusNotFound, `{"message":"404 Not Found"}`
+		switch r.URL.Path {
+		case "/api/graphql":
+			status, body = http.StatusOK, gitlabAliceLookup
+		case "/api/v4/users/456/projects":
+			status, body = http.StatusOK, `[{"id":6,"path_with_namespace":"alice/off"},{"id":3,"path_with_namespace":"alice/on"}]`
+			if r.URL.Query().Get("with_merge_requests_enabled") == "true" {
+				body = `[{"id":3,"path_with_namespace":"alice/on"}]`
+			}
+		case "/api/v4/projects/6/merge_requests":
+			status, body = http.StatusForbidden, `{"message":"403 Forbidden"}`
+		case "/api/v4/projects/3/merge_requests":
+			status, body = http.StatusOK, `[`+gitlabListedPull("1", "3", "")+`]`
+		}
+		w.WriteHeader(status)
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Errorf("Setup: writing an answer: %v", err)
+		}
+	})
+	page, err := h.client.ListMyPRs(t.Context(), WithOwner("alice"))
+	if err != nil || len(page.Items) != 1 || page.Partial != nil || page.Next != "" {
+		t.Errorf("ListMyPRs of a user with merge requests off in one project = (%+v, %v), want the other project's one, whole", page, err)
+	}
+}
+
+// GitLab answers a private profile no project at all, with the filter and
+// without it ("List a user's projects", doc/api/projects.md).
+func TestGitLabAUserWithMergeRequestsOffEverywhereIsNotHidden(t *testing.T) {
+	for name, test := range map[string]struct {
+		projects string
+		hidden   bool
+	}{
+		"every_project_has_them_off": {projects: `[{"id":6,"path_with_namespace":"alice/off"}]`},
+		"a_private_profile":          {projects: `[]`, hidden: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := gitlabNewHarness(t, nil)
+			h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Next-Page", "")
+				body := test.projects
+				switch {
+				case r.URL.Path == "/api/graphql":
+					body = gitlabAliceLookup
+				case r.URL.Query().Get("with_merge_requests_enabled") == "true":
+					body = `[]`
+				}
+				if _, err := w.Write([]byte(body)); err != nil {
+					t.Errorf("Setup: writing an answer: %v", err)
+				}
+			})
+			page, err := h.client.ListMyPRs(t.Context(), WithOwner("alice"))
+			if err != nil || len(page.Items) != 0 || page.Next != "" {
+				t.Fatalf("ListMyPRs = (%+v, %v), want an empty page and no continuation", page, err)
+			}
+			if hidden := page.Partial != nil && page.Partial.Reason == PartialProfileHidden; hidden != test.hidden || !hidden && page.Partial != nil {
+				t.Errorf("ListMyPRs = partial %+v, want profile_hidden %t", page.Partial, test.hidden)
+			}
+		})
+	}
+}
+
 func TestGitLabListMyPRsLeavesAForkItCannotReadUnnamed(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{
 		"GET /api/v4/merge_requests": `[` + gitlabListedPull("1", "8", "") + `]`,

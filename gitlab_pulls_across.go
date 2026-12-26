@@ -23,9 +23,17 @@ type gitlabAcrossPull struct {
 	fork      int64
 }
 
+// gitlabReadableMRs keeps the projects that have merge requests on and, where
+// they are for members alone, a member asking
+// (app/finders/projects_finder.rb, by_feature_availability).
+const gitlabReadableMRs = "with_merge_requests_enabled"
+
 // gitlabPullsAcross is the merge request kind of the cross-repository walks.
+// GitLab answers 403 for the merge requests of a project that has them
+// switched off or for its members alone, where it answers an empty list for
+// its issues (lib/api/merge_requests.rb, lib/api/issues.rb).
 func gitlabPullsAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull] {
-	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
+	return gitlabAcross[gitlabwire.RestPullRow, gitlabAcrossPull]{segment: "/merge_requests", list: "the merge request list", readable: gitlabReadableMRs, normalize: func(r *gitlabwire.RestPullRow, home RepoRef) gitlabAcrossPull {
 		if home.Selector == "" {
 			home = gitlabReferenced(r.References)
 		}

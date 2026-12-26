@@ -57,11 +57,14 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 // gitlabAcross is one kind of open item a cross-repository list reads: its
 // rows' wire type R, their normalizer at home, or at the project the row's
 // own reference names where home is zero, its route segment under a project
-// or group, and the list's name in a refusal.
+// or group, and the list's name in a refusal. readable is the filter of a
+// user's projects that leaves out those whose own setting makes GitLab refuse
+// the list, empty where none does.
 type gitlabAcross[R, T any] struct {
 	normalize func(r *R, home RepoRef) T
 	segment   string
 	list      string
+	readable  string
 }
 
 // gitlabIssuesAcross is the issue kind.
@@ -202,14 +205,15 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // and each one's open items, ending at a project whose items continue. An
 // empty first page of projects is GitLab's answer for a private profile too
 // ("List a user's projects", doc/api/projects.md), so it is marked
-// [PartialProfileHidden].
+// [PartialProfileHidden], unless the user has projects kind's filter left out.
 func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at gitlabUserAt, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
-	projects, morePages, err := c.userWalkProjects(ctx, op, at, user)
+	projects, morePages, err := c.userWalkProjects(ctx, op, at, user, kind.readable)
 	if err != nil {
 		return Page[T]{}, err
 	}
 	if at.project == 0 && len(projects) == 0 && !morePages {
-		return Page[T]{Partial: c.profileHidden()}, nil
+		hidden, err := c.emptyUser(ctx, op, at, user, kind.readable)
+		return Page[T]{Partial: hidden}, err
 	}
 	var items []T
 	for j := range projects {
@@ -243,12 +247,27 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 	return walkPage(c, items, next, at.window), nil
 }
 
+// emptyUser is the marker of user's empty first page of projects under the
+// readable filter, nil where the user has projects the filter left out.
+func (c *gitlabClient) emptyUser(ctx context.Context, op string, at gitlabUserAt, user, readable string) (*Partial, error) {
+	if readable != "" {
+		projects, _, err := c.userWalkProjects(ctx, op, at, user, "")
+		if err != nil || len(projects) > 0 {
+			return nil, err
+		}
+	}
+	return c.profileHidden(), nil
+}
+
 // userWalkProjects is the page of user's projects a walk standing at at
-// reads, newest id first, and whether more follow.
-func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user string) ([]gitlabwire.RestProjectID, bool, error) {
+// reads under the readable filter, newest id first, and whether more follow.
+func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user, readable string) ([]gitlabwire.RestProjectID, bool, error) {
 	query := url.Values{
 		"simple": {memberTrue}, gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
 		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
+	}
+	if readable != "" {
+		query.Set(readable, memberTrue)
 	}
 	if at.project != 0 {
 		query.Set("id_before", strconv.FormatInt(at.project+1, 10))
