@@ -26,7 +26,7 @@ type gitlabAcrossPull struct {
 // gitlabReadableMRs keeps the projects that have merge requests on and, where
 // they are for members alone, a member asking
 // (app/finders/projects_finder.rb, by_feature_availability).
-const gitlabReadableMRs = "with_merge_requests_enabled"
+const gitlabReadableMRs projectFilter = "with_merge_requests_enabled"
 
 // gitlabPullsAcross is the merge request kind of the cross-repository walks.
 // GitLab answers 403 for the merge requests of a project that has them
@@ -131,16 +131,16 @@ func (c *gitlabClient) forkPath(ctx context.Context, op string, id int64) (RepoR
 	switch {
 	case err == nil && ValidateSelector(FamilyGitLab, record.PathWithNamespace) == nil:
 		return gitlabRepoRef(record.PathWithNamespace), nil
-	case err == nil, errors.As(err, &fe) && gitlabUnreadable(fe.Kind, fe.Code, nil):
+	case err == nil, errors.As(err, &fe) && (fe.Kind == codes.KindNotFound || fe.Kind == codes.KindForbidden):
 		return RepoRef{}, nil
 	}
 	return RepoRef{}, err
 }
 
-// gitlabUnreadable is the refusals GitLab answers a token that cannot read a
-// project.
-func gitlabUnreadable(kind codes.Kind, _ string, _ *transport.Response) bool {
-	return kind == codes.KindNotFound || kind == codes.KindForbidden
+// gitlabUnreadable is the refusals GitLab answers for a project the token's
+// user cannot see. A scope the token lacks is its owner's to mend.
+func gitlabUnreadable(kind codes.Kind, code string, at *transport.Response) bool {
+	return at != nil && (kind == codes.KindNotFound || kind == codes.KindForbidden && code != CodeScopeInsufficient)
 }
 
 // accountID is the token's own user id, read with GET /user once per

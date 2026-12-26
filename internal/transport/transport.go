@@ -3081,7 +3081,6 @@ func shapeOf(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-// askingKey marks a context [Asking] made.
 type askingKey struct{}
 
 // Accepts reports whether a read goes on from a refusal of kind and code. at is the

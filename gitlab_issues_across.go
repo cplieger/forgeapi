@@ -64,8 +64,11 @@ type gitlabAcross[R, T any] struct {
 	normalize func(r *R, home RepoRef) T
 	segment   string
 	list      string
-	readable  string
+	readable  projectFilter
 }
+
+// projectFilter is a query key of a user's projects that leaves some out.
+type projectFilter string
 
 // gitlabIssuesAcross is the issue kind.
 func gitlabIssuesAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestIssue, Issue] {
@@ -249,7 +252,7 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 
 // emptyUser is the marker of user's empty first page of projects under the
 // readable filter, nil where the user has projects the filter left out.
-func (c *gitlabClient) emptyUser(ctx context.Context, op string, at gitlabUserAt, user, readable string) (*Partial, error) {
+func (c *gitlabClient) emptyUser(ctx context.Context, op string, at gitlabUserAt, user string, readable projectFilter) (*Partial, error) {
 	if readable != "" {
 		projects, _, err := c.userWalkProjects(ctx, op, at, user, "")
 		if err != nil || len(projects) > 0 {
@@ -261,13 +264,13 @@ func (c *gitlabClient) emptyUser(ctx context.Context, op string, at gitlabUserAt
 
 // userWalkProjects is the page of user's projects a walk standing at at
 // reads under the readable filter, newest id first, and whether more follow.
-func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user, readable string) ([]gitlabwire.RestProjectID, bool, error) {
+func (c *gitlabClient) userWalkProjects(ctx context.Context, op string, at gitlabUserAt, user string, readable projectFilter) ([]gitlabwire.RestProjectID, bool, error) {
 	query := url.Values{
 		"simple": {memberTrue}, gitlabKeyOrderBy: {"id"}, gitlabKeySort: {gitlabSortDesc},
 		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)},
 	}
 	if readable != "" {
-		query.Set(readable, memberTrue)
+		query.Set(string(readable), memberTrue)
 	}
 	if at.project != 0 {
 		query.Set("id_before", strconv.FormatInt(at.project+1, 10))

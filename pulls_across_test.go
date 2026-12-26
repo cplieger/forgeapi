@@ -183,6 +183,9 @@ func TestGitLabAUserWithMergeRequestsOffEverywhereIsNotHidden(t *testing.T) {
 				switch {
 				case r.URL.Path == "/api/graphql":
 					body = gitlabAliceLookup
+				case r.URL.Path != "/api/v4/users/456/projects":
+					w.WriteHeader(http.StatusForbidden)
+					body = `{"message":"403 Forbidden"}`
 				case r.URL.Query().Get("with_merge_requests_enabled") == "true":
 					body = `[]`
 				}
@@ -198,6 +201,21 @@ func TestGitLabAUserWithMergeRequestsOffEverywhereIsNotHidden(t *testing.T) {
 				t.Errorf("ListMyPRs = partial %+v, want profile_hidden %t", page.Partial, test.hidden)
 			}
 		})
+	}
+}
+
+// A scope the token lacks is no property of the fork, so its refusal warns.
+func TestGitLabAForkRefusedForAMissingScopeWarns(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{
+		"GET /api/v4/merge_requests": `[` + gitlabListedPull("1", "8", "") + `]`,
+		"GET /api/v4/projects/8":     `{"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token.","scope":"read_api"}`,
+	})
+	h.instance.status("GET /api/v4/projects/8", http.StatusForbidden)
+	if _, err := h.client.ListMyPRs(t.Context()); err != nil {
+		t.Fatalf("ListMyPRs = %v", err)
+	}
+	if log := h.logs.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, CodeScopeInsufficient) {
+		t.Errorf("the refusal for a missing scope left no warning:\n%s", log)
 	}
 }
 

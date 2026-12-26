@@ -104,8 +104,8 @@ func TestOpeningAnInstanceOfAnyFamilyWarnsNobody(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		t.Cleanup(srv.Close)
 		log, err := open(t, forgeapi.Connection{WebBaseURL: srv.URL}, []forgeapi.Option{forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true)})
-		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeFamilyUndetected || !strings.Contains(log.String(), "level=WARN") {
-			t.Errorf("Open of an instance of no family = %v and logged %q, want %s and a warning", err, log, forgeapi.CodeFamilyUndetected)
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeFamilyUndetected || strings.Count(log.String(), "level=WARN") != 1 || !strings.Contains(log.String(), "family=gitea") {
+			t.Errorf("Open of an instance of no family = %v and logged %q, want %s and one warning, of the last family asked", err, log, forgeapi.CodeFamilyUndetected)
 		}
 	})
 }
