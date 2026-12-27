@@ -113,7 +113,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if len(page.Items) > 0 {
 		c.directOn(ctx, op, forgeID, page.Items)
 	}
-	return page, nil
+	return worded(page, set.LastWord, c.pullWord(ctx, op))
 }
 
 // documentNext is the continuation a list document's page mints from
@@ -238,7 +238,7 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	}
 	one := []PullRequest{item}
 	c.directOn(ctx, op, forgeID, one)
-	return one[0], nil
+	return wordedOne(one[0], set.lastWord, c.pullWord(ctx, op))
 }
 
 // normalizePull is the document merge request normalizer, or the refusal of

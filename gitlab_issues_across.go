@@ -49,7 +49,11 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		filter.Set("scope", gitlabAssignedToMe)
 	}
 	if set.OwnerSet {
-		return ownerItems(ctx, c, op, &set, gitlabIssuesAcross(c), filter)
+		page, failed := ownerItems(ctx, c, op, &set, gitlabIssuesAcross(c), filter)
+		if failed != nil {
+			return Page[Issue]{}, failed
+		}
+		return worded(page, set.LastWord, c.issueWord(ctx, op))
 	}
 	query, walk, err := c.restQuery(op, RepoRef{}, &set)
 	if err != nil {
@@ -60,7 +64,11 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 	}
 	query.Set("scope", "created_by_me")
 	maps.Copy(query, filter)
-	return acrossPage(ctx, c, op, gitlabIssuesAcross(c), "GET /issues", []transport.Part{transport.Literal("/issues")}, query, walk)
+	page, err := acrossPage(ctx, c, op, gitlabIssuesAcross(c), "GET /issues", []transport.Part{transport.Literal("/issues")}, query, walk)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	return worded(page, set.LastWord, c.issueWord(ctx, op))
 }
 
 // gitlabAcross is one kind of open item a cross-repository list reads: its

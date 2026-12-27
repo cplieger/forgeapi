@@ -113,7 +113,7 @@ type (
 // carrying its own repository, since the call names none.
 var IssueMine = Document{
 	Name: "IssueMine",
-	Text: `query IssueMine($q: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+	Text: `query IssueMine($q: String!, $first: Int!, $after: String, $lastWord: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -128,6 +128,7 @@ var IssueMine = Document{
         labels(first: 100) { nodes { name color description } }
         assignees(first: 10) { totalCount nodes { login } }
         comments { totalCount }
+        lastComment: comments(last: 1) @include(if: $lastWord) { nodes { author { __typename login } createdAt } }
         repository { databaseId nameWithOwner }
       }
     }
@@ -180,6 +181,20 @@ type (
 		Nodes []RestLabel `json:"nodes"`
 	}
 
+	// DocWords is the newest of an item's comments or reviews, nil where the
+	// document left it out.
+	DocWords struct {
+		Nodes []DocWord `json:"nodes"`
+	}
+
+	// DocWord is one comment's author and creation, or one review's author and
+	// submission.
+	DocWord struct {
+		Author      *DocActor  `json:"author"`
+		CreatedAt   *time.Time `json:"createdAt"`
+		SubmittedAt *time.Time `json:"submittedAt"`
+	}
+
 	// DocAssignees is an item's first assignees.
 	DocAssignees struct {
 		Nodes      []DocActor `json:"nodes"`
@@ -210,6 +225,7 @@ type (
 		Labels           *DocLabels      `json:"labels"`
 		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *DocCount       `json:"comments"`
+		LastComment      *DocWords       `json:"lastComment"`
 		Repository       *DocRepoRef     `json:"repository"`
 	}
 )

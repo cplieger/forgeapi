@@ -59,7 +59,9 @@ type PullRequest struct {
 	Number  int
 	// Comments and ReviewComments are the issue's comments and the review
 	// comments on the diff.
-	Comments       int
+	Comments int
+	// LastComment is the newest of its Comments, nil for one by nobody named.
+	LastComment    *Word
 	ReviewComments int
 	Draft          bool
 	Merged         bool
@@ -77,10 +79,14 @@ type Review struct {
 	// "REQUEST_REVIEW".
 	State string
 	// CommitID is the commit it was given for, the head where empty.
-	CommitID   string
-	ReviewerID int64
-	ID         int64
-	Stale      bool
+	CommitID string
+	// Reviewer is the reviewer's login, and SubmittedAt when it was submitted,
+	// the zero time answered as null.
+	Reviewer    string
+	SubmittedAt time.Time
+	ReviewerID  int64
+	ID          int64
+	Stale       bool
 	// Official marks a review the target branch's protection counts
 	// (models/issues/review.go:477-505).
 	Official  bool
@@ -135,7 +141,9 @@ func (s *Pulls) routes(m *seam.Mux) {
 	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
-	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(s.withPull(s.reviews)))
+	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(func(w http.ResponseWriter, r *http.Request, repo string) {
+		s.withPull(func(w http.ResponseWriter, repo string, pr *PullRequest) { s.reviews(w, r, repo, pr) })(w, r, repo)
+	}))
 	m.HandleFunc("GET /repos/{owner}/{repo}/branches/{branch...}", in(s.branch))
 }
 
@@ -210,7 +218,7 @@ func (s *Pulls) read(w http.ResponseWriter, repo string, pr *PullRequest) {
 
 // reviews answers the pull request's reviews in id order
 // (gitea-src routers/api/v1/repo/pull_review.go ListPullReviews).
-func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
+func (s *Pulls) reviews(w http.ResponseWriter, r *http.Request, repo string, pr *PullRequest) {
 	out := make([]map[string]any, 0, len(pr.Reviews))
 	for _, rv := range pr.Reviews {
 		// A request names no commit (models/issues/review.go AddReviewRequest).
@@ -219,12 +227,12 @@ func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
 			commit = rv.CommitID
 		}
 		out = append(out, map[string]any{
-			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
+			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID, keyLogin: rv.Reviewer}, "submitted_at": stamp(rv.SubmittedAt), keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
 			keyCommitID: commit,
 			keyWebURL:   s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})
 	}
-	send(w, out)
+	send(w, paged(w, r, out))
 }
 
 // record is pr as the pull routes answer it, both branches in repository

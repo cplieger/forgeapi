@@ -41,8 +41,10 @@ type Issue struct {
 	MovedToID int64
 	IID       int
 	// Notes is the user notes count.
-	Notes  int
-	Locked bool
+	Notes int
+	// LastNote is the newest of its Notes, nil for one by nobody named.
+	LastNote *Word
+	Locked   bool
 }
 
 // Label is one project label a [Fake] serves
@@ -120,6 +122,9 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST /projects/{id}/issues", s.f.writing(s.inProject(s.create)))
 	m.HandleFunc("GET "+one, s.inProject(s.withIssue(s.read)))
 	m.HandleFunc("PUT "+one, s.f.writing(s.inProject(s.withIssue(s.update))))
+	m.HandleFunc("GET "+one+"/notes", s.inProject(s.withIssue(func(w http.ResponseWriter, r *http.Request, _ project, is *Issue) {
+		s.f.notes(w, r, is.Notes, is.LastNote, is.CreatedAt)
+	})))
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.inProject(s.withIssue(s.note))))
 	m.HandleFunc("GET /projects/{id}/labels", s.inProject(s.listLabels))
 	m.HandleFunc("POST /projects/{id}/labels", s.f.writing(s.inProject(s.createLabel)))
@@ -435,9 +440,36 @@ func (s *Issues) note(w http.ResponseWriter, r *http.Request, p project, is *Iss
 	is.Notes++
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyID: id, keyType: nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
-		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
+		keySystem: false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
 		"resolvable": false, "confidential": false, "internal": false, "imported": false, "imported_from": "none",
 	})
+}
+
+// keySystem tells what GitLab noted itself from what a person wrote.
+const keySystem = "system"
+
+// Word is one note a person wrote: who and when.
+type Word struct {
+	At     time.Time
+	Author string
+}
+
+// notes answers a page of an item's count notes, the newest first, last or
+// one of created at the top. Before them stands what GitLab notes itself,
+// unless activity_filter leaves it out (gitlab-src lib/api/notes.rb).
+func (f *Fake) notes(w http.ResponseWriter, r *http.Request, count int, last *Word, created time.Time) {
+	rows := make([]map[string]any, 0, count+1)
+	if r.URL.Query().Get("activity_filter") != "only_comments" {
+		rows = append(rows, map[string]any{keyID: 1, keySystem: true, keyAuthor: f.person("gitlab"), keyCreatedAt: stamp(created)})
+	}
+	for i := range count {
+		note := map[string]any{keyID: i + 2, keySystem: false, keyAuthor: nil, keyCreatedAt: stamp(created)}
+		if i == 0 && last != nil {
+			note[keyAuthor], note[keyCreatedAt] = f.person(last.Author), stamp(last.At)
+		}
+		rows = append(rows, note)
+	}
+	send(w, paged(w, r, rows))
 }
 
 // record is is as Entities::Issue answers it, its labels names or, where

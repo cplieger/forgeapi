@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
@@ -80,16 +81,21 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 		}
 	}
 	next := walk.next(len(rows))
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total, Indexed: true}, nil
+	page := Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total, Indexed: true}
+	return worded(page, set.LastWord, c.issueWord(ctx, op))
 }
 
-func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
+func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error) {
 	const op = "ReadIssue"
 	ctx = call(ctx, c.core, op, op)
 	if err := giteaCheckRepo(repo); err != nil {
 		return Issue{}, err
 	}
 	if err := checkIssueRef(issue); err != nil {
+		return Issue{}, err
+	}
+	set, err := issueReadOptions(opts)
+	if err != nil {
 		return Issue{}, err
 	}
 	var record giteawire.Issue
@@ -104,7 +110,7 @@ func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRe
 		return Issue{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, "", codes.KindNotFound,
 			"the number names a pull request, and this operation reads issues alone")
 	}
-	return c.normalizeIssue(&record, repo), nil
+	return wordedOne(c.normalizeIssue(&record, repo), set.lastWord, c.issueWord(ctx, op))
 }
 
 // normalizeIssue is the issue record normalizer.
@@ -131,6 +137,82 @@ func (c *giteaClient) normalizeIssue(r *giteawire.Issue, repo RepoRef) Issue {
 	}
 	out.Author, out.AuthorKind = c.author(r.User)
 	return out
+}
+
+func (c *giteaClient) issueWord(ctx context.Context, op string) func(*Issue) error {
+	return func(item *Issue) (err error) {
+		item.LastWord, err = c.lastComment(ctx, op, item.Repo, item.Ref.Number, item.Comments)
+		return err
+	}
+}
+
+func (c *giteaClient) pullWord(ctx context.Context, op string) func(*PullRequest) error {
+	return func(item *PullRequest) error {
+		comment, err := c.lastComment(ctx, op, item.Repo, item.Ref.Number, item.Comments)
+		if err != nil {
+			return err
+		}
+		review, err := c.lastReview(ctx, op, item.Repo, item.Ref.Number)
+		if err != nil {
+			return err
+		}
+		word := comment.newer(review)
+		item.LastWord = &word
+		return nil
+	}
+}
+
+// lastComment reads an item's comments, all of which the route answers on one
+// page, none where its count of them is zero
+// (routers/api/v1/repo/issue_comment.go ListIssueComments at v1.27.3).
+func (c *giteaClient) lastComment(ctx context.Context, op string, repo RepoRef, number, comments int) (*LastWord, error) {
+	last := &LastWord{}
+	if comments == 0 {
+		return last, nil
+	}
+	var rows []giteawire.Comment
+	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/issues/{index}/comments", &giteaAddress{named: repo}, "/issues/"+strconv.Itoa(number)+"/comments", nil, &rows); err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		*last = last.newer(c.word(rows[i].User, rows[i].CreatedAt))
+	}
+	return last, nil
+}
+
+// lastReview reads the last page of a pull request's reviews, which the route
+// serves oldest first, and answers the newest somebody submitted, the zero
+// LastWord for none: a request for a review and a pending one are nobody's
+// word yet.
+func (c *giteaClient) lastReview(ctx context.Context, op string, repo RepoRef, number int) (LastWord, error) {
+	limit, err := c.statedMaximum(ctx, op)
+	if err != nil {
+		return LastWord{}, err
+	}
+	var last LastWord
+	for page, pages := 1, 1; page <= pages; page = max(page+1, pages) {
+		var rows []giteawire.Review
+		addr := &giteaAddress{named: repo}
+		query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
+		if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(number)+"/reviews", query, &rows); err != nil {
+			return LastWord{}, err
+		}
+		if total, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && total != nil {
+			pages = (*total + limit - 1) / limit
+		}
+		for i := range rows {
+			if r := &rows[i]; r.State != giteaReviewRequest && r.State != "PENDING" {
+				last = last.newer(c.word(r.User, timeOf(r.SubmittedAt)))
+			}
+		}
+	}
+	return last, nil
+}
+
+func (c *giteaClient) word(u *giteawire.User, at time.Time) LastWord {
+	w := LastWord{At: at}
+	w.Author, w.AuthorKind = c.author(u)
+	return w
 }
 
 func giteaLogin(u *giteawire.User) string { return u.Login }
@@ -223,5 +305,6 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		items = append(items, c.normalizeIssue(&rows[i], repo))
 	}
 	next := walk.next(len(rows))
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}, nil
+	page := Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
+	return worded(page, set.LastWord, c.issueWord(ctx, op))
 }

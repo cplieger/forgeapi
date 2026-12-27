@@ -1,5 +1,7 @@
 package spec
 
+import "slices"
+
 // The issue operations' rows, which every product serves on its REST issue
 // routes.
 
@@ -177,6 +179,62 @@ func issuesEntries() []Entry {
 	}
 }
 
+// lastWord is what WithLastWord has a read of product p send beside itself, of
+// pull requests where pull is set: its rows, the requests they come to for each
+// item, and the words for them. document says that the read is a GitHub
+// document, which carries the words itself.
+func lastWord(p Product, pull, document bool) (rows []Row, more int, text string) {
+	const (
+		githubComments = "GET /repos/{owner}/{repo}/issues/{number}/comments"
+		gitlabNotes    = "GET /projects/{id}/issues/{iid}/notes"
+		gitlabMRNotes  = "GET /projects/{id}/merge_requests/{iid}/notes"
+		giteaComments  = "GET /repos/{owner}/{repo}/issues/{index}/comments"
+		giteaReviews   = "GET /repos/{owner}/{repo}/pulls/{index}/reviews"
+	)
+	notes := func(name string) []Row {
+		return []Row{baseRead(GitLab, name, "activity_filter", "order_by", "sort", "page", "per_page")}
+	}
+	switch {
+	case document && pull:
+		return nil, 0, "the document's last comment and last submitted review"
+	case document:
+		return nil, 0, "the document's last comment"
+	case p == GitHub:
+		return []Row{baseRead(GitHub, githubComments, "page", "per_page")}, 1,
+			githubComments + " with per_page=1 for each issue with a comment, at the page its count names"
+	case p == GitLab && pull:
+		return notes(gitlabMRNotes), 1, "GET /api/v4/projects/{id}/merge_requests/{iid}/notes with activity_filter=only_comments, newest first and per_page=1, for each merge request with a note, which leaves out an approval without one"
+	case p == GitLab:
+		return notes(gitlabNotes), 1, "GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=1, for each issue with a note"
+	case pull:
+		return []Row{baseRead(p, giteaComments), baseRead(p, giteaReviews, "page", "limit")}, 3,
+			"GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each pull request with a comment, and the first and the last page of GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews"
+	}
+	return []Row{baseRead(p, giteaComments)}, 1, "GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment"
+}
+
+// lastWords is entries, the reads of issues and pull requests, with [lastWord]
+// added to each.
+func lastWords(entries []Entry) []Entry {
+	for i := range entries {
+		e := &entries[i]
+		pull := e.Method == methodListPRs || e.Method == methodReadPR || e.Method == methodMyPRs
+		rows, more, text := lastWord(e.Product, pull, e.Product == GitHub && (pull || e.Method == methodMyIssues))
+		e.Exercises += "; under WithLastWord " + text
+		for _, r := range rows {
+			if !slices.ContainsFunc(e.Rows, func(held Row) bool { return held.Name == r.Name }) {
+				e.Rows = append(e.Rows, r)
+			}
+		}
+		if e.Requests.Paged {
+			e.Requests.PerItemCeiling += more
+		} else {
+			e.Requests.Max += more
+		}
+	}
+	return entries
+}
+
 // ownerVariants is a cross-repository list's three variants, each starting
 // on the row its product names for it.
 func ownerVariants(op, credential, owner, digits string) []Variant {
@@ -203,7 +261,7 @@ func myIssuesEntries() []Entry {
 		}
 	}
 	gitlabDoc := Row{Name: ownerLookupRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
-	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 3, Points: 1, Redirect: RedirectFollow}
+	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 4, Points: 1, Redirect: RedirectFollow}
 	return []Entry{
 		{
 			Method: methodMyIssues, Product: GitHub, Variants: ownerVariants("ListMyIssues", search, search, search),

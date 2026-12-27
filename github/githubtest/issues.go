@@ -55,7 +55,9 @@ type Issue struct {
 	ID        int64
 	Number    int
 	Comments  int
-	Locked    bool
+	// LastComment is the newest of its Comments, nil for one by nobody named.
+	LastComment *Word
+	Locked      bool
 	// PullRequest makes the record a pull request's.
 	PullRequest bool
 }
@@ -123,6 +125,7 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("PATCH "+issue, writing(s.withIssue(s.update)))
 	m.HandleFunc("PUT "+issue+"/lock", writing(s.withIssue(lockIssue(true))))
 	m.HandleFunc("DELETE "+issue+"/lock", writing(s.withIssue(lockIssue(false))))
+	m.HandleFunc("GET "+issue+"/comments", authed(s.withIssue(comments)))
 	m.HandleFunc("POST "+issue+"/comments", writing(s.withIssue(s.comment)))
 	m.HandleFunc("POST "+issue+"/labels", writing(s.labelItem))
 	m.HandleFunc("DELETE "+issue+"/labels/{name}", writing(s.withIssue(removeLabel)))
@@ -350,6 +353,38 @@ func lockIssue(locked bool) func(http.ResponseWriter, *http.Request, *Issue) {
 	}
 }
 
+// Word is one comment or review: who wrote it and when.
+type Word struct {
+	At         time.Time
+	Author     string
+	AuthorType string
+}
+
+// comments answers a page of the issue's comments, the oldest first
+// (https://docs.github.com/en/rest/issues/comments#list-issue-comments).
+func comments(w http.ResponseWriter, r *http.Request, is *Issue) {
+	rows := make([]map[string]any, 0, is.Comments)
+	for i := range is.Comments {
+		var user any
+		at := is.CreatedAt
+		if last := is.LastComment; i == is.Comments-1 && last != nil {
+			user, at = map[string]any{keyLogin: last.Author, keyID: 1, keyType: last.AuthorType}, last.At
+		}
+		rows = append(rows, map[string]any{keyID: i + 1, keyUser: user, keyCreatedAt: stamp(at), keyUpdatedAt: stamp(at)})
+	}
+	send(w, paged(w, r, rows))
+}
+
+// words is the documents' connection of w's newest member, whose time stands
+// under at.
+func words(w *Word, at string) map[string]any {
+	nodes := []map[string]any{}
+	if w != nil {
+		nodes = append(nodes, map[string]any{keyAuthor: map[string]any{typename: w.AuthorType, keyLogin: w.Author}, at: stamp(w.At)})
+	}
+	return map[string]any{keyNodes: nodes}
+}
+
 // comment adds one comment by the fake's user and answers it
 // (https://docs.github.com/en/rest/issues/comments#create-an-issue-comment).
 func (s *Issues) comment(w http.ResponseWriter, r *http.Request, is *Issue) {
@@ -557,7 +592,11 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	for _, repo := range repos {
 		for i := range s.held[repo] {
 			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, assigned: is.Assignees, pr: is.PullRequest}) {
-				nodes = append(nodes, issueNode(f.web, repo, readable[repo].ID, is))
+				node := issueNode(f.web, repo, readable[repo].ID, is)
+				if v.LastWord {
+					node["lastComment"] = words(is.LastComment, keyCreatedDoc)
+				}
+				nodes = append(nodes, node)
 			}
 		}
 	}

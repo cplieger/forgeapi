@@ -10,7 +10,8 @@ import (
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
-// reviewer, and labels(first: 100) and assignees(first: 10) are GitHub's
+// reviewer; reviews' last one leaves out the caller's own pending review; and
+// labels(first: 100) and assignees(first: 10) are GitHub's
 // per-row limits
 // (https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users). A
 // review request leaves reviewRequests once its reviewer reviews. stack is
@@ -28,6 +29,8 @@ func pullRequestFields(contextsPage, stack string) string {
         assignees(first: 10) { totalCount nodes { login } }
         totalCommentsCount
         latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state commit { oid } } }
+        comments(last: 1) @include(if: $lastWord) { nodes { author { __typename login } createdAt } }
+        reviews(last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) @include(if: $lastWord) { nodes { author { __typename login } submittedAt } }
         reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { isViewer } } } }
         commits(last: 1) {
           nodes {
@@ -66,7 +69,7 @@ func prList(name, stack string) Document {
 	return Document{
 		Name:    name,
 		Absence: RepositoryRoot,
-		Text: `query ` + name + `($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!, $lastWord: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
     pullRequests(first: $first, after: $after, states: $states, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -99,7 +102,7 @@ var (
 func prMine(name, stack string) Document {
 	return Document{
 		Name: name,
-		Text: `query ` + name + `($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!, $lastWord: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -133,7 +136,7 @@ func prRead(name, stack string) Document {
 	return Document{
 		Name:    name,
 		Absence: RepositoryRoot,
-		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $mergeState: Boolean!, $reviews: Boolean!, $lastWord: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
     pullRequest(number: $number) {` + pullRequestFields("first: 100", stack) + `
@@ -282,6 +285,8 @@ type (
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
 		ReviewRequests   *DocRequests    `json:"reviewRequests"`
+		LastComment      *DocWords       `json:"comments"`
+		LastReview       *DocWords       `json:"reviews"`
 		Commits          *DocPullCommits `json:"commits"`
 	}
 
