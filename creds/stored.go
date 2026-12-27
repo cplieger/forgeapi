@@ -302,7 +302,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &claim, forgeapi.CredReconnectRequired, r.status, r.failure)
-	return masked.Secret{}, false, r.err
+	return masked.Secret{}, false, r.err()
 }
 
 // settle stores the successor r answered over claim and answers its token.
@@ -328,17 +328,17 @@ func (s *StoredSource) settle(b *observe.Batch, c *custody, claim *Record, r *re
 // and counts no outcome.
 func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (masked.Secret, bool, error) {
 	w := s.store.writer()
-	refused := attemptRefused(r.err)
+	refused := attemptRefused(r.err())
 	if !refused {
 		now := time.Now()
-		c.hold = unsettled{at: now, until: now.Add(time.Duration(refreshRetry.Load())), err: r.err, binding: s.binding}
+		c.hold = unsettled{at: now, until: now.Add(time.Duration(refreshRetry.Load())), failure: *r.refusal, binding: s.binding}
 	}
 	rec, ok, err := w.owe(b, c, &r.owed)
 	switch {
 	case refused:
-		return masked.Secret{}, false, r.err
+		return masked.Secret{}, false, r.err()
 	case err != nil && r.verdict == verdictDeclined:
-		return masked.Secret{}, false, r.err
+		return masked.Secret{}, false, r.err()
 	case err != nil:
 		return masked.Secret{}, false, s.failed(b, opToken, err)
 	case !ok:

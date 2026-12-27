@@ -111,9 +111,9 @@ func TestTheRefreshVerdict(t *testing.T) {
 			if code == "" && tc.verdict != verdictUnanswered {
 				code = forgeapi.CodeReconnectRequired
 			}
-			fe := sourceError(t, got.err, tc.status)
+			fe := sourceError(t, got.err(), tc.status)
 			if fe.Code != code {
-				t.Errorf("code %q (%v), want %q", fe.Code, got.err, code)
+				t.Errorf("code %q (%v), want %q", fe.Code, got.err(), code)
 			}
 			if fe.Retryable != (tc.verdict == verdictUnanswered) {
 				t.Errorf("Retryable %v, want it for an unanswered refresh alone", fe.Retryable)
@@ -150,7 +150,7 @@ func TestAThrottleHoldsTheNextRefresh(t *testing.T) {
 	if n := len(f.requests()); n != 1 {
 		t.Errorf("the issuer saw %d request(s), want only the throttled one", n)
 	}
-	if fe := sourceError(t, got.err, 0); fe.Code != forgeapi.CodeReserveHeld || fe.RetryAfter <= 0 || fe.RetryAfter > time.Minute {
+	if fe := sourceError(t, got.err(), 0); fe.Code != forgeapi.CodeReserveHeld || fe.RetryAfter <= 0 || fe.RetryAfter > time.Minute {
 		t.Errorf("the held refresh answered %q with RetryAfter %v, want %q within the stated minute", fe.Code, fe.RetryAfter, forgeapi.CodeReserveHeld)
 	}
 }
@@ -164,7 +164,7 @@ func TestADeclinedRefreshWithRetryAfterHoldsNothing(t *testing.T) {
 	}
 	f.script(answerJSON(http.StatusOK, rotation("Bearer")))
 	if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
-		t.Errorf("the next refresh's verdict %d (%v), want rotated", got.verdict, got.err)
+		t.Errorf("the next refresh's verdict %d (%v), want rotated", got.verdict, got.err())
 	}
 	if n := len(f.requests()); n != 2 {
 		t.Errorf("the issuer saw %d request(s), want 2", n)
@@ -182,7 +182,7 @@ func TestAnUnsentRefreshReleasesTheClaim(t *testing.T) {
 			t.Errorf("verdict %d, want unsent", got.verdict)
 		}
 		assertKeptClaim(t, &claim, &got.owed, UsabilityUnmarked)
-		if fe := sourceError(t, got.err, 0); fe.Code != forgeapi.CodeUnreachable {
+		if fe := sourceError(t, got.err(), 0); fe.Code != forgeapi.CodeUnreachable {
 			t.Errorf("code %q, want %q", fe.Code, forgeapi.CodeUnreachable)
 		}
 		if n := len(f.requests()); n != 0 {
@@ -200,8 +200,8 @@ func TestAnUnsentRefreshReleasesTheClaim(t *testing.T) {
 		if got.verdict != verdictUnsent {
 			t.Errorf("verdict %d, want unsent", got.verdict)
 		}
-		if fe := sourceError(t, got.err, 0); fe.Code != forgeapi.CodeAttemptRefused || !errors.Is(got.err, hookErr) {
-			t.Errorf("the refused refresh = %q (%v), want %q with the hook's error", fe.Code, got.err, forgeapi.CodeAttemptRefused)
+		if fe := sourceError(t, got.err(), 0); fe.Code != forgeapi.CodeAttemptRefused || !errors.Is(got.err(), hookErr) {
+			t.Errorf("the refused refresh = %q (%v), want %q with the hook's error", fe.Code, got.err(), forgeapi.CodeAttemptRefused)
 		}
 		if n := len(f.requests()); n != 0 {
 			t.Errorf("the issuer saw %d request(s), want none", n)
@@ -231,7 +231,7 @@ func TestARotationBehindAThrottleEndsAtTheNextRefresh(t *testing.T) {
 
 	direct := openIssuerAt(t, upstream.srv, forgeapi.FamilyGitLab)
 	if got = direct.refresh(t.Context(), &claim); got.verdict != verdictRefused {
-		t.Errorf("the next refresh's verdict %d (%v), want refused", got.verdict, got.err)
+		t.Errorf("the next refresh's verdict %d (%v), want refused", got.verdict, got.err())
 	}
 	if rotated, reused := iss.counts(); rotated != 1 || reused != 1 {
 		t.Errorf("the issuer rotated %d time(s) and saw %d reuse(s), want 1 and 1", rotated, reused)
@@ -255,7 +255,7 @@ func TestA2xxOverTheBoundsSpends(t *testing.T) {
 				t.Errorf("verdict %d, want spent", got.verdict)
 			}
 			assertKeptClaim(t, &claim, &got.owed, UsabilitySpent)
-			if fe := sourceError(t, got.err, http.StatusOK); fe.Code != forgeapi.CodeReconnectRequired || fe.Message != textOversized {
+			if fe := sourceError(t, got.err(), http.StatusOK); fe.Code != forgeapi.CodeReconnectRequired || fe.Message != textOversized {
 				t.Errorf("the refresh answered %q %q, want %q %q", fe.Code, fe.Message, forgeapi.CodeReconnectRequired, textOversized)
 			}
 		})
@@ -266,7 +266,7 @@ func TestA2xxOverTheBoundsSpends(t *testing.T) {
 		i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
 		claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
 		if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
-			t.Errorf("verdict %d (%v), want rotated", got.verdict, got.err)
+			t.Errorf("verdict %d (%v), want rotated", got.verdict, got.err())
 		}
 	})
 }
@@ -296,8 +296,8 @@ func TestARefreshReadsTokenType(t *testing.T) {
 				assertKeptClaim(t, &claim, &got.owed, UsabilitySpent)
 				return
 			}
-			if got.verdict != verdictRotated || got.err != nil {
-				t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err)
+			if got.verdict != verdictRotated || got.err() != nil {
+				t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err())
 			}
 			if !got.owed.Token.Equal(masked.NewSecret("access-2")) || !got.owed.RefreshToken.Equal(masked.NewSecret("refresh-2")) || got.owed.Usability != UsabilityUnmarked {
 				t.Errorf("owed %+v, want the pair access-2, refresh-2, unmarked", got.owed)
@@ -335,7 +335,7 @@ func TestARefreshKeepsGitLabsCreatedAt(t *testing.T) {
 			got := i.refresh(t.Context(), &claim)
 			after := time.Now()
 			if got.verdict != verdictRotated {
-				t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err)
+				t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err())
 			}
 			if !got.owed.IssuerCreated.Equal(tc.created) {
 				t.Errorf("IssuerCreated %v, want %v", got.owed.IssuerCreated, tc.created)
@@ -410,7 +410,7 @@ func TestTheRefreshGoesToTheSourcesDestination(t *testing.T) {
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub)
 	claim := refreshClaim(t, forgeapi.FamilyGitHub, other.srv.URL)
 	if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
-		t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err)
+		t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err())
 	}
 	if len(f.requests()) != 1 || len(other.requests()) != 0 {
 		t.Errorf("the source's issuer saw %d request(s) and the record's web base %d, want 1 and 0", len(f.requests()), len(other.requests()))
@@ -426,7 +426,7 @@ func TestTheRefreshIgnoresTheCallersCancel(t *testing.T) {
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub)
 	claim := refreshClaim(t, forgeapi.FamilyGitHub, f.srv.URL)
 	if got := i.refresh(ctx, &claim); got.verdict != verdictRotated {
-		t.Errorf("verdict %d (%v), want the rotation the issuer answered after the caller cancelled", got.verdict, got.err)
+		t.Errorf("verdict %d (%v), want the rotation the issuer answered after the caller cancelled", got.verdict, got.err())
 	}
 }
 

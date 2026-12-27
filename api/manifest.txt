@@ -466,7 +466,7 @@ Error.Pool: forgeapi.errorOf
 Error.Refusal: forgeapi.Error.Unwrap
 Error.Remaining: forgeapi.errorOf
 Error.Reset: forgeapi.errorOf
-Error.RetryAfter: creds.unsettled.refusal
+Error.RetryAfter: forgeapi.errorOf
 Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
@@ -1507,6 +1507,7 @@ newIssuer: creds.StoredSource.openIssuer
 openReadOnly: creds.OpenFileStoreReadOnly
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
+refreshed.err: creds.StoredSource.refresh
 storedIdentity: creds.NewStoredSource
 worstFloorBytes: creds.FileFloor.Reserve
 

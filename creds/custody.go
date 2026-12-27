@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/sealed/v2"
@@ -39,7 +40,7 @@ type custody struct {
 // answered, when, and the instant the next may be sent.
 type unsettled struct {
 	at, until time.Time
-	err       error
+	failure   transport.Failure
 	binding   uint64
 }
 
@@ -50,13 +51,9 @@ func (h *unsettled) holds(rec *Record, now time.Time) bool {
 
 // refusal is the held refresh's error with the wait left at now.
 func (h *unsettled) refusal(now time.Time) error {
-	fe, ok := errors.AsType[*forgeapi.Error](h.err)
-	if !ok {
-		return h.err
-	}
-	left := *fe
-	left.RetryAfter = max(fe.RetryAfter-now.Sub(h.at), h.until.Sub(now))
-	return &left
+	f := h.failure
+	f.RetryAfter = max(f.RetryAfter-now.Sub(h.at), h.until.Sub(now))
+	return link.ErrorOf(&f)
 }
 
 // acquire makes the caller key's refresh owner, waiting no longer than ctx

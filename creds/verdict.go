@@ -67,10 +67,10 @@ var declinedByGitHub = map[string]string{
 }
 
 // refreshed is how one refresh exchange ended: the verdict, the record the
-// custody owes over the claim, the error the source answers where it did not
+// custody owes over the claim, the refusal the source answers where it did not
 // rotate, and the answered status and failure text for its outcome line.
 type refreshed struct {
-	err     error
+	refusal *transport.Failure
 	failure string
 	owed    Record
 	verdict verdict
@@ -87,7 +87,7 @@ func (i *issuer) judge(claim *Record, resp *transport.Response, err error, now t
 	case fe == nil || fe.Dispatch == transport.DispatchPossible:
 		return i.unanswered(claim, heard{}, 0)
 	case fe.Dispatch == transport.DispatchUnsent:
-		r := i.released(claim, verdictUnsent, 0, sourced(fe))
+		r := i.released(claim, verdictUnsent, 0, asSource(fe))
 		r.failure = textUnsent
 		return r
 	}
@@ -146,11 +146,11 @@ func (i *issuer) unanswered(claim *Record, h heard, wait time.Duration) refreshe
 	return r
 }
 
-// released is a verdict that releases the claim, answering err.
-func (*issuer) released(claim *Record, v verdict, status int, err error) refreshed {
+// released is a verdict that releases the claim, answering refusal.
+func (*issuer) released(claim *Record, v verdict, status int, refusal *transport.Failure) refreshed {
 	owed := *claim
 	owed.Usability = UsabilityUnmarked
-	return refreshed{verdict: v, owed: owed, status: status, err: err}
+	return refreshed{verdict: v, owed: owed, status: status, refusal: refusal}
 }
 
 // refusedGrant reports an answer saying the refresh token is dead: RFC 6749
@@ -184,18 +184,26 @@ func (i *issuer) spent(claim *Record, h heard, text string) refreshed {
 	owed.Usability = UsabilitySpent
 	return refreshed{
 		verdict: verdictSpent, owed: owed, status: h.status, failure: text,
-		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, text, 0),
+		refusal: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, text, 0),
 	}
 }
 
 // failure is a refusal the refresh itself answers: Source true, h the
 // issuer's answer, the zero heard where none was read, and the wait where one
 // was stated.
-func (i *issuer) failure(code string, kind codes.Kind, h heard, text string, wait time.Duration) error {
-	return link.ErrorOf(h.on(&transport.Failure{
+func (i *issuer) failure(code string, kind codes.Kind, h heard, text string, wait time.Duration) *transport.Failure {
+	return h.on(&transport.Failure{
 		Op: refreshOp, Code: code, Family: transport.Product(i.family), Source: true,
 		Kind: kind, Retryable: transport.Retryable(kind, 0), Message: transport.Own(text), RetryAfter: wait,
-	}))
+	})
+}
+
+// err is the refusal as the source answers it, nil where the pair rotated.
+func (r *refreshed) err() error {
+	if r.refusal == nil {
+		return nil
+	}
+	return link.ErrorOf(r.refusal)
 }
 
 // sourced is the exchange's own failure as the refresh answers it, [asSource].
