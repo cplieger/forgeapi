@@ -353,7 +353,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 	if u.span != nil {
 		query.Set("created", u.span.created())
 	}
-	read := 0
+	read, total := 0, 0
 	for {
 		var runs githubwire.WorkflowRuns
 		var got []Run
@@ -368,6 +368,8 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 		if err != nil {
 			return err
 		}
+		// The page past GitHub's result window states a count of 0.
+		total = max(total, runs.TotalCount)
 		read += len(runs.WorkflowRuns)
 		u.served += len(runs.WorkflowRuns)
 		u.add(got)
@@ -379,7 +381,7 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 			u.held = partial
 		}
 		if next == "" {
-			u.omitted += min(max(runs.TotalCount-read, 0), math.MaxInt-u.omitted)
+			u.omitted += min(max(total-read, 0), math.MaxInt-u.omitted)
 			return nil
 		}
 		sub.After = transport.Cursor(next)

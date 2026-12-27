@@ -53,6 +53,8 @@ func TestTheRunListHoldsItsCreatedFilter(t *testing.T) {
 // GitHub serves up to 1,000 results under a created filter as under a status
 // one, while total_count states every match, and every run under no filter
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
+// It links the page past the window too, and answers it with no run and a
+// total_count of 0 (read from github.com on 27 December 2026).
 func TestTheRunWindowBindsACreatedFilter(t *testing.T) {
 	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	f := githubtest.New(t, forgeapi.ProductGitHubCom)
@@ -66,15 +68,20 @@ func TestTheRunWindowBindsACreatedFilter(t *testing.T) {
 	f.Actions.SetRunWindow(3)
 	for name, test := range map[string]struct {
 		created string
+		page    string
 		rows    int
+		total   int
 		next    bool
 	}{
-		"open_range":   {created: ">=2026-01-09T12:00:00Z", rows: 1},
-		"closed_range": {created: "2026-01-09T12:00:00Z..2026-01-11T12:00:00Z", rows: 1},
-		"no_filter":    {rows: 2, next: true},
+		"open_range":        {created: ">=2026-01-09T12:00:00Z", page: "2", rows: 2, total: 5, next: true},
+		"closed_range":      {created: "2026-01-09T12:00:00Z..2026-01-11T12:00:00Z", page: "2", rows: 2, total: 5, next: true},
+		"up_to":             {created: "<=2026-01-11T12:00:00Z", page: "2", rows: 2, total: 5, next: true},
+		"past_the_window":   {created: ">=2026-01-09T12:00:00Z", page: "3"},
+		"no_filter":         {page: "2", rows: 2, total: 5, next: true},
+		"no_filter_to_last": {page: "3", rows: 1, total: 5},
 	} {
 		t.Run(name, func(t *testing.T) {
-			q := url.Values{"per_page": {"2"}, "page": {"2"}}
+			q := url.Values{"per_page": {"2"}, "page": {test.page}}
 			if test.created != "" {
 				q.Set("created", test.created)
 			}
@@ -95,9 +102,40 @@ func TestTheRunWindowBindsACreatedFilter(t *testing.T) {
 			if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
 				t.Fatalf("GET = %d, %v", resp.StatusCode, err)
 			}
-			if next := resp.Header.Get("Link") != ""; len(page.Runs) != test.rows || page.Total != 5 || next != test.next {
-				t.Errorf("page 2 = %d runs, total_count %d, a next page %t, want %d, 5 and %t", len(page.Runs), page.Total, next, test.rows, test.next)
+			if next := resp.Header.Get("Link") != ""; len(page.Runs) != test.rows || page.Total != test.total || next != test.next {
+				t.Errorf("page %s = %d runs, total_count %d, a next page %t, want %d, %d and %t", test.page, len(page.Runs), page.Total, next, test.rows, test.total, test.next)
 			}
 		})
+	}
+}
+
+// GitHub links the page past its 1,000-run window and answers it with no run
+// and a total_count of 0 (read from github.com on 27 December 2026).
+func TestListRunsMarksThePagePastTheResultWindow(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	f.AddRepo(&githubtest.Repo{ID: 1, Name: "Hello-World", Owner: forgeapi.Owner{Login: "octocat", ForgeID: 1, Kind: forgeapi.OwnerUser}, DefaultBranch: "main"})
+	for id := range int64(5) {
+		f.Actions.AddRun(&githubtest.WorkflowRun{ID: id + 1, RunNumber: id + 1, Repo: "octocat/Hello-World", RepoID: 1, Name: "ci", Event: "push", Status: "completed", Conclusion: "success"})
+	}
+	f.Actions.SetRunWindow(4)
+	c := f.Client(t, "token")
+	var last forgeapi.Page[forgeapi.Run]
+	read := 0
+	for after := forgeapi.Cursor(""); ; after = last.Next {
+		opts := []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunCompleted), forgeapi.WithPageBound(2)}
+		if after != "" {
+			opts = append(opts, forgeapi.WithAfter(after))
+		}
+		page, err := c.ListRuns(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octocat/Hello-World"}, opts...)
+		if err != nil {
+			t.Fatalf("ListRuns = %v", err)
+		}
+		read += len(page.Items)
+		if last = page; last.Next == "" {
+			break
+		}
+	}
+	if p := last.Partial; read != 4 || p == nil || p.Reason != forgeapi.PartialResultWindow || p.Fetched != 4 || p.OmittedAtLeast != 1 {
+		t.Errorf("the walk read %d runs and ended with %+v, want 4 and the result window, at least 1 omitted", read, p)
 	}
 }

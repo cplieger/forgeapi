@@ -337,7 +337,8 @@ func TestListWorkflowRunsSendsEachStatusAStateHolds(t *testing.T) {
 // GitHub serves at most 1,000 runs under a status filter while total_count
 // states every match
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow);
-// the fake's window of 3 stands for it.
+// the fake's window of 4 stands for it. The page past the window holds no run
+// and states a count of 0, so the marker cannot say how many it hid.
 func TestListWorkflowRunsMarksAStateWalkGitHubsWindowStopped(t *testing.T) {
 	client, f := dotCom(t)
 	buildRuns(f)
@@ -346,7 +347,7 @@ func TestListWorkflowRunsMarksAStateWalkGitHubsWindowStopped(t *testing.T) {
 		r.WorkflowID = 7
 		f.Actions.AddRun(r)
 	}
-	f.Actions.SetRunWindow(3)
+	f.Actions.SetRunWindow(4)
 	completed := func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error) {
 		return actions.ListWorkflowRuns(ctx, client, helloWorld, "build.yml", append(opts, forgeapi.WithRunState(forgeapi.RunCompleted), forgeapi.WithPageBound(2))...)
 	}
@@ -354,12 +355,16 @@ func TestListWorkflowRunsMarksAStateWalkGitHubsWindowStopped(t *testing.T) {
 	if err != nil || first.Next == "" || first.Partial != nil {
 		t.Fatalf("the first page = (%+v, %v), want a continuation and no marker", first, err)
 	}
-	last, err := completed(t.Context(), forgeapi.WithAfter(first.Next))
+	second, err := completed(t.Context(), forgeapi.WithAfter(first.Next))
+	if err != nil || len(second.Items) != 2 || second.Next == "" {
+		t.Fatalf("the second page = (%+v, %v), want two runs and a continuation", second, err)
+	}
+	last, err := completed(t.Context(), forgeapi.WithAfter(second.Next))
 	if err != nil || last.Next != "" || last.Partial == nil {
 		t.Fatalf("the last page = (%+v, %v), want a marker and no continuation", last, err)
 	}
-	if p := *last.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 3 || p.OmittedAtLeast != 3 {
-		t.Errorf("Partial = %+v, want the result window, 3 served, at least 3 omitted", p)
+	if p := *last.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 4 || p.OmittedAtLeast != 1 {
+		t.Errorf("Partial = %+v, want the result window, 4 served, at least 1 omitted", p)
 	}
 	if _, err := forgeapi.ListAll(t.Context(), completed, func(r forgeapi.Run) int64 { return r.Ref.ID }); asError(t, err).Code != forgeapi.CodeListIncomplete {
 		t.Errorf("ListAll = %v, want %q", err, forgeapi.CodeListIncomplete)

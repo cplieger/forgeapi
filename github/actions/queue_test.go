@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -142,14 +143,15 @@ func TestListQueuedRunsAnswersEveryRunThatHasNotFinished(t *testing.T) {
 			t.Errorf("run %d = %v, want %v", r.Run.Ref.ID, got, want[r.Run.Ref.ID])
 		}
 	}
-	first := page.Items[0]
+	at := slices.IndexFunc(page.Items, func(r actions.QueuedRun) bool { return r.Run.Ref.ID == 30433642 })
+	first := page.Items[at]
 	if first.Run.Ref.ID != 30433642 || first.RepoID != 1296269 || first.Run.WorkflowPath != ".github/workflows/build.yml" ||
 		!slices.Equal(first.ReferencedOwners, []string{"octocat", "octo-org"}) || first.Run.Repo.Selector != "octocat/Hello-World" {
 		t.Errorf("the documented run = %+v, want its id, repository id, workflow path and the two referenced owners", first)
 	}
 	wantSent := []string{
-		"queued per_page=100", "requested per_page=100", "pending per_page=100",
-		"in_progress per_page=100", "waiting per_page=100", "action_required per_page=100",
+		"requested per_page=100", "action_required per_page=100", "pending per_page=100",
+		"queued per_page=100", "in_progress per_page=100", "waiting per_page=100",
 	}
 	if got := statuses(f); !slices.Equal(got, wantSent) {
 		t.Errorf("sent %q, want one walk per unfinished status %q", got, wantSent)
@@ -245,7 +247,7 @@ func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 		f.Actions.SetRunWindow(1)
 		f.Actions.AddRun(run(1, "queued", ""))
 		f.Actions.AddRun(run(2, "queued", ""))
-		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithPageBound(1))
 		if err != nil || page.Partial == nil || page.Next != "" {
 			t.Fatalf("ListQueuedRuns = (%+v, %v), want a partial page with no continuation", page, err)
 		}
@@ -257,7 +259,7 @@ func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 		var f *githubtest.Fake
 		var moved sync.Once
 		hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
-			if sent := statuses(f); len(sent) > 0 && sent[len(sent)-1] == "queued per_page=100" {
+			if sent := statuses(f); len(sent) > 0 && sent[len(sent)-1] == "queued per_page=2" {
 				moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
 			}
 		}}
@@ -267,7 +269,7 @@ func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 		for i := range int64(3) {
 			f.Actions.AddRun(run(i+1, "queued", ""))
 		}
-		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithPageBound(2))
 		if err != nil || len(page.Items) != 2 || page.Partial == nil {
 			t.Fatalf("ListQueuedRuns = (%+v, %v), want runs 1 and 2 on a partial page", page.Items, err)
 		}
@@ -299,6 +301,126 @@ func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 			t.Errorf("sent %d run reads, want none", n)
 		}
 	})
+}
+
+// ids are the runs of items, sorted.
+func ids(items []actions.QueuedRun) []int64 {
+	var out []int64
+	for i := range items {
+		out = append(out, items[i].Run.Ref.ID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// queuedAt is run id, queued at second s of the test's minute.
+func queuedAt(id int64, s int) *githubtest.WorkflowRun {
+	r := run(id, "queued", "")
+	r.CreatedAt = time.Date(2026, 12, 27, 9, 0, s, 0, time.UTC)
+	return r
+}
+
+func TestListQueuedRunsTakesAStateAndASinceBound(t *testing.T) {
+	bound := time.Date(2026, 12, 27, 9, 0, 5, 700, time.UTC)
+	for _, test := range []struct {
+		name string
+		opts []forgeapi.ListOption
+		want []int64
+		sent []string
+	}{
+		{name: "queued", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued)}, want: []int64{1, 2, 3, 4}, sent: []string{"queued", "requested", "pending"}},
+		{name: "in_progress", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunInProgress)}, want: []int64{5}, sent: []string{"in_progress"}},
+		{name: "waiting", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunWaiting)}, want: []int64{6}, sent: []string{"waiting", "action_required"}},
+		{
+			name: "queued since", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithSince(bound)}, want: []int64{1, 2},
+			sent: []string{"queued >=2026-12-27T09:00:05Z", "requested >=2026-12-27T09:00:05Z", "pending >=2026-12-27T09:00:05Z"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c, f := dotCom(t)
+			requested, pending := queuedAt(2, 5), queuedAt(4, 3)
+			requested.Status, pending.Status = "requested", "pending"
+			for _, r := range []*githubtest.WorkflowRun{queuedAt(1, 6), requested, queuedAt(3, 4), pending, run(5, "in_progress", ""), run(6, "completed", "action_required")} {
+				f.Actions.AddRun(r)
+			}
+			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, test.opts...)
+			if err != nil || page.Partial != nil || !slices.Equal(ids(page.Items), test.want) {
+				t.Errorf("ListQueuedRuns = runs %v, partial %+v, %v; want %v, whole", ids(page.Items), page.Partial, err, test.want)
+			}
+			if got := filters(f); !slices.Equal(got, test.sent) {
+				t.Errorf("sent %q, want %q", got, test.sent)
+			}
+		})
+	}
+}
+
+// filters is the status and created filter of each runs request sent.
+func filters(f *githubtest.Fake) []string {
+	var out []string
+	for _, r := range f.Requests() {
+		if r.Route == runsPath {
+			q, _ := url.ParseQuery(r.Query)
+			out = append(out, strings.TrimSpace(q.Get("status")+" "+q.Get("created")))
+		}
+	}
+	return out
+}
+
+// GitHub serves the newest 1,000 runs of a filter and states the count of all,
+// up to 2,500, then links one page more, which holds no run and states 0 (read
+// from github.com on 27 December 2026)
+// (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
+func TestListQueuedRunsReadsPastTheResultWindow(t *testing.T) {
+	queuedOnly := forgeapi.WithRunState(forgeapi.RunQueued)
+	since := forgeapi.WithSince(time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC))
+	for _, test := range []struct {
+		name    string
+		seconds []int
+		opts    []forgeapi.ListOption
+		window  int
+		want    []int64
+		omitted int
+	}{
+		{name: "a run a second", seconds: []int{8, 7, 6, 5, 4, 3, 2, 1}, window: 3, want: []int64{1, 2, 3, 4, 5, 6, 7, 8}},
+		{name: "under a since bound", seconds: []int{8, 7, 6, 5, 4, 3, 2, 1}, opts: []forgeapi.ListOption{since}, window: 3, want: []int64{1, 2, 3, 4, 5, 6, 7, 8}},
+		{name: "a second split by the window", seconds: []int{8, 7, 7, 6, 5}, window: 3, want: []int64{1, 2, 3, 4, 5}},
+		{name: "a second fuller than the window", seconds: []int{8, 7, 7, 7, 6}, window: 2, want: []int64{1, 2, 3}, omitted: 2},
+		{name: "the bound's own second fuller than the window", seconds: []int{0, 0, 0}, opts: []forgeapi.ListOption{since}, window: 2, want: []int64{1, 2}, omitted: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c, f := dotCom(t)
+			f.Actions.SetRunWindow(test.window)
+			for i, s := range test.seconds {
+				f.Actions.AddRun(queuedAt(int64(i+1), s))
+			}
+			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, append(test.opts, queuedOnly, forgeapi.WithPageBound(test.window))...)
+			if err != nil || !slices.Equal(ids(page.Items), test.want) {
+				t.Fatalf("ListQueuedRuns = runs %v, %v; want %v", ids(page.Items), err, test.want)
+			}
+			switch {
+			case test.omitted == 0 && page.Partial != nil:
+				t.Errorf("Partial = %+v, want a whole page", page.Partial)
+			case test.omitted > 0 && (page.Partial == nil || page.Partial.Reason != forgeapi.PartialResultWindow || page.Partial.OmittedAtLeast != test.omitted):
+				t.Errorf("Partial = %+v, want the result window and %d omitted", page.Partial, test.omitted)
+			}
+		})
+	}
+}
+
+func TestListQueuedRunsRefusesWhatOnePageCannotAnswer(t *testing.T) {
+	c, f := dotCom(t)
+	for name, opt := range map[string]forgeapi.ListOption{
+		"a completed state": forgeapi.WithRunState(forgeapi.RunCompleted),
+		"a continuation":    forgeapi.WithAfter("eA"),
+		"a tag prefix":      forgeapi.WithTagPrefix("v"),
+	} {
+		if _, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, opt); asError(t, err).Kind == forgeapi.KindTransient || err == nil {
+			t.Errorf("%s = %v, want a refusal", name, err)
+		}
+	}
+	if n := f.Sent(runsPath); n != 0 {
+		t.Errorf("sent %d run reads, want none", n)
+	}
 }
 
 func TestListQueuedRunsRefusesAReferenceThatIsNoGitHubRepository(t *testing.T) {

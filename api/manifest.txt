@@ -810,7 +810,7 @@ Page: actions.ListJobs
 Page.Indexed: forgeapi.giteaClient.listIssues
 Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
-Page.Next: actions.union.walk
+Page.Next: actions.union.window
 Page.Partial: actions.ListQueuedRuns
 Page.RepoForgeID: forgeapi.giteaClient.listPRs
 Page.Total: forgeapi.acrossPage
@@ -819,12 +819,12 @@ Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
 Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: actions.union.walk
+Partial.Reason: actions.union.window
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubPlace
 PartialGraphQLPartial: forgeapi.githubClient.applyChecks
 PartialLabelsNotApplied: forgeapi.githubClient.createPR
-PartialPaginationCap: actions.union.walk
+PartialPaginationCap: actions.union.window
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
 PartialRateLimited: forgeapi.giteaClient.foldRows
 PartialReason: forgeapi.Counters
@@ -1007,7 +1007,7 @@ Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
 Run.CommittedAt: forgeapi.githubClient.normalizeRun
 Run.Conclusion: forgeapi.giteaClient.normalizeRun
-Run.CreatedAt: forgeapi.giteaClient.listedRuns
+Run.CreatedAt: actions.union.window
 Run.Duration: forgeapi.giteaClient.normalizeRun
 Run.FinishedAt: forgeapi.giteaClient.normalizeRun
 Run.HeadSHA: forgeapi.giteaClient.normalizeRun
@@ -1157,7 +1157,7 @@ WithState: conformance.resolvePR (test)
 WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
-WithTagPrefix: forgeapi.TestAContinuationNamesItsTagPrefix (test)
+WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: giteatest.Fake.Connection
 adapt: forgeapi.giteaOpen

@@ -210,10 +210,11 @@ func actionsEntries() []Entry {
 	ops := []extensionOp{
 		{"actions.ListQueuedRuns", Entry{
 			Variants: []Variant{{Name: "actions.ListQueuedRuns", Row: "GET /repos/{owner}/{repo}/actions/runs"}},
-			Rows:     []Row{githubRead("GET /repos/{owner}/{repo}/actions/runs", floorEvery, "status", "page", "per_page")},
+			Rows:     []Row{githubRead("GET /repos/{owner}/{repo}/actions/runs", floorEvery, "status", "created", "page", "per_page")},
 			Exercises: "GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds " +
-				"(queued, requested, pending, in_progress, waiting, action_required), each to its end, the union answered as one page",
-			Requests: Requests{Min: 6, Max: 7, Paged: true},
+				"(requested, action_required, pending, queued, in_progress, waiting), or under WithRunState per status of that state, each to its end, " +
+				"under WithSince with created>=<bound>, past the 1,000 runs a filter serves with created<=<the oldest second served>, or <bound>..<that second>, the union answered as one page",
+			Requests: Requests{Min: 1, Max: 7, Paged: true},
 		}},
 		{"actions.ListJobs", Entry{
 			Variants:  []Variant{{Name: "actions.ListJobs", Row: "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs"}},

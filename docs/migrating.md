@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Waiting runs can be read by state and time, past 1,000
+
+`actions.ListQueuedRuns` takes list options now. `forgeapi.WithRunState` reads the runs of one state: three requests for `RunQueued`, one for `RunInProgress` and two for `RunWaiting`, in place of six for all. `forgeapi.WithSince` reads the runs created at or after a time. A repository with more than 1,000 waiting runs is read whole, with about ten requests more for each further 1,000 runs.
+
+### Edits, in order
+
+1. Change a variable or an interface that holds the function's type: its last parameter is `...forgeapi.ListOption`. A plain call needs no edit.
+
 ## An outage no longer ends a stored sign-in
 
 A stored source ends a sign-in only where the issuer refuses the refresh token or replaces the pair with one the store cannot hold. Before, every refresh without a usable answer ended it: a 5xx, a 429, a redirect, a lost connection, or a process that stopped during the refresh.

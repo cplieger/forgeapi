@@ -274,6 +274,13 @@ func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk
 	if partial != nil || next != "" || rows.Window == nil {
 		return partial
 	}
+	// GitHub links a next page past its result window and answers it with no
+	// row and a count of 0, so the count the window hid is not known here.
+	if walk.page > 1 && rows.Answered == 0 && *rows.Window == 0 {
+		partial = c.partial(PartialResultWindow, (walk.page-1)*walk.size)
+		partial.OmittedAtLeast = 1
+		return partial
+	}
 	// Dividing first proves the served count fits below the window before
 	// the page is multiplied: a caller may hand back a continuation at any
 	// page.
