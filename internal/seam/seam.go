@@ -41,6 +41,10 @@ func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)
 // posture.
 func (x *Conn) Answer(err error) error { return x.base.ErrOf(err) }
 
+// ListPages is the client's page bound of one list ([forgeapi.WithListPages]),
+// for a list that counts its pages itself.
+func (x *Conn) ListPages() int { return x.base.ListPages() }
+
 // Refusal is e, a refusal an operation answers inside its result, as
 // [Conn.Answer] answers an error; nil stays nil.
 func (x *Conn) Refusal(e *forgeapi.Error) *forgeapi.Error {

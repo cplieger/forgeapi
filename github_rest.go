@@ -266,19 +266,17 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	if err != nil {
 		return "", nil, err
 	}
+	// GitHub links a page past its result window, and answers it with no row
+	// and a count of 0.
+	if rows.Window != nil && walk.page >= githubWindowPages(walk.size) {
+		next = ""
+	}
 	return next, c.restPartial(resp, walk, rows, next), nil
 }
 
 func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk, rows link.PageRows, next Cursor) *Partial {
 	partial := c.listPartial(resp, rows.Answered, next, walk.page)
 	if partial != nil || next != "" || rows.Window == nil {
-		return partial
-	}
-	// GitHub links a next page past its result window and answers it with no
-	// row and a count of 0, so the count the window hid is not known here.
-	if walk.page > 1 && rows.Answered == 0 && *rows.Window == 0 {
-		partial = c.partial(PartialResultWindow, (walk.page-1)*walk.size)
-		partial.OmittedAtLeast = 1
 		return partial
 	}
 	// Dividing first proves the served count fits below the window before

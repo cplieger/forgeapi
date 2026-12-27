@@ -312,9 +312,9 @@ func TestListWorkflowRunsSendsEachStatusAStateHolds(t *testing.T) {
 		total    bool
 	}{
 		{"every state", nil, []int64{100, 101, 102, 103, 104, 105, 106, 107}, []string{""}, true},
-		{"queued", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued)}, []int64{100, 101, 102}, []string{"queued", "requested", "pending"}, false},
+		{"queued", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued)}, []int64{100, 101, 102}, []string{"requested", "pending", "queued"}, false},
 		{"in progress", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunInProgress)}, []int64{103}, []string{"in_progress"}, false},
-		{"waiting", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunWaiting)}, []int64{104, 106}, []string{"waiting", "action_required"}, false},
+		{"waiting", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunWaiting)}, []int64{104, 106}, []string{"action_required", "waiting"}, false},
 		{"completed", []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunCompleted)}, []int64{105, 107}, []string{"completed"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -335,43 +335,39 @@ func TestListWorkflowRunsSendsEachStatusAStateHolds(t *testing.T) {
 }
 
 // GitHub serves at most 1,000 runs under a status filter while total_count
-// states every match
-// (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow);
-// the fake's window of 4 stands for it. The page past the window holds no run
-// and states a count of 0, so the marker cannot say how many it hid.
+// states every match, and links a page past them that holds none
+// (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow).
 func TestListWorkflowRunsMarksAStateWalkGitHubsWindowStopped(t *testing.T) {
-	client, f := dotCom(t)
-	buildRuns(f)
-	for i := range int64(3) {
+	client, f := dotCom(t, forgeapi.WithListPages(50))
+	for i := range int64(1050) {
 		r := run(300+i, "completed", "success")
 		r.WorkflowID = 7
 		f.Actions.AddRun(r)
 	}
-	f.Actions.SetRunWindow(4)
+	buildRuns(f)
+	f.Actions.SetRunWindow(1000)
 	completed := func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error) {
-		return actions.ListWorkflowRuns(ctx, client, helloWorld, "build.yml", append(opts, forgeapi.WithRunState(forgeapi.RunCompleted), forgeapi.WithPageBound(2))...)
+		return actions.ListWorkflowRuns(ctx, client, helloWorld, "build.yml", append(opts, forgeapi.WithRunState(forgeapi.RunCompleted), forgeapi.WithPageBound(100))...)
 	}
-	first, err := completed(t.Context())
-	if err != nil || first.Next == "" || first.Partial != nil {
-		t.Fatalf("the first page = (%+v, %v), want a continuation and no marker", first, err)
+	var last forgeapi.Page[forgeapi.Run]
+	pages := 0
+	for next := forgeapi.Cursor(""); pages == 0 || next != ""; next = last.Next {
+		var opts []forgeapi.ListOption
+		if next != "" {
+			opts = append(opts, forgeapi.WithAfter(next))
+		}
+		page, err := completed(t.Context(), opts...)
+		if err != nil {
+			t.Fatalf("page %d = %v", pages+1, err)
+		}
+		last = page
+		pages++
 	}
-	second, err := completed(t.Context(), forgeapi.WithAfter(first.Next))
-	if err != nil || len(second.Items) != 2 || second.Next == "" {
-		t.Fatalf("the second page = (%+v, %v), want two runs and a continuation", second, err)
-	}
-	last, err := completed(t.Context(), forgeapi.WithAfter(second.Next))
-	if err != nil || last.Next != "" || last.Partial == nil {
-		t.Fatalf("the last page = (%+v, %v), want a marker and no continuation", last, err)
-	}
-	if p := *last.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 4 || p.OmittedAtLeast != 1 {
-		t.Errorf("Partial = %+v, want the result window, 4 served, at least 1 omitted", p)
+	if p := last.Partial; pages != 10 || p == nil || p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1000 || p.OmittedAtLeast < 50 {
+		t.Errorf("the walk ended at page %d with %+v, want page 10 and the result window, 1,000 served and the rest omitted", pages, last.Partial)
 	}
 	if _, err := forgeapi.ListAll(t.Context(), completed, func(r forgeapi.Run) int64 { return r.Ref.ID }); asError(t, err).Code != forgeapi.CodeListIncomplete {
 		t.Errorf("ListAll = %v, want %q", err, forgeapi.CodeListIncomplete)
-	}
-	every, err := actions.ListWorkflowRuns(t.Context(), client, helloWorld, "build.yml")
-	if err != nil || len(every.Items) != 11 || every.Partial != nil {
-		t.Errorf("the unfiltered list = (%d rows, %+v, %v), want all 11 runs unmarked: GitHub's window binds a filter", len(every.Items), every.Partial, err)
 	}
 }
 

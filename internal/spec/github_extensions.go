@@ -213,7 +213,7 @@ func actionsEntries() []Entry {
 			Rows:     []Row{githubRead("GET /repos/{owner}/{repo}/actions/runs", floorEvery, "status", "created", "page", "per_page")},
 			Exercises: "GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds " +
 				"(requested, action_required, pending, queued, in_progress, waiting), or under WithRunState per status of that state, each to its end, " +
-				"under WithSince with created>=<bound>, past the 1,000 runs a filter serves with created<=<the oldest second served>, or <bound>..<that second>, the union answered as one page",
+				"under WithSince with created>=<bound>, and every page after the first with created<=<the oldest second served>, or <bound>..<that second>, the union answered as one page",
 			Requests: Requests{Min: 1, Max: 7, Paged: true},
 		}},
 		{"actions.ListJobs", Entry{
@@ -302,9 +302,9 @@ func actionsEntries() []Entry {
 		entry("actions.DispatchWorkflow", one, write("POST "+workflow+"/dispatches"),
 			", asking github.com for the run it starts (return_run_details), which no GHES release takes"),
 		entry("actions.WorkflowUsage", one, usage, ", on github.com alone: no GHES release lists the route"),
-		entry("actions.ListWorkflowRuns", list, read("status", "page", "per_page")("GET "+workflow+"/runs"),
+		entry("actions.ListWorkflowRuns", list, read("status", "created", "page", "per_page")("GET "+workflow+"/runs"),
 			", status sent as each GitHub status WithRunState's state holds: one walk where it holds one, "+
-				"and where it holds several (queued, requested, pending; waiting, action_required) one walk per status, "+
+				"and where it holds several (requested, pending, queued; action_required, waiting) one walk per status, every page after the first with created<=<the oldest second served>, "+
 				"each to its end, the union answered as one page"),
 		entry("actions.RerunRun", one, write("POST "+run+"/rerun"), ", enable_debug_logging sent where Rerun asks for it"),
 		entry("actions.ApproveRun", one, approve, ", on github.com alone: no GHES release lists the route"),

@@ -189,12 +189,12 @@ func githubWorkflowFile(path string) bool {
 }
 
 // githubRunFilters is each run state's status filter values, each in the
-// state its rows decode to; the runs route's status filter takes one value
+// state its rows decode to and in the order a run goes through them; the runs route's status filter takes one value
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
 var githubRunFilters = map[transport.RunState][]string{
-	transport.RunQueued:     {memberQueued, memberRequested, memberPending},
+	transport.RunQueued:     {memberRequested, memberPending, memberQueued},
 	transport.RunInProgress: {memberInProgress},
-	transport.RunWaiting:    {memberWaiting, githubForkWait},
+	transport.RunWaiting:    {githubForkWait, memberWaiting},
 	transport.RunCompleted:  {memberCompleted},
 }
 
@@ -353,7 +353,6 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 	if u.span != nil {
 		query.Set("created", u.span.created())
 	}
-	read, total := 0, 0
 	for {
 		var runs githubwire.WorkflowRuns
 		var got []Run
@@ -363,25 +362,23 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 			if err == nil {
 				got, err = c.listedRuns(ctx, op, resp, &runs, home, &sub, u.span)
 			}
-			return link.PageRows{Answered: len(runs.WorkflowRuns)}, err
+			return link.PageRows{Answered: len(runs.WorkflowRuns), Window: &runs.TotalCount}, err
 		})
 		if err != nil {
 			return err
 		}
-		// The page past GitHub's result window states a count of 0.
-		total = max(total, runs.TotalCount)
-		read += len(runs.WorkflowRuns)
 		u.served += len(runs.WorkflowRuns)
 		u.add(got)
 		switch {
 		case partial != nil && partial.Reason == PartialPaginationCap:
 			u.cut = true
 			return nil
+		case partial != nil && partial.Reason == PartialResultWindow:
+			u.omitted += min(partial.OmittedAtLeast, math.MaxInt-u.omitted)
 		case partial != nil && u.held == nil:
 			u.held = partial
 		}
 		if next == "" {
-			u.omitted += min(max(total-read, 0), math.MaxInt-u.omitted)
 			return nil
 		}
 		sub.After = transport.Cursor(next)

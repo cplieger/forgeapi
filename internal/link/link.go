@@ -68,6 +68,8 @@ type Conn interface {
 	// ErrOf is err as the client answers its own methods' errors: a
 	// *forgeapi.Error as its own copy, carrying the client's posture.
 	ErrOf(err error) error
+	// ListPages is the client's page bound of one list.
+	ListPages() int
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a

@@ -147,11 +147,17 @@ const (
 // AddRun adds a copy of r, which the repository's run list answers where its
 // filters take it: status names r's status or conclusion, and created holds
 // r's creation.
+// A run of the same repository and id is replaced where it stands, as a run
+// that moves on is.
 func (a *Actions) AddRun(r *WorkflowRun) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	held := *r
 	held.ReferencedWorkflows = slices.Clone(r.ReferencedWorkflows)
+	if at := slices.IndexFunc(a.runs, func(w WorkflowRun) bool { return w.Repo == r.Repo && w.ID == r.ID }); at >= 0 {
+		a.runs[at] = held
+		return
+	}
 	a.runs = append(a.runs, held)
 }
 

@@ -110,32 +110,50 @@ func TestTheRunWindowBindsACreatedFilter(t *testing.T) {
 }
 
 // GitHub links the page past its 1,000-run window and answers it with no run
-// and a total_count of 0 (read from github.com on 27 December 2026).
-func TestListRunsMarksThePagePastTheResultWindow(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGitHubCom)
-	f.AddRepo(&githubtest.Repo{ID: 1, Name: "Hello-World", Owner: forgeapi.Owner{Login: "octocat", ForgeID: 1, Kind: forgeapi.OwnerUser}, DefaultBranch: "main"})
-	for id := range int64(5) {
-		f.Actions.AddRun(&githubtest.WorkflowRun{ID: id + 1, RunNumber: id + 1, Repo: "octocat/Hello-World", RepoID: 1, Name: "ci", Event: "push", Status: "completed", Conclusion: "success"})
-	}
-	f.Actions.SetRunWindow(4)
-	c := f.Client(t, "token")
-	var last forgeapi.Page[forgeapi.Run]
-	read := 0
-	for after := forgeapi.Cursor(""); ; after = last.Next {
-		opts := []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunCompleted), forgeapi.WithPageBound(2)}
-		if after != "" {
-			opts = append(opts, forgeapi.WithAfter(after))
-		}
-		page, err := c.ListRuns(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octocat/Hello-World"}, opts...)
-		if err != nil {
-			t.Fatalf("ListRuns = %v", err)
-		}
-		read += len(page.Items)
-		if last = page; last.Next == "" {
-			break
-		}
-	}
-	if p := last.Partial; read != 4 || p == nil || p.Reason != forgeapi.PartialResultWindow || p.Fetched != 4 || p.OmittedAtLeast != 1 {
-		t.Errorf("the walk read %d runs and ended with %+v, want 4 and the result window, at least 1 omitted", read, p)
+// and a total_count of 0 (read from github.com on 27 December 2026), so a walk
+// that follows the link ends at a page that hides what the window cut.
+func TestListRunsByStateEndsAtTheResultWindow(t *testing.T) {
+	const runsRoute = "GET /repos/octocat/Hello-World/actions/runs"
+	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		status, conclusion string
+		state              forgeapi.RunState
+		requests           int
+	}{
+		"one_status":       {status: "completed", conclusion: "success", state: forgeapi.RunCompleted, requests: 10},
+		"several_statuses": {status: "queued", state: forgeapi.RunQueued, requests: 12},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := githubtest.New(t, forgeapi.ProductGitHubCom)
+			f.AddRepo(&githubtest.Repo{ID: 1, Name: "Hello-World", Owner: forgeapi.Owner{Login: "octocat", ForgeID: 1, Kind: forgeapi.OwnerUser}, DefaultBranch: "main"})
+			for id := range int64(1050) {
+				f.Actions.AddRun(&githubtest.WorkflowRun{
+					ID: id + 1, RunNumber: id + 1, Repo: "octocat/Hello-World", RepoID: 1, Name: "ci", Event: "push",
+					Status: test.status, Conclusion: test.conclusion, CreatedAt: at.Add(-time.Duration(id) * time.Second),
+				})
+			}
+			f.Actions.SetRunWindow(1000)
+			c := f.Client(t, "token", forgeapi.WithListPages(50))
+			var last forgeapi.Page[forgeapi.Run]
+			read := 0
+			for next := forgeapi.Cursor(""); read == 0 || next != ""; next = last.Next {
+				opts := []forgeapi.ListOption{forgeapi.WithRunState(test.state), forgeapi.WithPageBound(100)}
+				if next != "" {
+					opts = append(opts, forgeapi.WithAfter(next))
+				}
+				page, err := c.ListRuns(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octocat/Hello-World"}, opts...)
+				if err != nil {
+					t.Fatalf("ListRuns = %v", err)
+				}
+				read += len(page.Items)
+				last = page
+			}
+			if p := last.Partial; read != 1000 || p == nil || p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1000 || p.OmittedAtLeast != 50 {
+				t.Errorf("the walk read %d runs and ended with %+v, want 1,000 and the result window, 50 omitted", read, p)
+			}
+			if n := f.Sent(runsRoute); n != test.requests {
+				t.Errorf("the walk sent %d requests, want %d", n, test.requests)
+			}
+		})
 	}
 }

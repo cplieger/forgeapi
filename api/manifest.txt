@@ -810,21 +810,21 @@ Page: actions.ListJobs
 Page.Indexed: forgeapi.giteaClient.listIssues
 Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
-Page.Next: actions.union.window
+Page.Next: actions.union.walk
 Page.Partial: actions.ListQueuedRuns
 Page.RepoForgeID: forgeapi.giteaClient.listPRs
 Page.Total: forgeapi.acrossPage
 ParseRemote: forgeapi.ExampleParseRemote (test)
 Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
-Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
+Partial.OmittedAtLeast: actions.union.walk
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: actions.union.window
+Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubPlace
 PartialGraphQLPartial: forgeapi.githubClient.applyChecks
 PartialLabelsNotApplied: forgeapi.githubClient.createPR
-PartialPaginationCap: actions.union.window
+PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
 PartialRateLimited: forgeapi.giteaClient.foldRows
 PartialReason: forgeapi.Counters
@@ -1007,7 +1007,7 @@ Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
 Run.CommittedAt: forgeapi.githubClient.normalizeRun
 Run.Conclusion: forgeapi.giteaClient.normalizeRun
-Run.CreatedAt: actions.union.window
+Run.CreatedAt: actions.oldestSecond
 Run.Duration: forgeapi.giteaClient.normalizeRun
 Run.FinishedAt: forgeapi.giteaClient.normalizeRun
 Run.HeadSHA: forgeapi.giteaClient.normalizeRun
@@ -1130,7 +1130,7 @@ WithAfter: actions.runsPage
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
+WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
 WithMergeState: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
@@ -1646,7 +1646,7 @@ PendingDeployments: actions.TestPendingDeploymentsCountsAReviewerKindOutsideTheT
 QueuedRun: actions.ListQueuedRuns
 QueuedRun.ReferencedOwners: actions.queuedRun
 QueuedRun.RepoID: actions.queuedRun
-QueuedRun.Run: actions.queuedRun
+QueuedRun.Run: actions.oldestSecond
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
 ReadVariable: actions.TestAScopesRefusalIsEachCallsOwn (test)

@@ -242,41 +242,6 @@ func TestListQueuedRunsAnswersARunThatMovedOnBetweenWalks(t *testing.T) {
 }
 
 func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
-	t.Run("github's_result_window", func(t *testing.T) {
-		c, f := dotCom(t)
-		f.Actions.SetRunWindow(1)
-		f.Actions.AddRun(run(1, "queued", ""))
-		f.Actions.AddRun(run(2, "queued", ""))
-		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithPageBound(1))
-		if err != nil || page.Partial == nil || page.Next != "" {
-			t.Fatalf("ListQueuedRuns = (%+v, %v), want a partial page with no continuation", page, err)
-		}
-		if p := *page.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1 || p.OmittedAtLeast != 1 {
-			t.Errorf("Partial = %+v, want the result window, 1 fetched, at least 1 omitted", p)
-		}
-	})
-	t.Run("github's_result_window_counting_every_row_served", func(t *testing.T) {
-		var f *githubtest.Fake
-		var moved sync.Once
-		hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
-			if sent := statuses(f); len(sent) > 0 && sent[len(sent)-1] == "queued per_page=2" {
-				moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
-			}
-		}}
-		c, fake := dotCom(t, forgeapi.WithAttemptHook(hook))
-		f = fake
-		f.Actions.SetRunWindow(2)
-		for i := range int64(3) {
-			f.Actions.AddRun(run(i+1, "queued", ""))
-		}
-		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithPageBound(2))
-		if err != nil || len(page.Items) != 2 || page.Partial == nil {
-			t.Fatalf("ListQueuedRuns = (%+v, %v), want runs 1 and 2 on a partial page", page.Items, err)
-		}
-		if p := *page.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 3 || p.OmittedAtLeast != 1 {
-			t.Errorf("Partial = %+v, want the result window, 3 served, at least 1 omitted", p)
-		}
-	})
 	t.Run("the_client's_page_bound", func(t *testing.T) {
 		c, f := dotCom(t, forgeapi.WithListPages(1))
 		for i := range int64(101) {
@@ -328,12 +293,12 @@ func TestListQueuedRunsTakesAStateAndASinceBound(t *testing.T) {
 		want []int64
 		sent []string
 	}{
-		{name: "queued", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued)}, want: []int64{1, 2, 3, 4}, sent: []string{"queued", "requested", "pending"}},
+		{name: "queued", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued)}, want: []int64{1, 2, 3, 4}, sent: []string{"requested", "pending", "queued"}},
 		{name: "in_progress", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunInProgress)}, want: []int64{5}, sent: []string{"in_progress"}},
-		{name: "waiting", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunWaiting)}, want: []int64{6}, sent: []string{"waiting", "action_required"}},
+		{name: "waiting", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunWaiting)}, want: []int64{6}, sent: []string{"action_required", "waiting"}},
 		{
 			name: "queued since", opts: []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithSince(bound)}, want: []int64{1, 2},
-			sent: []string{"queued >=2026-12-27T09:00:05Z", "requested >=2026-12-27T09:00:05Z", "pending >=2026-12-27T09:00:05Z"},
+			sent: []string{"requested >=2026-12-27T09:00:05Z", "pending >=2026-12-27T09:00:05Z", "queued >=2026-12-27T09:00:05Z"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -371,31 +336,42 @@ func filters(f *githubtest.Fake) []string {
 // from github.com on 27 December 2026)
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
 func TestListQueuedRunsReadsPastTheResultWindow(t *testing.T) {
-	queuedOnly := forgeapi.WithRunState(forgeapi.RunQueued)
-	since := forgeapi.WithSince(time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC))
+	newest := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	// apart is n runs a second apart, together n runs of one second.
+	apart := func(n int) []time.Duration {
+		out := make([]time.Duration, n)
+		for i := range out {
+			out[i] = time.Duration(i) * time.Second
+		}
+		return out
+	}
+	together := func(at, n int) []time.Duration {
+		return slices.Repeat([]time.Duration{time.Duration(at) * time.Second}, n)
+	}
 	for _, test := range []struct {
-		name    string
-		seconds []int
-		opts    []forgeapi.ListOption
-		window  int
-		want    []int64
-		omitted int
+		name          string
+		ages          []time.Duration
+		opts          []forgeapi.ListOption
+		want, omitted int
+		requests      int
 	}{
-		{name: "a run a second", seconds: []int{8, 7, 6, 5, 4, 3, 2, 1}, window: 3, want: []int64{1, 2, 3, 4, 5, 6, 7, 8}},
-		{name: "under a since bound", seconds: []int{8, 7, 6, 5, 4, 3, 2, 1}, opts: []forgeapi.ListOption{since}, window: 3, want: []int64{1, 2, 3, 4, 5, 6, 7, 8}},
-		{name: "a second split by the window", seconds: []int{8, 7, 7, 6, 5}, window: 3, want: []int64{1, 2, 3, 4, 5}},
-		{name: "a second fuller than the window", seconds: []int{8, 7, 7, 7, 6}, window: 2, want: []int64{1, 2, 3}, omitted: 2},
-		{name: "the bound's own second fuller than the window", seconds: []int{0, 0, 0}, opts: []forgeapi.ListOption{since}, window: 2, want: []int64{1, 2}, omitted: 1},
+		{name: "a run a second", ages: apart(2150), want: 2150, requests: 22},
+		{name: "under a since bound", ages: apart(2150), opts: []forgeapi.ListOption{forgeapi.WithSince(newest.Add(-1499 * time.Second))}, want: 1500, requests: 16},
+		{name: "a second split by a page", ages: slices.Concat(apart(98), together(98, 5), together(99, 1)), want: 104, requests: 2},
+		{name: "a second fuller than a page", ages: slices.Concat(apart(1), together(1, 250), together(2, 5)), want: 256, requests: 4},
+		{name: "a second fuller than the window", ages: slices.Concat(together(1, 1001), together(2, 5)), want: 1000, omitted: 6, requests: 11},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c, f := dotCom(t)
-			f.Actions.SetRunWindow(test.window)
-			for i, s := range test.seconds {
-				f.Actions.AddRun(queuedAt(int64(i+1), s))
+			c, f := dotCom(t, forgeapi.WithListPages(50))
+			f.Actions.SetRunWindow(1000)
+			for i, age := range test.ages {
+				r := run(int64(i+1), "queued", "")
+				r.CreatedAt = newest.Add(-age)
+				f.Actions.AddRun(r)
 			}
-			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, append(test.opts, queuedOnly, forgeapi.WithPageBound(test.window))...)
-			if err != nil || !slices.Equal(ids(page.Items), test.want) {
-				t.Fatalf("ListQueuedRuns = runs %v, %v; want %v", ids(page.Items), err, test.want)
+			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, append(test.opts, forgeapi.WithRunState(forgeapi.RunQueued))...)
+			if err != nil || len(page.Items) != test.want {
+				t.Fatalf("ListQueuedRuns = %d runs, %v; want %d", len(page.Items), err, test.want)
 			}
 			switch {
 			case test.omitted == 0 && page.Partial != nil:
@@ -403,7 +379,77 @@ func TestListQueuedRunsReadsPastTheResultWindow(t *testing.T) {
 			case test.omitted > 0 && (page.Partial == nil || page.Partial.Reason != forgeapi.PartialResultWindow || page.Partial.OmittedAtLeast != test.omitted):
 				t.Errorf("Partial = %+v, want the result window and %d omitted", page.Partial, test.omitted)
 			}
+			// requested and pending answer one empty page each.
+			if n := f.Sent(runsPath) - 2; n != test.requests {
+				t.Errorf("the queued walk sent %d requests, want %d", n, test.requests)
+			}
 		})
+	}
+}
+
+// A run that starts leaves the queued list and moves every later one up a
+// place, so a walk by page number would skip one.
+func TestListQueuedRunsKeepsARunBesideOneThatLeaves(t *testing.T) {
+	var f *githubtest.Fake
+	var moved sync.Once
+	hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+		if sent := filters(f); len(sent) > 0 && sent[len(sent)-1] == "queued" {
+			moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
+		}
+	}}
+	c, fake := dotCom(t, forgeapi.WithAttemptHook(hook), forgeapi.WithListPages(9))
+	f = fake
+	for i := range int64(5) {
+		f.Actions.AddRun(queuedAt(i+1, int(9-i)))
+	}
+	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithPageBound(2))
+	if err != nil || page.Partial != nil || !slices.Equal(ids(page.Items), []int64{1, 2, 3, 4, 5}) {
+		t.Errorf("ListQueuedRuns = runs %v, partial %+v, %v; want 1 to 5, whole", ids(page.Items), page.Partial, err)
+	}
+}
+
+func TestListQueuedRunsMeetsARunThatMovesOnWithinItsState(t *testing.T) {
+	for _, test := range []struct {
+		from, fromConclusion, to string
+		state                    forgeapi.RunState
+	}{
+		{from: "requested", to: "pending", state: forgeapi.RunQueued},
+		{from: "pending", to: "queued", state: forgeapi.RunQueued},
+		{from: "completed", fromConclusion: "action_required", to: "waiting", state: forgeapi.RunWaiting},
+	} {
+		t.Run(test.from+"_to_"+test.to, func(t *testing.T) {
+			var f *githubtest.Fake
+			var moved sync.Once
+			hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+				if len(filters(f)) == 1 {
+					moved.Do(func() { f.Actions.AddRun(run(9, test.to, "")) })
+				}
+			}}
+			c, fake := dotCom(t, forgeapi.WithAttemptHook(hook))
+			f = fake
+			f.Actions.AddRun(run(9, test.from, test.fromConclusion))
+			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(test.state))
+			if err != nil || !slices.Equal(ids(page.Items), []int64{9}) {
+				t.Errorf("ListQueuedRuns = runs %v, %v; want run 9", ids(page.Items), err)
+			}
+		})
+	}
+}
+
+func TestListQueuedRunsCountsThePageBoundForEachStatus(t *testing.T) {
+	c, f := dotCom(t, forgeapi.WithListPages(2))
+	for i := range int64(350) {
+		r := queuedAt(i+1, 0)
+		r.CreatedAt = r.CreatedAt.Add(-time.Duration(i) * time.Second)
+		if i < 250 {
+			r.Status = "requested"
+		}
+		f.Actions.AddRun(r)
+	}
+	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued))
+	// Each page after the first serves the second before it once more.
+	if err != nil || len(page.Items) != 199+100 || page.Partial == nil || page.Partial.Reason != forgeapi.PartialBudget {
+		t.Errorf("ListQueuedRuns = %d runs, partial %+v, %v; want 299, marked the budget", len(page.Items), page.Partial, err)
 	}
 }
 

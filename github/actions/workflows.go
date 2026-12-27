@@ -352,12 +352,13 @@ func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRe
 }
 
 // runStatuses is each run state's GitHub status filter values: the state's
-// native values, each in the state its rows decode to
+// native values, each in the state its rows decode to, in the order a run goes
+// through them
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow).
 var runStatuses = map[forgeapi.RunState][]string{
-	forgeapi.RunQueued:     {queued, requested, pending},
+	forgeapi.RunQueued:     {requested, pending, queued},
 	forgeapi.RunInProgress: {inProgress},
-	forgeapi.RunWaiting:    {waiting, actionRequired},
+	forgeapi.RunWaiting:    {actionRequired, waiting},
 	forgeapi.RunCompleted:  {completed},
 }
 
@@ -371,7 +372,7 @@ var runStatuses = map[forgeapi.RunState][]string{
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs, status sent as each GitHub status WithRunState's state holds: one walk where it holds one, and where it holds several (queued, requested, pending; waiting, action_required) one walk per status, each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs, status sent as each GitHub status WithRunState's state holds: one walk where it holds one, and where it holds several (requested, pending, queued; action_required, waiting) one walk per status, every page after the first with created<=<the oldest second served>, each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -426,9 +427,10 @@ func stagedRuns(ctx context.Context, x *seam.Conn, call *seam.Call, listing *sea
 	if err := u.walkEach(ctx, x, &src, statuses); err != nil {
 		return forgeapi.Page[forgeapi.Run]{}, err
 	}
-	rows := make([]forgeapi.Run, 0, len(u.rows))
-	for i := range u.rows {
-		rows = append(rows, u.rows[i].Run)
+	kept := u.kept()
+	rows := make([]forgeapi.Run, 0, len(kept))
+	for i := range kept {
+		rows = append(rows, kept[i].Run)
 	}
 	return forgeapi.Page[forgeapi.Run]{Items: rows, Partial: u.partial(x)}, nil
 }

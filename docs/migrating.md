@@ -4,11 +4,14 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## Waiting runs can be read by state and time, past 1,000
 
-`actions.ListQueuedRuns` takes list options now. `forgeapi.WithRunState` reads the runs of one state: three requests for `RunQueued`, one for `RunInProgress` and two for `RunWaiting`, in place of six for all. `forgeapi.WithSince` reads the runs created at or after a time. A repository with more than 1,000 waiting runs is read whole, with about ten requests more for each further 1,000 runs.
+`actions.ListQueuedRuns` takes list options now. `forgeapi.WithRunState` reads the runs of one state. It asks for one to three GitHub statuses, where the plain call asks for six, and each takes one request per 100 runs. `forgeapi.WithSince` reads the runs created at or after a time. The walk now goes on past the 1,000 runs GitHub serves for one filter. The page still says in `Partial` when a page budget or a single second with more than 1,000 runs cut it.
+
+Every run list with a state filter now marks a list that GitHub cut at 1,000 runs with `PartialResultWindow`. Before, such a list could look complete.
 
 ### Edits, in order
 
 1. Change a variable or an interface that holds the function's type: its last parameter is `...forgeapi.ListOption`. A plain call needs no edit.
+2. Expect `ListAll` to answer `CodeListIncomplete` for a list by state with more than 1,000 runs. Read it under `WithSince`.
 
 ## An outage no longer ends a stored sign-in
 
