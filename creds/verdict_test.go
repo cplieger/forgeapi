@@ -39,7 +39,7 @@ func assertKeptClaim(t *testing.T, claim, owed *Record, u Usability) {
 	}
 }
 
-func TestTheSpendVerdict(t *testing.T) {
+func TestTheRefreshVerdict(t *testing.T) {
 	gh, gl := forgeapi.FamilyGitHub, forgeapi.FamilyGitLab
 	cases := []struct {
 		answer   http.HandlerFunc
@@ -53,35 +53,35 @@ func TestTheSpendVerdict(t *testing.T) {
 		throttle bool
 		status   int
 	}{
-		{name: "a 503 invalid_grant", family: gl, answer: answerJSON(503, `{"error":"invalid_grant"}`), status: 503, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 502 temporarily_unavailable", family: gl, answer: answerJSON(502, `{"error":"temporarily_unavailable"}`), status: 502, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 400 server_error", family: gl, answer: answerJSON(400, `{"error":"server_error"}`), status: 400, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a GitLab 200 invalid_request", family: gl, answer: answerJSON(200, `{"error":"invalid_request"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 401 invalid_scope", family: gl, answer: answerJSON(401, `{"error":"invalid_scope"}`), status: 401, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 401 invalid_grant", family: gl, answer: answerJSON(401, `{"error":"invalid_grant"}`), status: 401, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 401 with no member", family: gl, answer: answerJSON(401, `{}`), status: 401, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 400 with an undocumented member", family: gl, answer: answerJSON(400, `{"error":"something_else"}`), status: 400, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 400 with no decodable member", family: gl, answer: answerJSON(400, `not json`), status: 400, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 404", family: gl, answer: answerJSON(404, `{"error":"invalid_request"}`), status: 404, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 302", family: gl, answer: func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/elsewhere", http.StatusFound) }, status: 302, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a GitHub 200 incorrect_client_credentials", family: gh, answer: answerJSON(200, `{"error":"incorrect_client_credentials"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a GitHub 200 unsupported_grant_type", family: gh, answer: answerJSON(200, `{"error":"unsupported_grant_type"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a GitHub 400 invalid_client", family: gh, answer: answerJSON(400, `{"error":"invalid_client"}`), status: 400, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 200 repeating a member", family: gh, answer: answerJSON(200, `{"access_token":"a","access_token":"b","refresh_token":"r","expires_in":1,"token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 200 with no body", family: gh, answer: answerJSON(200, ``), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
+		{name: "a 503 invalid_grant", family: gl, answer: answerJSON(503, `{"error":"invalid_grant"}`), status: 503, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 502 temporarily_unavailable", family: gl, answer: answerJSON(502, `{"error":"temporarily_unavailable"}`), status: 502, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 400 server_error", family: gl, answer: answerJSON(400, `{"error":"server_error"}`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a GitLab 200 invalid_request", family: gl, answer: answerJSON(200, `{"error":"invalid_request"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 401 invalid_scope", family: gl, answer: answerJSON(401, `{"error":"invalid_scope"}`), status: 401, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 401 invalid_grant", family: gl, answer: answerJSON(401, `{"error":"invalid_grant"}`), status: 401, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 401 with no member", family: gl, answer: answerJSON(401, `{}`), status: 401, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 400 with an undocumented member", family: gl, answer: answerJSON(400, `{"error":"something_else"}`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 400 with no decodable member", family: gl, answer: answerJSON(400, `not json`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 404", family: gl, answer: answerJSON(404, `{"error":"invalid_request"}`), status: 404, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 302", family: gl, answer: func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/elsewhere", http.StatusFound) }, status: 302, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a GitHub 200 incorrect_client_credentials", family: gh, answer: answerJSON(200, `{"error":"incorrect_client_credentials"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a GitHub 200 unsupported_grant_type", family: gh, answer: answerJSON(200, `{"error":"unsupported_grant_type"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a GitHub 400 invalid_client", family: gh, answer: answerJSON(400, `{"error":"invalid_client"}`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 200 repeating a member", family: gh, answer: answerJSON(200, `{"access_token":"a","access_token":"b","refresh_token":"r","expires_in":1,"token_type":"bearer"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 200 with no body", family: gh, answer: answerJSON(200, ``), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
 		{name: "a 200 with a static token", family: gh, answer: answerJSON(200, `{"access_token":"a","token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
 		{name: "a 200 with a zero expiry", family: gh, answer: answerJSON(200, `{"access_token":"a","refresh_token":"r","expires_in":0,"token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
 		{name: "a 200 with a token the file cannot hold", family: gh, answer: answerJSON(200, `{"access_token":"a\nb","refresh_token":"r","expires_in":1,"token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "both members at 200", family: gh, answer: answerJSON(200, `{"error":"bad_refresh_token","access_token":"a"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "both members at 400", family: gl, answer: answerJSON(400, `{"error":"invalid_grant","access_token":"a"}`), status: 400, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "both members at 401", family: gl, answer: answerJSON(401, `{"error":"invalid_client","access_token":"a"}`), status: 401, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "both members at 429", family: gl, answer: answerJSON(429, `{"error":"invalid_request","access_token":"a"}`, "Retry-After", "30"), status: 429, verdict: verdictSpent, mark: UsabilitySpent, waits: true},
-		{name: "both members at 503", family: gl, answer: answerJSON(503, `{"error":"invalid_grant","access_token":"a"}`), status: 503, verdict: verdictSpent, mark: UsabilitySpent},
-		{name: "a 429 with Retry-After", family: gl, answer: answerJSON(429, `{}`, "Retry-After", "30"), status: 429, verdict: verdictSpent, mark: UsabilitySpent, waits: true, throttle: true},
-		{name: "a 429 invalid_request", family: gl, answer: answerJSON(429, `{"error":"invalid_request"}`, "Retry-After", "30"), status: 429, verdict: verdictSpent, mark: UsabilitySpent, waits: true, throttle: true},
+		{name: "both members at 200", family: gh, answer: answerJSON(200, `{"error":"bad_refresh_token","access_token":"a"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "both members at 400", family: gl, answer: answerJSON(400, `{"error":"invalid_grant","access_token":"a"}`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "both members at 401", family: gl, answer: answerJSON(401, `{"error":"invalid_client","access_token":"a"}`), status: 401, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "both members at 429", family: gl, answer: answerJSON(429, `{"error":"invalid_request","access_token":"a"}`, "Retry-After", "30"), status: 429, verdict: verdictUnanswered, mark: UsabilityUnmarked, waits: true, throttle: true},
+		{name: "both members at 503", family: gl, answer: answerJSON(503, `{"error":"invalid_grant","access_token":"a"}`), status: 503, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 429 with Retry-After", family: gl, answer: answerJSON(429, `{}`, "Retry-After", "30"), status: 429, verdict: verdictUnanswered, mark: UsabilityUnmarked, waits: true, throttle: true},
+		{name: "a 429 invalid_request", family: gl, answer: answerJSON(429, `{"error":"invalid_request"}`, "Retry-After", "30"), status: 429, verdict: verdictUnanswered, mark: UsabilityUnmarked, waits: true, throttle: true},
 		{name: "a GitHub 403 at no remaining", family: gh, status: 403, answer: answerJSON(403, `{"message":"API rate limit exceeded"}`,
-			"X-RateLimit-Remaining", "0", "X-RateLimit-Limit", "5000", "X-RateLimit-Reset", "4102444800"), verdict: verdictSpent, mark: UsabilitySpent, waits: true, throttle: true},
-		{name: "a reset after the request was written", family: gl, answer: resetAfterRead, status: 0, verdict: verdictSpent, mark: UsabilitySpent},
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Limit", "5000", "X-RateLimit-Reset", "4102444800"), verdict: verdictUnanswered, mark: UsabilityUnmarked, waits: true, throttle: true},
+		{name: "a reset after the request was written", family: gl, answer: resetAfterRead, status: 0, verdict: verdictUnanswered, mark: UsabilityUnmarked},
 		{name: "a 400 invalid_grant", family: gl, answer: answerJSON(400, `{"error":"invalid_grant"}`), status: 400, verdict: verdictRefused, mark: UsabilityReconnectRequired},
 		{name: "a GitHub 400 invalid_grant", family: gh, answer: answerJSON(400, `{"error":"invalid_grant"}`), status: 400, verdict: verdictRefused, mark: UsabilityReconnectRequired},
 		{name: "a GitHub 200 bad_refresh_token", family: gh, answer: answerJSON(200, `{"error":"bad_refresh_token"}`), status: 200, verdict: verdictRefused, mark: UsabilityReconnectRequired},
@@ -107,12 +107,15 @@ func TestTheSpendVerdict(t *testing.T) {
 				t.Errorf("the issuer saw %d request(s), want 1", n)
 			}
 			code := tc.code
-			if code == "" {
+			if code == "" && tc.verdict != verdictUnanswered {
 				code = forgeapi.CodeReconnectRequired
 			}
 			fe := sourceError(t, got.err, tc.status)
 			if fe.Code != code {
 				t.Errorf("code %q (%v), want %q", fe.Code, got.err, code)
+			}
+			if fe.Retryable != (tc.verdict == verdictUnanswered) {
+				t.Errorf("Retryable %v, want it for an unanswered refresh alone", fe.Retryable)
 			}
 			if (fe.RetryAfter > 0) != tc.waits {
 				t.Errorf("RetryAfter %v, want a wait: %v", fe.RetryAfter, tc.waits)
@@ -134,8 +137,8 @@ func TestAThrottleHoldsTheNextRefresh(t *testing.T) {
 	f := newFakeIssuer(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "60"))
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
 	claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
-	if got := i.refresh(t.Context(), &claim); got.verdict != verdictSpent {
-		t.Fatalf("Setup: the throttled refresh's verdict %d, want spent", got.verdict)
+	if got := i.refresh(t.Context(), &claim); got.verdict != verdictUnanswered {
+		t.Fatalf("Setup: the throttled refresh's verdict %d, want unanswered", got.verdict)
 	}
 	f.script(answerJSON(http.StatusOK, rotation("bearer")))
 	got := i.refresh(t.Context(), &claim)
@@ -205,7 +208,7 @@ func TestAnUnsentRefreshReleasesTheClaim(t *testing.T) {
 	})
 }
 
-func TestAThrottleAfterARotationSpends(t *testing.T) {
+func TestARotationBehindAThrottleEndsAtTheNextRefresh(t *testing.T) {
 	iss := &rotatingIssuer{live: "refresh-1"}
 	upstream := newFakeIssuer(t, iss.ServeHTTP)
 	client := upstream.srv.Client()
@@ -220,12 +223,17 @@ func TestAThrottleAfterARotationSpends(t *testing.T) {
 	i := openIssuerAt(t, gateway.srv, forgeapi.FamilyGitLab)
 	claim := refreshClaim(t, forgeapi.FamilyGitLab, gateway.srv.URL)
 	got := i.refresh(t.Context(), &claim)
-	if got.verdict != verdictSpent {
-		t.Errorf("verdict %d, want spent", got.verdict)
+	if got.verdict != verdictUnanswered {
+		t.Errorf("verdict %d, want unanswered", got.verdict)
 	}
-	assertKeptClaim(t, &claim, &got.owed, UsabilitySpent)
-	if rotated, reused := iss.counts(); rotated != 1 || reused != 0 {
-		t.Errorf("the issuer rotated %d time(s) and saw %d reuse(s), want 1 and 0", rotated, reused)
+	assertKeptClaim(t, &claim, &got.owed, UsabilityUnmarked)
+
+	direct := openIssuerAt(t, upstream.srv, forgeapi.FamilyGitLab)
+	if got = direct.refresh(t.Context(), &claim); got.verdict != verdictRefused {
+		t.Errorf("the next refresh's verdict %d (%v), want refused", got.verdict, got.err)
+	}
+	if rotated, reused := iss.counts(); rotated != 1 || reused != 1 {
+		t.Errorf("the issuer rotated %d time(s) and saw %d reuse(s), want 1 and 1", rotated, reused)
 	}
 }
 

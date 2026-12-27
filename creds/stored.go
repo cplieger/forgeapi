@@ -27,8 +27,7 @@ const (
 	textGone            = "the stored record is gone"
 	textOtherConnection = "the stored record is for another connection"
 	textUnopenable      = "the stored credential does not open under the store's keys for this record"
-	textForeignClaim    = "a refresh of an ended process may have been processed"
-	textSpent           = "the stored credential is spent: the issuer rotated it and the pair it issued was lost"
+	textSpent           = "the stored credential is spent: the issuer replaced it with one no store can hold"
 	textRefusedGrant    = "the issuer refused a refresh of the stored credential"
 	textExpired         = "the stored token has expired"
 	textKind            = "the stored record is not a credential a stored source serves"
@@ -47,8 +46,8 @@ const (
 // StoredToken, State and Acquire reads the record through the store's
 // custody and refuses, before any token, one whose Binding, Destination,
 // WebBaseURL or Family is not this source's. A due record is refreshed under
-// a claim the store commits before the refresh is sent, so no refresh token
-// is sent twice. It is safe for concurrent use.
+// a claim the store commits before the refresh is sent, so no two refreshes
+// of a record run at once. It is safe for concurrent use.
 type StoredSource struct {
 	store       Store
 	unrefreshed error
@@ -123,8 +122,9 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 }
 
 // Token answers the stored token, refreshing it first where it is due. A
-// refresh that was not sent answers the old token while it has not expired;
-// one the issuer may have processed marks the record spent. A record marked,
+// refresh that settled nothing keeps the pair: Token answers the old token
+// while it has not expired, then that refresh's error, and asks again after
+// 30 seconds, until the issuer refuses the pair or replaces it. A record marked,
 // gone or for another connection is [forgeapi.CodeReconnectRequired]; a
 // store failure [forgeapi.CodeStoreFailed] with a fresh DiagID, a refreshed
 // pair it could not take stored by the next call before anything is sent. A
@@ -250,22 +250,21 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 	defer w.leave(c)
 	ctx = observe.With(ctx, &b)
 	for range maxTurns {
-		e, foreign, err := w.load(&b, c)
-		switch {
-		case err != nil:
+		e, err := w.load(&b, c)
+		if err != nil {
 			return masked.Secret{}, s.failed(&b, opToken, err)
-		case foreign:
-			return masked.Secret{}, s.reconnect(opToken, textForeignClaim)
 		}
 		if refused := s.check(opToken, &e); refused != nil {
 			return masked.Secret{}, refused
 		}
-		rec := e.Record
-		switch state, end := rec.Standing(time.Now()); {
+		rec, now := e.Record, time.Now()
+		switch state, end := rec.Standing(now); {
 		case end != EndNone:
 			return masked.Secret{}, s.reconnect(opToken, end.text())
-		case state == forgeapi.CredValid:
+		case state == forgeapi.CredValid || now.Before(c.again) && !expired(&rec, now):
 			return rec.Token, nil
+		case now.Before(c.again):
+			return masked.Secret{}, c.unsettled
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -294,7 +293,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 	switch r.verdict {
 	case verdictRotated:
 		return s.settle(b, c, &claim, &r)
-	case verdictUnsent, verdictDeclined:
+	case verdictUnsent, verdictDeclined, verdictUnanswered:
 		return s.release(b, c, &r)
 	case verdictRefused, verdictSpent:
 	}
@@ -321,10 +320,11 @@ func (s *StoredSource) settle(b *observe.Batch, c *custody, claim *Record, r *re
 	return rec.Token, false, nil
 }
 
-// release gives back the claim of a refresh that issued nothing. Only a
-// committed release hands out a token: one that failed or compared false
-// proves nothing of the record now stored. An attempt hook's refusal is
-// answered unchanged and counts no outcome.
+// release gives back the claim of a refresh that settled nothing and holds
+// the next one off for refreshRetry. Only a committed release hands out a
+// token: one that failed or compared false proves nothing of the record now
+// stored. An attempt hook's refusal is answered unchanged, holds nothing off
+// and counts no outcome.
 func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (masked.Secret, bool, error) {
 	w := s.store.writer()
 	rec, ok, err := w.owe(b, c, &r.owed)
@@ -340,7 +340,9 @@ func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (mask
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &rec, forgeapi.CredRefreshDue, r.status, r.failure)
-	if r.verdict == verdictUnsent && time.Now().Before(rec.Expiry) {
+	now := time.Now()
+	c.unsettled, c.again = r.err, now.Add(time.Duration(refreshRetry.Load()))
+	if now.Before(rec.Expiry) {
 		return rec.Token, false, nil
 	}
 	return masked.Secret{}, false, r.err
@@ -358,8 +360,6 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 		return forgeapi.CredReconnectRequired, err
 	}
 	switch {
-	case v.foreign:
-		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textForeignClaim)
 	case v.sending:
 		return forgeapi.CredRefreshing, s.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
 	case v.owed && v.owedMark == UsabilitySpent:

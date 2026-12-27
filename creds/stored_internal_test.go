@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,6 +91,24 @@ func refusing() forgeapi.Option {
 	}})
 }
 
+// endWait ends the wait before key's next refresh in s.
+func endWait(t *testing.T, s *FileStore, key string) {
+	t.Helper()
+	c := mustAcquire(t, s, key)
+	c.again = time.Time{}
+	s.core.leave(c)
+}
+
+// endWriter claims key's record in s and ends s's process as a kill does,
+// leaving the claim in the file.
+func endWriter(t *testing.T, s *FileStore, key string) Record {
+	t.Helper()
+	c, claim := mustClaim(t, s, key)
+	s.core.leave(c)
+	closeStore(t, s)
+	return claim
+}
+
 func codeOf(err error) string {
 	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
 		return fe.Code
@@ -170,9 +190,10 @@ func TestTheVerdictReachesTheRecord(t *testing.T) {
 	}{
 		{name: "rotated", answer: answerJSON(http.StatusOK, rotation("Bearer")), token: "access-2", outcome: forgeapi.CredValid},
 		{name: "refused", answer: answerJSON(http.StatusBadRequest, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, mark: UsabilityReconnectRequired, outcome: forgeapi.CredReconnectRequired},
-		{name: "possibly processed", answer: answerJSON(http.StatusServiceUnavailable, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, mark: UsabilitySpent, outcome: forgeapi.CredReconnectRequired},
-		{name: "throttled", answer: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "30"), code: forgeapi.CodeReconnectRequired, mark: UsabilitySpent, outcome: forgeapi.CredReconnectRequired},
-		{name: "declined", answer: answerJSON(http.StatusBadRequest, `{"error":"invalid_client"}`), code: forgeapi.CodeValidation, mark: UsabilityUnmarked, outcome: forgeapi.CredRefreshDue},
+		{name: "replaced by a pair no store can hold", answer: answerJSON(http.StatusOK, rotation("mac")), code: forgeapi.CodeReconnectRequired, mark: UsabilitySpent, outcome: forgeapi.CredReconnectRequired},
+		{name: "unanswered", answer: answerJSON(http.StatusServiceUnavailable, `{"error":"invalid_grant"}`), token: "access-1", outcome: forgeapi.CredRefreshDue},
+		{name: "throttled", answer: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "30"), token: "access-1", outcome: forgeapi.CredRefreshDue},
+		{name: "declined", answer: answerJSON(http.StatusBadRequest, `{"error":"invalid_client"}`), token: "access-1", outcome: forgeapi.CredRefreshDue},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,39 +231,139 @@ func TestTheVerdictReachesTheRecord(t *testing.T) {
 	}
 }
 
-func TestARefreshingRecordAtOpenIsSpent(t *testing.T) {
-	f, _ := rotating(t)
+// TestAnOutageDoesNotEndTheSignIn refreshes at an issuer that is down, then
+// back: the pair is kept, its token served while it is good, and the issuer
+// asked again once the wait is over.
+func TestAnOutageDoesNotEndTheSignIn(t *testing.T) {
+	outages := map[string]http.HandlerFunc{
+		"unavailable": answerJSON(http.StatusServiceUnavailable, `{}`),
+		"bad gateway": answerJSON(http.StatusBadGateway, `<html>`),
+		"no answer":   resetAfterRead,
+		"an error page at 200": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("<html>maintenance</html>"))
+		},
+	}
+	for name, down := range outages {
+		t.Run(name, func(t *testing.T) {
+			setRefreshRetry(t, time.Hour)
+			f := newFakeIssuer(t, down)
+			s := openStore(t, storeDir(t), WithLogger(slog.New(slog.DiscardHandler)))
+			conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+			made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+			src := mustSource(t, conn, s, "k", made.Binding, opts)
+
+			for range 3 {
+				if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
+					t.Fatalf("Token during the outage = %q, %v, want the stored token", tok, err)
+				}
+			}
+			if tok, state, err := src.StoredToken(); err != nil || state != forgeapi.CredRefreshDue || tok.Reveal() != "access-1" {
+				t.Errorf("StoredToken during the outage = %q, %v, %v, want the stored token, refresh_due", tok.Reveal(), state, err)
+			}
+			if n := len(f.requests()); n != 1 {
+				t.Errorf("the issuer saw %d request(s) inside the wait, want 1", n)
+			}
+
+			setRefreshRetry(t, 0)
+			endWait(t, s, "k")
+			f.script(answerJSON(http.StatusOK, rotation("Bearer")))
+			if tok, err := src.Token(t.Context()); err != nil || tok != "access-2" {
+				t.Errorf("Token after the outage = %q, %v, want the refreshed token", tok, err)
+			}
+			for _, r := range f.requests() {
+				if got := r.form.Get("refresh_token"); got != "refresh-1" {
+					t.Errorf("a refresh sent %q, want refresh-1", got)
+				}
+			}
+		})
+	}
+}
+
+func TestAnExpiredTokenWaitsForTheNextRefresh(t *testing.T) {
+	setRefreshRetry(t, time.Minute)
+	f := newFakeIssuer(t, answerJSON(http.StatusServiceUnavailable, `{}`))
+	s := openStore(t, storeDir(t), WithLogger(slog.New(slog.DiscardHandler)))
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	rec := dueRecord(t, conn, opts)
+	rec.Expiry = time.Now().Add(-time.Second)
+	made := mustCreate(t, s, "k", 0, rec)
+	src := mustSource(t, conn, s, "k", made.Binding, opts)
+
+	for i := range 2 {
+		tok, err := src.Token(t.Context())
+		fe, _ := errors.AsType[*forgeapi.Error](err)
+		if tok != "" || fe == nil || !fe.Retryable || fe.Kind != forgeapi.KindTransient || fe.Code != "" || !fe.Source || fe.Status != http.StatusServiceUnavailable {
+			t.Errorf("Token %d = %q, %+v, want no token and the 503's retryable transient error", i, tok, fe)
+		}
+	}
+	if n := len(f.requests()); n != 1 {
+		t.Errorf("the issuer saw %d request(s), want 1", n)
+	}
+	if got := src.State(); got != forgeapi.CredRefreshDue {
+		t.Errorf("State = %v, want refresh_due", got)
+	}
+}
+
+func TestALostRotationEndsAtTheIssuersRefusal(t *testing.T) {
+	setRefreshRetry(t, 0)
+	ri := &rotatingIssuer{live: "refresh-1"}
+	lose := true
+	f := newFakeIssuer(t, func(w http.ResponseWriter, r *http.Request) {
+		if lose {
+			lose = false
+			ri.ServeHTTP(httptest.NewRecorder(), r)
+			answerJSON(http.StatusBadGateway, `{}`)(w, r)
+			return
+		}
+		ri.ServeHTTP(w, r)
+	})
+	s := openStore(t, storeDir(t), WithLogger(slog.New(slog.DiscardHandler)))
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+	src := mustSource(t, conn, s, "k", made.Binding, opts)
+
+	if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
+		t.Fatalf("Token with the rotation lost = %q, %v, want the stored token", tok, err)
+	}
+	if _, err := src.Token(t.Context()); codeOf(err) != forgeapi.CodeReconnectRequired {
+		t.Errorf("the next Token = %v, want CodeReconnectRequired", err)
+	}
+	if e := mustLoad(t, s, "k"); e.Record.Usability != UsabilityReconnectRequired {
+		t.Errorf("the record is %s, want reconnect_required", e.Record.Usability)
+	}
+	if _, err := src.Token(t.Context()); codeOf(err) != forgeapi.CodeReconnectRequired {
+		t.Errorf("the third Token = %v, want CodeReconnectRequired", err)
+	}
+	if n := len(f.requests()); n != 2 {
+		t.Errorf("the issuer saw %d request(s), want 2", n)
+	}
+}
+
+func TestAClaimOfAnEndedProcessIsAskedAgain(t *testing.T) {
+	f, ri := rotating(t)
 	dir := storeDir(t)
 	first := openStore(t, dir)
 	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
 	made := mustCreate(t, first, "k", 0, dueRecord(t, conn, opts))
-	c, claim := mustClaim(t, first, "k")
-	first.core.leave(c)
-	closeStore(t, first)
+	claim := endWriter(t, first, "k")
 
 	var o outcomes
 	s := openStore(t, dir, WithCounters(o.counters()))
 	src := mustSource(t, conn, s, "k", made.Binding, opts)
-	if got := src.State(); got != forgeapi.CredReconnectRequired {
-		t.Errorf("State over an ended writer's claim = %v, want reconnect_required", got)
-	}
-	if tok, state, err := src.StoredToken(); !tok.IsZero() || state != forgeapi.CredReconnectRequired || codeOf(err) != forgeapi.CodeReconnectRequired {
-		t.Errorf("StoredToken = %v, %v, %v, want no token and CodeReconnectRequired", tok, state, err)
+	if tok, state, err := src.StoredToken(); err != nil || tok.Reveal() != "access-1" || state != forgeapi.CredRefreshDue {
+		t.Errorf("StoredToken over an ended writer's claim = %q, %v, %v, want its token, refresh_due", tok.Reveal(), state, err)
 	}
 	if e := mustLoad(t, s, "k"); !e.Record.Equal(&claim) {
-		t.Errorf("State or StoredToken wrote %+v, want the claim left as it is", e.Record)
+		t.Errorf("StoredToken wrote %+v, want the claim left as it is", e.Record)
 	}
-	if tok, err := src.Token(t.Context()); tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
-		t.Errorf("Token = %q, %v, want no token and CodeReconnectRequired", tok, err)
+	if tok, err := src.Token(t.Context()); err != nil || tok != "access-n" {
+		t.Errorf("Token = %q, %v, want the refreshed token", tok, err)
 	}
-	if e := mustLoad(t, s, "k"); e.Record.Usability != UsabilitySpent {
-		t.Errorf("the record after Token is %s, want spent", e.Record.Usability)
+	if rotated, reused := ri.counts(); rotated != 1 || reused != 0 {
+		t.Errorf("the issuer rotated %d and saw %d reused, want one refresh", rotated, reused)
 	}
-	if n := len(f.requests()); n != 0 {
-		t.Errorf("the issuer saw %d request(s), want none", n)
-	}
-	if got := o.states(); len(got) != 1 || got[0] != forgeapi.CredReconnectRequired {
-		t.Errorf("RefreshOutcome ran with %v, want one reconnect_required", got)
+	if got := o.states(); !slices.Equal(got, []forgeapi.CredState{forgeapi.CredRefreshDue, forgeapi.CredValid}) {
+		t.Errorf("RefreshOutcome ran with %v, want the release, then the refresh", got)
 	}
 }
 
@@ -475,7 +596,7 @@ func TestStoredTokenWhileARefreshIsInFlight(t *testing.T) {
 }
 
 func TestAnOwedMarkReadsReconnectRequired(t *testing.T) {
-	f := newFakeIssuer(t, answerJSON(http.StatusServiceUnavailable, `{}`))
+	f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("mac")))
 	dir := storeDir(t)
 	s := openStore(t, dir, WithLogger(slog.New(slog.DiscardHandler)))
 	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()

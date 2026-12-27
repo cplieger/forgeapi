@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## An outage no longer ends a stored sign-in
+
+A stored source ends a sign-in only where the issuer refuses the refresh token or replaces the pair with one the store cannot hold. Before, every refresh without a usable answer ended it: a 5xx, a 429, a redirect, a lost connection, or a process that stopped during the refresh.
+
+### Edits, in order
+
+1. Expect `Token` to answer the stored token during an outage while that token has not expired. After its expiry, `Token` answers an error with `Retryable` true and no `Code`, where it answered `CodeReconnectRequired` before. Ask the person to sign in again on `CodeReconnectRequired` alone.
+2. Expect a declined refresh to answer the stored token too while it has not expired, and `CodeValidation` after that.
+3. Expect `Counters.RefreshOutcome` with `CredRefreshDue` for each refresh that settled nothing, at most one every 30 seconds for a record.
+4. Expect `AwaitRefresh` to release the claim of a stopped process where it marked the record spent.
+
 ## A credential writer checks its directory and lock file before each read and write
 
 A credential store, a reset and a floor's open and moves now check that the path still names the directory they opened and that the lock file is still the one they locked: once they hold the lock file, right before each read they decide on, before each move of a floor, and before each write, once its new bytes are staged and synced and before the commit renames them into place. A directory moved, or a lock file replaced, during that commit itself is not seen. A floor's `Load` takes no lock and checks the directory alone. The answers change in these cases:

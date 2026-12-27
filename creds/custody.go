@@ -29,7 +29,12 @@ type custody struct {
 	// store stamped it where that write was not acknowledged, the record a
 	// later read compares, since the store set its revision.
 	claim, owed, stamped *Record
-	key                  string
+	// unsettled is the error of the last refresh, which settled nothing, and
+	// again the instant before which the owner answers it and sends no other.
+	// slot guards both.
+	unsettled error
+	again     time.Time
+	key       string
 }
 
 // acquire makes the caller key's refresh owner, waiting no longer than ctx
@@ -66,14 +71,13 @@ func (s *fileStore) acquire(ctx context.Context, key string) (*custody, error) {
 }
 
 // leave ends the caller's ownership of c. A claim whose exchange the owner
-// left without an outcome may have been processed, so its spent mark is
-// owed.
+// left without an outcome is owed its release.
 func (s *fileStore) leave(c *custody) {
 	s.mu.Lock()
 	if c.claim != nil && c.owed == nil {
-		spent := *c.claim
-		spent.Usability = UsabilitySpent
-		c.owed = &spent
+		released := *c.claim
+		released.Usability = UsabilityUnmarked
+		c.owed = &released
 	}
 	s.mu.Unlock()
 	<-c.slot
@@ -90,9 +94,9 @@ type view struct {
 	entry Entry
 	// owed is a write the custody owes and has not committed: a held pair, a
 	// release or a mark, which owedMark names. sending is a refresh of this
-	// store in flight. foreign is a claim this store did not make.
-	owed, sending, foreign bool
-	owedMark               Usability
+	// store in flight.
+	owed, sending bool
+	owedMark      Usability
 }
 
 // peek answers key's entry with what its custody holds, without taking the
@@ -117,54 +121,53 @@ func (s *fileStore) peek(b *observe.Batch, key string) (view, error) {
 			v.owedMark = c.owed.Usability
 		}
 	}
-	v.foreign = e.Present && e.Record.Usability == UsabilityRefreshing && (c == nil || c.claim == nil || !e.Record.Equal(c.claim))
 	return v, nil
 }
 
 // load answers c's key's entry to its owner, writing first what the custody
 // owes; one that fails answers its error and no entry. A claim the file holds
-// that this store did not make is marked spent and answered with true: the
-// refresh of an ended writer may have been processed.
-func (s *fileStore) load(b *observe.Batch, c *custody) (Entry, bool, error) {
+// that this store did not make was left by a writer that has ended, and is
+// released.
+func (s *fileStore) load(b *observe.Batch, c *custody) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.isClosing() {
-		return Entry{}, false, ErrClosed
+		return Entry{}, ErrClosed
 	}
 	if c.owed != nil {
 		if _, _, err := s.settleOwed(b, c); err != nil {
-			return Entry{}, false, err
+			return Entry{}, err
 		}
 	}
 	st, err := s.state(false, c.key)
 	if err != nil {
-		return Entry{}, false, err
+		return Entry{}, err
 	}
 	r, ok := st.records[c.key]
 	switch {
 	case !ok:
-		return Entry{AbsentAt: st.absent[c.key]}, false, nil
+		return Entry{AbsentAt: st.absent[c.key]}, nil
 	case r.count(openUnopenable) > 0:
-		return Entry{Record: r.rec, Present: true, Unopenable: true}, false, nil
+		return Entry{Record: r.rec, Present: true, Unopenable: true}, nil
 	case r.rec.Usability == UsabilityRefreshing:
-		return s.spendForeign(b, st, c.key, r)
+		return s.releaseForeign(b, st, c.key, r)
 	}
 	if s.out == nil {
 		_, _ = s.reseal(b, st, c.key)
 	}
-	return Entry{Record: r.rec, Present: true}, false, nil
+	return Entry{Record: r.rec, Present: true}, nil
 }
 
-func (s *fileStore) spendForeign(b *observe.Batch, st *fileState, key string, r *row) (Entry, bool, error) {
+func (s *fileStore) releaseForeign(b *observe.Batch, st *fileState, key string, r *row) (Entry, error) {
 	next := r.rec
-	next.Usability = UsabilitySpent
+	next.Usability = UsabilityUnmarked
 	next.Revision++
 	st.records[key] = r.with(&next)
 	if err := s.commit(b, st, key, next.Family, maxFileBytes, false); err != nil {
-		return Entry{}, false, err
+		return Entry{}, err
 	}
-	s.outcome(b, &next, forgeapi.CredReconnectRequired, 0, "a refresh of an ended process may have been processed")
-	return Entry{Record: next, Present: true}, true, nil
+	s.outcome(b, &next, forgeapi.CredRefreshDue, 0, "a refresh of an ended process left no outcome")
+	return Entry{Record: next, Present: true}, nil
 }
 
 // outcome counts and logs, through b, one refresh of rec ending at reached:
@@ -231,7 +234,7 @@ func (s *fileStore) claim(b *observe.Batch, c *custody, cur *Record) (Record, bo
 }
 
 // owe settles the owner's claim with next once its exchange ended: the claim
-// released, unmarked over the same pair, where nothing was sent; the
+// released, unmarked over the same pair, where nothing settled the pair; the
 // successor; or a mark. It answers the committed record; false is a claim a
 // public write replaced or removed, after which nothing is owed. A write
 // that fails leaves next owed to the owner's next read, and one not
@@ -338,13 +341,13 @@ func (s *fileStore) awaitRefresh(ctx context.Context, b *observe.Batch, key stri
 		return err
 	}
 	defer s.leave(c)
-	_, _, err = s.load(b, c)
+	_, err = s.load(b, c)
 	return err
 }
 
 // AwaitRefresh returns once no refresh of key is in flight in this store: it
-// waits for one, bounded by ctx, writes what a refresh left owed, and marks
-// spent a claim a writer that has ended made. It sends nothing. It answers
+// waits for one, bounded by ctx, writes what a refresh left owed, and
+// releases a claim a writer that has ended made. It sends nothing. It answers
 // ctx's error where ctx ends first, and a store error where that write
 // fails.
 func (s *FileStore) AwaitRefresh(ctx context.Context, key string) error {

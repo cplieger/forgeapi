@@ -12,7 +12,7 @@ import (
 
 // refreshRefusals are a GitLab token endpoint's refusals of a refresh, in
 // RFC 6749 section 5.2's shape (an error member at 400, invalid_client at
-// 401), and the answers that may have rotated the pair (a throttle, a 5xx),
+// 401), and the answers that settle nothing (a throttle, a 5xx),
 // each with the error a stored source answers for it: the refresh's own
 // status and figures, marked the source's.
 var refreshRefusals = []struct {
@@ -23,6 +23,7 @@ var refreshRefusals = []struct {
 	kind      forgeapi.ErrorKind
 	status    int
 	remaining int
+	retryable bool
 }{
 	{
 		name: "a 400 invalid_grant", answer: status(http.StatusBadRequest, `{"error":"invalid_grant"}`),
@@ -54,13 +55,13 @@ var refreshRefusals = []struct {
 			w.Header().Set("Retry-After", "30")
 			answer(w, http.StatusTooManyRequests, `{}`)
 		},
-		code: forgeapi.CodeReconnectRequired, kind: forgeapi.KindUnauthorized, status: http.StatusTooManyRequests,
-		remaining: forgeapi.BudgetRemainingUnknown,
+		kind: forgeapi.KindRateLimited, status: http.StatusTooManyRequests,
+		remaining: forgeapi.BudgetRemainingUnknown, retryable: true,
 	},
 	{
 		name: "a 503", answer: status(http.StatusServiceUnavailable, `{}`),
-		code: forgeapi.CodeReconnectRequired, kind: forgeapi.KindUnauthorized, status: http.StatusServiceUnavailable,
-		remaining: forgeapi.BudgetRemainingUnknown,
+		kind: forgeapi.KindTransient, status: http.StatusServiceUnavailable,
+		remaining: forgeapi.BudgetRemainingUnknown, retryable: true,
 	},
 }
 
@@ -70,9 +71,9 @@ func TestARefreshRefusalKeepsTheIssuersStatus(t *testing.T) {
 			f := newForge(t, true)
 			f.script(test.answer)
 			s := openStore(t)
-			made := credtest.Seed(t, s, "k", due(t, f.conn(), loopback()...))
+			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
 			_, err := source(t, f.conn(), s, made.Binding, loopback()...).Token(t.Context())
-			assertRefreshRefusal(t, "Token", err, test.code, test.kind, test.status)
+			assertRefreshRefusal(t, "Token", err, test.code, test.kind, test.status, test.retryable)
 			assertFigures(t, "Token", err, test.pool, test.remaining)
 		})
 	}
@@ -87,14 +88,14 @@ func TestAClientAnswersTheRefreshRefusalsStatus(t *testing.T) {
 			f := newForge(t, true)
 			f.script(test.answer)
 			s := openStore(t)
-			made := credtest.Seed(t, s, "k", due(t, f.conn(), loopback()...))
+			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
 			src := source(t, f.conn(), s, made.Binding, loopback()...)
 			c, err := forgeapi.Open(t.Context(), withCredential(f.conn(), src), loopback()...)
 			if err == nil {
 				t.Cleanup(c.Close)
 				err = read(t, c)
 			}
-			assertRefreshRefusal(t, "the client", err, test.code, test.kind, test.status)
+			assertRefreshRefusal(t, "the client", err, test.code, test.kind, test.status, test.retryable)
 			assertFigures(t, "the client", err, test.pool, test.remaining)
 			if auths, _ := f.seen(); len(auths) != 0 {
 				t.Errorf("the forge saw %d read(s), want none: the source failed first", len(auths))
@@ -108,15 +109,15 @@ func withCredential(conn forgeapi.Connection, src *creds.StoredSource) forgeapi.
 	return conn
 }
 
-func assertRefreshRefusal(t *testing.T, call string, err error, code string, kind forgeapi.ErrorKind, status int) {
+func assertRefreshRefusal(t *testing.T, call string, err error, code string, kind forgeapi.ErrorKind, status int, retryable bool) {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
 		t.Fatalf("%s = %v, want a *forgeapi.Error", call, err)
 	}
-	if !fe.Source || fe.Status != status || fe.Kind != kind || fe.Code != code || fe.Retryable {
-		t.Errorf("%s = %v (Source %t, Status %d, Kind %v, Code %q, Retryable %t), want Source true, Status %d, Kind %v, Code %q, not retryable",
-			call, err, fe.Source, fe.Status, fe.Kind, fe.Code, fe.Retryable, status, kind, code)
+	if !fe.Source || fe.Status != status || fe.Kind != kind || fe.Code != code || fe.Retryable != retryable {
+		t.Errorf("%s = %v (Source %t, Status %d, Kind %v, Code %q, Retryable %t), want Source true, Status %d, Kind %v, Code %q, Retryable %t",
+			call, err, fe.Source, fe.Status, fe.Kind, fe.Code, fe.Retryable, status, kind, code, retryable)
 	}
 }
 

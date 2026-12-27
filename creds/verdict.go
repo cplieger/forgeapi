@@ -13,10 +13,12 @@ import (
 )
 
 // verdict is what a refresh exchange did to the claim's pair, read from its
-// dispatch and, once answered, its status and body. A throttle never decides
-// it: a gateway in front of the issuer can answer 429 after the issuer
-// rotated the pair, and resending a rotated refresh token can make an issuer
-// that detects reuse revoke the live successor (RFC 9700 section 4.14.2).
+// dispatch and, once answered, its status and body. Only the issuer ends a
+// pair, by refusing it or by answering a successor that cannot be stored. An
+// outage or a throttle leaves it to be sent again: where the issuer rotated
+// it and the answer was lost, nobody holds the successor, so the reuse RFC
+// 9700 section 4.14.2 guards against costs no live token, and the issuer's
+// refusal then ends the pair.
 type verdict int
 
 const (
@@ -29,17 +31,21 @@ const (
 	verdictRotated
 	// verdictRefused answered the refresh token dead.
 	verdictRefused
-	// verdictSpent may have been processed with its answer lost.
+	// verdictUnanswered got no answer that settles the pair: the claim is
+	// released.
+	verdictUnanswered
+	// verdictSpent answered a successor that cannot be stored.
 	verdictSpent
 )
 
 // The texts a refresh that did not rotate answers, none quoting the issuer.
 const (
-	textLost      = "the refresh may have been processed and its answer was lost"
-	textThrottled = "the refresh was throttled and may have been processed"
-	textOversized = "the issuer's refreshed credential is larger than a stored credential may be"
-	textRefused   = "the issuer refused the refresh token"
-	textUnsent    = "the refresh was not sent"
+	textUnanswered = "the refresh got no usable answer"
+	textThrottled  = "the refresh was throttled"
+	textUnstorable = "the issuer's refreshed credential is not one a store can hold"
+	textOversized  = "the issuer's refreshed credential is larger than a stored credential may be"
+	textRefused    = "the issuer refused the refresh token"
+	textUnsent     = "the refresh was not sent"
 )
 
 // declinedMembers are the error members RFC 6749 section 5.2 answers at 400
@@ -72,7 +78,7 @@ func (i *issuer) judge(claim *Record, resp *transport.Response, err error, now t
 	switch {
 	case err == nil:
 	case fe == nil || fe.Dispatch == transport.DispatchPossible:
-		return i.spent(claim, heard{}, textLost, 0)
+		return i.unanswered(claim, heard{}, 0)
 	case fe.Dispatch == transport.DispatchUnsent:
 		r := i.released(claim, verdictUnsent, 0, sourced(fe))
 		r.failure = textUnsent
@@ -91,35 +97,43 @@ func (i *issuer) answered(claim *Record, h heard, body []byte, now time.Time) re
 	_ = transport.Decode(&transport.Row{}, body, &a)
 	success := status >= 200 && status < 300
 	switch {
-	case a.Error != nil && a.AccessToken != nil:
-		return i.spent(claim, h, textLost, wait)
-	case a.Error != nil:
+	case a.Error != nil && a.AccessToken == nil:
 		return i.refusal(claim, h, *a.Error, wait)
-	case success && a.rotates() && a.oversized():
-		return i.spent(claim, h, textOversized, wait)
-	case success && a.rotates() && a.storable():
+	case a.Error != nil || !success || a.AccessToken == nil:
+		return i.unanswered(claim, h, wait)
+	case a.rotates() && a.oversized():
+		return i.spent(claim, h, textOversized)
+	case a.rotates() && a.storable():
 		return refreshed{verdict: verdictRotated, owed: successor(claim, &a, now), status: status}
-	case h.reading.Limited:
-		return i.spent(claim, h, textThrottled, wait)
 	}
-	return i.spent(claim, h, textLost, wait)
+	return i.spent(claim, h, textUnstorable)
 }
 
 // refusal judges an answer naming an error member and no token.
 func (i *issuer) refusal(claim *Record, h heard, member string, wait time.Duration) refreshed {
 	switch text := i.declined(h.status, member); {
 	case i.refusedGrant(h.status, member):
-		r := i.spent(claim, h, textRefused, wait)
+		r := i.spent(claim, h, textRefused)
 		r.verdict, r.owed.Usability = verdictRefused, UsabilityReconnectRequired
 		return r
 	case text != "":
 		r := i.released(claim, verdictDeclined, h.status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, h, text, wait))
 		r.failure = text
 		return r
-	case h.reading.Limited:
-		return i.spent(claim, h, textThrottled, wait)
 	}
-	return i.spent(claim, h, textLost, wait)
+	return i.unanswered(claim, h, wait)
+}
+
+// unanswered is a verdict that releases the claim to be sent again, answering
+// a retryable error with the wait the answer stated.
+func (i *issuer) unanswered(claim *Record, h heard, wait time.Duration) refreshed {
+	kind, text := codes.KindTransient, textUnanswered
+	if h.reading.Limited {
+		kind, text = codes.KindRateLimited, textThrottled
+	}
+	r := i.released(claim, verdictUnanswered, h.status, i.failure("", kind, h, text, wait))
+	r.failure = text
+	return r
 }
 
 // released is a verdict that releases the claim, answering err.
@@ -154,13 +168,13 @@ func (i *issuer) declined(status int, member string) string {
 }
 
 // spent is a verdict that marks the claim spent and answers
-// CodeReconnectRequired with text and the wait the answer stated.
-func (i *issuer) spent(claim *Record, h heard, text string, wait time.Duration) refreshed {
+// CodeReconnectRequired with text.
+func (i *issuer) spent(claim *Record, h heard, text string) refreshed {
 	owed := *claim
 	owed.Usability = UsabilitySpent
 	return refreshed{
 		verdict: verdictSpent, owed: owed, status: h.status, failure: text,
-		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, text, wait),
+		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, h, text, 0),
 	}
 }
 
@@ -170,7 +184,7 @@ func (i *issuer) spent(claim *Record, h heard, text string, wait time.Duration) 
 func (i *issuer) failure(code string, kind codes.Kind, h heard, text string, wait time.Duration) error {
 	return link.ErrorOf(h.on(&transport.Failure{
 		Op: refreshOp, Code: code, Family: transport.Product(i.family), Source: true,
-		Kind: kind, Message: transport.Own(text), RetryAfter: wait,
+		Kind: kind, Retryable: transport.Retryable(kind, 0), Message: transport.Own(text), RetryAfter: wait,
 	}))
 }
 

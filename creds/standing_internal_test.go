@@ -212,7 +212,7 @@ func TestARecordLoadedWhileItsRefreshIsInFlightIsDue(t *testing.T) {
 	}
 }
 
-func TestAClaimAnEndedProcessLeftIsDueUntilItsOwnerSpendsIt(t *testing.T) {
+func TestAClaimAnEndedProcessLeftStaysDue(t *testing.T) {
 	dir := storeDir(t)
 	endedClaim(t, dir, "k")
 	s := openStore(t, dir)
@@ -220,12 +220,12 @@ func TestAClaimAnEndedProcessLeftIsDueUntilItsOwnerSpendsIt(t *testing.T) {
 	if state, reason := loaded.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
 		t.Errorf("Standing of the loaded claim = %v, %v, want refresh_due, none", state, reason)
 	}
-	e, _, err := ownerLoad(t, s, "k")
+	e, err := ownerLoad(t, s, "k")
 	if err != nil {
 		t.Fatalf("the owner's load = %v", err)
 	}
-	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredReconnectRequired || reason != EndSpent {
-		t.Errorf("Standing after the owner's load = %v, %v, want reconnect_required, spent", state, reason)
+	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
+		t.Errorf("Standing after the owner's load = %v, %v, want refresh_due, none", state, reason)
 	}
 }
 

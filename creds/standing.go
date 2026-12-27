@@ -16,6 +16,14 @@ var refreshLead = func() *atomic.Int64 {
 	return &lead
 }()
 
+// refreshRetry is how long a source waits after a refresh that settled
+// nothing before it sends another. A test shortens it.
+var refreshRetry = func() *atomic.Int64 {
+	var retry atomic.Int64
+	retry.Store(int64(30 * time.Second))
+	return &retry
+}()
+
 // EndReason is why a record reads [forgeapi.CredReconnectRequired]: one
 // member per way [Record.Standing] ends a record.
 type EndReason int
@@ -75,8 +83,7 @@ func (r EndReason) text() string {
 // [forgeapi.CredRefreshDue], or [forgeapi.CredReconnectRequired] with the
 // [EndReason] that ended it, [EndNone] otherwise. It never answers
 // [forgeapi.CredRefreshing], a source's live state: a record under a refresh
-// claim is due, though its source's next [StoredSource.Token] spends one an
-// ended process left. A rotating record is due within its lead (five minutes,
+// claim is due. A rotating record is due within its lead (five minutes,
 // or half its lifetime from Issued where shorter), past expiry too, while a
 // refresh can be sent; with no refresh token or grant it is valid until expiry.
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason) {

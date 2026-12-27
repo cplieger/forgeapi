@@ -126,7 +126,11 @@ Once the app is running again, every read of a record through the writer seals t
 
 `creds.NewStoredSource(conn, store, key, binding, opts...)` builds the source of the record saved at `key` under `binding`, for the connection and options the client is opened with. It refuses, before any token, a record whose `Binding`, destination, `WebBaseURL` or `Family` is not its own, with `CodeReconnectRequired`, so a connection whose API base, CA, client certificate, proxy or options changed is checked and saved again before its source hands out a token.
 
-A rotating record due within its refresh lead is refreshed under a claim the store commits before the refresh is sent and settles after it, so no refresh token is sent twice, across a crash included. A refresh the issuer may have processed and whose answer was lost marks the record spent. `StoredToken()` answers the committed token without refreshing, and `Committed()` answers a source that serves it with the same identity, for a client that must never refresh on its own.
+A rotating record due within its refresh lead is refreshed under a claim. The store commits the claim before the refresh is sent and settles it after, so no two refreshes of one record run at once.
+
+Only the issuer ends a sign-in. An outage, a throttle, an unreadable answer or a process that stopped during a refresh keeps the stored pair. `Token` then answers the old token while it has not expired, and after that the refresh's own error. It asks the issuer again after 30 seconds. If the issuer had replaced the pair and only its answer was lost, it refuses the next refresh, and the record reads `CredReconnectRequired`.
+
+`StoredToken()` answers the committed token without refreshing, and `Committed()` answers a source that serves it with the same identity, for a client that must never refresh on its own.
 
 `creds.WithCounters` and `creds.WithLogger` receive the store's and its sources' events: `Counters.NonDurableCredentialWrite`, and `Counters.RefreshOutcome` at each refresh's end. Every counter and log line runs once the call that reported it released its locks, so it may call the store. A caller holding a lock of its own uses `FileStore.Deferred(events)` and runs them with `events.Deliver()` once it released it.
 
@@ -137,10 +141,10 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 - `EndExpired`: the token expired and nothing can refresh it.
 - `EndCannotRefresh`: the record is of a kind a stored source does not serve, or a rotating record states no expiry.
 - `EndGrantLapsed`: the record is due and its refresh token is past its own expiry.
-- `EndSpent`: a refresh rotated the pair and its successor was lost.
+- `EndSpent`: the issuer replaced the pair with one the store cannot hold.
 - `EndRefused`: the issuer refused a refresh.
 
-The reason is `EndNone` for the other two states. A record under a refresh claim reads `CredRefreshDue`. The record alone cannot tell a refresh in flight from one a stopped process left; a stored source marks the second spent at its next `Token`, and the record then reads `EndSpent`. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
+The reason is `EndNone` for the other two states. A record under a refresh claim reads `CredRefreshDue`. The record alone cannot tell a refresh in flight from one a stopped process left. A stored source refreshes the second again at its next `Token`. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
 
 ## Device sign-in
 
