@@ -217,7 +217,7 @@ func (l *lane) goodUntil(now time.Time) time.Time {
 	if at := l.taken.Load(); at != 0 {
 		now = time.Unix(0, at)
 	}
-	return now.Add(time.Duration(goodWait.Load()))
+	return now.Add(goodWait)
 }
 
 // view is a key's entry with how far its refreshes got.

@@ -310,7 +310,7 @@ func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
 			return t, nil
 		}
 		var stop context.CancelFunc
-		waiting, stop = context.WithTimeout(ctx, time.Duration(goodWait.Load()))
+		waiting, stop = context.WithTimeout(ctx, goodWait)
 		defer stop()
 	}
 	if err := s.take(waiting); err != nil {
