@@ -20,3 +20,6 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
+
+// Withdrawn: test versions of a rewrite that was taken back on 25 December 2026. Use v3.0.0-dev.111 or newer.
+retract [v3.0.0-dev.103, v3.0.0-dev.109]
