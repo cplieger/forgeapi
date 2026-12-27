@@ -151,7 +151,7 @@ func (s *MergeRequests) entity(p project, mr *MergeRequest) map[string]any {
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
 		keySource: mr.SourceBranch, keyTargetBranch: mr.TargetBranch, keySHA: mr.HeadSHA,
 		keyDetailedStatus: strings.ToLower(mr.DetailedMergeStatus), "merge_status": "checking", keyMWPS: mr.AutoMerge,
-		keyLabels: append([]string{}, mr.Labels...), keyNotes: mr.Notes, "head_pipeline": nil,
+		keyLabels: append([]string{}, mr.Labels...), keyAssignees: s.f.people(mr.Assignees), keyNotes: mr.Notes, "head_pipeline": nil,
 		keyReferences:             map[string]any{keyShort: "!" + iid, keyRelative: p.path + "!" + iid, keyFull: p.path + "!" + iid},
 		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
 		"first_deployed_to_production_at": stamp(mr.DeployedAt),

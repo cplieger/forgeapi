@@ -1,5 +1,5 @@
 {
-  "//": "cut from the Issue, SearchResultItemConnection and RateLimit types of GitHub's published GraphQL schema, read 2026-12-12, in the IssueMine document's selection; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject",
+  "//": "cut from the Issue, SearchResultItemConnection and RateLimit types of GitHub's published GraphQL schema, read 2026-12-12, in the IssueMine document's selection; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "graphql": true,
@@ -57,10 +57,19 @@
                     }
                   ]
                 },
+                "assignees": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "login": "example-user"
+                    }
+                  ]
+                },
                 "comments": {
                   "totalCount": 3
                 },
                 "repository": {
+                  "databaseId": 3,
                   "nameWithOwner": "example/example"
                 }
               }

@@ -27,16 +27,25 @@ const githubMaxSearchServed = 1 << 30
 // errGitHubSearchNull is a search document answering no search object.
 var errGitHubSearchNull = errors.New("the search document answered no search object")
 
-// githubSearchQuery is a cross-repository search's query: the item type, the
-// account's own items or, under an owner scope, every item in the owner's
-// repositories, and the open state
+// githubSearchQuery is a cross-repository search's query: the item type; the
+// owner's repositories under an owner scope; the pull requests asking for the
+// account's own review, the items it is assigned to or, with no owner, the
+// ones it opened; and the open state
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
 func githubSearchQuery(itemType string, set *transport.ListSettings) string {
-	scope := "author:@me"
+	query := "type:" + itemType
 	if set.OwnerSet {
-		scope = "user:" + set.Owner
+		query += " user:" + set.Owner
 	}
-	return "type:" + itemType + " " + scope + " state:open"
+	switch {
+	case set.ReviewRequested:
+		query += " user-review-requested:@me"
+	case set.Assigned:
+		query += " assignee:@me"
+	case !set.OwnerSet:
+		query += " author:@me"
+	}
+	return query + " state:open"
 }
 
 func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
@@ -115,11 +124,12 @@ func (c *githubClient) searchedIssues(ctx context.Context, op string, result *gi
 // repository, a family-only reference where it named none.
 func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	repo := RepoRef{Family: FamilyGitHub}
+	var repoID int64
 	if n.Repository != nil && n.Repository.NameWithOwner != "" {
-		repo = githubRepoRef(n.Repository.NameWithOwner)
+		repo, repoID = githubRepoRef(n.Repository.NameWithOwner), n.Repository.DatabaseID
 	}
 	out := Issue{
-		Ref: IssueRef{Number: n.Number}, Repo: repo, ForgeID: n.DatabaseID, Title: n.Title, Body: n.Body, WebURL: n.URL,
+		Ref: IssueRef{Number: n.Number}, Repo: repo, RepoForgeID: repoID, ForgeID: n.DatabaseID, Title: n.Title, Body: n.Body, WebURL: n.URL,
 		CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, ClosedAt: timeOf(n.ClosedAt),
 		BodyEditedAt: timeOf(n.LastEditedAt), PublishedAt: timeOf(n.PublishedAt), Comments: CountUnknown,
 		State:       githubMapped(c, "issue state (document)", n.State, githubIssueRecordStates),
@@ -134,6 +144,7 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	if n.Labels != nil {
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
+	out.Assignees, out.AssigneesCut = githubAssignees(n.Assignees)
 	if n.Comments != nil {
 		out.Comments = n.Comments.TotalCount
 	}
@@ -185,20 +196,6 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	return string(raw), served, nil
 }
 
-// githubPRSearchQuery is the account's cross-repository pull request
-// search: the pull requests it opened, or under an owner scope every one in
-// the owner's repositories, or those asking for its own review, open
-// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
-func githubPRSearchQuery(set *transport.ListSettings) string {
-	switch {
-	case set.ReviewRequested && set.OwnerSet:
-		return "type:pr user:" + set.Owner + " user-review-requested:@me state:open"
-	case set.ReviewRequested:
-		return "type:pr user-review-requested:@me state:open"
-	}
-	return githubSearchQuery("pr", set)
-}
-
 // githubSearchPullsPath is where the search document answers its rows.
 var githubSearchPullsPath = []string{"search", githubNodes}
 
@@ -223,7 +220,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 	}
 	var payload githubwire.DocPullSearchPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRMine, githubwire.PRMineEnterprise), map[string]any{
-		"q":            githubPRSearchQuery(&set),
+		"q":            githubSearchQuery("pr", &set),
 		githubVarFirst: min(set.PageBound, githubwire.PRMinePageCeiling),
 		githubVarAfter: githubNullableString(after),
 		varMergeState:  !set.SkipMergeState, varReviews: !set.SkipReviews,

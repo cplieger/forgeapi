@@ -276,6 +276,10 @@ type ListSettings struct {
 	// ones asking for the account's review.
 	ReviewRequested    bool
 	ReviewRequestedSet bool
+	// Assigned narrows a cross-repository list to the items the account is
+	// assigned to.
+	Assigned    bool
+	AssignedSet bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

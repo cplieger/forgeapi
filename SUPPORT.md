@@ -228,9 +228,9 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `owners.ReadPlan` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ListIssues` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadIssue` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyIssues:credential` | without WithOwner | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyIssues:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyIssues:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:credential` | without WithOwner | `graphql`, estimate 3, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 3, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 3, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CreateIssue:nolabels` | with no Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CreateIssue:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CloseIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -247,11 +247,11 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `DeleteLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CommitStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `SetCommitStatus` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListPRs` | every call | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListPRs` | every call | `graphql`, estimate 7, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadPR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyPRs:credential` | without WithOwner | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyPRs:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListMyPRs:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:credential` | without WithOwner | `graphql`, estimate 7, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 7, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 7, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CreatePR:nolabels` | with no Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CreatePR:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ClosePR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |

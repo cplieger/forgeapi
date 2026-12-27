@@ -41,6 +41,7 @@ func Fields() []Field {
 		FieldRunWaitingOn,
 		FieldMyPRsHead,
 		FieldReviewRequested,
+		FieldChangesAtHead,
 		FieldMergeBlocked,
 		FieldArmPinsHead,
 	}

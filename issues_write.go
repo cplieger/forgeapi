@@ -103,6 +103,7 @@ func labelsNotApplied(asked []string, got []Label) *Partial {
 //	BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
 //	PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
 //	DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	RepoForgeID   cannot supply  zero: the REST issue record names its repository by address alone; ListMyIssues's document names the id
 //	DuplicateOf   cannot supply  zero: no record names a duplicate
 //	MovedTo       cannot supply  zero: no record names an issue it moved to
 //	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
@@ -174,6 +175,7 @@ func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (I
 //	BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
 //	PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
 //	DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	RepoForgeID   cannot supply  zero: the REST issue record names its repository by address alone; ListMyIssues's document names the id
 //	DuplicateOf   cannot supply  zero: no record names a duplicate
 //	MovedTo       cannot supply  zero: no record names an issue it moved to
 //	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
@@ -238,6 +240,7 @@ func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, r
 //	BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
 //	PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
 //	DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	RepoForgeID   cannot supply  zero: the REST issue record names its repository by address alone; ListMyIssues's document names the id
 //	DuplicateOf   cannot supply  zero: no record names a duplicate
 //	MovedTo       cannot supply  zero: no record names an issue it moved to
 //	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
@@ -385,6 +388,7 @@ func checkComment(req NewComment) error {
 //	BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
 //	PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
 //	DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	RepoForgeID   cannot supply  zero: the REST issue record names its repository by address alone; ListMyIssues's document names the id
 //	DuplicateOf   cannot supply  zero: no record names a duplicate
 //	MovedTo       cannot supply  zero: no record names an issue it moved to
 //	Type          cannot supply  IssueTypeUnknown: no record carries a work item type

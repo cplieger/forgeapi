@@ -57,7 +57,7 @@ func TestANestedListAnswersAtMostItsDocumentsFirstRows(t *testing.T) {
 		}{
 			{number: 2, want: map[string][]string{
 				"labels":                   labelRows,
-				"latestOpinionatedReviews": rowsOf(20, func(i int) string { return `{"state":"` + reviewStates[i%2] + `"}` }),
+				"latestOpinionatedReviews": rowsOf(20, func(i int) string { return `{"commit":{"oid":"` + sha + `"},"state":"` + reviewStates[i%2] + `"}` }),
 				"reviewRequests":           requested(viewerRequest),
 			}},
 			{number: 3, want: map[string][]string{"reviewRequests": requested(-1)}},

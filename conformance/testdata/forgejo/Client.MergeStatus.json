@@ -1,5 +1,5 @@
 {
-  "//": "cut from the pull record the read answers at the pinned release's API structs and routes (modules structs pull, the merge form and the merge and cancel handlers), read 2026-12-13; owner, repository, login, ids, URLs and times replaced with the canonical subject",
+  "//": "cut from the pull record the read answers at the pinned release's API structs and routes (modules structs pull, the merge form and the merge and cancel handlers), read 2026-12-13; owner, repository, login, ids, URLs and times replaced with the canonical subject; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -27,6 +27,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,

@@ -165,6 +165,7 @@ func (c *githubClient) normalizeIssue(r *githubwire.RestIssue, repo RepoRef) Iss
 		AuthorKind:  kind,
 		WebURL:      r.WebURL,
 		Labels:      githubLabels(r.Labels),
+		Assignees:   loginsOf(r.Assignees, githubLogin),
 		Comments:    countOf(r.Comments),
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
@@ -187,6 +188,8 @@ func (c *githubClient) restAuthor(u *githubwire.RestUser) (string, AccountKind) 
 	}
 	return u.Login, githubMapped(c, "author type (rest)", u.Type, githubAccountKinds)
 }
+
+func githubLogin(u *githubwire.RestUser) string { return u.Login }
 
 // githubMapped is [memberOf] over GitHub's folded spelling.
 func githubMapped[T ~int](c *githubClient, field, raw string, table map[string]T) T {

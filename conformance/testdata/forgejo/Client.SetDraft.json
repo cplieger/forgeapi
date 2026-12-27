@@ -1,5 +1,5 @@
 {
-  "//": "cut from the pull record the read answers, beside the record the edit answers with 201 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, the edit's title under the WIP: prefix of the default work-in-progress prefixes and its draft flag set, as the record reads a prefixed title; the version, API document and settings routes are Client.ReadPR.json's",
+  "//": "cut from the pull record the read answers, beside the record the edit answers with 201 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, the edit's title under the WIP: prefix of the default work-in-progress prefixes and its draft flag set, as the record reads a prefixed title; the version, API document and settings routes are Client.ReadPR.json's; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -27,6 +27,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,
@@ -79,6 +84,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,

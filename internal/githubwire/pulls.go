@@ -10,7 +10,9 @@ import (
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
-// reviewer, and labels(first: 100) is GitHub's per-row label limit. A
+// reviewer, and labels(first: 100) and assignees(first: 10) are GitHub's
+// per-row limits
+// (https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users). A
 // review request leaves reviewRequests once its reviewer reviews. stack is
 // the stack selection, which only github.com's schema defines.
 func pullRequestFields(contextsPage, stack string) string {
@@ -23,8 +25,9 @@ func pullRequestFields(contextsPage, stack string) string {
         autoMergeRequest { enabledAt }
         isMergeQueueEnabled` + stack + `
         labels(first: 100) { totalCount nodes { name color description } }
+        assignees(first: 10) { totalCount nodes { login } }
         totalCommentsCount
-        latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
+        latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state commit { oid } } }
         reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { isViewer } } } }
         commits(last: 1) {
           nodes {
@@ -164,6 +167,7 @@ type (
 		MergedAt       *time.Time   `json:"merged_at"`
 		Draft          bool         `json:"draft"`
 		Labels         []RestLabel  `json:"labels"`
+		Assignees      []RestUser   `json:"assignees"`
 		Head           *RestPullRef `json:"head"`
 		Base           *RestPullRef `json:"base"`
 		Comments       *int         `json:"comments"`
@@ -274,6 +278,7 @@ type (
 		MergeQueue       bool            `json:"isMergeQueueEnabled"`
 		StackEntry       *DocStackEntry  `json:"stackEntry"`
 		Labels           *DocLabels      `json:"labels"`
+		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
 		ReviewRequests   *DocRequests    `json:"reviewRequests"`
@@ -299,8 +304,12 @@ type (
 		TotalCount int         `json:"totalCount"`
 	}
 
-	// DocReview is one review's state.
+	// DocReview is one review's state and the commit it was given for, null
+	// where that commit is gone.
 	DocReview struct {
+		Commit *struct {
+			OID string `json:"oid"`
+		} `json:"commit"`
 		State string `json:"state"`
 	}
 

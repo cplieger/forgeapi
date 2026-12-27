@@ -1,5 +1,5 @@
 {
-  "//": "cut from the issue shape Gitea v1.27.3 serves, its Issue and Label API structs at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the label colour without its # as its label converter writes it; the user record carries no type and no bot mark at that release; the version, API document and settings routes are Client.ListRepos.json's; X-Total-Count states the one row",
+  "//": "cut from the issue shape Gitea v1.27.3 serves, its Issue and Label API structs at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the label colour without its # as its label converter writes it; the user record carries no type and no bot mark at that release; the version, API document and settings routes are Client.ListRepos.json's; X-Total-Count states the one row; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -30,6 +30,11 @@
               "id": 5
             }
           ],
+          "assignees": [
+            {
+              "login": "example-user"
+            }
+          ],
           "state": "open",
           "is_locked": true,
           "comments": 3,
@@ -37,7 +42,13 @@
           "updated_at": "2026-01-02T00:00:00Z",
           "closed_at": null,
           "due_date": "2026-01-20T00:00:00Z",
-          "pull_request": null
+          "pull_request": null,
+          "repository": {
+            "id": 3,
+            "name": "example",
+            "owner": "example",
+            "full_name": "example/example"
+          }
         }
       ]
     },

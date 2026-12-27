@@ -34,6 +34,8 @@ func TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository(t *t
 		"an_owners":                  {opts: []ListOption{WithOwner("example")}, want: "type:pr user:example state:open"},
 		"asking_its_review":          {opts: []ListOption{WithReviewRequested(true)}, want: "type:pr user-review-requested:@me state:open"},
 		"asking_its_review_by_owner": {opts: []ListOption{WithOwner("example"), WithReviewRequested(true)}, want: "type:pr user:example user-review-requested:@me state:open"},
+		"assigned_to_it":             {opts: []ListOption{WithAssigned(true)}, want: "type:pr assignee:@me state:open"},
+		"assigned_to_it_by_owner":    {opts: []ListOption{WithOwner("example"), WithAssigned(true)}, want: "type:pr user:example assignee:@me state:open"},
 		"the_review_filter_left_off": {opts: []ListOption{WithReviewRequested(false)}, want: "type:pr author:@me state:open"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -74,6 +76,33 @@ func TestTheReviewRequestFilterIsTheCrossRepositoryPullRequestListsAlone(t *test
 	}
 	if _, err := h.client.ListMyPRs(t.Context(), WithState(ListStateClosed)); !refusedWith(err, CodeRequestInvalid) {
 		t.Errorf("ListMyPRs(WithState) = %v, want %s", err, CodeRequestInvalid)
+	}
+	if n := h.instance.count(); n != 0 {
+		t.Errorf("the refusals sent %d requests, want none", n)
+	}
+}
+
+func TestTheAssignmentFilterIsTheCrossRepositoryListsAlone(t *testing.T) {
+	h := githubNewHarness(t, nil)
+	for name, call := range map[string]func() error{
+		"ListPRs": func() error { _, err := h.client.ListPRs(t.Context(), githubTestRef(), WithAssigned(true)); return err },
+		"ListIssues": func() error {
+			_, err := h.client.ListIssues(t.Context(), githubTestRef(), WithAssigned(false))
+			return err
+		},
+		"ListRuns": func() error {
+			_, err := h.client.ListRuns(t.Context(), githubTestRef(), WithAssigned(true))
+			return err
+		},
+		"ListRepos": func() error { _, err := h.client.ListRepos(t.Context(), WithAssigned(true)); return err },
+		"ListMyPRs beside a review request": func() error {
+			_, err := h.client.ListMyPRs(t.Context(), WithAssigned(true), WithReviewRequested(true))
+			return err
+		},
+	} {
+		if err := call(); !refusedWith(err, CodeRequestInvalid) {
+			t.Errorf("%s(WithAssigned) = %v, want %s", name, err, CodeRequestInvalid)
+		}
 	}
 	if n := h.instance.count(); n != 0 {
 		t.Errorf("the refusals sent %d requests, want none", n)

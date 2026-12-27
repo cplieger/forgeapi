@@ -95,6 +95,12 @@ const (
 	// FieldReviewRequested is whether a pull request row carries
 	// [PullRequest.ReviewRequested]: yes on every product.
 	FieldReviewRequested Field = "review_requested"
+	// FieldChangesAtHead is whether a pull request's read tells a request for
+	// changes given for its head commit from one given before it,
+	// [ActionState.ChangesAtHead]: no on GitLab, whose reviewers' states name
+	// no commit, so it answers only that nobody requests changes; yes on every
+	// other product.
+	FieldChangesAtHead Field = "changes_at_head"
 	// FieldMergeBlocked is whether a pull request row carries why a merge is
 	// refused, [ActionState.MergeBlocked]: yes on every product, Gitea and
 	// Forgejo reading it from the target branch's protection.
@@ -450,6 +456,14 @@ func armPinsHead(p Product) verdict {
 	}
 }
 
+// changesAtHeadOn is FieldChangesAtHead's verdict on product p.
+func changesAtHeadOn(p Product) verdict {
+	if p == ProductGitLab {
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "GitLab keeps a reviewer's state on the merge request and names no commit for it (app/graphql/types/user_merge_request_interaction_type.rb)"}}
+	}
+	return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's review record names the commit it was given for"}}
+}
+
 // mergeBlockedDetail is FieldMergeBlocked's evidence, by whether the product
 // reads it from the branch protection.
 var mergeBlockedDetail = map[bool]string{
@@ -468,6 +482,7 @@ func withFields(caps *ConnectionCaps) {
 		FieldRunWaitingOn:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
 		FieldMyPRsHead:       myPRsHead(caps.Product),
 		FieldReviewRequested: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's pull request record names its requested reviewers"}},
+		FieldChangesAtHead:   changesAtHeadOn(caps.Product),
 		FieldMergeBlocked:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: mergeBlockedDetail[caps.Product == ProductGitea || caps.Product == ProductForgejo]}},
 		FieldArmPinsHead:     armPinsHead(caps.Product),
 	}

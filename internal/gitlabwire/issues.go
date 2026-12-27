@@ -49,6 +49,7 @@ type (
 		ClosedAt         *time.Time  `json:"closed_at"`
 		Labels           IssueLabels `json:"labels"`
 		Author           *RestUser   `json:"author"`
+		Assignees        []RestUser  `json:"assignees"`
 		UserNotesCount   *int        `json:"user_notes_count"`
 		DueDate          string      `json:"due_date"`
 		DiscussionLocked *bool       `json:"discussion_locked"`

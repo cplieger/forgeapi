@@ -49,11 +49,13 @@ type Issue struct {
 	// other Actor types.
 	Author     string
 	AuthorType string
-	Labels     []Label
-	ID         int64
-	Number     int
-	Comments   int
-	Locked     bool
+	// Assignees are the logins of the users it is assigned to.
+	Assignees []string
+	Labels    []Label
+	ID        int64
+	Number    int
+	Comments  int
+	Locked    bool
 	// PullRequest makes the record a pull request's.
 	PullRequest bool
 }
@@ -524,7 +526,7 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 		keyUser:      map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
-		keyLabels: labels, keyComments: is.Comments, "locked": is.Locked,
+		keyLabels: labels, keyAssignees: assigneesOf(is.Assignees), keyComments: is.Comments, "locked": is.Locked,
 		"state_reason": nullable(is.StateReason), "active_lock_reason": nullable(is.LockReason), keyType: nil,
 	}
 	if is.Type != "" {
@@ -538,7 +540,7 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 
 // issueSearch answers the IssueMine document: the issues across the
 // repositories the caller may read that its query's qualifiers select, of type:issue,
-// author:@me or user:<owner>, and state:open or state:closed
+// author:@me, assignee:@me or user:<owner>, and state:open or state:closed
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
 func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	login, readable := f.login(), f.readable(v.caller)
@@ -554,8 +556,8 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	var nodes []map[string]any
 	for _, repo := range repos {
 		for i := range s.held[repo] {
-			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, pr: is.PullRequest}) {
-				nodes = append(nodes, issueNode(f.web, repo, is))
+			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, assigned: is.Assignees, pr: is.PullRequest}) {
+				nodes = append(nodes, issueNode(f.web, repo, readable[repo].ID, is))
 			}
 		}
 	}
@@ -573,6 +575,7 @@ type searchRow struct {
 	// state is lower case.
 	state     string
 	requested []string
+	assigned  []string
 	pr        bool
 }
 
@@ -612,6 +615,8 @@ func qualifies(term string, row *searchRow) bool {
 		return len(row.repo) > len(account) && row.repo[len(account)] == '/' && seam.FoldASCII(row.repo[:len(account)]) == account
 	case "user-review-requested":
 		return slices.ContainsFunc(row.requested, func(l string) bool { return seam.FoldASCII(l) == account })
+	case "assignee":
+		return slices.ContainsFunc(row.assigned, func(l string) bool { return seam.FoldASCII(l) == account })
 	case keyState:
 		return value == searchState(row)
 	}
@@ -638,9 +643,32 @@ func spacesToCommas(s string) string {
 	return string(b)
 }
 
+// assigneesWindow is the first: the documents give an item's assignees.
+const assigneesWindow = 10
+
+const keyAssignees = "assignees"
+
+// assigneesDoc is logins as the documents' assignees connection answers them.
+func assigneesDoc(logins []string) map[string]any {
+	nodes := make([]map[string]any, 0, len(logins))
+	for _, l := range seam.First(logins, assigneesWindow) {
+		nodes = append(nodes, map[string]any{keyLogin: l})
+	}
+	return map[string]any{keyTotalCount: len(logins), keyNodes: nodes}
+}
+
+// assigneesOf is logins as the REST records answer them.
+func assigneesOf(logins []string) []map[string]any {
+	out := make([]map[string]any, 0, len(logins))
+	for _, l := range logins {
+		out = append(out, map[string]any{keyLogin: l, keyType: typeUser})
+	}
+	return out
+}
+
 // issueNode is is as the IssueMine document's Issue answers it, its enums
 // in GraphQL's spelling.
-func issueNode(web, repo string, is *Issue) map[string]any {
+func issueNode(web, repo string, repoID int64, is *Issue) map[string]any {
 	held := seam.First(is.Labels, labelsWindow)
 	labels := make([]map[string]any, 0, len(held))
 	for _, l := range held {
@@ -658,8 +686,9 @@ func issueNode(web, repo string, is *Issue) map[string]any {
 		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil,
 		keyAuthor:     map[string]any{typename: is.AuthorType, keyLogin: is.Author},
 		keyLabels:     map[string]any{keyNodes: labels},
+		keyAssignees:  assigneesDoc(is.Assignees),
 		keyComments:   map[string]any{keyTotalCount: is.Comments},
-		keyRepository: map[string]any{keyNameWithOwner: repo},
+		keyRepository: map[string]any{keyDatabaseID: repoID, keyNameWithOwner: repo},
 	}
 }
 

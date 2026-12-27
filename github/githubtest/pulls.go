@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -57,6 +58,11 @@ type PullRequest struct {
 	// Reviews are the latest opinionated review states, one per reviewer:
 	// "APPROVED" or "CHANGES_REQUESTED".
 	Reviews []string
+	// ReviewSHA is the commit those reviews were given for, HeadSHA where
+	// empty.
+	ReviewSHA string
+	// Assignees are the logins of the users it is assigned to.
+	Assignees []string
 	// Requested are the logins of the users asked to review it, the fake's
 	// own user answered isViewer true.
 	Requested []string
@@ -150,7 +156,7 @@ func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables
 	}
 	reviews := make([]map[string]any, 0, len(heldReviews))
 	for _, r := range heldReviews {
-		reviews = append(reviews, map[string]any{keyState: r})
+		reviews = append(reviews, map[string]any{keyState: r, keyCommit: map[string]any{keyOID: cmp.Or(pr.ReviewSHA, pr.HeadSHA)}})
 	}
 	requests := make([]map[string]any, 0, len(heldRequests))
 	for _, login := range heldRequests {
@@ -173,7 +179,7 @@ func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, keyBaseRefName: pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
-		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(pr.Labels), keyNodes: labels},
+		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(pr.Labels), keyNodes: labels}, keyAssignees: assigneesDoc(pr.Assignees),
 		keyQueueEnabled:      pr.MergeQueue,
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
@@ -250,7 +256,7 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 
 // search answers the PRMine document: the pull requests across the
 // repositories the caller may read that its query's qualifiers select, of type:pr, author:@me or
-// user:<owner>, user-review-requested:@me and state:open
+// user:<owner>, user-review-requested:@me, assignee:@me and state:open
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
 // each row naming its repository.
 func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
@@ -268,7 +274,7 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 		}
 		for i := range s.held[repo] {
 			pr := &s.held[repo][i]
-			if searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, pr: true}) {
+			if searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, assigned: pr.Assignees, pr: true}) {
 				hits = append(hits, hit{repo, *pr})
 			}
 		}
@@ -479,7 +485,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 		keyUser:   map[string]any{keyLogin: pr.Author, keyType: pr.AuthorType},
 		keyWebURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number), keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 		"closed_at": stamp(pr.ClosedAt), "merged_at": stamp(pr.MergedAt), keyMerged: pr.State == docMerged, "draft": pr.Draft,
-		keyLabels: labels, keyComments: pr.Comments, "review_comments": 0, "head": side(pr.HeadRef, pr.HeadSHA, pr.HeadRepo),
+		keyLabels: labels, keyAssignees: assigneesOf(pr.Assignees), keyComments: pr.Comments, "review_comments": 0, "head": side(pr.HeadRef, pr.HeadSHA, pr.HeadRepo),
 		"base": side(pr.BaseRef, "", repo), "auto_merge": auto, "mergeable": nil, "mergeable_state": "unknown",
 	}
 }

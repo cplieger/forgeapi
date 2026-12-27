@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded ClosePR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the comments and review_comments keys cut from a recorded single pull-request REST read response, read 2026-11-16, their counts replaced with the canonical subject's; adapted to the pull-request schema of GitHub's REST description for API version 2026-03-10, read 2026-12-12: the user's type, closed_at, merged_at and each side's repository id added, the base repository's being the canonical repository's id, closed_at set to the canonical close time; the versions route is Open.json's",
+  "//": "cut from a recorded ClosePR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the comments and review_comments keys cut from a recorded single pull-request REST read response, read 2026-11-16, their counts replaced with the canonical subject's; adapted to the pull-request schema of GitHub's REST description for API version 2026-03-10, read 2026-12-12: the user's type, closed_at, merged_at and each side's repository id added, the base repository's being the canonical repository's id, closed_at set to the canonical close time; the versions route is Open.json's; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "PATCH",
@@ -28,6 +28,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,

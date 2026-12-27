@@ -85,6 +85,9 @@ func newPageCall(family Product, connection string, name CallName, set *ListSett
 	if set.ReviewRequested {
 		filter += "review_requested"
 	}
+	if set.Assigned {
+		filter += "assigned"
+	}
 	if set.SinceSet {
 		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
 	}
