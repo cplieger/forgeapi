@@ -239,7 +239,8 @@ func TestOneRefusedItemCostsTheListNothing(t *testing.T) {
 
 // A reply on a line of code joins the review it answers on Gitea and Forgejo,
 // so it is read there, however old the review is. What the reviewer wrote up
-// to the submission is the review, and no word of its own.
+// to the submission is the review, and no word of its own. Of a dismissed
+// review the forge keeps only when it was begun.
 func TestAReplyInsideAReviewIsAWord(t *testing.T) {
 	hour := func(i int) time.Time { return opened.Add(time.Duration(i) * time.Hour) }
 	for _, product := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
@@ -251,10 +252,11 @@ func TestAReplyInsideAReviewIsAWord(t *testing.T) {
 			f.Pulls.Add("example/one", &giteatest.PullRequest{
 				Number: 1, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened,
 				Reviews: []giteatest.Review{
-					{ID: 80, ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: hour(3), Thread: []giteatest.Word{
-						{At: hour(2), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(6), Author: "judge"},
+					{ID: 79, ReviewerID: 9, Reviewer: "third", State: "APPROVED", SubmittedAt: hour(1)},
+					{ID: 80, ReviewerID: 7, Reviewer: "judge", State: "COMMENT", BegunAt: hour(0), SubmittedAt: hour(3), Thread: []giteatest.Word{
+						{At: hour(0), Author: "judge"}, {At: hour(2), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(6), Author: "judge"},
 					}},
-					{ID: 81, ReviewerID: 8, Reviewer: "other", State: "APPROVED", SubmittedAt: hour(4)},
+					{ID: 81, ReviewerID: 8, Reviewer: "other", State: "APPROVED", BegunAt: hour(4), SubmittedAt: hour(9), Dismissed: true},
 				},
 			})
 			many := giteatest.PullRequest{Number: 2, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened}
@@ -270,7 +272,7 @@ func TestAReplyInsideAReviewIsAWord(t *testing.T) {
 				}
 				return pr
 			}
-			want := []forgeapi.Word{{At: hour(6), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(4), Author: "other"}, {At: hour(3), Author: "judge"}}
+			want := []forgeapi.Word{{At: hour(6), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(4), Author: "other"}, {At: hour(3), Author: "judge"}, {At: hour(1), Author: "third"}}
 			if pr := read(1); !sameWords(pr.LastWords, want) || pr.LastWordsCut {
 				t.Errorf("the last words = %+v, cut %t, want %+v whole", pr.LastWords, pr.LastWordsCut, want)
 			}

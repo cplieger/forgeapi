@@ -163,7 +163,7 @@ func (c *giteaClient) pullWords(ctx context.Context, op string) func(*PullReques
 		var threads []*giteawire.Review
 		for i := range reviews {
 			r := &reviews[i]
-			words = append(words, c.word(r.User, timeOf(r.SubmittedAt)))
+			words = append(words, c.word(r.User, submittedAt(r)))
 			if r.Comments > 0 {
 				threads = append(threads, r)
 			}
@@ -192,7 +192,7 @@ func (c *giteaClient) replies(ctx context.Context, op string, repo RepoRef, numb
 	if err := c.readAt(ctx, op, giteaReviewsRow+"/{id}/comments", &giteaAddress{named: repo}, path, nil, &rows); err != nil {
 		return nil, err
 	}
-	reviewer := c.word(r.User, timeOf(r.SubmittedAt))
+	reviewer := c.word(r.User, submittedAt(r))
 	var words []Word
 	for i := range rows {
 		if word := c.word(rows[i].User, rows[i].CreatedAt); word.Author != reviewer.Author || word.At.After(reviewer.At) {
@@ -218,6 +218,15 @@ func (c *giteaClient) lastComments(ctx context.Context, op string, repo RepoRef,
 		words = append(words, c.word(rows[i].User, rows[i].CreatedAt))
 	}
 	return words, nil
+}
+
+// submittedAt is when r was submitted: its last change, but where that was a
+// dismissal or is not stated, when it was begun.
+func submittedAt(r *giteawire.Review) time.Time {
+	if r.UpdatedAt == nil || r.Dismissed {
+		return timeOf(r.SubmittedAt)
+	}
+	return *r.UpdatedAt
 }
 
 // lastReviews reads the end of a pull request's reviews, which the route serves

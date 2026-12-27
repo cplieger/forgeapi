@@ -50,7 +50,10 @@ type (
 	// approving or rejecting review of a reviewer the target branch's
 	// protection counts, and a review request of one.
 	Review struct {
+		// SubmittedAt is when the review was begun, and UpdatedAt when it was
+		// submitted or, later, dismissed (services/convert/pull_review.go).
 		SubmittedAt *time.Time `json:"submitted_at"`
+		UpdatedAt   *time.Time `json:"updated_at"`
 		User        *User      `json:"user"`
 		State       string     `json:"state"`
 		CommitID    string     `json:"commit_id"`

@@ -80,9 +80,12 @@ type Review struct {
 	State string
 	// CommitID is the commit it was given for, the head where empty.
 	CommitID string
-	// Reviewer is the reviewer's login, and SubmittedAt when it was submitted,
-	// the zero time answered as null.
-	Reviewer    string
+	// Reviewer is the reviewer's login.
+	Reviewer string
+	// BegunAt is when it was begun, which the forge answers as submitted_at,
+	// and SubmittedAt when it was submitted, answered as updated_at; each is
+	// the other's where it is zero.
+	BegunAt     time.Time
 	SubmittedAt time.Time
 	ReviewerID  int64
 	ID          int64
@@ -249,7 +252,7 @@ func (s *Pulls) reviews(w http.ResponseWriter, r *http.Request, repo string, pr 
 			commit = rv.CommitID
 		}
 		out = append(out, map[string]any{
-			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID, keyLogin: rv.Reviewer}, "submitted_at": stamp(rv.SubmittedAt), keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
+			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID, keyLogin: rv.Reviewer}, "submitted_at": stamp(cmp.Or(rv.BegunAt, rv.SubmittedAt)), keyUpdatedAt: stamp(cmp.Or(rv.SubmittedAt, rv.BegunAt)), keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
 			keyCommitID: commit, "comments_count": len(rv.Thread),
 			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})

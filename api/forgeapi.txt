@@ -1710,6 +1710,7 @@ type Review struct {
 	State string
 	CommitID string
 	Reviewer string
+	BegunAt time.Time
 	SubmittedAt time.Time
 	ReviewerID int64
 	ID int64
