@@ -2,6 +2,18 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below the first one call it by that name.
 
+## The API's version is a number of yours
+
+forgewire is built on httpwire `v1.0.0-dev.107`, wiregen `v3.0.0-dev.95`, httpserver `v3.0.0-dev.80`, sse `v3.0.0-dev.46` and jsonx `v2.0.0-dev.3`, and on forgeapi `v3.0.0-dev.119`. Your table names the API's version, and a page is asked to load again only when your server no longer serves its version. forgewire's own rows are the same as before.
+
+Three lists can grow without that: the kind of a token, the product of a site and the source of a piece of evidence.
+
+### Edits, in order
+
+1. Take these versions together, with the steps of [wiregen](https://github.com/cplieger/go/blob/dev/wiregen/docs/migrating.md), [httpwire](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) and [forgeapi](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md).
+2. Show a `credential`, a `product` or a `source` your page does not know as it is written.
+3. Regenerate your document, reference and client, and deploy the client with the server.
+
 ## The module is called forgewire
 
 `github.com/cplieger/forgeapi/connect` is now `github.com/cplieger/forgeapi/forgewire`, by the same rule as `accesswire`: the name says that it brings a library's rows for your API. Its types, its functions, the rows, their paths and their codes keep their names. The old module gets no further version.
