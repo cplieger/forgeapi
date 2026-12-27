@@ -190,7 +190,7 @@ func (s *StoredSource) StoredToken(ctx context.Context) (token masked.Secret, st
 	defer b.Deliver()
 	v, err := s.row.custody.view(ctx, s.row.key)
 	if err != nil {
-		return masked.Secret{}, forgeapi.CredUnknown, s.row.failed(&b, opStoredToken, err)
+		return masked.Secret{}, forgeapi.CredUnknown, s.row.failed(ctx, &b, opStoredToken, err)
 	}
 	if state, err = s.stateOf(&v, time.Now()); err != nil {
 		return masked.Secret{}, state, err
@@ -247,19 +247,19 @@ func (s *StoredSource) token(ctx context.Context) (Record, error) {
 	c := s.row.custody
 	l, err := c.lane(s.row.key)
 	if err != nil {
-		return Record{}, s.row.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	}
 	v, err := c.view(ctx, s.row.key)
 	switch {
 	case err != nil:
-		return Record{}, s.row.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	case v.owed == nil && !v.sending && s.check(opToken, &v.entry) == nil:
 		if state, _ := v.entry.Record.Standing(time.Now()); state == forgeapi.CredValid {
 			return v.entry.Record, nil
 		}
 	}
 	if err = c.take(ctx, l); err != nil {
-		return Record{}, s.row.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	}
 	done := make(chan answered)
 	go s.inLane(ctx, l, done)
@@ -305,11 +305,11 @@ func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered
 // or removed.
 func (s *StoredSource) turn(ctx context.Context, b *observe.Batch, l *lane, asked bool) (rec Record, again bool, err error) {
 	if _, err = s.row.custody.settle(ctx, b, l); err != nil {
-		return Record{}, false, s.row.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
 	e, err := s.row.custody.Load(ctx, s.row.key)
 	if err != nil {
-		return Record{}, false, s.row.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
 	if refused := s.check(opToken, &e); refused != nil {
 		return Record{}, false, refused
@@ -338,7 +338,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, l *lane, c
 	ok, err := c.update(ctx, s.row.key, cur)
 	switch {
 	case err != nil:
-		return Record{}, false, s.row.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	case !ok:
 		return Record{}, true, nil
 	}
@@ -362,7 +362,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, l *lane, c
 		return Record{}, false, r.err()
 	case err != nil:
 		c.outcome(b, cur, forgeapi.CredRefreshDue, r.status, textNotStored)
-		return Record{}, false, s.row.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
 	c.outcome(b, cur, forgeapi.CredValid, r.status, "")
 	return r.owed, false, nil

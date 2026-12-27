@@ -3,6 +3,9 @@ package creds_test
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -92,6 +95,13 @@ func TestAStoredAppMintsForEachInstallation(t *testing.T) {
 		if iss := issuerOf(t, auth); iss != "Iv1.example" {
 			t.Errorf("a mint was signed as %q, want the stored client ID", iss)
 		}
+		signed, sig, _ := strings.Cut(strings.TrimPrefix(auth, "Bearer "), ".")
+		claims, sig, _ := strings.Cut(sig, ".")
+		raw, err := base64.RawURLEncoding.DecodeString(sig)
+		digest := sha256.Sum256([]byte(signed + "." + claims))
+		if err != nil || rsa.VerifyPKCS1v15(&appPrivateKey(t).PublicKey, crypto.SHA256, digest[:], raw) != nil {
+			t.Error("a mint was not signed with the stored key")
+		}
 	}
 	src := jwtSource(t, a.conn(), a.key(t), quiet()...)
 	if tok, err := src.Token(t.Context()); err != nil || issuerOf(t, "Bearer "+tok) != "Iv1.example" || src.State() != forgeapi.CredValid {
@@ -170,12 +180,160 @@ func TestAStoreThatFailsHandsOutNoAppToken(t *testing.T) {
 	}
 }
 
+// gate is a Keeper whose next Load after arm runs before, then answers.
+type gate struct {
+	creds.Keeper
+	before atomic.Pointer[func() error]
+}
+
+func (g *gate) arm(before func() error) { g.before.Store(&before) }
+
+func (g *gate) Load(ctx context.Context, key string) (creds.Stored, bool, error) {
+	if before := g.before.Swap(nil); before != nil {
+		if err := (*before)(); err != nil {
+			return creds.Stored{}, false, err
+		}
+	}
+	return g.Keeper.Load(ctx, key)
+}
+
+// TestARowRemovedDuringAMintEndsTheMint removes the App while GitHub mints:
+// the token GitHub answers goes to nobody.
+func TestARowRemovedDuringAMintEndsTheMint(t *testing.T) {
+	for name, call := range map[string]func(*testing.T, *creds.AppSource) (string, error){
+		"Token": func(t *testing.T, s *creds.AppSource) (string, error) { return s.Token(t.Context()) },
+		"Mint": func(t *testing.T, s *creds.AppSource) (string, error) {
+			m, err := s.Mint(t.Context())
+			return m.Token.Reveal(), err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newStoredApp(t)
+			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) { a.store.Remove("app") }})
+			key := a.key(t)
+			src, err := creds.NewAppSource(a.conn(), key, creds.AppSourceConfig{Installation: creds.InstallationByID(42), Grant: creds.FullGrant()}, quiet(hook)...)
+			if err != nil {
+				t.Fatalf("Setup: NewAppSource = %v", err)
+			}
+			tok, err := call(t, src)
+			if len(a.minted()) != 1 {
+				t.Fatalf("Setup: %d mint(s), want one", len(a.minted()))
+			}
+			if tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
+				t.Errorf("%s = %q, %v, want nothing for an App that is gone", name, tok, err)
+			}
+		})
+	}
+}
+
+// TestAHoldDoesNotHideAGoneApp ends the App's row while GitHub's refusal
+// holds the source.
+func TestAHoldDoesNotHideAGoneApp(t *testing.T) {
+	a := newStoredApp(t)
+	src, err := creds.NewAppSource(a.conn(), a.key(t), creds.AppSourceConfig{Installation: creds.InstallationOfOrg("nobody"), Grant: creds.FullGrant()}, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: NewAppSource = %v", err)
+	}
+	_, err = src.Token(t.Context())
+	if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired, http.StatusNotFound); fe.Kind != forgeapi.KindNotFound {
+		t.Fatalf("Setup: Token = %v, want GitHub's 404 to hold the source", err)
+	}
+	a.store.Close()
+	for name, call := range map[string]func() error{
+		"Token":   func() error { _, err := src.Token(t.Context()); return err },
+		"Mint":    func() error { _, err := src.Mint(t.Context()); return err },
+		"Resolve": func() error { _, err := src.Resolve(t.Context()); return err },
+	} {
+		if err := call(); codeOf(err) != forgeapi.CodeStoreFailed {
+			t.Errorf("%s = %v, want the store's failure and not GitHub's old answer", name, err)
+		}
+	}
+}
+
+// TestAStoresOwnErrorStaysItsOwn answers from a store that fails with text an
+// app must not see, wrapped around a deadline of the store's own.
+func TestAStoresOwnErrorStaysItsOwn(t *testing.T) {
+	a := newStoredApp(t)
+	g := &gate{Keeper: a.store}
+	custody := creds.NewCustody(g, creds.WithLogger(slog.New(slog.NewTextHandler(&a.log, nil))))
+	const planted = "row text in clear"
+	failing := func() error { return fmt.Errorf("read of %q: %w", planted, context.DeadlineExceeded) }
+	key, err := custody.AppKey(t.Context(), a.conn(), "app", a.rec.Binding, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: AppKey = %v", err)
+	}
+	rec := storedRecord(t)
+	st, err := rec.Stored()
+	if err != nil {
+		t.Fatalf("Setup: Stored = %v", err)
+	}
+	a.store.Put("token", st)
+	token, err := custody.Source(forgeapi.Connection{WebBaseURL: rec.WebBaseURL, Family: rec.Family}, "token", rec.Binding)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
+	}
+	for name, call := range map[string]func() error{
+		"AppKey": func() error {
+			_, err := custody.AppKey(t.Context(), a.conn(), "app", a.rec.Binding, quiet()...)
+			return err
+		},
+		"JWT":              func() error { _, err := key.JWT(t.Context()); return err },
+		"a stored token's": func() error { _, err := token.Token(t.Context()); return err },
+	} {
+		g.arm(failing)
+		err := call()
+		if codeOf(err) != forgeapi.CodeStoreFailed || errors.Is(err, context.Canceled) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), planted) {
+			t.Errorf("%s = %v, want a store failure that shows nothing of the store's text", name, err)
+		}
+	}
+	if strings.Contains(a.log.String(), planted) {
+		t.Errorf("the log shows the store's text: %s", a.log.String())
+	}
+}
+
+// TestAnOpenClientEndsWithTheApp reads through a client opened before the
+// App was removed.
+func TestAnOpenClientEndsWithTheApp(t *testing.T) {
+	a := newStoredApp(t)
+	conn := a.conn()
+	conn.Credential = a.installation(t, 42)
+	c, err := forgeapi.Open(t.Context(), conn, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: Open = %v", err)
+	}
+	t.Cleanup(c.Close)
+	if err := readRepo(t, c); err != nil {
+		t.Fatalf("Setup: ReadRepo = %v", err)
+	}
+	a.store.Remove("app")
+	before := len(a.reads())
+	if err := readRepo(t, c); codeOf(err) != forgeapi.CodeReconnectRequired || len(a.reads()) != before {
+		t.Errorf("ReadRepo = %v after %d more read(s), want a refusal and nothing sent", err, len(a.reads())-before)
+	}
+}
+
+// TestTheLastTokenCanBeEndedAfterItsApp revokes what a removed App minted.
+func TestTheLastTokenCanBeEndedAfterItsApp(t *testing.T) {
+	a := newStoredApp(t)
+	src := a.installation(t, 42)
+	if _, err := src.Token(t.Context()); err != nil {
+		t.Fatalf("Setup: Token = %v", err)
+	}
+	a.store.Remove("app")
+	before := a.other.Load()
+	_ = src.Revoke(t.Context())
+	if a.other.Load() != before+1 {
+		t.Error("Revoke sent nothing, want the token ended although its App's row is gone")
+	}
+}
+
 func TestAnAppKeyIsRefused(t *testing.T) {
 	a := newStoredApp(t)
 	other, _ := counting(t, true)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	static := storedRecord(t)
+	static := a.rec
+	static.Kind, static.AppKey, static.Token = forgeapi.CredKindStatic, masked.Secret{}, masked.NewSecret("ghp_one")
 	st, err := static.Stored()
 	if err != nil {
 		t.Fatalf("Setup: Stored = %v", err)
@@ -189,6 +347,7 @@ func TestAnAppKeyIsRefused(t *testing.T) {
 		binding int64
 	}{
 		"no such row":        {ctx: t.Context(), key: "none", binding: a.rec.Binding, want: forgeapi.CodeReconnectRequired},
+		"a token's row":      {ctx: t.Context(), key: "static", binding: a.rec.Binding, want: forgeapi.CodeReconnectRequired},
 		"an earlier binding": {ctx: t.Context(), key: "app", binding: a.rec.Binding - 1, want: forgeapi.CodeReconnectRequired},
 		"another address": {
 			ctx: t.Context(), key: "app", binding: a.rec.Binding, want: forgeapi.CodeReconnectRequired,
@@ -296,6 +455,10 @@ func TestAnAppIsWhoItSaysItIs(t *testing.T) {
 	f.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v3/app":
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ey") {
+				answer(w, http.StatusUnauthorized, `{"message":"A JSON web token could not be decoded"}`)
+				return
+			}
 			w.Header().Set("X-GitHub-Request-Id", "1")
 			answer(w, http.StatusOK, `{"id":123456,"slug":"an-app","client_id":"Iv1.example","name":"An App",`+
 				`"owner":{"login":"github","id":1,"type":"Organization"},"html_url":"https://github.com/apps/an-app","created_at":"2017-07-08T16:18:44-04:00"}`)

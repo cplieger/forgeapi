@@ -318,7 +318,9 @@ func (*AppSource) failed(op string, resp *transport.Response, err error) *appFai
 	case fe.Dispatch == transport.DispatchUnsent:
 		f := &appFailure{refusal: asSource(fe), class: failTransient, text: "the request was not sent"}
 		switch {
-		case fe.Code == codes.AttemptRefused, fe.Kind == codes.KindDeferred:
+		case fe.Code == codes.AttemptRefused, fe.Kind == codes.KindDeferred,
+			fe.Code == forgeapi.CodeStoreFailed, fe.Code == forgeapi.CodeReconnectRequired:
+			// The last two are the App's stored key, which says nothing about GitHub.
 			f.class = failCaller
 		case fe.Retryable:
 			f.class = failUnsent
@@ -431,7 +433,7 @@ func heardOn(resp *transport.Response) heard {
 // fresh try.
 func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 	if f.class == failCaller {
-		return s.State(), f.error()
+		return s.sourceState(), f.error()
 	}
 	now := time.Now()
 	s.mu.Lock()

@@ -2,6 +2,9 @@ package creds
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"testing"
@@ -222,9 +225,13 @@ func TestAnAppsKeyStandsAndIsNoToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: DigestDestination = %v", err)
 	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("Setup: rsa.GenerateKey = %v", err)
+	}
 	rec := Record{
 		Family: forgeapi.FamilyGitHub, WebBaseURL: "https://github.com", Kind: forgeapi.CredKindAppJWT, Destination: dest,
-		AppKey: masked.NewSecret("der"), ClientID: "1", AccountID: 1, Binding: 9,
+		AppKey: masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(key))), ClientID: "1", AccountID: 1, Binding: 9,
 	}
 	if state, end := rec.Standing(time.Now()); state != forgeapi.CredValid || end != EndNone {
 		t.Errorf("Standing = %v, %v, want valid for good", state, end)

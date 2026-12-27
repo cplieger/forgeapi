@@ -292,27 +292,30 @@ func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
 	var b observe.Batch
 	defer b.Deliver()
 	ctx = observe.With(ctx, &b)
-	if t, ok := s.handOut(time.Now()); ok {
-		return s.standing(ctx, &t)
-	}
-	if err := s.take(ctx); err != nil {
-		return mintedToken{}, err
-	}
-	defer s.give()
-	t, err := s.current(ctx, &b)
-	if err != nil {
-		return mintedToken{}, err
-	}
-	return s.standing(ctx, &t)
-}
-
-// standing answers t, and refuses it where the App's stored key is no longer
-// there.
-func (s *AppSource) standing(ctx context.Context, t *mintedToken) (mintedToken, error) {
 	if err := s.key.stands(ctx, opToken); err != nil {
 		return mintedToken{}, err
 	}
-	return *t, nil
+	if t, ok := s.handOut(time.Now()); ok {
+		return t, nil
+	}
+	if err := s.takeStanding(ctx, opToken); err != nil {
+		return mintedToken{}, err
+	}
+	defer s.give()
+	return s.current(ctx, &b)
+}
+
+// takeStanding is take, refusing where the App's stored key ended while the
+// caller waited: no hold or cached token answers for an App that is gone.
+func (s *AppSource) takeStanding(ctx context.Context, op string) error {
+	if err := s.take(ctx); err != nil {
+		return err
+	}
+	if err := s.key.stands(ctx, op); err != nil {
+		s.give()
+		return err
+	}
+	return nil
 }
 
 // current is token for the source's one minter.
@@ -325,6 +328,9 @@ func (s *AppSource) current(ctx context.Context, b *observe.Batch) (mintedToken,
 		return s.unexpired(now, err)
 	}
 	next, err := s.renew(ctx, b, opToken)
+	if gone := s.key.stands(ctx, opToken); gone != nil {
+		return mintedToken{}, gone
+	}
 	if err != nil {
 		return s.unexpired(time.Now(), err)
 	}
@@ -347,6 +353,11 @@ func (s *AppSource) State() forgeapi.CredState {
 	if state := s.key.state(); state != forgeapi.CredValid {
 		return state
 	}
+	return s.sourceState()
+}
+
+// sourceState is State without the App's stored key.
+func (s *AppSource) sourceState() forgeapi.CredState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -369,12 +380,16 @@ func (s *AppSource) Destination() forgeapi.Destination { return s.want }
 // sends nothing. A source a reinstall ended answers its
 // [forgeapi.CodeCredentialChanged] with nothing sent.
 func (s *AppSource) Resolve(ctx context.Context) (int64, error) {
+	var b observe.Batch
+	defer b.Deliver()
+	ctx = observe.With(ctx, &b)
+	if err := s.key.stands(ctx, opResolve); err != nil {
+		return 0, err
+	}
 	if id, ok := s.known(); ok {
 		return id, nil
 	}
-	var b observe.Batch
-	defer b.Deliver()
-	if err := s.take(ctx); err != nil {
+	if err := s.takeStanding(ctx, opResolve); err != nil {
 		return 0, err
 	}
 	defer s.give()
@@ -401,7 +416,8 @@ func (s *AppSource) Resolve(ctx context.Context) (int64, error) {
 func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 	var b observe.Batch
 	defer b.Deliver()
-	if err := s.take(ctx); err != nil {
+	ctx = observe.With(ctx, &b)
+	if err := s.takeStanding(ctx, opMint); err != nil {
 		return InstallationToken{}, err
 	}
 	defer s.give()
@@ -409,6 +425,9 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 		return InstallationToken{}, err
 	}
 	next, err := s.renew(ctx, &b, opMint)
+	if gone := s.key.stands(ctx, opMint); gone != nil {
+		return InstallationToken{}, gone
+	}
 	if err != nil {
 		return InstallationToken{}, err
 	}
@@ -428,6 +447,8 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 // answers nil on GitHub's 204, and on a 401, the token having ended already;
 // with no cached token it sends nothing and answers nil.
 // A token [AppSource.Mint] handed out is not the cached one and is not ended.
+// It does not read a stored key's row, so an App's last token can be ended
+// after its row is gone.
 func (s *AppSource) Revoke(ctx context.Context) error {
 	var b observe.Batch
 	defer b.Deliver()

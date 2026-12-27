@@ -2,7 +2,6 @@ package creds
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -61,10 +60,11 @@ func (p *place) differs(e *Entry) string {
 }
 
 // failed answers a store's err as a source does, logging its DiagID
-// through b; a context's own error is answered unchanged.
-func (p *place) failed(b *observe.Batch, op string, err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
+// through b. Where ctx has ended it is ctx's own error, never the store's
+// text of it; a deadline of the store's own is a store that failed.
+func (p *place) failed(ctx context.Context, b *observe.Batch, op string, err error) error {
+	if ended := ctx.Err(); ended != nil {
+		return ended
 	}
 	return link.ErrorOf(p.storeFailure(b, op, err))
 }

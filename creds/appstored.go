@@ -141,8 +141,8 @@ func (k *AppKey) state() forgeapi.CredState {
 func (p *place) appRecord(ctx context.Context, op string) (Record, error) {
 	e, err := p.custody.Load(ctx, p.key)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return Record{}, err
+		if ended := ctx.Err(); ended != nil {
+			return Record{}, ended
 		}
 		var b observe.Batch
 		f := p.storeFailure(&b, op, err)

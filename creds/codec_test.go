@@ -1,6 +1,7 @@
 package creds_test
 
 import (
+	"crypto/x509"
 	"errors"
 	"reflect"
 	"slices"
@@ -86,16 +87,19 @@ func TestARecordNoAppCanKeepIsRefused(t *testing.T) {
 
 func TestAnAppRecordIsAKeyAndItsApp(t *testing.T) {
 	for name, edit := range map[string]func(*creds.Record){
-		"no key":               func(r *creds.Record) { r.AppKey = masked.Secret{} },
-		"a key past its bound": func(r *creds.Record) { r.AppKey = masked.NewSecret(strings.Repeat("a", 16<<10+1)) },
-		"no App ID":            func(r *creds.Record) { r.AccountID = 0 },
-		"no issuer":            func(r *creds.Record) { r.ClientID = "" },
-		"an issuer in two":     func(r *creds.Record) { r.ClientID = "Iv1 a" },
-		"a token":              func(r *creds.Record) { r.Token = masked.NewSecret("t") },
-		"a refresh token":      func(r *creds.Record) { r.RefreshToken = masked.NewSecret("t") },
-		"an expiry":            func(r *creds.Record) { r.Expiry = time.Now() },
-		"another family":       func(r *creds.Record) { r.Family = forgeapi.FamilyGitLab },
-		"a mark":               func(r *creds.Record) { r.Usability = creds.UsabilitySpent },
+		"no key":        func(r *creds.Record) { r.AppKey = masked.Secret{} },
+		"no key at all": func(r *creds.Record) { r.AppKey = masked.NewSecret("not a key") },
+		"a small key": func(r *creds.Record) {
+			r.AppKey = masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(smallPrivateKey(t))))
+		},
+		"no App ID":        func(r *creds.Record) { r.AccountID = 0 },
+		"no issuer":        func(r *creds.Record) { r.ClientID = "" },
+		"an issuer in two": func(r *creds.Record) { r.ClientID = "Iv1 a" },
+		"a token":          func(r *creds.Record) { r.Token = masked.NewSecret("t") },
+		"a refresh token":  func(r *creds.Record) { r.RefreshToken = masked.NewSecret("t") },
+		"an expiry":        func(r *creds.Record) { r.Expiry = time.Now() },
+		"another family":   func(r *creds.Record) { r.Family = forgeapi.FamilyGitLab },
+		"a mark":           func(r *creds.Record) { r.Usability = creds.UsabilitySpent },
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := appRecord(t)

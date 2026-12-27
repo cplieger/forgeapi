@@ -282,7 +282,7 @@ CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
 CodeQueueRequired: forgeapi.Codes
-CodeReconnectRequired: creds.appCredential.Token
+CodeReconnectRequired: creds.AppSource.failed
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
 CodeRedirectRefused: forgeapi.Codes
@@ -306,7 +306,7 @@ CodeStackRequired: forgeapi.Codes
 CodeStackTooDeep: forgeapi.Codes
 CodeStackUnreadable: forgeapi.Codes
 CodeStaleHead: forgeapi.Codes
-CodeStoreFailed: creds.appCredential.Token
+CodeStoreFailed: creds.AppSource.failed
 CodeStrategyNotAllowed: forgeapi.Codes
 CodeStrategyRequired: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
@@ -399,8 +399,8 @@ CredKindRotatingOAuth: creds.Record.Standing
 CredKindStatic: creds.Record.Standing
 CredKindUnknown: creds.Record.storableKind
 CredReconnectRequired: creds.AppKey.state
-CredRefreshDue: creds.AppSource.State
-CredRefreshing: creds.AppSource.State
+CredRefreshDue: creds.AppSource.settle
+CredRefreshing: creds.AppSource.sourceState
 CredState: creds.AppJWTSource.State
 CredState.String: creds.AppSource.outcome
 CredUnknown: creds.AppKey.state
@@ -1266,9 +1266,9 @@ AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Discard: creds.TestADiscardAfterARevokeIsSentFindsNoToken (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.ExampleAppSource (test)
-AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
+AppSource.Resolve: creds.TestAHoldDoesNotHideAGoneApp (test)
 AppSource.Revoke: creds.TestAClientOfAHeldAccountSendsNothing (test)
-AppSource.State: creds.AppSource.settle
+AppSource.State: creds.TestAMintIsSentOncePerCall (test)
 AppSource.Token: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSourceConfig: creds.NewAppSource
 AppSourceConfig.Grant: creds.NewAppSource
@@ -1280,7 +1280,7 @@ CommittedSource.Kind: an interface's Kind
 CommittedSource.State: an interface's State
 CommittedSource.Token: an interface's Token
 Custody: creds.NewCustody
-Custody.AppKey: creds.TestAnAppKeyIsRefused (test)
+Custody.AppKey: creds.TestAStoresOwnErrorStaysItsOwn (test)
 Custody.Hold: creds.Example (test)
 Custody.Load: creds.AppKey.state
 Custody.Shutdown: creds.Example (test)
@@ -1323,7 +1323,7 @@ Installation: creds.AppSource
 Installation.check: creds.NewAppSource
 InstallationByID: apps.installationClient (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
-InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
+InstallationOfOrg: creds.TestAHoldDoesNotHideAGoneApp (test)
 InstallationOfRepo: creds.ExampleAppSource (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
 InstallationToken: creds.AppSource.Mint

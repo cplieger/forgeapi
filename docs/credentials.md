@@ -169,11 +169,31 @@ A credential that no longer authenticates answers nil. It refuses every other re
 
 An App can be a row in your own store, like any other credential. Then one saved key serves every installation of the App, and it never leaves your store for longer than one signature.
 
-1. Build the record with `creds.NewAppRecord(conn, app, opts...)`. `app` holds the private key file, the App's id, its short name and its client id. Save `rec.Stored()` as [What you store](#what-you-store) says. **If GitHub just made the App from your form, save the record before you do anything else:** GitHub shows that key only once.
-2. Call `custody.AppKey(ctx, conn, key, binding, opts...)`. It answers an `AppKey` for `NewAppJWTSource` and `NewAppSource`.
-3. List the App's installations with `apps.ListInstallations` over the App's own source, and build one `NewAppSource` for each you use.
+1. Build the record with `creds.NewAppRecord(conn, app, opts...)`. `app` holds the private key file, the App's id, its short name and its client id. Save `rec.Stored()` as [What you store](#what-you-store) says, and go on only once your store confirms the save. **If GitHub just made the App from your form, save the record before you do anything else:** GitHub shows that key only once.
+2. Call `custody.AppKey(ctx, conn, key, binding, opts...)` with the key and binding you saved. It answers an `AppKey` for `NewAppJWTSource` and `NewAppSource`.
+3. Open a client as the App itself and list its installations.
+4. Build one `NewAppSource` for each installation you use, and open a client on it.
 
-Every signature reads the row again. An App source also reads it before it hands out a token it already has. So once you remove the row, or save a new key or address under a new `Binding`, every source built on it answers `CodeReconnectRequired` at its next call. A read of your store that fails is `CodeStoreFailed`, and nothing is handed out.
+```go
+appKey, err := custody.AppKey(ctx, conn, "github-app", rec.Binding, opts...)
+if err != nil {
+    return err
+}
+own := conn
+if own.Credential, err = creds.NewAppJWTSource(conn, appKey, opts...); err != nil {
+    return err
+}
+app, err := forgeapi.Open(ctx, own, opts...)
+if err != nil {
+    return err
+}
+defer app.Close()
+installations, err := apps.ListInstallations(ctx, app)
+```
+
+Every signature reads the row again. An App source also reads it before it hands out a token. So once you remove the row, or save a new key or address under a new `Binding`, every source built on it answers `CodeReconnectRequired` at its next call. A read of your store that fails is `CodeStoreFailed`, and nothing is handed out. `Revoke` alone still works without the row, so you can end an App's last token after you removed the App.
+
+Removing the row ends nothing at GitHub. To end the key itself, delete it on the App's page there.
 
 ## The git credential helper
 

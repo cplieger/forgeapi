@@ -206,11 +206,7 @@ func (k *AppKey) signerNow(ctx context.Context, op string) (crypto.Signer, error
 	if err != nil {
 		return nil, err
 	}
-	key, err := x509.ParsePKCS1PrivateKey([]byte(rec.AppKey.Reveal()))
-	if err != nil {
-		return nil, k.stored.lost(op, textUnopenable)
-	}
-	return key, nil
+	return x509.ParsePKCS1PrivateKey([]byte(rec.AppKey.Reveal()))
 }
 
 // jwtClaims are an App JWT's claims.

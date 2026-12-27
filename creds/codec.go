@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"crypto/x509"
 	jsonv2 "encoding/json/v2"
 	"slices"
 	"time"
@@ -17,7 +18,6 @@ const (
 
 	maxTokenBytes = 8192
 	maxScopeBytes = 4 << 10
-	maxKeyDER     = 16 << 10
 )
 
 // storedRecord is the JSON of a [Stored.Text].
@@ -124,9 +124,12 @@ func (r *Record) storableKind() bool {
 
 // storableApp reports whether r is a GitHub App: its key and what names it.
 func (r *Record) storableApp() bool {
-	n := len(r.AppKey.Reveal())
-	return r.Family == forgeapi.FamilyGitHub && r.Usability == UsabilityUnmarked && r.AccountID > 0 && n > 0 && n <= maxKeyDER &&
-		validIssuer(r.ClientID) == nil && r.Token.IsZero() && r.Expiry.IsZero()
+	if r.Family != forgeapi.FamilyGitHub || r.Usability != UsabilityUnmarked || r.AccountID <= 0 ||
+		validIssuer(r.ClientID) != nil || !r.Token.IsZero() || !r.Expiry.IsZero() {
+		return false
+	}
+	key, err := x509.ParsePKCS1PrivateKey([]byte(r.AppKey.Reveal()))
+	return err == nil && validSigner(key) == nil
 }
 
 func spelled[T interface{ String() string }](members []T, s string) (T, bool) {
