@@ -961,6 +961,7 @@ type PullRequest struct {
 	AssigneesCut bool
 	Action ActionState
 	LastWords []Word
+	LastWordsCut bool
 	Partial *Partial
 }
 type Quota struct {
@@ -1713,6 +1714,7 @@ type Review struct {
 	ReviewerID int64
 	ID int64
 	Stale bool
+	Thread []Word
 	Official bool
 	Dismissed bool
 }

@@ -473,7 +473,9 @@ func (c *githubClient) lastWords(connections ...*githubwire.DocWords) []Word {
 func (c *githubClient) issueWords(ctx context.Context, op string) func(*Issue) error {
 	return func(item *Issue) error {
 		if item.Comments <= 0 {
-			item.LastWords = []Word{}
+			if item.Comments == 0 {
+				item.LastWords = []Word{}
+			}
 			return nil
 		}
 		page, size := lastPage(item.Comments, githubRestPerPageMax)

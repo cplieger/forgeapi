@@ -236,6 +236,60 @@ func TestOneRefusedItemCostsTheListNothing(t *testing.T) {
 	}
 }
 
+// A reply on a line of code joins the review it answers on Gitea and Forgejo,
+// so it is read there, however old the review is. What the reviewer wrote up
+// to the submission is the review, and no word of its own.
+func TestAReplyInsideAReviewIsAWord(t *testing.T) {
+	hour := func(i int) time.Time { return opened.Add(time.Duration(i) * time.Hour) }
+	for _, product := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(product.String(), func(t *testing.T) {
+			f := giteatest.New(t, product)
+			f.SetUser(&giteatest.User{Login: "me", ID: 5})
+			f.AddRepo(&giteatest.Repo{ID: 3, Name: "one", Owner: "example"})
+			f.Checks.AddCommit("example/one", &giteatest.Commit{SHA: headNow, Branches: []string{"main"}})
+			f.Pulls.Add("example/one", &giteatest.PullRequest{
+				Number: 1, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened,
+				Reviews: []giteatest.Review{
+					{ID: 80, ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: hour(3), Thread: []giteatest.Word{
+						{At: hour(2), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(6), Author: "judge"},
+					}},
+					{ID: 81, ReviewerID: 8, Reviewer: "other", State: "APPROVED", SubmittedAt: hour(4)},
+				},
+			})
+			many := giteatest.PullRequest{Number: 2, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened}
+			for i := range 11 {
+				many.Reviews = append(many.Reviews, giteatest.Review{ID: int64(100 + i), ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: hour(i), Thread: []giteatest.Word{{At: hour(100 - i), Author: "asker"}}})
+			}
+			f.Pulls.Add("example/one", &many)
+			c := f.Client(t, "token")
+			read := func(n int) forgeapi.PullRequest {
+				pr, err := c.ReadPR(t.Context(), repoOne(t, "Gitea"), forgeapi.PRRef{Number: n}, forgeapi.WithLastWords(true))
+				if err != nil {
+					t.Fatalf("ReadPR(%d) = %v", n, err)
+				}
+				return pr
+			}
+			want := []forgeapi.Word{{At: hour(6), Author: "judge"}, {At: hour(5), Author: "asker"}, {At: hour(4), Author: "other"}, {At: hour(3), Author: "judge"}}
+			if pr := read(1); !sameWords(pr.LastWords, want) || pr.LastWordsCut {
+				t.Errorf("the last words = %+v, cut %t, want %+v whole", pr.LastWords, pr.LastWordsCut, want)
+			}
+			// Of five pages the first and the last two are read.
+			long := giteatest.PullRequest{Number: 3, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened}
+			for i := range 201 {
+				long.Reviews = append(long.Reviews, giteatest.Review{ID: int64(1000 + i), ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: hour(i)})
+			}
+			f.Pulls.Add("example/one", &long)
+			if pr, sent := read(3), f.Sent("GET /repos/example/one/pulls/3/reviews"); len(pr.LastWords) != 10 || !pr.LastWords[0].At.Equal(hour(200)) || !pr.LastWordsCut || sent != 4 {
+				t.Errorf("the last words of 201 reviews = %+v, cut %t, in %d requests, want the newest ten, cut, in three beside the count of approvals", pr.LastWords, pr.LastWordsCut, sent)
+			}
+			// The oldest of eleven threads holds the newest reply.
+			if pr := read(2); len(pr.LastWords) != 10 || !pr.LastWords[0].At.Equal(hour(99)) || !pr.LastWordsCut {
+				t.Errorf("the last words of eleven threads = %+v, cut %t, want the newest of ten and cut", pr.LastWords, pr.LastWordsCut)
+			}
+		})
+	}
+}
+
 // TestTheLastTenWordsAreAllOfThem has an item with more words than an answer
 // holds, so many that the last page would be short: 101 comments on GitHub, 13
 // on GitLab, 101 reviews and four requests for one on Gitea, which serves 50 on

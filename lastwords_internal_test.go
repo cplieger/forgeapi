@@ -1,6 +1,9 @@
 package forgeapi
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // The page read for the last ten of n rows holds them all, and still ends past
 // the last row after five more were written.
@@ -33,5 +36,14 @@ func TestChangesAtHeadIsUnknownWhereNoCommitTells(t *testing.T) {
 				t.Errorf("changesAtHead(%q, %q) = %v, want %v", test.commits, test.head, got, test.want)
 			}
 		})
+	}
+}
+
+// Of two words of one second the one the forge lists later is the newer.
+func TestTheNewestWordOfOneSecondIsTheLaterListed(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	got := newest([]Word{{At: at.Add(-time.Hour), Author: "first"}, {At: at, Author: "person"}, {At: at, Author: "bot"}})
+	if len(got) != 3 || got[0].Author != "bot" || got[1].Author != "person" || got[2].Author != "first" {
+		t.Errorf("newest = %+v, want bot, person, first", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -222,6 +223,7 @@ func (c *gitlabClient) lastNotes(ctx context.Context, op, row string, project in
 		}
 		words = append(words, word)
 	}
+	slices.Reverse(words)
 	return newest(words), nil
 }
 

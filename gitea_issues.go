@@ -151,17 +151,54 @@ func (c *giteaClient) issueWords(ctx context.Context, op string) func(*Issue) er
 
 func (c *giteaClient) pullWords(ctx context.Context, op string) func(*PullRequest) error {
 	return func(item *PullRequest) error {
-		comments, err := c.lastComments(ctx, op, item.Repo, item.Ref.Number, item.Comments)
+		words, err := c.lastComments(ctx, op, item.Repo, item.Ref.Number, item.Comments)
 		if err != nil {
 			return err
 		}
-		reviews, err := c.lastReviews(ctx, op, item.Repo, item.Ref.Number)
+		reviews, cut, err := c.lastReviews(ctx, op, item.Repo, item.Ref.Number)
 		if err != nil {
 			return err
 		}
-		item.LastWords = newest(append(comments, reviews...))
+		var threads []*giteawire.Review
+		for i := range reviews {
+			r := &reviews[i]
+			words = append(words, c.word(r.User, timeOf(r.SubmittedAt)))
+			if r.Comments > 0 {
+				threads = append(threads, r)
+			}
+		}
+		older := max(0, len(threads)-lastWords)
+		for _, r := range threads[older:] {
+			replies, err := c.replies(ctx, op, item.Repo, item.Ref.Number, r)
+			if err != nil {
+				return err
+			}
+			words = append(words, replies...)
+		}
+		item.LastWords, item.LastWordsCut = newest(words), cut || older > 0
 		return nil
 	}
+}
+
+// replies reads who answered on the lines of code review r comments on: a
+// reply joins the review it answers and makes none of its own
+// (services/pull/review.go CreateCodeComment at v1.27.3), so neither the
+// comments nor the reviews name it. What the reviewer wrote up to the
+// submission is the review itself.
+func (c *giteaClient) replies(ctx context.Context, op string, repo RepoRef, number int, r *giteawire.Review) ([]Word, error) {
+	var rows []giteawire.Comment
+	path := "/pulls/" + strconv.Itoa(number) + "/reviews/" + strconv.FormatInt(r.ID, 10) + "/comments"
+	if err := c.readAt(ctx, op, giteaReviewsRow+"/{id}/comments", &giteaAddress{named: repo}, path, nil, &rows); err != nil {
+		return nil, err
+	}
+	reviewer := c.word(r.User, timeOf(r.SubmittedAt))
+	var words []Word
+	for i := range rows {
+		if word := c.word(rows[i].User, rows[i].CreatedAt); word.Author != reviewer.Author || word.At.After(reviewer.At) {
+			words = append(words, word)
+		}
+	}
+	return words, nil
 }
 
 // lastComments reads an item's comments, all of which the route answers on one
@@ -183,47 +220,32 @@ func (c *giteaClient) lastComments(ctx context.Context, op string, repo RepoRef,
 }
 
 // lastReviews reads the end of a pull request's reviews, which the route serves
-// oldest first, and answers those somebody submitted: a request for a review
-// and a pending one are nobody's word yet. The first page says how many there
-// are; past it the last page is read, and the one before where the last names
-// fewer than ten words.
-func (c *giteaClient) lastReviews(ctx context.Context, op string, repo RepoRef, number int) ([]Word, error) {
+// oldest first, but for a request for one and a pending one, nobody's word yet:
+// the first page, which says how many there are, and past it the last two. cut
+// reports a page between them left unread.
+func (c *giteaClient) lastReviews(ctx context.Context, op string, repo RepoRef, number int) (reviews []giteawire.Review, cut bool, err error) {
 	limit, err := c.statedMaximum(ctx, op)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	read := func(page int) (words []Word, pages int, err error) {
+	pages := 1
+	for page := 1; page <= pages; page = max(page+1, pages-1) {
 		var rows []giteawire.Review
 		addr := &giteaAddress{named: repo}
 		query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
 		if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(number)+"/reviews", query, &rows); err != nil {
-			return nil, 0, err
+			return nil, false, err
 		}
-		if total, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && total != nil {
+		if total, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && total != nil && page == 1 {
 			pages = (*total + limit - 1) / limit
 		}
 		for i := range rows {
-			if r := &rows[i]; r.State != giteaReviewRequest && r.State != "PENDING" {
-				words = append(words, c.word(r.User, timeOf(r.SubmittedAt)))
+			if rows[i].State != giteaReviewRequest && rows[i].State != "PENDING" {
+				reviews = append(reviews, rows[i])
 			}
 		}
-		return words, pages, nil
 	}
-	first, pages, err := read(1)
-	if err != nil || pages <= 1 {
-		return first, err
-	}
-	last, _, err := read(pages)
-	switch {
-	case err != nil:
-		return nil, err
-	case len(last) >= lastWords:
-		return last, nil
-	case pages == 2:
-		return append(first, last...), nil
-	}
-	before, _, err := read(pages - 1)
-	return append(before, last...), err
+	return reviews, pages > 3, nil
 }
 
 func (c *giteaClient) word(u *giteawire.User, at time.Time) Word {

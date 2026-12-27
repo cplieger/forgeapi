@@ -236,7 +236,8 @@ func WithSince(t time.Time) ListOption {
 
 // WithBranch holds [Client.ListRuns] to the runs whose [Run.Branch] is name. On
 // GitHub that includes a run for a pull request from a fork whose branch has
-// the same name, and on GitLab a pipeline of a tag of that name. A name
+// the same name, and on GitLab a pipeline of a tag of that name; Gitea and
+// Forgejo answer the branch's runs alone. A name
 // [ValidateRef] refuses is refused with its code; every other list refuses the
 // option with [CodeRequestInvalid].
 //

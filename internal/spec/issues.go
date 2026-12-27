@@ -190,6 +190,7 @@ func lastWords(p Product, pull, document bool) (rows []Row, more int, text strin
 		gitlabMRNotes  = "GET /projects/{id}/merge_requests/{iid}/notes"
 		giteaComments  = "GET /repos/{owner}/{repo}/issues/{index}/comments"
 		giteaReviews   = "GET /repos/{owner}/{repo}/pulls/{index}/reviews"
+		giteaThread    = giteaReviews + "/{id}/comments"
 	)
 	notes := func(name string) []Row {
 		return []Row{baseRead(GitLab, name, "activity_filter", "order_by", "sort", "page", "per_page")}
@@ -207,8 +208,8 @@ func lastWords(p Product, pull, document bool) (rows []Row, more int, text strin
 	case p == GitLab:
 		return notes(gitlabNotes), 1, "GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note"
 	case pull:
-		return []Row{baseRead(p, giteaComments), baseRead(p, giteaReviews, "page", "limit")}, 4,
-			"GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each pull request with a comment, and the first page of GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, past it the last, and the one before where the last names fewer than ten submitted ones"
+		return []Row{baseRead(p, giteaComments), baseRead(p, giteaReviews, "page", "limit"), baseRead(p, giteaThread)}, 14,
+			"GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each pull request with a comment, and the first page of GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, past it the last two, and /{id}/comments of each of the ten newest submitted ones with comments on code, whose replies stand nowhere else"
 	}
 	return []Row{baseRead(p, giteaComments)}, 1, "GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment"
 }

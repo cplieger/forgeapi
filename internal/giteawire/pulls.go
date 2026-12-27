@@ -55,9 +55,11 @@ type (
 		State       string     `json:"state"`
 		CommitID    string     `json:"commit_id"`
 		ID          int64      `json:"id"`
-		Stale       bool       `json:"stale"`
-		Official    bool       `json:"official"`
-		Dismissed   bool       `json:"dismissed"`
+		// Comments counts those on lines of code, replies included.
+		Comments  int  `json:"comments_count"`
+		Stale     bool `json:"stale"`
+		Official  bool `json:"official"`
+		Dismissed bool `json:"dismissed"`
 	}
 
 	// Branch is a branch record as GET /repos/{owner}/{repo}/branches/{branch}

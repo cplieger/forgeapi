@@ -874,6 +874,7 @@ PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
 PullRequest.HeadSHA: forgeapi.giteaClient.applyReviews
 PullRequest.Labels: forgeapi.Client.CreatePR
 PullRequest.LastWords: forgeapi.giteaClient.pullWords
+PullRequest.LastWordsCut: forgeapi.giteaClient.pullWords
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
@@ -1178,8 +1179,8 @@ WithWaitReasons: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithWireTransport: giteatest.Fake.Connection
 WithWorkflow: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 Word: forgeapi.Issue
-Word.At: forgeapi.giteaClient.word
-Word.Author: forgeapi.giteaClient.word
+Word.At: forgeapi.giteaClient.replies
+Word.Author: forgeapi.giteaClient.replies
 Word.AuthorKind: forgeapi.giteaClient.word
 adapt: forgeapi.giteaOpen
 changesAtHead: forgeapi.giteaReviews
@@ -1248,6 +1249,7 @@ linkToken: forgeapi.githubClient.keysetList
 localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
+newest: forgeapi.giteaClient.issueWords
 ownerListing: forgeapi.giteaClient.listOwners
 parseNextLink: forgeapi.gitlabStatesNext
 resolveHistory: forgeapi.giteaClient.listCommits

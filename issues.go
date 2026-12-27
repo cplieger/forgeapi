@@ -240,9 +240,11 @@ type Word struct {
 // lastWords is how many words an item names.
 const lastWords = 10
 
-// newest is the last of words, newest first, empty and never nil for none.
+// newest is the last of words, which stand oldest first as far as their forge
+// orders them, turned newest first; empty and never nil for none.
 func newest(words []Word) []Word {
-	slices.SortStableFunc(words, func(a, b Word) int { return b.At.Compare(a.At) })
+	slices.SortStableFunc(words, func(a, b Word) int { return a.At.Compare(b.At) })
+	slices.Reverse(words)
 	return append([]Word{}, words[:min(lastWords, len(words))]...)
 }
 

@@ -87,6 +87,8 @@ type Review struct {
 	ReviewerID  int64
 	ID          int64
 	Stale       bool
+	// Thread are the comments on lines of code it holds, replies included.
+	Thread []Word
 	// Official marks a review the target branch's protection counts
 	// (models/issues/review.go:477-505).
 	Official  bool
@@ -141,6 +143,9 @@ func (s *Pulls) routes(m *seam.Mux) {
 	in := inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
+	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews/{id}/comments", in(func(w http.ResponseWriter, r *http.Request, repo string) {
+		s.withPull(func(w http.ResponseWriter, _ string, pr *PullRequest) { s.thread(w, r, pr) })(w, r, repo)
+	}))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(func(w http.ResponseWriter, r *http.Request, repo string) {
 		s.withPull(func(w http.ResponseWriter, repo string, pr *PullRequest) { s.reviews(w, r, repo, pr) })(w, r, repo)
 	}))
@@ -218,6 +223,23 @@ func (s *Pulls) read(w http.ResponseWriter, repo string, pr *PullRequest) {
 
 // reviews answers the pull request's reviews in id order
 // (gitea-src routers/api/v1/repo/pull_review.go ListPullReviews).
+// thread answers the comments of one review, the oldest first and on one page
+// (gitea-src routers/api/v1/repo/pull_review.go GetPullReviewComments).
+func (s *Pulls) thread(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
+	for _, rv := range pr.Reviews {
+		if strconv.FormatInt(rv.ID, 10) != r.PathValue("id") {
+			continue
+		}
+		rows := make([]map[string]any, 0, len(rv.Thread))
+		for i, said := range rv.Thread {
+			rows = append(rows, map[string]any{keyID: i + 1, keyUser: s.f.person(said.Author), keyCreatedAt: stamp(said.At), keyUpdatedAt: stamp(said.At)})
+		}
+		send(w, rows)
+		return
+	}
+	notFound(w)
+}
+
 func (s *Pulls) reviews(w http.ResponseWriter, r *http.Request, repo string, pr *PullRequest) {
 	out := make([]map[string]any, 0, len(pr.Reviews))
 	for _, rv := range pr.Reviews {
@@ -228,8 +250,8 @@ func (s *Pulls) reviews(w http.ResponseWriter, r *http.Request, repo string, pr 
 		}
 		out = append(out, map[string]any{
 			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID, keyLogin: rv.Reviewer}, "submitted_at": stamp(rv.SubmittedAt), keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
-			keyCommitID: commit,
-			keyWebURL:   s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
+			keyCommitID: commit, "comments_count": len(rv.Thread),
+			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})
 	}
 	send(w, paged(w, r, out))
