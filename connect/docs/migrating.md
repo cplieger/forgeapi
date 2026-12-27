@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of connect asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff connect/<your tag>..connect/<new tag> -- connect/docs/migrating.md`, and do the edits it adds oldest first.
 
+## An outage no longer asks for a new sign-in
+
+connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.114`, where only the forge ends a stored sign-in. Its rows, codes, Go API and Wire-Version are unchanged.
+
+### Edits, in order
+
+1. Expect `forge_unreachable` or `forge_rate_limited` for a kept token that has expired while the forge is down or busy, where the row answered `reconnect_required` before.
+2. Expect a check at a new destination to send a kept token that a stopped process was refreshing, while that token is valid, where it answered `reconnect_required` before.
+3. Take forgeapi's own steps from `v3.0.0-dev.100` to `v3.0.0-dev.114` in its `docs/migrating.md`.
+
 ## The error envelope follows httpwire's newer contract, and every 429 carries a wait
 
 connect now requires `github.com/cplieger/go/httpwire` `v1.0.0-dev.90`, `github.com/cplieger/go/wiregen/v3` `v3.0.0-dev.81` and `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.100`. Its rows, request bodies, success answers, access and Go API are unchanged. The error envelope changed with httpwire:
