@@ -2225,8 +2225,8 @@ func Decode(row *Row, body []byte, v any) error {
 
 // decode reads one response body under the decode bounds: the bytes, the
 // elements at every depth, the nesting depth, anything after the value, a
-// string that is not Unicode text, and a member name repeated as v's type
-// compares names (case-folded for a struct, exactly for a map or an any).
+// string that is not Unicode text, and a member name repeated in one object. A
+// name counts as it is written, so a field takes no other case of its own.
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
 func decode(body []byte, v any) error {
@@ -2479,44 +2479,36 @@ func decodeText(cause error) Quoted {
 	case errors.Is(cause, errEmptyBody):
 		return own(errEmptyBody.Error())
 	}
-	if bound, ok := errors.AsType[*jsonx.LimitError](cause); ok {
-		return own(prefix + boundWord(bound.Kind) + " over " + strconv.Itoa(bound.Limit) + atByte(int64(bound.Offset)))
+	refused, ok := errors.AsType[*jsonx.Error](cause)
+	if !ok {
+		return own(prefix + "a value its type refused")
 	}
-	if mistyped, ok := errors.AsType[*json.UnmarshalTypeError](cause); ok {
-		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.Offset))
-	}
-	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
-		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
-	}
-	var at string
-	if positioned, ok := errors.AsType[*jsonx.OffsetError](cause); ok {
-		at = atByte(int64(positioned.Offset))
-	}
-	switch {
-	case errors.Is(cause, jsonx.ErrDuplicateKey):
-		return own(prefix + "a member name repeated" + at)
-	case errors.Is(cause, jsonx.ErrTrailingData):
-		return own(prefix + "data after the value" + at)
-	case errors.Is(cause, jsonx.ErrInvalidUTF8):
-		return own(prefix + "a string that is not Unicode text" + at)
-	case errors.Is(cause, jsonx.ErrMalformed):
-		return own(prefix + "malformed JSON" + at)
-	}
-	return own(prefix + "a value its type refused")
+	return own(prefix + refusedWord(refused) + atByte(refused.Offset))
 }
 
-// boundWord names the decode bound kind names.
-func boundWord(kind jsonx.Kind) string {
-	switch kind {
-	case jsonx.KindBytes:
-		return "body length"
-	case jsonx.KindElements:
-		return "element count"
-	case jsonx.KindDepth:
-		return "nesting depth"
-	default:
-		return "a decode bound"
+// refusedWord names what jsonx refused.
+func refusedWord(e *jsonx.Error) string {
+	switch e.Kind {
+	case jsonx.Malformed:
+		return "malformed JSON"
+	case jsonx.InvalidUTF8:
+		return "a string that is not Unicode text"
+	case jsonx.DuplicateName:
+		return "a member name repeated"
+	case jsonx.TrailingData:
+		return "data after the value"
+	case jsonx.TooLong:
+		return "body length over " + strconv.Itoa(e.Limit)
+	case jsonx.TooManyElements:
+		return "element count over " + strconv.Itoa(e.Limit)
+	case jsonx.TooDeep:
+		return "nesting depth over " + strconv.Itoa(e.Limit)
+	case jsonx.WrongType:
+		if e.Want != "" {
+			return "a value of the wrong JSON type"
+		}
 	}
+	return "a value its type refused"
 }
 
 // atByte is the offset suffix of a decode line, empty for none.
@@ -3067,10 +3059,7 @@ func ownedBody(v any) ([]byte, error) {
 }
 
 // checked is a destination that builds nothing, for a body read only for
-// whether [decode] accepts it. It decodes itself, so jsonx folds case in every
-// object's names, a map's too: the check runs before the destination is known,
-// and the folded rule refuses every repeat a struct, a string-keyed map or an
-// any refuses.
+// whether [decode] accepts it: the check runs before the destination is known.
 type checked struct{}
 
 func (*checked) UnmarshalJSON([]byte) error { return nil }

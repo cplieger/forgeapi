@@ -34,9 +34,6 @@ type (
 	droppedUntagged struct {
 		Secret string
 	}
-	droppedLongS struct {
-		Member string `json:"ſecret"`
-	}
 	droppedEmbedded struct {
 		droppedLeaf
 	}
@@ -88,8 +85,8 @@ type (
 	droppedQuotedName struct {
 		Member string `json:"'secret'"`
 	}
-	droppedStrict struct {
-		Member string `json:"Secret,case:strict"`
+	droppedLoose struct {
+		Member string `json:"Secret,case:ignore"`
 	}
 	droppedEmbedOption struct {
 		Inner droppedLeaf `json:",embed"`
@@ -149,9 +146,9 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		refused bool
 	}{
 		{name: "a_named_member", into: new(droppedLeaf), dropped: []string{"secret"}, refused: true},
-		{name: "a_member_differing_in_case", into: new(droppedLeaf), dropped: []string{"Secret"}, refused: true},
-		{name: "an_untagged_field_name", into: new(droppedUntagged), dropped: []string{"secret"}, refused: true},
-		{name: "a_name_folding_to_it", into: new(droppedLongS), dropped: []string{"secret"}, refused: true},
+		{name: "an_untagged_field_name", into: new(droppedUntagged), dropped: []string{"Secret"}, refused: true},
+		{name: "a_member_differing_in_case", into: new(droppedLeaf), dropped: []string{"Secret"}},
+		{name: "an_untagged_field_name_differing_in_case", into: new(droppedUntagged), dropped: []string{"secret"}},
 		{name: "an_embedded_struct", into: new(droppedEmbedded), dropped: []string{"secret"}, refused: true},
 		{name: "an_embedded_pointer", into: new(droppedEmbeddedPointer), dropped: []string{"secret"}, refused: true},
 		{name: "behind_a_slice_and_a_pointer", into: new([]*droppedLeaf), dropped: []string{"secret"}, refused: true},
@@ -171,19 +168,14 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		{name: "a_nested_v2_unmarshaler", into: new([]struct {
 			Config droppedFrom `json:"config"`
 		}), dropped: []string{"secret"}, refused: true},
-		{name: "a_tag_naming_it_before_a_quote", into: reflect.New(reflect.StructOf([]reflect.StructField{
-			{Name: "Member", Type: reflect.TypeFor[string](), Tag: `json:"secret'x"`},
-		})).Interface(), dropped: []string{"secret"}, refused: true},
-		{name: "a_strict_tag_of_the_same_case", into: new(droppedStrict), dropped: []string{"Secret"}, refused: true},
+		{name: "a_loose_tag_of_the_same_case", into: new(droppedLoose), dropped: []string{"Secret"}, refused: true},
 		{name: "an_embed_option", into: new(droppedEmbedOption), dropped: []string{"secret"}, refused: true},
-		{name: "an_unexported_field", into: new(droppedHidden), dropped: []string{"secret"}},
 		{name: "a_field_json_skips", into: new(droppedSkipped), dropped: []string{"secret"}},
 		{name: "a_tag_renaming_the_field", into: new(droppedRenamed), dropped: []string{"secret"}},
 		{name: "a_skipped_field_s_members", into: new(droppedSkippedSubtree), dropped: []string{"secret"}},
 		{name: "two_promoted_names_at_one_depth", into: new(droppedConflict), dropped: []string{"secret"}},
 		{name: "two_embed_options_at_one_depth", into: new(droppedEmbedConflict), dropped: []string{"secret"}},
-		{name: "a_quoted_tag_name", into: new(droppedQuotedName), dropped: []string{"secret"}},
-		{name: "a_strict_tag_of_another_case", into: new(droppedStrict), dropped: []string{"secret"}},
+		{name: "a_loose_tag_of_another_case", into: new(droppedLoose), dropped: []string{"secret"}, refused: true},
 		{name: "another_method_of_the_v2_name", into: new(droppedOtherFrom), dropped: []string{"secret"}},
 		{name: "times", into: new(droppedTimes), dropped: []string{"secret"}},
 		{name: "a_cycle_naming_none", into: new(droppedCycle), dropped: []string{"secret"}},
@@ -283,16 +275,13 @@ func TestADroppedMemberVerdictIsTheRowsOnATypeAlreadyWalked(t *testing.T) {
 func TestADecodeOutsideTheRequestRefusesADestinationThatCanReadADroppedMember(t *testing.T) {
 	const planted = "planted-dropped-value"
 	body := []byte(`{"temp_clone_token":"` + planted + `","secret":"` + planted + `","name":"a"}`)
-	type caseVariant struct {
-		Member string `json:"Temp_Clone_Token"`
-	}
 	for _, test := range []struct {
 		name    string
 		dropped []string
 		into    any
 		zero    any
 	}{
-		{name: "a_case_variant_name", dropped: []string{"temp_clone_token"}, into: new(caseVariant), zero: new(caseVariant)},
+		{name: "a_name", dropped: []string{"secret"}, into: new(droppedLeaf), zero: new(droppedLeaf)},
 		{name: "an_embedded_member", dropped: []string{"secret"}, into: new(droppedEmbedded), zero: new(droppedEmbedded)},
 		{name: "a_map", dropped: []string{"secret"}, into: new(map[string]string), zero: new(map[string]string)},
 		{name: "an_any", dropped: []string{"temp_clone_token"}, into: new(any), zero: new(any)},
@@ -395,6 +384,27 @@ func TestAnAttemptHookContextHoldsNoAnswerPastTheCall(t *testing.T) {
 				if e := triesOf(ctx).latest(); e != nil {
 					t.Errorf("a kept hook context still holds the answer %q", e.body)
 				}
+			}
+		})
+	}
+}
+
+// A struct whose tag is a mistake fills no member at all: the decoder refuses
+// every document for it, so [tagOf] reads a tag by its commas alone.
+func TestAStructWithAMistakenTagReadsNothing(t *testing.T) {
+	for name, into := range map[string]any{
+		"an_unexported_field": new(droppedHidden),
+		"a_quoted_name":       new(droppedQuotedName),
+		"a_quote_in_a_name": reflect.New(reflect.StructOf([]reflect.StructField{
+			{Name: "Member", Type: reflect.TypeFor[string](), Tag: `json:"secret'x"`},
+		})).Interface(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := Decode(&Row{Name: "GET /repos/{id}"}, []byte(`{"secret":"planted"}`), into); err == nil {
+				t.Error("Decode = nil, want the mistaken struct refused")
+			}
+			if !reflect.ValueOf(into).Elem().IsZero() {
+				t.Errorf("the destination = %+v, want nothing read", into)
 			}
 		})
 	}

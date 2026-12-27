@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## An answer is read by the names it is written with
+
+forgeapi reads every answer with `jsonx` `v2.0.0-dev.3`, so by the rules of Go's `encoding/json/v2`. A member called `ID` no longer fills what forgeapi reads as `id`. An answer that holds both is no longer refused, only one that repeats a name exactly. No forge answer forgeapi has recorded changes by this.
+
+### Edits, in order
+
+1. Take `github.com/cplieger/go/jsonx/v2` `v2.0.0-dev.3` or later, and do [its own steps](https://github.com/cplieger/go/blob/dev/jsonx/docs/migrating.md) where your app calls it.
+2. If your tests serve forge answers of their own, write each name as the forge does.
+
 ## A GitHub App's key has at most 4096 bits
 
 `creds.ParseAppKeyPEM` and `creds.NewAppKey` refuse a larger key with the new code `CodeAppKeyTooLarge`, because every signature of it costs your app more. GitHub issues keys of 2048 bits.
