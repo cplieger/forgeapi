@@ -22,9 +22,6 @@ type (
 	droppedLeaf struct {
 		Secret string `json:"secret"`
 	}
-	droppedHidden struct {
-		secret string //nolint:unused // the field the walk must not count
-	}
 	droppedSkipped struct {
 		Secret string `json:"-"`
 	}
@@ -81,9 +78,6 @@ type (
 	droppedConflict struct {
 		droppedUntagged
 		droppedUntaggedTwin
-	}
-	droppedQuotedName struct {
-		Member string `json:"'secret'"`
 	}
 	droppedLoose struct {
 		Member string `json:"Secret,case:ignore"`
@@ -392,18 +386,18 @@ func TestAnAttemptHookContextHoldsNoAnswerPastTheCall(t *testing.T) {
 // A struct whose tag is a mistake fills no member at all: the decoder refuses
 // every document for it, so [tagOf] reads a tag by its commas alone.
 func TestAStructWithAMistakenTagReadsNothing(t *testing.T) {
-	for name, into := range map[string]any{
-		"an_unexported_field": new(droppedHidden),
-		"a_quoted_name":       new(droppedQuotedName),
-		"a_quote_in_a_name": reflect.New(reflect.StructOf([]reflect.StructField{
-			{Name: "Member", Type: reflect.TypeFor[string](), Tag: `json:"secret'x"`},
-		})).Interface(),
+	for name, field := range map[string]reflect.StructField{
+		"an_unexported_field": {Name: "secret", PkgPath: "example", Tag: `json:"secret"`},
+		"a_quoted_name":       {Name: "Member", Tag: `json:"'secret'"`},
+		"a_quote_in_a_name":   {Name: "Member", Tag: `json:"secret'x"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := Decode(&Row{Name: "GET /repos/{id}"}, []byte(`{"secret":"planted"}`), into); err == nil {
+			field.Type = reflect.TypeFor[string]()
+			into := reflect.New(reflect.StructOf([]reflect.StructField{field}))
+			if err := Decode(&Row{Name: "GET /repos/{id}"}, []byte(`{"secret":"planted"}`), into.Interface()); err == nil {
 				t.Error("Decode = nil, want the mistaken struct refused")
 			}
-			if !reflect.ValueOf(into).Elem().IsZero() {
+			if !into.Elem().IsZero() {
 				t.Errorf("the destination = %+v, want nothing read", into)
 			}
 		})
