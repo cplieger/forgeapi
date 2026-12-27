@@ -538,6 +538,53 @@ func TestAMintedTokenIsCachedUntilItsLead(t *testing.T) {
 	}
 }
 
+// TestAHangingMintKeepsNoGoodTokenBack asks a source whose token is due and
+// good, while GitHub takes each mint and stays silent.
+func TestAHangingMintKeepsNoGoodTokenBack(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	SetGoodWait(t, wait)
+	SetRefreshLead(t, 2*time.Hour)
+	f := newAppFake(t, mintedAnswer("ghs_one"))
+	s := newApp(t, f, InstallationByID(42))
+	if _, err := s.Token(t.Context()); err != nil {
+		t.Fatalf("Setup: Token = %v", err)
+	}
+	age := func(expiry time.Time) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.cached.sent, s.cached.expiry = time.Now().Add(-10*time.Hour), expiry
+	}
+	age(time.Now().Add(time.Minute))
+	silent := make(chan struct{})
+	t.Cleanup(sync.OnceFunc(func() { close(silent) }))
+	f.script(func(http.ResponseWriter, *http.Request) { <-silent })
+	began := time.Now()
+	var callers sync.WaitGroup
+	for range 4 {
+		callers.Go(func() {
+			for range 3 {
+				if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_one" {
+					t.Errorf("Token = %q, %v, want the cached token, good for a minute more", tok, err)
+				}
+			}
+		})
+	}
+	callers.Wait()
+	if took := time.Since(began); took < wait || took >= 3*wait || f.mints() != 2 {
+		t.Errorf("four callers of three calls took %v and %d mint(s), want one wait of %v and one more mint", took, f.mints(), wait)
+	}
+	age(time.Now().Add(-time.Second))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if tok, err := s.Token(ctx); tok != "" || err == nil || f.mints() != 3 {
+		t.Errorf("Token once it expired = %q, %v after %d mint(s), want none and a mint at once", tok, err, f.mints())
+	}
+	f.script(mintedAnswer("ghs_two"))
+	if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_two" {
+		t.Errorf("Token once GitHub answers = %q, %v, want the new one", tok, err)
+	}
+}
+
 func TestMintNeverReplacesTheCache(t *testing.T) {
 	f := newAppFake(t, mintedAnswer("ghs_cached"))
 	s := newApp(t, f, InstallationByID(42))

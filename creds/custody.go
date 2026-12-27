@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -39,6 +40,9 @@ type Custody struct {
 type lane struct {
 	slot chan struct{}
 	key  string
+	// taken is when the slot was taken, in Unix nanoseconds, 0 while it is
+	// free.
+	taken atomic.Int64
 	// now is guarded by Custody.mu, and hold by slot.
 	now  progress
 	hold unsettled
@@ -194,13 +198,27 @@ func (l *lane) enter(ctx context.Context) error {
 	}
 	select {
 	case l.slot <- struct{}{}:
+		l.taken.Store(time.Now().UnixNano())
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (l *lane) leave() { <-l.slot }
+func (l *lane) leave() {
+	l.taken.Store(0)
+	<-l.slot
+}
+
+// goodUntil is how long a caller whose token is still good waits: goodWait
+// from when the slot was taken, so all of them together wait once for one
+// refresh or hold.
+func (l *lane) goodUntil(now time.Time) time.Time {
+	if at := l.taken.Load(); at != 0 {
+		now = time.Unix(0, at)
+	}
+	return now.Add(time.Duration(goodWait.Load()))
+}
 
 // view is a key's entry with how far its refreshes got.
 type view struct {

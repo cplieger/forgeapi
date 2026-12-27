@@ -24,6 +24,16 @@ var refreshRetry = func() *atomic.Int64 {
 	return &retry
 }()
 
+// goodWait is how long a caller whose token is still good waits for a refresh
+// of it. A site that takes the request and stays silent then costs a caller
+// this and not the refresh's whole deadline; the refresh itself goes on, since
+// giving it up could lose the only copy of the new pair. A test shortens it.
+var goodWait = func() *atomic.Int64 {
+	var wait atomic.Int64
+	wait.Store(int64(3 * time.Second))
+	return &wait
+}()
+
 // EndReason is why a record reads [forgeapi.CredReconnectRequired]: one
 // member per way [Record.Standing] ends a record.
 type EndReason int

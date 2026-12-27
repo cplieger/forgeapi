@@ -2,6 +2,22 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A GitHub App's key has at most 4096 bits
+
+`creds.ParseAppKeyPEM` and `creds.NewAppKey` refuse a larger key with the new code `CodeAppKeyTooLarge`, because every signature of it costs your app more. GitHub issues keys of 2048 bits.
+
+Two waits are shorter now. While a forge takes long to renew a token that is still good, `Token` answers that token after 3 seconds, and the renewal goes on. All calls together wait once for each renewal. `Client.ListRuns` for queued or waiting runs no longer skips a run because another one started between two of its pages, and it reads past GitHub's 1,000 runs for one filter. [No list is a snapshot](pagination.md#walking-a-list-whole), as before.
+
+The same wait holds for the installation tokens of a GitHub App. After a renewal that brought no new token, the next one is tried 30 seconds later as long as the old token is good.
+
+A renewal of a sign-in now has an operation time of its own, 20 seconds unless you set `WithOperationTimeout`, however little time the call has left that needed it. A forge that sends nothing for 15 seconds is given up earlier. Before, such a renewal could be cut off, and the connection then needed a new sign-in.
+
+The walk through waiting runs reads the oldest second of each page once more. So a list of nearly 300 runs can need a fourth page and be marked `PartialBudget` where it was whole before. Set `WithListPages` higher if you have that many.
+
+### Edits, in order
+
+1. If your app takes App keys from people, say what `CodeAppKeyTooLarge` means where you handle `CodeAppKeyInvalid`.
+
 ## A GitHub App is a stored credential of its own
 
 An App's private key can be a row in your store now, and one row serves every installation of the App. [A stored App](credentials.md#a-stored-app) describes it. The record of a single installation, which no source could ever use, is gone with `Record.GrantDigest` and `creds.DigestGrant`.

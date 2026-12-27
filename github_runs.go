@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"context"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -348,19 +347,22 @@ type githubRunUnion struct {
 // walk adds every run of one status to the union, page by page.
 func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, repo RepoRef, status string) error {
 	sub := *u.set
-	sub.After, sub.RunStateSet, sub.SinceSet = "", false, false
-	query := url.Values{keyStatus: {status}}
-	if u.span != nil {
-		query.Set("created", u.span.created())
-	}
-	for {
+	sub.RunStateSet, sub.SinceSet = false, false
+	var at githubRunPlace
+	for range c.core.Budget().ListPages {
+		sub.After = at.after
+		query := url.Values{keyStatus: {status}}
+		span := at.span(u.span)
+		if span != nil {
+			query.Set("created", span.created())
+		}
 		var runs githubwire.WorkflowRuns
 		var got []Run
-		req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: maps.Clone(query), Into: &runs}
+		req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: query, Into: &runs}
 		next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
 			home, err := c.runsHome(ctx, op, repo, resp, &u.moved)
 			if err == nil {
-				got, err = c.listedRuns(ctx, op, resp, &runs, home, &sub, u.span)
+				got, err = c.listedRuns(ctx, op, resp, &runs, home, &sub, span)
 			}
 			return link.PageRows{Answered: len(runs.WorkflowRuns), Window: &runs.TotalCount}, err
 		})
@@ -369,20 +371,74 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 		}
 		u.served += len(runs.WorkflowRuns)
 		u.add(got)
-		switch {
-		case partial != nil && partial.Reason == PartialPaginationCap:
-			u.cut = true
-			return nil
-		case partial != nil && partial.Reason == PartialResultWindow:
-			u.omitted += min(partial.OmittedAtLeast, math.MaxInt-u.omitted)
-		case partial != nil && u.held == nil:
+		if partial != nil && partial.Reason != PartialPaginationCap && partial.Reason != PartialResultWindow && u.held == nil {
 			u.held = partial
 		}
-		if next == "" {
+		more, omitted := at.follow(&runs, next, partial)
+		u.omitted += min(omitted, math.MaxInt-u.omitted)
+		if !more {
 			return nil
 		}
-		sub.After = transport.Cursor(next)
 	}
+	u.cut = true
+	return nil
+}
+
+// githubRunPlace is where a status's walk stands. GitHub lists the newest run
+// first, and a run that leaves the status moves the later ones up a page, so
+// each page asks for the runs created up to until, the oldest second served,
+// and only a second that fills a page goes on by page number, at after. That
+// also reads past the 1,000 runs GitHub serves for one filter, but for a second
+// that holds more. github/actions walks its unfinished runs alike.
+type githubRunPlace struct {
+	after transport.Cursor
+	until int64
+	// stated is the count GitHub stated for the runs up to until.
+	stated  int
+	bounded bool
+}
+
+// span is the created range of the place's page inside since, nil for none.
+func (p *githubRunPlace) span(since *githubSpan) *githubSpan {
+	switch {
+	case !p.bounded:
+		return since
+	case since == nil:
+		return &githubSpan{hi: p.until, below: true}
+	}
+	return &githubSpan{lo: since.lo, hi: p.until}
+}
+
+// follow moves p past a page, and reports whether a page follows it and how
+// many runs GitHub's result window kept from the walk.
+func (p *githubRunPlace) follow(page *githubwire.WorkflowRuns, next Cursor, partial *Partial) (more bool, omitted int) {
+	full := partial != nil && partial.Reason == PartialResultWindow
+	left := p.after != "" && page.TotalCount < p.stated
+	p.stated = page.TotalCount
+	oldest, dated := githubOldestDated(page.WorkflowRuns)
+	switch {
+	case left:
+		// A run of the second left, which moved the others up a page.
+		p.after = ""
+	case next == "" && !full:
+		return false, 0
+	case dated && (!p.bounded || oldest < p.until):
+		p.until, p.bounded, p.after = oldest, true, ""
+	case full:
+		return false, partial.OmittedAtLeast
+	default:
+		p.after = transport.Cursor(next)
+	}
+	return true, 0
+}
+
+// githubOldestDated is the second the oldest of rows was created in, false
+// where one names no time: a filter by time would leave it out.
+func githubOldestDated(rows []githubwire.WorkflowRun) (int64, bool) {
+	if len(rows) == 0 || slices.ContainsFunc(rows, func(r githubwire.WorkflowRun) bool { return r.CreatedAt.IsZero() }) {
+		return 0, false
+	}
+	return githubOldestSecond(rows), true
 }
 
 // add keeps each run once, a run already held replaced by its later answer,

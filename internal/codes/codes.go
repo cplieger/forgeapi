@@ -492,6 +492,10 @@ const (
 	// character, PEM that is not one RSA private key, or a key under 2048
 	// bits.
 	AppKeyInvalid = "app_key_invalid"
+	// AppKeyTooLarge is a GitHub App key over 4096 bits, refused at
+	// construction: GitHub issues 2048-bit keys, and each signature of a
+	// larger one costs the process more.
+	AppKeyTooLarge = "app_key_too_large"
 	// AppGrantInvalid is a GitHub App source's config refused at construction:
 	// an installation selector that names none, a grant naming no permission, a
 	// permission name outside lowercase letters, digits and underscores or a
@@ -525,6 +529,7 @@ var Answered = map[string]Kind{
 	AnswerMismatch:     KindUpstream,
 	ScopeInsufficient:  KindForbidden,
 	AppKeyInvalid:      KindUnknown,
+	AppKeyTooLarge:     KindUnknown,
 	Gone:               KindNotFound,
 	ScopeNotVisible:    KindNotFound,
 	// An answer that lacks what the operation reads says the instance does

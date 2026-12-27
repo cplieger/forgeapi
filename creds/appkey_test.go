@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -302,5 +303,36 @@ func TestParseAppKeyPEMRefusals(t *testing.T) {
 				t.Errorf("the refusal %q quotes the PEM input", err)
 			}
 		})
+	}
+}
+
+// oversized is a signer whose public key has 4097 bits.
+type oversized struct{ crypto.Signer }
+
+func (oversized) Public() crypto.PublicKey {
+	return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 4096), E: 65537}
+}
+
+// largest is a signer whose public key has 4096 bits.
+type largest struct{ crypto.Signer }
+
+func (largest) Public() crypto.PublicKey {
+	return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 4095), E: 65537}
+}
+
+func TestAnAppKeyOf4096BitsIsTaken(t *testing.T) {
+	if k, err := creds.NewAppKey("123456", largest{}); k == nil || err != nil {
+		t.Errorf("NewAppKey with 4096 bits = %v, %v, want the key", k, err)
+	}
+}
+
+func TestAnAppKeyOver4096BitsIsRefused(t *testing.T) {
+	k, err := creds.NewAppKey("123456", oversized{})
+	if k != nil || codeOf(err) != forgeapi.CodeAppKeyTooLarge {
+		t.Errorf("NewAppKey with 4097 bits = %v, %v, want %s", k, err, forgeapi.CodeAppKeyTooLarge)
+	}
+	file := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: make([]byte, 16<<10)})
+	if k, err := creds.ParseAppKeyPEM("123456", file); k != nil || codeOf(err) != forgeapi.CodeAppKeyTooLarge {
+		t.Errorf("ParseAppKeyPEM of a file over 16 KiB = %v, %v, want %s", k, err, forgeapi.CodeAppKeyTooLarge)
 	}
 }

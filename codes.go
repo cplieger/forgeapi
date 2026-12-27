@@ -449,6 +449,10 @@ const (
 	// character, PEM that is not one RSA private key, or a key under 2048
 	// bits.
 	CodeAppKeyInvalid = codes.AppKeyInvalid
+	// CodeAppKeyTooLarge is a GitHub App key over 4096 bits, refused at
+	// construction: GitHub issues 2048-bit keys, and each signature of a
+	// larger one costs the process more.
+	CodeAppKeyTooLarge = codes.AppKeyTooLarge
 	// CodeAppGrantInvalid is a GitHub App source's config refused at construction:
 	// an installation selector that names none, a grant naming no permission, a
 	// permission name outside lowercase letters, digits and underscores or a
@@ -553,6 +557,7 @@ func Codes() []string {
 		CodeGrantDenied,
 		CodeGrantExpired,
 		CodeAppKeyInvalid,
+		CodeAppKeyTooLarge,
 		CodeAppGrantInvalid,
 		CodeGone,
 		CodeScopeNotVisible,

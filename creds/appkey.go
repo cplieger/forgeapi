@@ -38,6 +38,14 @@ const (
 // 2048-bit App keys, so a smaller signer is a misconfiguration.
 const minAppKeyBits = 2048
 
+// maxAppKeyBits is the largest: a key a person pastes is signed with on every
+// request, and the cost grows with the cube of its size.
+const maxAppKeyBits = 4096
+
+// maxAppKeyFile is the largest key file read, five times what a key of
+// maxAppKeyBits fills.
+const maxAppKeyFile = 16 << 10
+
 const opJWT = "JWT"
 
 // jwtHeader is every App JWT's header segment, RS256 being the one algorithm
@@ -87,7 +95,8 @@ func (k *AppKey) LogValue() slog.Value {
 // its numeric App ID, signing through signer, so a key held in a KMS or HSM
 // never enters the process. It refuses with [forgeapi.CodeAppKeyInvalid] an
 // issuer that is empty or holds whitespace or a non-printable character, a
-// nil signer, and a signer whose public key is not RSA or is under 2048 bits.
+// nil signer, and a signer whose public key is not RSA or is under 2048 bits,
+// and with [forgeapi.CodeAppKeyTooLarge] one over 4096 bits.
 func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error) {
 	if err := validIssuer(issuer); err != nil {
 		return nil, err
@@ -110,17 +119,28 @@ func validSigner(signer crypto.Signer) error {
 	if pub.N.BitLen() < minAppKeyBits {
 		return appKeyInvalid("the App key's RSA modulus is under 2048 bits")
 	}
+	if pub.N.BitLen() > maxAppKeyBits {
+		return appKeyTooLarge()
+	}
 	return nil
+}
+
+func appKeyTooLarge() error {
+	return link.ErrorOf(transport.Local(forgeapi.CodeAppKeyTooLarge, "the App key's RSA modulus is over 4096 bits"))
 }
 
 // ParseAppKeyPEM builds the key of the App GitHub names issuer from the
 // private key file GitHub issued it: one PEM block holding a PKCS #1 or PKCS #8
 // RSA key. It refuses with [forgeapi.CodeAppKeyInvalid] whatever
 // [NewAppKey] refuses, and PEM that is malformed, holds anything after its one
-// block, or holds any other kind of key. No refusal quotes the input.
+// block, or holds any other kind of key. A file over 16 KiB, which no key of
+// 4096 bits fills, is refused as too large before it is parsed. No refusal quotes the input.
 func ParseAppKeyPEM(issuer string, pemBytes []byte) (*AppKey, error) {
 	if err := validIssuer(issuer); err != nil {
 		return nil, err
+	}
+	if len(pemBytes) > maxAppKeyFile {
+		return nil, appKeyTooLarge()
 	}
 	block, rest := pem.Decode(pemBytes)
 	if block == nil {

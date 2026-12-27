@@ -188,26 +188,30 @@ func (w *githubSinceWalk) held(perPage int) bool {
 	return len(last.mint()) <= githubSinceSplitBytes
 }
 
-// githubSpan is a created range in whole seconds, lo to hi, or from lo on where
-// open: one value builds a run page's created filter and checks the runs the
+// githubSpan is a created range in whole seconds, lo to hi, from lo on where
+// open, or up to hi where below: one value builds a run page's created filter and checks the runs the
 // page answers, so the request and the check never differ.
 type githubSpan struct {
 	lo, hi int64
 	open   bool
+	below  bool
 }
 
-// created is s in the created filter's search syntax, ">=" for an open range and
-// an inclusive range otherwise:
+// created is s in the created filter's search syntax, ">=" for an open range,
+// "<=" for one below hi and an inclusive range otherwise:
 // https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates
 func (s githubSpan) created() string {
 	if s.open {
 		return ">=" + time.Unix(s.lo, 0).UTC().Format("2006-01-02T15:04:05") + "+00:00"
 	}
+	if s.below {
+		return "<=" + githubStampOf(s.hi)
+	}
 	return githubStampOf(s.lo) + ".." + githubStampOf(s.hi)
 }
 
 func (s githubSpan) holds(t time.Time) bool {
-	return t.Unix() >= s.lo && (s.open || t.Unix() <= s.hi)
+	return (s.below || t.Unix() >= s.lo) && (s.open || t.Unix() <= s.hi)
 }
 
 func (w *githubSinceWalk) span() githubSpan {
