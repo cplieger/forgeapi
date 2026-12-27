@@ -29,10 +29,12 @@ type Issue struct {
 	// Assignees is the logins of the users it is assigned to.
 	Assignees []string
 	// Labels is the ids of the labels it carries.
-	Labels      []int64
-	ID          int64
-	Number      int
-	Comments    int
+	Labels   []int64
+	ID       int64
+	Number   int
+	Comments int
+	// LastComment is the newest of its Comments, nil for one by nobody named.
+	LastComment *Word
 	Locked      bool
 	PullRequest bool
 }
@@ -119,6 +121,7 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST "+one+"/deadline", authed(in(s.withIssue(setDeadline))))
 	m.HandleFunc("PUT "+one+"/lock", s.f.from(giteaLock, forgejoLock, authed(in(s.withIssue(s.lock(true))))))
 	m.HandleFunc("DELETE "+one+"/lock", s.f.from(giteaLock, forgejoLock, authed(in(s.withIssue(s.lock(false))))))
+	m.HandleFunc("GET "+one+"/comments", in(s.comments))
 	m.HandleFunc("POST "+one+"/comments", authed(in(s.withIssue(s.comment))))
 	m.HandleFunc("GET "+one+"/labels", in(s.withIssue(s.issueLabels)))
 	m.HandleFunc("POST "+one+"/labels", authed(in(s.withIssue(s.addLabels))))
@@ -374,6 +377,47 @@ func (s *Issues) lock(locked bool) func(http.ResponseWriter, *http.Request, stri
 		is.Locked = locked
 		noContent(w)
 	}
+}
+
+// Word is one comment: who wrote it and when.
+type Word struct {
+	At     time.Time
+	Author string
+}
+
+// comments answers every comment of the issue or pull request, the oldest
+// first and on one page (gitea-src routers/api/v1/repo/issue_comment.go
+// ListIssueComments).
+func (s *Issues) comments(w http.ResponseWriter, r *http.Request, repo string) {
+	index := r.PathValue("index")
+	count, last, created, found := 0, (*Word)(nil), time.Time{}, false
+	s.mu.Lock()
+	for _, is := range s.held[repo] {
+		if strconv.Itoa(is.Number) == index {
+			count, last, created, found = is.Comments, is.LastComment, is.CreatedAt, true
+		}
+	}
+	s.mu.Unlock()
+	s.f.Pulls.mu.Lock()
+	for i := range s.f.Pulls.held[repo] {
+		if pr := &s.f.Pulls.held[repo][i]; strconv.Itoa(pr.Number) == index {
+			count, last, created, found = pr.Comments, pr.LastComment, pr.CreatedAt, true
+		}
+	}
+	s.f.Pulls.mu.Unlock()
+	if !found {
+		notFound(w)
+		return
+	}
+	rows := make([]map[string]any, 0, count)
+	for i := range count {
+		author, at := "", created
+		if i == count-1 && last != nil {
+			author, at = last.Author, last.At
+		}
+		rows = append(rows, map[string]any{keyID: i + 1, keyUser: s.f.person(author), keyCreatedAt: stamp(at), keyUpdatedAt: stamp(at)})
+	}
+	send(w, rows)
 }
 
 // comment adds one comment by the fake's user and answers it 201

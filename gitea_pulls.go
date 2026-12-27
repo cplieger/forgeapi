@@ -27,6 +27,9 @@ const (
 	giteaReviewChanges  = "REQUEST_CHANGES"
 )
 
+// giteaReviewsRow is the reviews route's row.
+const giteaReviewsRow = "GET /repos/{owner}/{repo}/pulls/{index}/reviews"
+
 func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListPRs"
 	ctx = call(ctx, c.core, op, op)
@@ -83,9 +86,10 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 		total = nil
 	}
 	next := walk.next(len(rows))
-	return Page[PullRequest]{
+	page := Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
-	}, nil
+	}
+	return worded(page, set.LastWord, c.pullWord(ctx, op))
 }
 
 // readRows is a list page's rows normalized at home, each folded, its
@@ -278,7 +282,7 @@ func (c *giteaClient) applyReviews(ctx context.Context, op string, addr *giteaAd
 	}
 	query := url.Values{giteaKeyPage: {"1"}, giteaKeyLimit: {strconv.Itoa(limit)}}
 	var rows []giteawire.Review
-	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}/reviews", addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
+	if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
 		return nil, err
 	}
 	if len(rows) >= limit {
@@ -358,7 +362,7 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if addr.successor != nil {
 		return PullRequest{}, c.stale(ctx, op, addr.hop, nil, 0)
 	}
-	return item, nil
+	return wordedOne(item, set.lastWord, c.pullWord(ctx, op))
 }
 
 // readOne is a single read's checks, up to [Budget.StatusPages] pages, and
@@ -501,7 +505,8 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		items = append(items, item)
 	}
 	next := walk.next(len(rows))
-	return Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}, nil
+	page := Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
+	return worded(page, set.LastWord, c.pullWord(ctx, op))
 }
 
 // normalizeSearchedPull is the issue search's pull request row normalizer:

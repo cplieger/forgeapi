@@ -212,9 +212,62 @@ type Issue struct {
 	LockReason LockReason
 	// AssigneesCut reports that the forge sent only the first Assignees.
 	AssigneesCut bool
+	// LastWord is who wrote the newest comment on it, nil unless
+	// [WithLastWord] asked for it.
+	LastWord *LastWord
 	// Partial is set on the issue a write answers where the forge did only
 	// part of what the write asked, nil otherwise and on every read.
 	Partial *Partial
+}
+
+// LastWord is who wrote the newest comment or review on an item and when, the
+// zero LastWord where nobody wrote one.
+type LastWord struct {
+	// At is when it was written.
+	At time.Time
+	// Author is the account's login, empty where the forge names none.
+	Author string
+	// AuthorKind is the kind of account Author is.
+	AuthorKind AccountKind
+}
+
+// newer is the later of two words.
+func (w LastWord) newer(o LastWord) LastWord {
+	if o.At.After(w.At) {
+		return o
+	}
+	return w
+}
+
+// worded is page with each item's last word read by word, where asked.
+func worded[T any](page Page[T], asked bool, word func(*T) error) (Page[T], error) {
+	if !asked {
+		return page, nil
+	}
+	for i := range page.Items {
+		if err := word(&page.Items[i]); err != nil {
+			return Page[T]{}, err
+		}
+	}
+	return page, nil
+}
+
+// wordedOne is worded for a single read's item.
+func wordedOne[T any](item T, asked bool, word func(*T) error) (T, error) {
+	page, err := worded(Page[T]{Items: []T{item}}, asked, word)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return page.Items[0], nil
+}
+
+func issueReadOptions(opts []ReadOption) (readSettings, error) {
+	s := applyRead(opts)
+	if s.maxBytesSet || s.reviewsSet {
+		return readSettings{}, localError(CodeRequestInvalid, "ReadIssue takes no option but WithLastWord")
+	}
+	return s, nil
 }
 
 // AccountKind is what kind of account authored an item.
@@ -327,7 +380,7 @@ func checkItemFilters(s *transport.ListSettings) error {
 
 // takesNoItemFilter refuses a state or label filter on list, a list of
 // something other than issues, a pull request list's choices
-// ([takesNoPullFilter]), an assignment choice and a tag prefix
+// ([takesNoPullFilter]), an assignment or last-word choice and a tag prefix
 // ([takesNoTagFilter]).
 func takesNoItemFilter(set *transport.ListSettings, list string) error {
 	switch {
@@ -335,6 +388,8 @@ func takesNoItemFilter(set *transport.ListSettings, list string) error {
 		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithState")
 	case set.LabelsSet:
 		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithLabels")
+	case set.LastWordSet:
+		return localError(CodeRequestInvalid, list+" lists no items people comment on and takes no WithLastWord")
 	}
 	if err := takesNoPullFilter(set, list); err != nil {
 		return err
@@ -421,10 +476,10 @@ func checkIssueRef(issue IssueRef) error {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
-//	GitLab   GET /api/v4/projects/{id}/issues with state opened, closed or all, since the route's own default is all, with_labels_details=true for the labels' colours, and labels, every one of which a row carries; no issue_type filter, so an incident, a test case or a task is a row whose Type says so; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total, 1 to 2 requests per page
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWord GET /repos/{owner}/{repo}/issues/{number}/comments with per_page=1 for each issue with a comment, at the page its count names, 0 to 3 requests per page plus up to one per row
+//	GitLab   GET /api/v4/projects/{id}/issues with state opened, closed or all, since the route's own default is all, with_labels_details=true for the labels' colours, and labels, every one of which a row carries; no issue_type filter, so an incident, a test case or a task is a row whose Type says so; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total; under WithLastWord GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=1, for each issue with a note, 1 to 2 requests per page plus up to one per row
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests per page plus up to one per row
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests per page plus up to one per row
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -487,16 +542,16 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //
 // Per forge:
 //
-//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories, or assignee:@me under WithAssigned; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; the continuation records no page bound, so a walk resumes under any, 0 to 1 request per page
-//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened, or scope=assigned_to_me under WithAssigned, which every route below then takes too; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference, 1 to 22 requests per page
-//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
-//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
+//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories, or assignee:@me under WithAssigned; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; the continuation records no page bound, so a walk resumes under any; under WithLastWord the document's last comment, 0 to 1 request per page
+//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened, or scope=assigned_to_me under WithAssigned, which every route below then takes too; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference; under WithLastWord GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=1, for each issue with a note, 1 to 22 requests per page plus up to one per row
+//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
+//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ListMyIssues:credential  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
-//	ListMyIssues:owner  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
-//	ListMyIssues:digitowner  GitHub graphql, estimate 3, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//	ListMyIssues:credential  GitHub graphql, estimate 4, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyIssues:owner  GitHub graphql, estimate 4, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyIssues:digitowner  GitHub graphql, estimate 4, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
@@ -553,10 +608,10 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
-//	GitLab   GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries, 1 to 2 requests
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
+//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWord GET /repos/{owner}/{repo}/issues/{number}/comments with per_page=1 for each issue with a comment, at the page its count names, 0 to 4 requests
+//	GitLab   GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries; under WithLastWord GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=1, for each issue with a note, 1 to 3 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; under WithLastWord GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -608,8 +663,8 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
 //	TypeName      cannot supply  empty: the issue record carries no organization-defined type
 //	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
-func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
-	v, err := c.d.readIssue(ctx, repo, issue)
+func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error) {
+	v, err := c.d.readIssue(ctx, repo, issue, opts...)
 	return v, c.errOf(err)
 }
 

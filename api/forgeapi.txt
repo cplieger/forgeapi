@@ -222,7 +222,7 @@ func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t Merg
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error)
-func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
@@ -595,6 +595,7 @@ type Issue struct {
 	Locked bool
 	LockReason LockReason
 	AssigneesCut bool
+	LastWord *LastWord
 	Partial *Partial
 }
 type IssueClose struct {
@@ -666,6 +667,11 @@ type LabelEdit struct {
 type LabelTarget struct {
 	PR PRRef
 	Issue IssueRef
+}
+type LastWord struct {
+	At time.Time
+	Author string
+	AuthorKind AccountKind
 }
 const LatestLegacy LatestMark = iota + 3
 type LatestMark int
@@ -958,6 +964,7 @@ type PullRequest struct {
 	ReviewRequested bool
 	AssigneesCut bool
 	Action ActionState
+	LastWord *LastWord
 	Partial *Partial
 }
 type Quota struct {
@@ -1241,6 +1248,7 @@ func WithAttemptHook(h AttemptHook) Option
 func WithBranch(name string) ListOption
 func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
+func WithLastWord(read bool) ReviewsOption
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
 func WithMaxBytes(n int64) ReadOption
@@ -1573,6 +1581,7 @@ type Issue struct {
 	ID int64
 	Number int
 	Comments int
+	LastComment *Word
 	Locked bool
 	PullRequest bool
 }
@@ -1632,6 +1641,7 @@ type PullRequest struct {
 	Reviews []Review
 	Number int
 	Comments int
+	LastComment *Word
 	ReviewComments int
 	Draft bool
 	Merged bool
@@ -1697,6 +1707,8 @@ type Request struct {
 type Review struct {
 	State string
 	CommitID string
+	Reviewer string
+	SubmittedAt time.Time
 	ReviewerID int64
 	ID int64
 	Stale bool
@@ -1743,6 +1755,10 @@ type User struct {
 	Email string
 	ID int64
 	Bot bool
+}
+type Word struct {
+	At time.Time
+	Author string
 }
 
 ## package actions (./github/actions)
@@ -2244,6 +2260,7 @@ type Issue struct {
 	ID int64
 	Number int
 	Comments int
+	LastComment *Word
 	Locked bool
 	PullRequest bool
 }
@@ -2357,6 +2374,8 @@ type PullRequest struct {
 	Requested []string
 	Number int
 	Comments int
+	LastComment *Word
+	LastReview *Word
 	StackPosition int
 	Stack int
 	Draft bool
@@ -2523,6 +2542,11 @@ type Variable struct {
 	Value string
 	Visibility string
 	RepoIDs []int64
+}
+type Word struct {
+	At time.Time
+	Author string
+	AuthorType string
 }
 type Workflow struct {
 	CreatedAt time.Time
@@ -3057,6 +3081,7 @@ type Issue struct {
 	MovedToID int64
 	IID int
 	Notes int
+	LastNote *Word
 	Locked bool
 }
 type Issues struct {
@@ -3130,6 +3155,7 @@ type MergeRequest struct {
 	SourceProjectID int64
 	IID int
 	Notes int
+	LastNote *Word
 	Approvals int
 	AuthorBot bool
 	Draft bool
@@ -3300,6 +3326,10 @@ type Vulnerability struct {
 	StartLine int
 	EndLine int
 	Hidden bool
+}
+type Word struct {
+	At time.Time
+	Author string
 }
 
 ## package merge (./gitlab/merge)

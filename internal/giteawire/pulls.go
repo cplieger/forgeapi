@@ -50,13 +50,14 @@ type (
 	// approving or rejecting review of a reviewer the target branch's
 	// protection counts, and a review request of one.
 	Review struct {
-		User      *User  `json:"user"`
-		State     string `json:"state"`
-		CommitID  string `json:"commit_id"`
-		ID        int64  `json:"id"`
-		Stale     bool   `json:"stale"`
-		Official  bool   `json:"official"`
-		Dismissed bool   `json:"dismissed"`
+		SubmittedAt *time.Time `json:"submitted_at"`
+		User        *User      `json:"user"`
+		State       string     `json:"state"`
+		CommitID    string     `json:"commit_id"`
+		ID          int64      `json:"id"`
+		Stale       bool       `json:"stale"`
+		Official    bool       `json:"official"`
+		Dismissed   bool       `json:"dismissed"`
 	}
 
 	// Branch is a branch record as GET /repos/{owner}/{repo}/branches/{branch}

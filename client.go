@@ -32,7 +32,7 @@ type driver interface {
 	grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 	listIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
-	readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+	readIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error)
 	listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 	createIssue(ctx context.Context, repo RepoRef, req *NewIssue) (Issue, error)
 	closeIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
