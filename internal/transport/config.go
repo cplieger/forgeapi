@@ -280,9 +280,9 @@ type ListSettings struct {
 	// assigned to.
 	Assigned    bool
 	AssignedSet bool
-	// LastWord has an item list read who commented last; it filters no row.
-	LastWord    bool
-	LastWordSet bool
+	// LastWords has an item list read who commented last; it filters no row.
+	LastWords    bool
+	LastWordsSet bool
 	// Branch and Workflow narrow a run list to one branch's runs and one
 	// workflow file's.
 	Branch      string

@@ -62,8 +62,8 @@ type MergeRequest struct {
 	SourceProjectID int64
 	IID             int
 	Notes           int
-	// LastNote is the newest of its Notes, nil for one by nobody named.
-	LastNote *Word
+	// LastNotes are the newest of its Notes, the oldest first.
+	LastNotes []Word
 	// Approvals is how many users approved it (merge_request_type.rb:314).
 	Approvals int
 	AuthorBot bool

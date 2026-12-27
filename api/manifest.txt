@@ -541,20 +541,20 @@ Issue.Body: forgeapi.giteaClient.normalizeIssue
 Issue.BodyEditedAt: forgeapi.githubClient.normalizeDocIssue
 Issue.CloseReason: forgeapi.githubClient.normalizeDocIssue
 Issue.ClosedAt: forgeapi.giteaClient.normalizeIssue
-Issue.Comments: forgeapi.giteaClient.issueWord
+Issue.Comments: forgeapi.giteaClient.issueWords
 Issue.CreatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.DueDate: forgeapi.giteaClient.normalizeIssue
 Issue.DuplicateOf: forgeapi.githubClient.normalizeDocIssue
 Issue.ForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.Labels: forgeapi.Client.CreateIssue
-Issue.LastWord: forgeapi.giteaClient.issueWord
+Issue.LastWords: forgeapi.giteaClient.issueWords
 Issue.LockReason: forgeapi.githubClient.normalizeDocIssue
 Issue.Locked: forgeapi.giteaClient.normalizeIssue
 Issue.MovedTo: forgeapi.gitlabClient.normalizeIssue
 Issue.Partial: forgeapi.Client.CreateIssue
 Issue.PublishedAt: forgeapi.githubClient.normalizeDocIssue
-Issue.Ref: forgeapi.giteaClient.issueWord
-Issue.Repo: forgeapi.giteaClient.issueWord
+Issue.Ref: forgeapi.giteaClient.issueWords
+Issue.Repo: forgeapi.giteaClient.issueWords
 Issue.RepoForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.State: forgeapi.giteaClient.normalizeIssue
 Issue.Title: forgeapi.giteaClient.normalizeIssue
@@ -624,10 +624,6 @@ LabelEdit.Name: forgeapi.checkLabelEdit
 LabelTarget: forgeapi.Client.AddLabels
 LabelTarget.Issue: forgeapi.LabelTarget.number
 LabelTarget.PR: forgeapi.LabelTarget.number
-LastWord: forgeapi.Issue
-LastWord.At: forgeapi.LastWord.newer
-LastWord.Author: forgeapi.giteaClient.word
-LastWord.AuthorKind: forgeapi.giteaClient.word
 LatestLegacy: forgeapi.checkNewRelease
 LatestMark: forgeapi.LatestUnknown
 LatestMark.String: an interface's String
@@ -877,7 +873,7 @@ PullRequest.DueDate: forgeapi.giteaClient.normalizePull
 PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
 PullRequest.HeadSHA: forgeapi.giteaClient.applyReviews
 PullRequest.Labels: forgeapi.Client.CreatePR
-PullRequest.LastWord: forgeapi.giteaClient.pullWord
+PullRequest.LastWords: forgeapi.giteaClient.pullWords
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
@@ -1016,7 +1012,7 @@ ReviewEvent: forgeapi.NewReview
 ReviewEvent.String: forgeapi.reviewVariant
 ReviewEventUnknown: forgeapi.checkReview
 ReviewRequestChanges: forgeapi.giteaReviewEvents
-ReviewsOption: forgeapi.WithLastWord
+ReviewsOption: forgeapi.WithLastWords
 RotationCursor: forgeapi.BudgetState
 Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
@@ -1148,7 +1144,7 @@ WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 WithBranch: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-WithLastWord: forgeapi.TestTheLastReviewIsOnTheLastPage (test)
+WithLastWords: forgeapi.TestTheLastTenWordsAreAllOfThem (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
@@ -1181,6 +1177,10 @@ WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (te
 WithWaitReasons: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
 WithWireTransport: giteatest.Fake.Connection
 WithWorkflow: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
+Word: forgeapi.Issue
+Word.At: forgeapi.giteaClient.word
+Word.Author: forgeapi.giteaClient.word
+Word.AuthorKind: forgeapi.giteaClient.word
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.errOf

@@ -181,7 +181,7 @@ func (f *Fake) rerunHead(w http.ResponseWriter, r *http.Request, v *docVariables
 func (s *MergeRequests) reviewWrites(m *seam.Mux) {
 	const one = "/projects/{id}/merge_requests/{iid}"
 	m.HandleFunc("GET "+one+"/notes", s.f.inProject(s.withMR(func(w http.ResponseWriter, r *http.Request, _ project, mr *MergeRequest) {
-		s.f.notes(w, r, mr.Notes, mr.LastNote, mr.CreatedAt)
+		s.f.notes(w, r, mr.Notes, mr.LastNotes, mr.CreatedAt)
 	})))
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.f.inProject(s.withMR(s.note))))
 	m.HandleFunc("PUT "+one+"/rebase", s.f.writing(s.f.inProject(s.withMR(s.rebase))))

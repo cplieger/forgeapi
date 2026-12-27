@@ -89,7 +89,7 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	page := Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
 	}
-	return worded(page, set.LastWord, c.pullWord(ctx, op))
+	return worded(page, set.LastWords, c.pullWords(ctx, op))
 }
 
 // readRows is a list page's rows normalized at home, each folded, its
@@ -362,7 +362,7 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if addr.successor != nil {
 		return PullRequest{}, c.stale(ctx, op, addr.hop, nil, 0)
 	}
-	return wordedOne(item, set.lastWord, c.pullWord(ctx, op))
+	return wordedOne(item, set.lastWords, c.pullWords(ctx, op))
 }
 
 // readOne is a single read's checks, up to [Budget.StatusPages] pages, and
@@ -506,7 +506,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 	}
 	next := walk.next(len(rows))
 	page := Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
-	return worded(page, set.LastWord, c.pullWord(ctx, op))
+	return worded(page, set.LastWords, c.pullWords(ctx, op))
 }
 
 // normalizeSearchedPull is the issue search's pull request row normalizer:

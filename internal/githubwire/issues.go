@@ -113,7 +113,7 @@ type (
 // carrying its own repository, since the call names none.
 var IssueMine = Document{
 	Name: "IssueMine",
-	Text: `query IssueMine($q: String!, $first: Int!, $after: String, $lastWord: Boolean!) {` + rateLimitSelection + `
+	Text: `query IssueMine($q: String!, $first: Int!, $after: String, $lastWords: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -128,7 +128,7 @@ var IssueMine = Document{
         labels(first: 100) { nodes { name color description } }
         assignees(first: 10) { totalCount nodes { login } }
         comments { totalCount }
-        lastComment: comments(last: 1) @include(if: $lastWord) { nodes { author { __typename login } createdAt } }
+        lastComments: comments(last: 10) @include(if: $lastWords) { nodes { author { __typename login } createdAt } }
         repository { databaseId nameWithOwner }
       }
     }
@@ -225,7 +225,7 @@ type (
 		Labels           *DocLabels      `json:"labels"`
 		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *DocCount       `json:"comments"`
-		LastComment      *DocWords       `json:"lastComment"`
+		LastComments     *DocWords       `json:"lastComments"`
 		Repository       *DocRepoRef     `json:"repository"`
 	}
 )

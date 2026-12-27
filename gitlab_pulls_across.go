@@ -122,7 +122,7 @@ func (c *gitlabClient) acrossPulls(ctx context.Context, op string, page *Page[gi
 		unread(&row.item, set)
 		out.Items = append(out.Items, row.item)
 	}
-	return worded(out, set.LastWord, c.pullWord(ctx, op))
+	return worded(out, set.LastWords, c.pullWords(ctx, op))
 }
 
 // forkPath is the project of id id, the zero reference where the token

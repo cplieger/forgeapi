@@ -42,9 +42,9 @@ type Issue struct {
 	IID       int
 	// Notes is the user notes count.
 	Notes int
-	// LastNote is the newest of its Notes, nil for one by nobody named.
-	LastNote *Word
-	Locked   bool
+	// LastNotes are the newest of its Notes, the oldest first.
+	LastNotes []Word
+	Locked    bool
 }
 
 // Label is one project label a [Fake] serves
@@ -123,7 +123,7 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("GET "+one, s.inProject(s.withIssue(s.read)))
 	m.HandleFunc("PUT "+one, s.f.writing(s.inProject(s.withIssue(s.update))))
 	m.HandleFunc("GET "+one+"/notes", s.inProject(s.withIssue(func(w http.ResponseWriter, r *http.Request, _ project, is *Issue) {
-		s.f.notes(w, r, is.Notes, is.LastNote, is.CreatedAt)
+		s.f.notes(w, r, is.Notes, is.LastNotes, is.CreatedAt)
 	})))
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.inProject(s.withIssue(s.note))))
 	m.HandleFunc("GET /projects/{id}/labels", s.inProject(s.listLabels))
@@ -454,18 +454,18 @@ type Word struct {
 	Author string
 }
 
-// notes answers a page of an item's count notes, the newest first, last or
-// one of created at the top. Before them stands what GitLab notes itself,
+// notes answers a page of an item's count notes, the newest first, last on
+// top and the others of created. Before them stands what GitLab notes itself,
 // unless activity_filter leaves it out (gitlab-src lib/api/notes.rb).
-func (f *Fake) notes(w http.ResponseWriter, r *http.Request, count int, last *Word, created time.Time) {
+func (f *Fake) notes(w http.ResponseWriter, r *http.Request, count int, last []Word, created time.Time) {
 	rows := make([]map[string]any, 0, count+1)
 	if r.URL.Query().Get("activity_filter") != "only_comments" {
 		rows = append(rows, map[string]any{keyID: 1, keySystem: true, keyAuthor: f.person("gitlab"), keyCreatedAt: stamp(created)})
 	}
 	for i := range count {
 		note := map[string]any{keyID: i + 2, keySystem: false, keyAuthor: nil, keyCreatedAt: stamp(created)}
-		if i == 0 && last != nil {
-			note[keyAuthor], note[keyCreatedAt] = f.person(last.Author), stamp(last.At)
+		if j := len(last) - 1 - i; j >= 0 {
+			note[keyAuthor], note[keyCreatedAt] = f.person(last[j].Author), stamp(last[j].At)
 		}
 		rows = append(rows, note)
 	}
