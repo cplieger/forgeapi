@@ -182,40 +182,48 @@ func (c *giteaClient) lastComments(ctx context.Context, op string, repo RepoRef,
 	return words, nil
 }
 
-// lastReviews reads the last page of a pull request's reviews, which the route
-// serves oldest first, and answers those somebody submitted: a request for a
-// review and a pending one are nobody's word yet. The first page says how many
-// there are.
+// lastReviews reads the end of a pull request's reviews, which the route serves
+// oldest first, and answers those somebody submitted: a request for a review
+// and a pending one are nobody's word yet. The first page says how many there
+// are; past it the last page is read, and the one before where the last names
+// fewer than ten words.
 func (c *giteaClient) lastReviews(ctx context.Context, op string, repo RepoRef, number int) ([]Word, error) {
 	limit, err := c.statedMaximum(ctx, op)
 	if err != nil {
 		return nil, err
 	}
-	read := func(page, size int) (rows []giteawire.Review, total int, err error) {
+	read := func(page int) (words []Word, pages int, err error) {
+		var rows []giteawire.Review
 		addr := &giteaAddress{named: repo}
-		query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(size)}}
+		query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
 		if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(number)+"/reviews", query, &rows); err != nil {
 			return nil, 0, err
 		}
-		if stated, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && stated != nil {
-			total = *stated
+		if total, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && total != nil {
+			pages = (*total + limit - 1) / limit
 		}
-		return rows, total, nil
+		for i := range rows {
+			if r := &rows[i]; r.State != giteaReviewRequest && r.State != "PENDING" {
+				words = append(words, c.word(r.User, timeOf(r.SubmittedAt)))
+			}
+		}
+		return words, pages, nil
 	}
-	rows, total, err := read(1, limit)
-	if err == nil && total > limit {
-		rows, _, err = read(lastPage(total, limit))
+	first, pages, err := read(1)
+	if err != nil || pages <= 1 {
+		return first, err
 	}
-	if err != nil {
+	last, _, err := read(pages)
+	switch {
+	case err != nil:
 		return nil, err
+	case len(last) >= lastWords:
+		return last, nil
+	case pages == 2:
+		return append(first, last...), nil
 	}
-	var words []Word
-	for i := range rows {
-		if r := &rows[i]; r.State != giteaReviewRequest && r.State != "PENDING" {
-			words = append(words, c.word(r.User, timeOf(r.SubmittedAt)))
-		}
-	}
-	return words, nil
+	before, _, err := read(pages - 1)
+	return append(before, last...), err
 }
 
 func (c *giteaClient) word(u *giteawire.User, at time.Time) Word {

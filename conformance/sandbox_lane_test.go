@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/go/textsafe"
 )
@@ -603,6 +604,20 @@ func (l *lane) labelIssue(ctx context.Context, n int, name string) error {
 		return err
 	}
 	_, err := l.call(ctx, http.MethodPost, l.issuePath(n)+"/labels", map[string][]string{"labels": {name}}, nil)
+	return err
+}
+
+// assignIssue assigns issue n to the lane's own account.
+func (l *lane) assignIssue(ctx context.Context, n int, me forgeapi.Account) error {
+	var err error
+	switch l.product {
+	case spec.GitLab:
+		_, err = l.call(ctx, http.MethodPut, l.issuePath(n), map[string][]int64{"assignee_ids": {me.ID}}, nil)
+	case spec.GitHub:
+		_, err = l.call(ctx, http.MethodPost, l.issuePath(n)+"/assignees", map[string][]string{"assignees": {me.Login}}, nil)
+	default:
+		_, err = l.call(ctx, http.MethodPatch, l.issuePath(n), map[string][]string{"assignees": {me.Login}}, nil)
+	}
 	return err
 }
 

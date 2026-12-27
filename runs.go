@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -235,9 +236,9 @@ func WithSince(t time.Time) ListOption {
 
 // WithBranch holds [Client.ListRuns] to the runs whose [Run.Branch] is name. On
 // GitHub that includes a run for a pull request from a fork whose branch has
-// the same name, which [Run.Trigger] tells apart. A name [ValidateRef] refuses
-// is refused with its code; every other list refuses the option with
-// [CodeRequestInvalid].
+// the same name, and on GitLab a pipeline of a tag of that name. A name
+// [ValidateRef] refuses is refused with its code; every other list refuses the
+// option with [CodeRequestInvalid].
 //
 // Default: every branch.
 func WithBranch(name string) ListOption {
@@ -248,23 +249,29 @@ func WithBranch(name string) ListOption {
 
 // WithWorkflow holds [Client.ListRuns] to the runs of the workflow file, named
 // as [Run.WorkflowPath] names it or by its file name alone. A name that ends
-// in neither .yml nor .yaml is refused with [CodeRequestInvalid], the
-// dynamic/ path of a run GitHub makes itself among them, as the option is on
+// in neither .yml nor .yaml, or that lies in no folder forges read workflows
+// from, is refused with [CodeRequestInvalid], the dynamic/ path of a run
+// GitHub makes itself among them, as the option is on
 // GitLab, which has no workflows, and on every other list. For a file it has
 // no workflow of, GitHub answers [CodeRepoOrPRNotVisible], as for a repository
 // the credential cannot see, and Gitea and Forgejo answer no run.
 //
 // Default: every workflow.
 func WithWorkflow(file string) ListOption {
+	switch dir, name := path.Split(file); dir {
+	case ".github/workflows/", ".gitea/workflows/", ".forgejo/workflows/":
+		file = name
+	}
 	return listOptionFunc(func(ls *transport.ListSettings) {
-		ls.Workflow, ls.WorkflowSet = path.Base(file), true
+		ls.Workflow, ls.WorkflowSet = file, true
 	})
 }
 
 // WithWaitReasons sets whether [Client.ListRuns] asks what each run held on an
 // environment's protection rules waits for, one more request for each such run
-// on GitHub, so [WaitTimer] is told from [WaitApproval]. No other forge needs
-// it, and every other list refuses it with [CodeRequestInvalid].
+// on GitHub, so [WaitTimer] is told from [WaitApproval]. A run whose own
+// request is refused stays [WaitApproval]. No other forge needs it, and every
+// other list refuses it with [CodeRequestInvalid].
 //
 // Default: false.
 func WithWaitReasons(read bool) ListOption {
@@ -281,8 +288,8 @@ func checkRunFilters(s *transport.ListSettings) error {
 		return localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
 	case s.SinceSet && s.Since.IsZero():
 		return localError(CodeListSinceInvalid, "since bound is the zero time")
-	case s.WorkflowSet && (!githubWorkflowFile(s.Workflow) || ValidateRef(s.Workflow) != nil):
-		return localError(CodeRequestInvalid, "the workflow names no .yml or .yaml file")
+	case s.WorkflowSet && (!githubWorkflowFile(s.Workflow) || strings.Contains(s.Workflow, "/") || ValidateRef(s.Workflow) != nil):
+		return localError(CodeRequestInvalid, "the workflow names no .yml or .yaml file of a workflow folder")
 	case s.BranchSet:
 		return ValidateRef(s.Branch)
 	}

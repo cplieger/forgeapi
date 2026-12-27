@@ -300,10 +300,12 @@ func (c *githubClient) waitReasons(ctx context.Context, op string, runs []Run) e
 		var pending []githubwire.PendingDeployment
 		_, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments",
 			githubRepoRoute(run.Repo, "/actions/runs/"+strconv.FormatInt(run.Ref.ID, 10)+"/pending_deployments"), nil, &pending)
-		if err != nil {
+		if err != nil && !refusedAlone(err) {
 			return err
 		}
-		person := func(d githubwire.PendingDeployment) bool { return d.WaitTimer <= 0 || len(d.Reviewers) > 0 }
+		person := func(d githubwire.PendingDeployment) bool {
+			return d.WaitTimer <= 0 || d.Reviewers == nil || len(d.Reviewers) > 0
+		}
 		if len(pending) > 0 && !slices.ContainsFunc(pending, person) {
 			run.WaitingOn = WaitTimer
 		}

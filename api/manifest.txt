@@ -1182,6 +1182,7 @@ Word.At: forgeapi.giteaClient.word
 Word.Author: forgeapi.giteaClient.word
 Word.AuthorKind: forgeapi.giteaClient.word
 adapt: forgeapi.giteaOpen
+changesAtHead: forgeapi.giteaReviews
 declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.errOf
 errorOf: forgeapi.Error.of
@@ -1241,6 +1242,7 @@ gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
 gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
+lastPage: forgeapi.githubClient.issueWords
 linkFakeInstance: forgeapi.init
 linkToken: forgeapi.githubClient.keysetList
 localError: forgeapi.Client.GrantCaps

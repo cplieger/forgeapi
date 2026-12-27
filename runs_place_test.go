@@ -2,7 +2,9 @@ package forgeapi_test
 
 import (
 	"errors"
+	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -123,10 +125,11 @@ func TestABranchOrWorkflowNoRequestCarriesIsRefused(t *testing.T) {
 				call func() error
 				code string
 			}{
-				"no branch":              {func() error { return runs(forgeapi.WithBranch("")) }, forgeapi.CodeRefInvalid},
-				"a branch that climbs":   {func() error { return runs(forgeapi.WithBranch("a/../b")) }, forgeapi.CodeRefInvalid},
-				"a workflow by name":     {func() error { return runs(forgeapi.WithWorkflow("CI")) }, forgeapi.CodeRequestInvalid},
-				"one GitHub made itself": {func() error { return runs(forgeapi.WithWorkflow("dynamic/pages")) }, forgeapi.CodeRequestInvalid},
+				"no branch":                         {func() error { return runs(forgeapi.WithBranch("")) }, forgeapi.CodeRefInvalid},
+				"a branch that climbs":              {func() error { return runs(forgeapi.WithBranch("a/../b")) }, forgeapi.CodeRefInvalid},
+				"a workflow by name":                {func() error { return runs(forgeapi.WithWorkflow("CI")) }, forgeapi.CodeRequestInvalid},
+				"one outside a folder of workflows": {func() error { return runs(forgeapi.WithWorkflow("archive/ci.yaml")) }, forgeapi.CodeRequestInvalid},
+				"one GitHub made itself":            {func() error { return runs(forgeapi.WithWorkflow("dynamic/pages")) }, forgeapi.CodeRequestInvalid},
 				"a branch of issues": {func() error {
 					_, err := c.ListIssues(t.Context(), repo, forgeapi.WithBranch("main"))
 					return err
@@ -222,6 +225,17 @@ func TestATimerIsToldFromAPerson(t *testing.T) {
 				t.Errorf("%s: run %d waits on %v, want %v", name, run.Ref.ID, run.WaitingOn, reason)
 			}
 		}
+	}
+	// One run's refusal, and an answer that names no reviewers at all, leave
+	// the approval the run itself states.
+	pending := func(id int64) string {
+		return "GET /repos/example/one/actions/runs/" + strconv.FormatInt(id, 10) + "/pending_deployments"
+	}
+	f.Answer(pending(1), http.StatusNotFound, nil, `{"message":"Not Found"}`)
+	f.Answer(pending(3), http.StatusOK, nil, `[{"environment":{"id":3,"name":"both"},"wait_timer":30}]`)
+	refused, err := c.ListRuns(t.Context(), repo, forgeapi.WithWaitReasons(true))
+	if err != nil || len(refused.Items) != 7 || slices.ContainsFunc(refused.Items, func(r forgeapi.Run) bool { return r.WaitingOn == forgeapi.WaitTimer }) {
+		t.Errorf("ListRuns with one run refused = %+v, %v, want seven runs and no timer", refused.Items, err)
 	}
 	sent := len(f.Requests())
 	page, err := c.ListRuns(t.Context(), repo)

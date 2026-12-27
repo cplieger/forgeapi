@@ -201,14 +201,14 @@ func lastWords(p Product, pull, document bool) (rows []Row, more int, text strin
 		return nil, 0, "the document's last ten comments"
 	case p == GitHub:
 		return []Row{baseRead(GitHub, githubComments, "page", "per_page")}, 1,
-			githubComments + " for each issue with a comment, the page that its count of them says holds the last ten"
+			githubComments + " for each issue with a comment, the page that its count of them says holds the last ten, with room for five written since"
 	case p == GitLab && pull:
 		return notes(gitlabMRNotes), 1, "GET /api/v4/projects/{id}/merge_requests/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each merge request with a note, which leaves out an approval without one"
 	case p == GitLab:
 		return notes(gitlabNotes), 1, "GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note"
 	case pull:
-		return []Row{baseRead(p, giteaComments), baseRead(p, giteaReviews, "page", "limit")}, 3,
-			"GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each pull request with a comment, and the first and the last page of GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews"
+		return []Row{baseRead(p, giteaComments), baseRead(p, giteaReviews, "page", "limit")}, 4,
+			"GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each pull request with a comment, and the first page of GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, past it the last, and the one before where the last names fewer than ten submitted ones"
 	}
 	return []Row{baseRead(p, giteaComments)}, 1, "GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment"
 }

@@ -309,7 +309,7 @@ func giteaReviews(a *ActionState, reviews []giteawire.Review, head string) {
 			latest[r.User.ID] = r
 		}
 	}
-	atHead := 0
+	var commits []string
 	a.Approvals, a.ChangesRequested = 0, 0
 	for _, r := range latest {
 		if r.State == giteaReviewApproved {
@@ -317,11 +317,9 @@ func giteaReviews(a *ActionState, reviews []giteawire.Review, head string) {
 			continue
 		}
 		a.ChangesRequested++
-		if r.CommitID == head {
-			atHead++
-		}
+		commits = append(commits, r.CommitID)
 	}
-	a.ChangesAtHead = changesAtHead(atHead)
+	a.ChangesAtHead = changesAtHead(commits, head)
 }
 
 func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error) {

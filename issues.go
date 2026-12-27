@@ -2,11 +2,13 @@ package forgeapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -214,7 +216,8 @@ type Issue struct {
 	// AssigneesCut reports that the forge sent only the first Assignees.
 	AssigneesCut bool
 	// LastWords is who wrote the newest comments on it and when, the newest
-	// first and at most ten, nil unless [WithLastWords] asked.
+	// first and at most ten: empty for nobody, nil unless [WithLastWords] asked
+	// and where a list was refused this item's.
 	LastWords []Word
 	// Partial is set on the issue a write answers where the forge did only
 	// part of what the write asked, nil otherwise and on every read.
@@ -245,36 +248,48 @@ func newest(words []Word) []Word {
 
 // lastPage is the page of a list served oldest first that ends with the last
 // of its n rows, and a page size of at most most with which it holds the last
-// ten.
+// ten and has room for five more, so a row written since n was read is on it.
 func lastPage(n, most int) (page, size int) {
-	size = min(lastWords, most)
-	for size < most && (n-1)%size+1 < min(n, lastWords) {
-		size++
+	const room = 5
+	for size = lastWords + room; size < most; size++ {
+		if on := (n-1)%size + 1; on >= min(n, lastWords) && on+room <= size {
+			break
+		}
 	}
 	return (n-1)/size + 1, size
 }
 
-// worded is page with each item's last words read by words, where asked.
+// worded is page with each item's last words read by words, where asked. One
+// item the forge refuses keeps none and costs the page nothing; what stops
+// every item, such as a throttle, stops the page.
 func worded[T any](page Page[T], asked bool, words func(*T) error) (Page[T], error) {
 	if !asked {
 		return page, nil
 	}
 	for i := range page.Items {
-		if err := words(&page.Items[i]); err != nil {
+		if err := words(&page.Items[i]); err != nil && !refusedAlone(err) {
 			return Page[T]{}, err
 		}
 	}
 	return page, nil
 }
 
-// wordedOne is worded for a single read's item.
+// refusedAlone reports whether a forge refused one item's own read, as gone or
+// not visible, which says nothing of the next item's.
+func refusedAlone(err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && (fe.Kind == codes.KindNotFound || fe.Kind == codes.KindForbidden)
+}
+
+// wordedOne is worded for a single read's item, whose refusal is the read's.
 func wordedOne[T any](item T, asked bool, words func(*T) error) (T, error) {
-	page, err := worded(Page[T]{Items: []T{item}}, asked, words)
-	if err != nil {
-		var none T
-		return none, err
+	if asked {
+		if err := words(&item); err != nil {
+			var none T
+			return none, err
+		}
 	}
-	return page.Items[0], nil
+	return item, nil
 }
 
 func issueReadOptions(opts []ReadOption) (readSettings, error) {
@@ -491,7 +506,7 @@ func checkIssueRef(issue IssueRef) error {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWords GET /repos/{owner}/{repo}/issues/{number}/comments for each issue with a comment, the page that its count of them says holds the last ten, 0 to 3 requests per page plus up to one per row
+//	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWords GET /repos/{owner}/{repo}/issues/{number}/comments for each issue with a comment, the page that its count of them says holds the last ten, with room for five written since, 0 to 3 requests per page plus up to one per row
 //	GitLab   GET /api/v4/projects/{id}/issues with state opened, closed or all, since the route's own default is all, with_labels_details=true for the labels' colours, and labels, every one of which a row carries; no issue_type filter, so an incident, a test case or a task is a row whose Type says so; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total; under WithLastWords GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note, 1 to 2 requests per page plus up to one per row
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests per page plus up to one per row
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests per page plus up to one per row
@@ -623,7 +638,7 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWords GET /repos/{owner}/{repo}/issues/{number}/comments for each issue with a comment, the page that its count of them says holds the last ten, 0 to 4 requests
+//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin; under WithLastWords GET /repos/{owner}/{repo}/issues/{number}/comments for each issue with a comment, the page that its count of them says holds the last ten, with room for five written since, 0 to 4 requests
 //	GitLab   GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries; under WithLastWords GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note, 1 to 3 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 3 requests

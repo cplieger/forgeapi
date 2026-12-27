@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ var (
 // request 3 nobody said a word on; issue 2 commented on by talker; issue 4 by
 // nobody. asker wrote before talker.
 type wordForge struct {
-	open func(t *testing.T) (*forgeapi.Client, func() int)
+	open func(t *testing.T) (*forgeapi.Client, func() int, answerFunc)
 	name string
 	// tellsReviews is whether a review without a comment is a word.
 	tellsReviews bool
@@ -42,9 +43,12 @@ type wordForge struct {
 	pulls, mine, issues, myIssues int
 }
 
+// answerFunc is a fake's Answer: one route answered as given from then on.
+type answerFunc func(route string, status int, header http.Header, body string)
+
 func wordForges() []wordForge {
 	return []wordForge{
-		{name: "GitHub", tellsReviews: true, told: forgeapi.AccountKindBot, issues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int) {
+		{name: "GitHub", tellsReviews: true, told: forgeapi.AccountKindBot, issues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int, answerFunc) {
 			f := githubtest.New(t, forgeapi.ProductGitHubCom)
 			f.SetUser(&githubtest.User{Login: "me", ID: 5})
 			f.AddRepo(&githubtest.Repo{ID: 3, Name: "one", Owner: forgeapi.Owner{Login: "example", ForgeID: 9, Kind: forgeapi.OwnerOrg}})
@@ -54,9 +58,9 @@ func wordForges() []wordForge {
 			f.Pulls.Add("example/one", &githubtest.PullRequest{Number: 3, State: "OPEN", Author: "me", AuthorType: "User", HeadSHA: headNow, CreatedAt: opened})
 			f.Issues.Add("example/one", &githubtest.Issue{ID: 12, Number: 2, State: "open", Author: "me", AuthorType: "User", CreatedAt: opened, Comments: 2, LastComments: talk})
 			f.Issues.Add("example/one", &githubtest.Issue{ID: 14, Number: 4, State: "open", Author: "me", AuthorType: "User", CreatedAt: opened})
-			return f.Client(t, "ghp_token"), func() int { return len(f.Requests()) }
+			return f.Client(t, "ghp_token"), func() int { return len(f.Requests()) }, f.Answer
 		}},
-		{name: "GitLab", pulls: 1, mine: 1, issues: 1, myIssues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int) {
+		{name: "GitLab", pulls: 1, mine: 1, issues: 1, myIssues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int, answerFunc) {
 			f := gitlabtest.New(t)
 			f.SetUser(&gitlabtest.User{Username: "me", ID: 5, NamespaceID: 5})
 			f.Add(gitlabtest.Namespace{ID: 9, Path: "example", Name: "example", Kind: forgeapi.OwnerOrg})
@@ -66,9 +70,9 @@ func wordForges() []wordForge {
 			f.MergeRequests.Add(3, &gitlabtest.MergeRequest{IID: 3, State: "opened", Author: "me", HeadSHA: headNow, CreatedAt: opened})
 			f.Issues.Add(3, &gitlabtest.Issue{ID: 12, IID: 2, State: "opened", Author: "me", IssueType: "issue", CreatedAt: opened, Notes: 2, LastNotes: talk})
 			f.Issues.Add(3, &gitlabtest.Issue{ID: 14, IID: 4, State: "opened", Author: "me", IssueType: "issue", CreatedAt: opened})
-			return f.Client(t, "glpat-token"), func() int { return len(f.Requests()) }
+			return f.Client(t, "glpat-token"), func() int { return len(f.Requests()) }, f.Answer
 		}},
-		{name: "Gitea", tellsReviews: true, pulls: 3, mine: 3, issues: 1, myIssues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int) {
+		{name: "Gitea", tellsReviews: true, pulls: 3, mine: 3, issues: 1, myIssues: 1, open: func(t *testing.T) (*forgeapi.Client, func() int, answerFunc) {
 			f := giteatest.New(t, forgeapi.ProductGitea)
 			f.SetUser(&giteatest.User{Login: "me", ID: 5})
 			f.AddRepo(&giteatest.Repo{ID: 3, Name: "one", Owner: "example", HasIssues: true})
@@ -85,7 +89,7 @@ func wordForges() []wordForge {
 			f.Pulls.Add("example/one", &giteatest.PullRequest{Number: 3, State: "open", Author: "me", HeadSHA: headNow, CreatedAt: opened})
 			f.Issues.Add("example/one", &giteatest.Issue{ID: 12, Number: 2, State: "open", Author: "me", CreatedAt: opened, Comments: 2, LastComments: talk})
 			f.Issues.Add("example/one", &giteatest.Issue{ID: 14, Number: 4, State: "open", Author: "me", CreatedAt: opened})
-			return f.Client(t, "token"), func() int { return len(f.Requests()) }
+			return f.Client(t, "token"), func() int { return len(f.Requests()) }, f.Answer
 		}},
 	}
 }
@@ -105,7 +109,7 @@ func TestTheLastWords(t *testing.T) {
 				}
 				judged = append([]forgeapi.Word{judge}, talk...)
 			}
-			c, sent := forge.open(t)
+			c, sent, _ := forge.open(t)
 			repo, asked := repoOne(t, forge.name), forgeapi.WithLastWords(true)
 			pulls := func(opts ...forgeapi.ListOption) map[int][]forgeapi.Word {
 				page, err := c.ListPRs(t.Context(), repo, opts...)
@@ -193,9 +197,49 @@ func issueWords(t *testing.T, items []forgeapi.Issue, err error) map[int][]forge
 	return map[int][]forgeapi.Word{items[0].Ref.Number: items[0].LastWords, items[1].Ref.Number: items[1].LastWords}
 }
 
+// One item whose comments the forge refuses keeps its row and names no words,
+// where a throttle, which holds for every item, ends the list.
+func TestOneRefusedItemCostsTheListNothing(t *testing.T) {
+	routes := map[string][]string{
+		"GitHub": {"GET /repos/example/one/issues/2/comments"},
+		"GitLab": {"GET /projects/3/issues/2/notes", "GET /projects/3/merge_requests/1/notes"},
+		"Gitea":  {"GET /repos/example/one/issues/2/comments", "GET /repos/example/one/issues/1/comments"},
+	}
+	for _, forge := range wordForges() {
+		t.Run(forge.name, func(t *testing.T) {
+			c, _, answer := forge.open(t)
+			repo, asked := repoOne(t, forge.name), forgeapi.WithLastWords(true)
+			for _, route := range routes[forge.name] {
+				answer(route, http.StatusNotFound, nil, `{"message":"404 Not Found"}`)
+			}
+			issues, err := c.ListIssues(t.Context(), repo, asked)
+			got := issueWords(t, issues.Items, err)
+			if got[2] != nil || got[4] == nil {
+				t.Errorf("ListIssues = %#v, want no words read on 2 and none said on 4", got)
+			}
+			if len(routes[forge.name]) > 1 {
+				pulls, err := c.ListPRs(t.Context(), repo, asked)
+				if got := pullWords(t, pulls.Items, err); got[1] != nil || got[3] == nil {
+					t.Errorf("ListPRs = %#v, want no words read on 1 and none said on 3", got)
+				}
+			}
+			if _, err := c.ReadIssue(t.Context(), repo, forgeapi.IssueRef{Number: 2}, asked); err == nil {
+				t.Error("ReadIssue = nil, want the refusal of its own comments")
+			}
+			for _, route := range routes[forge.name] {
+				answer(route, http.StatusTooManyRequests, nil, `{"message":"slow down"}`)
+			}
+			if page, err := c.ListIssues(t.Context(), repo, asked); err == nil {
+				t.Errorf("ListIssues under a throttle = %d items, want its error", len(page.Items))
+			}
+		})
+	}
+}
+
 // TestTheLastTenWordsAreAllOfThem has an item with more words than an answer
 // holds, so many that the last page would be short: 101 comments on GitHub, 13
-// on GitLab, 101 reviews on Gitea, which serves 50 on a page.
+// on GitLab, 101 reviews and four requests for one on Gitea, which serves 50 on
+// a page.
 func TestTheLastTenWordsAreAllOfThem(t *testing.T) {
 	at := func(i int) time.Time { return opened.Add(time.Duration(i) * time.Hour) }
 	reads := map[string]func(t *testing.T) ([]forgeapi.Word, int, error){
@@ -249,9 +293,28 @@ func TestTheLastTenWordsAreAllOfThem(t *testing.T) {
 			for i := range 101 {
 				pr.Reviews = append(pr.Reviews, giteatest.Review{ID: int64(i + 1), ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: at(i)})
 			}
+			for i := range 4 {
+				pr.Reviews = append(pr.Reviews, giteatest.Review{ID: int64(i + 200), ReviewerID: 8, Reviewer: "asked", State: "REQUEST_REVIEW", SubmittedAt: at(200 + i)})
+			}
 			f.Pulls.Add("example/one", &pr)
 			got, err := f.Client(t, "token").ReadPR(t.Context(), repoOne(t, "Gitea"), forgeapi.PRRef{Number: 1}, forgeapi.WithLastWords(true), forgeapi.WithReviews(false))
 			return got.LastWords, 100, err
+		},
+		"Gitea, two pages": func(t *testing.T) ([]forgeapi.Word, int, error) {
+			f := giteatest.New(t, forgeapi.ProductGitea)
+			f.SetUser(&giteatest.User{Login: "me", ID: 5})
+			f.AddRepo(&giteatest.Repo{ID: 3, Name: "one", Owner: "example"})
+			f.Checks.AddCommit("example/one", &giteatest.Commit{SHA: headNow, Branches: []string{"main"}})
+			pr := giteatest.PullRequest{Number: 1, State: "open", Author: "me", HeadSHA: headNow}
+			for i := range 52 {
+				pr.Reviews = append(pr.Reviews, giteatest.Review{ID: int64(i + 1), ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: at(i)})
+			}
+			for i := range 4 {
+				pr.Reviews = append(pr.Reviews, giteatest.Review{ID: int64(i + 200), ReviewerID: 8, Reviewer: "asked", State: "REQUEST_REVIEW", SubmittedAt: at(200 + i)})
+			}
+			f.Pulls.Add("example/one", &pr)
+			got, err := f.Client(t, "token").ReadPR(t.Context(), repoOne(t, "Gitea"), forgeapi.PRRef{Number: 1}, forgeapi.WithLastWords(true), forgeapi.WithReviews(false))
+			return got.LastWords, 51, err
 		},
 	}
 	for name, read := range reads {
@@ -272,7 +335,7 @@ func TestTheLastTenWordsAreAllOfThem(t *testing.T) {
 func TestTheLastWordsAreAskedOfItemsAlone(t *testing.T) {
 	for _, forge := range wordForges() {
 		t.Run(forge.name, func(t *testing.T) {
-			c, sent := forge.open(t)
+			c, sent, _ := forge.open(t)
 			repo, asked, before := repoOne(t, forge.name), forgeapi.WithLastWords(true), sent()
 			for name, call := range map[string]func() error{
 				"ListRuns":  func() error { _, err := c.ListRuns(t.Context(), repo, asked); return err },

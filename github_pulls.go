@@ -472,8 +472,8 @@ func (c *githubClient) lastWords(connections ...*githubwire.DocWords) []Word {
 // (https://docs.github.com/en/rest/issues/comments#list-issue-comments).
 func (c *githubClient) issueWords(ctx context.Context, op string) func(*Issue) error {
 	return func(item *Issue) error {
-		item.LastWords = []Word{}
 		if item.Comments <= 0 {
+			item.LastWords = []Word{}
 			return nil
 		}
 		page, size := lastPage(item.Comments, githubRestPerPageMax)
@@ -535,19 +535,21 @@ func githubReviews(a *ActionState, r *githubwire.DocReviews, head string) {
 		a.noReviews()
 		return
 	}
-	atHead := 0
+	var commits []string
 	for _, n := range r.Nodes {
 		switch n.State {
 		case "APPROVED":
 			a.Approvals++
 		case "CHANGES_REQUESTED":
 			a.ChangesRequested++
-			if n.Commit != nil && n.Commit.OID == head {
-				atHead++
+			commit := ""
+			if n.Commit != nil {
+				commit = n.Commit.OID
 			}
+			commits = append(commits, commit)
 		}
 	}
-	a.ChangesAtHead = changesAtHead(atHead)
+	a.ChangesAtHead = changesAtHead(commits, head)
 }
 
 // githubAssignees is an item's assignees and whether they were cut, nil where
