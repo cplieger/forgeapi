@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,12 +215,12 @@ func TestOneRefusedItemCostsTheListNothing(t *testing.T) {
 			}
 			issues, err := c.ListIssues(t.Context(), repo, asked)
 			got := issueWords(t, issues.Items, err)
-			if got[2] != nil || got[4] == nil {
+			if words, listed := got[2]; !listed || words != nil || got[4] == nil {
 				t.Errorf("ListIssues = %#v, want no words read on 2 and none said on 4", got)
 			}
 			if len(routes[forge.name]) > 1 {
 				pulls, err := c.ListPRs(t.Context(), repo, asked)
-				if got := pullWords(t, pulls.Items, err); got[1] != nil || got[3] == nil {
+				if got := pullWords(t, pulls.Items, err); got[1] != nil || got[3] == nil || pulls.Items[0].Ref.Number+pulls.Items[1].Ref.Number != 4 {
 					t.Errorf("ListPRs = %#v, want no words read on 1 and none said on 3", got)
 				}
 			}
@@ -279,8 +280,21 @@ func TestAReplyInsideAReviewIsAWord(t *testing.T) {
 				long.Reviews = append(long.Reviews, giteatest.Review{ID: int64(1000 + i), ReviewerID: 7, Reviewer: "judge", State: "COMMENT", SubmittedAt: hour(i)})
 			}
 			f.Pulls.Add("example/one", &long)
-			if pr, sent := read(3), f.Sent("GET /repos/example/one/pulls/3/reviews"); len(pr.LastWords) != 10 || !pr.LastWords[0].At.Equal(hour(200)) || !pr.LastWordsCut || sent != 4 {
-				t.Errorf("the last words of 201 reviews = %+v, cut %t, in %d requests, want the newest ten, cut, in three beside the count of approvals", pr.LastWords, pr.LastWordsCut, sent)
+			newest := make([]forgeapi.Word, 0, 10)
+			for i := range 10 {
+				newest = append(newest, forgeapi.Word{At: hour(200 - i), Author: "judge"})
+			}
+			if pr, sent := read(3), f.Sent("GET /repos/example/one/pulls/3/reviews"); !sameWords(pr.LastWords, newest) || !pr.LastWordsCut || sent != 4 {
+				t.Errorf("the last words of 201 reviews = %+v, cut %t, in %d requests, want %+v, cut, in three beside the count of approvals", pr.LastWords, pr.LastWordsCut, sent, newest)
+			}
+			// A full page that does not say how many there are may be one of many.
+			full := make([]string, 0, 50)
+			for i := range 50 {
+				full = append(full, `{"id":`+strconv.Itoa(i+1)+`,"state":"COMMENT","user":{"id":7,"login":"judge"},"submitted_at":"2026-01-01T00:00:00Z"}`)
+			}
+			f.Answer("GET /repos/example/one/pulls/3/reviews", http.StatusOK, nil, "["+strings.Join(full, ",")+"]")
+			if pr := read(3); !pr.LastWordsCut {
+				t.Error("a full page of reviews with no count reads as all of them, want cut")
 			}
 			// The oldest of eleven threads holds the newest reply.
 			if pr := read(2); len(pr.LastWords) != 10 || !pr.LastWords[0].At.Equal(hour(99)) || !pr.LastWordsCut {

@@ -301,7 +301,8 @@ type PullRequest struct {
 	Action ActionState
 	// LastWords is who wrote the newest comments and reviews on it and when,
 	// the newest first and at most ten: empty for nobody, nil unless
-	// [WithLastWords] asked and where a list was refused this item's.
+	// [WithLastWords] asked, and where a list was refused this item's or the
+	// forge did not count its comments.
 	LastWords []Word
 	// LastWordsCut reports that a review of it lies past those LastWords was
 	// read from, so an answer there can be missing. Only Gitea and Forgejo set

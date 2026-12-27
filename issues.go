@@ -216,8 +216,9 @@ type Issue struct {
 	// AssigneesCut reports that the forge sent only the first Assignees.
 	AssigneesCut bool
 	// LastWords is who wrote the newest comments on it and when, the newest
-	// first and at most ten: empty for nobody, nil unless [WithLastWords] asked
-	// and where a list was refused this item's.
+	// first and at most ten: empty for nobody, nil unless [WithLastWords]
+	// asked, and where a list was refused this item's or the forge did not
+	// count its comments.
 	LastWords []Word
 	// Partial is set on the issue a write answers where the forge did only
 	// part of what the write asked, nil otherwise and on every read.
