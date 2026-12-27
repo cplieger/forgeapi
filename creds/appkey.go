@@ -48,13 +48,17 @@ var jwtHeader = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ
 // the signer holding its private key. It signs the App's JWT and nothing else,
 // and no error, log line or method answers the key. It is safe for concurrent
 // use where its signer is. The zero value is not usable: build one with
-// [NewAppKey] or [ParseAppKeyPEM].
+// [NewAppKey], [ParseAppKeyPEM] or [Custody.AppKey].
 type AppKey struct {
 	signer crypto.Signer
 	// private is a parsed key's PKCS #1 DER where signer is nil, parsed again
 	// for each signature so no field holds the key's numbers in clear.
 	private masked.Secret
-	issuer  string
+	// stored is where the key lies in an app's store, read again for each
+	// signature, where neither of the two is set.
+	stored *place
+	issuer string
+	app    int64
 }
 
 // appKeyRendering is every AppKey's text through fmt and slog. It names no
@@ -91,7 +95,7 @@ func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error) {
 	if err := validSigner(signer); err != nil {
 		return nil, err
 	}
-	return &AppKey{signer: signer, issuer: issuer}, nil
+	return &AppKey{signer: signer, issuer: issuer, app: appID(issuer)}, nil
 }
 
 // validSigner refuses a signer [NewAppKey] does not accept.
@@ -149,19 +153,23 @@ func ParseAppKeyPEM(issuer string, pemBytes []byte) (*AppKey, error) {
 	if err := validSigner(key); err != nil {
 		return nil, err
 	}
-	return &AppKey{private: masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(key))), issuer: issuer}, nil
+	return &AppKey{private: masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(key))), issuer: issuer, app: appID(issuer)}, nil
 }
 
 // JWT answers a fresh RS256 App JWT: iss the issuer, iat 60 seconds in the
 // past, exp 9 minutes ahead. It answers ctx's error where ctx has ended,
 // [forgeapi.CodeAppKeyInvalid] for a key no constructor built, and a
 // transient, retryable error carrying none of the signer's text where the
-// signer fails.
+// signer fails. A stored key whose row is gone or was replaced answers
+// [forgeapi.CodeReconnectRequired], and a store failure
+// [forgeapi.CodeStoreFailed].
 func (k *AppKey) JWT(ctx context.Context) (masked.Secret, error) {
-	return k.sign(ctx, opJWT)
+	jwt, err := k.sign(ctx, opJWT)
+	return jwt, signRefusal(err)
 }
 
-// sign is JWT answering its failures under op, the call its caller made.
+// sign is JWT answering its failures under op, the call its caller made, a
+// stored key's as a [transport.Failure].
 func (k *AppKey) sign(ctx context.Context, op string) (masked.Secret, error) {
 	if err := ctx.Err(); err != nil {
 		return masked.Secret{}, err
@@ -169,21 +177,40 @@ func (k *AppKey) sign(ctx context.Context, op string) (masked.Secret, error) {
 	if k == nil || k.issuer == "" {
 		return masked.Secret{}, appKeyInvalid("the App key was built by neither NewAppKey nor ParseAppKeyPEM")
 	}
+	signer, err := k.signerNow(ctx, op)
+	if err != nil {
+		return masked.Secret{}, err
+	}
 	now := time.Now()
 	// A struct of two integers and a validated string always marshals.
 	claims, _ := json.Marshal(jwtClaims{k.issuer, now.Add(-jwtBackdate).Unix(), now.Add(jwtLifetime).Unix()})
 	signing := jwtHeader + "." + base64.RawURLEncoding.EncodeToString(claims)
 	digest := sha256.Sum256([]byte(signing))
-	signer := k.signer
-	if signer == nil {
-		// The DER is this package's own encoding of a key it parsed, so it parses.
-		signer, _ = x509.ParsePKCS1PrivateKey([]byte(k.private.Reveal()))
-	}
 	sig, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 	if err != nil {
 		return masked.Secret{}, signFailed(op)
 	}
 	return masked.NewSecret(signing + "." + base64.RawURLEncoding.EncodeToString(sig)), nil
+}
+
+// signerNow is what signs the next JWT.
+func (k *AppKey) signerNow(ctx context.Context, op string) (crypto.Signer, error) {
+	switch {
+	case k.signer != nil:
+		return k.signer, nil
+	case k.stored == nil:
+		// The DER is this package's own encoding of a key it parsed.
+		return x509.ParsePKCS1PrivateKey([]byte(k.private.Reveal()))
+	}
+	rec, err := k.stored.appRecord(ctx, op)
+	if err != nil {
+		return nil, err
+	}
+	key, err := x509.ParsePKCS1PrivateKey([]byte(rec.AppKey.Reveal()))
+	if err != nil {
+		return nil, k.stored.lost(op, textUnopenable)
+	}
+	return key, nil
 }
 
 // jwtClaims are an App JWT's claims.

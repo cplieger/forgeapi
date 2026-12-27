@@ -65,7 +65,7 @@ func checkPrintsNone(t *testing.T, name string, v any, secrets ...string) {
 // printer of the record, its entry, its stored form and its parts.
 func TestTheRecordTypesPrintNoSecret(t *testing.T) {
 	rec := fullRecord(t)
-	rec.Token, rec.RefreshToken, rec.GrantDigest = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh), [32]byte{}
+	rec.Token, rec.RefreshToken, rec.AppKey = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh), masked.Secret{}
 	stored, err := rec.Stored()
 	if err != nil {
 		t.Fatalf("Setup: Stored = %v", err)
@@ -88,7 +88,6 @@ func TestTheRecordTypesPrintNoSecret(t *testing.T) {
 			{In: reflect.TypeFor[creds.Record](), Name: "ClientID"},
 			{In: reflect.TypeFor[creds.Record](), Name: "Scopes"},
 			{In: reflect.TypeFor[creds.Record](), Name: "Account"},
-			{In: reflect.TypeFor[creds.Record](), Name: "GrantDigest"},
 		},
 	}
 	for _, line := range maskedtest.Unmasked(allow, reflect.TypeFor[creds.Record](), reflect.TypeFor[creds.Entry](), reflect.TypeFor[creds.Stored]()) {

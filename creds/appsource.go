@@ -134,6 +134,7 @@ type answeredGrant struct {
 type AppSource struct {
 	gate        chan struct{}
 	core        *transport.Conn
+	key         *AppKey
 	instance    string
 	issuer      string
 	destination string
@@ -215,11 +216,15 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
+	err = key.serves(want)
+	if err != nil {
+		return nil, err
+	}
 	err = enterpriseCheck(&cfg.Installation, &grant, want.Web())
 	if err != nil {
 		return nil, err
 	}
-	core, err := link.Core(conn, opts, appCredential{key: key, app: appID(key.issuer)}, link.CoreAPI)
+	core, err := link.Core(conn, opts, appCredential{key: key, app: key.app}, link.CoreAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +232,8 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	s := &AppSource{
 		core: core, gate: make(chan struct{}, 1), want: want, install: cfg.Installation,
 		instance: want.Web(), grant: grant, id: cfg.Installation.id, conn: conn, opts: slices.Clone(opts),
-		enterprise: cfg.Installation.by == selectEnterprise, issuer: key.issuer, app: appID(key.issuer),
-		destination: string(sum[:]), grantDigest: DigestGrant(cfg.Installation, grant),
+		enterprise: cfg.Installation.by == selectEnterprise, issuer: key.issuer, app: key.app, key: key,
+		destination: string(sum[:]), grantDigest: digestGrant(cfg.Installation, grant),
 	}
 	runtime.AddCleanup(s, (*transport.Conn).Close, core)
 	return s, nil
@@ -280,16 +285,38 @@ func (s *AppSource) facts() forgeapi.SourceFacts {
 	}
 }
 
+// token answers the cached token or a new one. A stored key's row is read
+// before either is answered, so an App the app removed or replaced ends at its
+// next call, whatever its last token is still good for.
 func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
-	if t, ok := s.handOut(time.Now()); ok {
-		return t, nil
-	}
 	var b observe.Batch
 	defer b.Deliver()
+	ctx = observe.With(ctx, &b)
+	if t, ok := s.handOut(time.Now()); ok {
+		return s.standing(ctx, &t)
+	}
 	if err := s.take(ctx); err != nil {
 		return mintedToken{}, err
 	}
 	defer s.give()
+	t, err := s.current(ctx, &b)
+	if err != nil {
+		return mintedToken{}, err
+	}
+	return s.standing(ctx, &t)
+}
+
+// standing answers t, and refuses it where the App's stored key is no longer
+// there.
+func (s *AppSource) standing(ctx context.Context, t *mintedToken) (mintedToken, error) {
+	if err := s.key.stands(ctx, opToken); err != nil {
+		return mintedToken{}, err
+	}
+	return *t, nil
+}
+
+// current is token for the source's one minter.
+func (s *AppSource) current(ctx context.Context, b *observe.Batch) (mintedToken, error) {
 	now := time.Now()
 	if t, ok := s.handOut(now); ok {
 		return t, nil
@@ -297,7 +324,7 @@ func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
 	if err := s.held(opToken, now); err != nil {
 		return s.unexpired(now, err)
 	}
-	next, err := s.renew(ctx, &b, opToken)
+	next, err := s.renew(ctx, b, opToken)
 	if err != nil {
 		return s.unexpired(time.Now(), err)
 	}
@@ -314,8 +341,12 @@ func (*AppSource) Kind() forgeapi.CredKind { return forgeapi.CredKindAppInstalla
 // required after a refusal only a person repairs until a mint succeeds, valid
 // while the cached token is outside the refresh lead, refreshing while a call
 // mints, and refresh-due otherwise, a source that has minted nothing yet
-// included.
+// included. Where the App's key is stored it first reads the row, as
+// [StoredSource.State] does.
 func (s *AppSource) State() forgeapi.CredState {
+	if state := s.key.state(); state != forgeapi.CredValid {
+		return state
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -631,10 +662,17 @@ func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 		if ctx.Err() != nil {
 			return transport.Acquired{}, err
 		}
-		return transport.Acquired{}, &transport.SourceRefusal{Refusal: err, Failure: transport.Failure{
+		f := transport.Failure{
 			Op: opJWT, Family: transport.ProductGitHub, Source: true, Kind: codes.KindTransient, Retryable: true,
 			Message: transport.Own(textSignFailed),
-		}}
+		}
+		if stored, ok := errors.AsType[*transport.Failure](err); ok {
+			f.Code, f.Message = forgeapi.CodeStoreFailed, transport.Own(textStoreFailed)
+			if !stored.Retryable {
+				f.Code, f.Kind, f.Retryable, f.Message = forgeapi.CodeReconnectRequired, codes.KindUnauthorized, false, transport.Own(textAppGone)
+			}
+		}
+		return transport.Acquired{}, &transport.SourceRefusal{Refusal: signRefusal(err), Failure: f}
 	}
 	return transport.Acquired{Token: jwt}, nil
 }

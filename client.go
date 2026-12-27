@@ -102,7 +102,7 @@ type driver interface {
 //
 // Per forge:
 //
-//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request, or GET /app under an App's own JWT, whose account is the App and whose token kind is TokenUnknown; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
 //	GitLab   GET /api/v4/user, and for a token carrying the glpat- prefix GET /api/v4/personal_access_tokens/self once per client, whose granular flag tells a fine-grained token, 1 to 2 requests
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request

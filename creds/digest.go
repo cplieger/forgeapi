@@ -15,20 +15,18 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 )
 
-// The selector kinds as DigestGrant spells them. Changing a spelling changes
-// every stored grant digest.
+// The selector kinds as digestGrant spells them.
 var selectorKinds = map[selector]string{
 	selectByID: "id", selectUser: "user", selectOrg: "org", selectRepo: "repo",
 	selectOnly: "only", selectEnterprise: "enterprise",
 }
 
-// DigestGrant is SHA-256 over a uvarint-length-prefixed encoding of the
+// digestGrant is SHA-256 over a uvarint-length-prefixed encoding of the
 // selector's kind and value, then the grant: "full" or "named", the
 // permissions sorted by name each followed by its level, the repository names
 // and the repository ids in decimal, each list sorted, without duplicates and
-// led by its count. It is stored with a record, so the encoding is part of
-// the stored form.
-func DigestGrant(sel Installation, g AppGrant) [32]byte {
+// led by its count. An App source vouches it in its identity.
+func digestGrant(sel Installation, g AppGrant) [32]byte {
 	h := sha256.New()
 	writeField(h, selectorKinds[sel.by])
 	value := sel.name

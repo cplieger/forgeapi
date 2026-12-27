@@ -557,9 +557,10 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Variants: []Variant{{Name: "Whoami", Row: "GET /user"}},
 		Rows: []Row{
 			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /app", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request, or GET /app under an App's own JWT, whose account is the App and whose token kind is TokenUnknown; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 	},

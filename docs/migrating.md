@@ -2,11 +2,24 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A GitHub App is a stored credential of its own
+
+An App's private key can be a row in your store now, and one row serves every installation of the App. [A stored App](credentials.md#a-stored-app) describes it. The record of a single installation, which no source could ever use, is gone with `Record.GrantDigest` and `creds.DigestGrant`.
+
+`Client.Whoami` answers the App under its own JWT, where it failed before. `Record` has two new fields, `AppKey` and `AccountID`.
+
+### Edits, in order
+
+1. Drop `Record.GrantDigest` and `creds.DigestGrant`. A record of kind `CredKindAppInstallation` can no longer be saved or read.
+2. If you keep an App's key in your settings, save it as `creds.NewAppRecord` builds it, and take the key from `custody.AppKey` in place of `creds.ParseAppKeyPEM`.
+3. If you use `connect`, stay on this module's version that your `connect` names until `connect` has a version for the new record.
+4. Add a case for `AccountKindApp` where you handle every `AccountKind`.
+
 ## Your app keeps its credentials itself
 
 `creds` has no store of its own any more. Your app keeps each connection's credential in its own database, or in a private file, and gives `creds` two functions to read and update it. Gone are `FileStore`, `ReadOnlyFileStore`, `Floor`, `FileFloor`, `ResealHook`, `Settings`, `Store`, `Events` and the options and errors that belonged to them. Nothing reads the old store's files. [Stored credentials](credentials.md#stored-credentials) describes the new shape.
 
-The `connect` module before its next dev tag still needs the old store. If your app uses `connect`, wait for that tag.
+If your app uses `connect`, take connect v1.0.0-dev.62 or later with it.
 
 ### Edits, in order
 

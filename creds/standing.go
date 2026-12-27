@@ -36,8 +36,9 @@ const (
 	// static token, or a rotating one with no refresh token or on a family
 	// with no refresh grant.
 	EndExpired
-	// EndCannotRefresh is a record no stored source serves: a kind other than
-	// static or rotating OAuth, or a rotating record stating no expiry.
+	// EndCannotRefresh is a record nothing serves: a kind other than static,
+	// rotating OAuth or a GitHub App's key, or a rotating record stating no
+	// expiry.
 	EndCannotRefresh
 	// EndGrantLapsed is a due rotating record whose refresh token is past its
 	// own expiry.
@@ -93,7 +94,7 @@ func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason) {
 		return forgeapi.CredReconnectRequired, EndRefused
 	case r.Kind == forgeapi.CredKindStatic && expired(r, now):
 		return forgeapi.CredReconnectRequired, EndExpired
-	case r.Kind == forgeapi.CredKindStatic:
+	case r.Kind == forgeapi.CredKindStatic, r.Kind == forgeapi.CredKindAppJWT && !r.AppKey.IsZero():
 		return forgeapi.CredValid, EndNone
 	case r.Kind != forgeapi.CredKindRotatingOAuth || r.Expiry.IsZero():
 		return forgeapi.CredReconnectRequired, EndCannotRefresh

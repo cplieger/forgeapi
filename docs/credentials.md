@@ -128,12 +128,12 @@ Only the issuer ends a sign-in. An outage, a throttle or an unreadable answer ke
 `rec.Standing(now)` answers where a record you loaded sits, from the record alone, without building a source. It answers `CredValid`, `CredRefreshDue` once the token is inside its refresh lead and a refresh can be sent, including after the token expired, or `CredReconnectRequired` with the `EndReason` that ended the record:
 
 - `EndExpired`: the token expired and nothing can refresh it.
-- `EndCannotRefresh`: the record is of a kind a stored source does not serve, or a rotating record states no expiry.
+- `EndCannotRefresh`: the record is of a kind nothing serves, or a rotating record states no expiry.
 - `EndGrantLapsed`: the record is due and its refresh token is past its own expiry.
 - `EndSpent`: the issuer replaced the pair with one the store cannot hold.
 - `EndRefused`: the issuer refused a refresh.
 
-The reason is `EndNone` for the other two states. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh is being sent.
+The reason is `EndNone` for the other two states. A stored GitHub App's key is valid until a person revokes it at GitHub, because GitHub gives these keys no expiry. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh is being sent.
 
 ## Device sign-in
 
@@ -163,7 +163,17 @@ A credential that no longer authenticates answers nil. It refuses every other re
 - `Revoke(ctx)` ends the cached token at GitHub and drops it, so the next call mints afresh.
 - `Resolve(ctx)` answers the installation's id. After a 404, a source that looked its installation up and finds another one there, a reinstall, ends with `CodeCredentialChanged` on every call: build a new source.
 
-`creds.NewAppJWTSource(conn, key, opts...)` is the App's own JWT as a source, signed afresh for each request, for the routes an App calls as itself.
+`creds.NewAppJWTSource(conn, key, opts...)` is the App's own JWT as a source, signed afresh for each request, for the routes an App calls as itself. A client on it answers the App from `Whoami`: its id, its short name as `Login`, and `AccountKindApp`.
+
+### A stored App
+
+An App can be a row in your own store, like any other credential. Then one saved key serves every installation of the App, and it never leaves your store for longer than one signature.
+
+1. Build the record with `creds.NewAppRecord(conn, app, opts...)`. `app` holds the private key file, the App's id, its short name and its client id. Save `rec.Stored()` as [What you store](#what-you-store) says. **If GitHub just made the App from your form, save the record before you do anything else:** GitHub shows that key only once.
+2. Call `custody.AppKey(ctx, conn, key, binding, opts...)`. It answers an `AppKey` for `NewAppJWTSource` and `NewAppSource`.
+3. List the App's installations with `apps.ListInstallations` over the App's own source, and build one `NewAppSource` for each you use.
+
+Every signature reads the row again. An App source also reads it before it hands out a token it already has. So once you remove the row, or save a new key or address under a new `Binding`, every source built on it answers `CodeReconnectRequired` at its next call. A read of your store that fails is `CodeStoreFailed`, and nothing is handed out.
 
 ## The git credential helper
 

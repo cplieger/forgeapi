@@ -22,7 +22,7 @@ func fullRecord(t *testing.T) creds.Record {
 		Token: masked.NewSecret("access-one"), Issued: at, IssuerCreated: at.Add(-time.Second), Expiry: at.Add(time.Hour),
 		RefreshToken: masked.NewSecret("refresh-one"), RefreshExpiry: at.Add(24 * time.Hour),
 		ClientID: "client", Scopes: []string{"api", "read_user"}, Account: "person", Usability: creds.UsabilityUnmarked,
-		Binding: 3, Destination: dest, GrantDigest: [32]byte{1},
+		Binding: 3, Destination: dest, AccountID: 7, AppKey: masked.NewSecret("key-one"),
 	}
 }
 
@@ -44,7 +44,6 @@ func TestRecordEqualComparesEveryField(t *testing.T) {
 		reflect.TypeFor[creds.Usability]():         reflect.ValueOf(creds.UsabilitySpent),
 		reflect.TypeFor[int64]():                   reflect.ValueOf(int64(9)),
 		reflect.TypeFor[creds.DestinationDigest](): reflect.ValueOf(other),
-		reflect.TypeFor[[32]byte]():                reflect.ValueOf([32]byte{2}),
 	}
 	if same := fullRecord(t); !base.Equal(&same) {
 		t.Fatal("Setup: two records built alike are not Equal")

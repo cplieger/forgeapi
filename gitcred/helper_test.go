@@ -485,9 +485,10 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 		{name: "a record marked reconnect_required", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) { r.Usability = creds.UsabilityReconnectRequired })
 		}},
-		{name: "an App installation record", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
+		{name: "a GitHub App's record", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "", func(r *creds.Record) {
-				r.Family, r.Kind, r.Token = forgeapi.FamilyGitHub, forgeapi.CredKindAppInstallation, masked.Secret{}
+				r.Family, r.Kind, r.Token = forgeapi.FamilyGitHub, forgeapi.CredKindAppJWT, masked.Secret{}
+				r.AppKey, r.AccountID, r.ClientID = masked.NewSecret("der"), 1, "1"
 			})
 		}},
 		{name: "a row whose text does not open", reason: "reconnect_required", setup: func(t *testing.T, s *store) {

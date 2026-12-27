@@ -107,6 +107,16 @@ func (r *DocRateLimit) charged() int {
 
 // The REST wire shapes.
 type (
+	// RestApp is a GitHub App's own record, as an identity read takes it.
+	// https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app
+	RestApp struct {
+		CreatedAt time.Time `json:"created_at"`
+		Slug      string    `json:"slug"`
+		Name      string    `json:"name"`
+		WebURL    string    `json:"html_url"`
+		ID        int64     `json:"id"`
+	}
+
 	// RestUser is a user record: the authenticated user's, an owner's, or a
 	// repository record's owner.
 	RestUser struct {

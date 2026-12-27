@@ -45,7 +45,7 @@ func (u Usability) String() string {
 var _ fmt.Stringer = Usability(0)
 
 // Record is one connection's credential. The consumer takes it from a grant,
-// or builds it for a personal access token, and keeps it as its [Record.Stored].
+// or builds it for a personal access token or a GitHub App, and keeps it as its [Record.Stored].
 // A zero Record has the unknown kind and reads as reconnect-required, never as
 // a static token that needs no refresh.
 type Record struct {
@@ -65,14 +65,19 @@ type Record struct {
 	ClientID      string    // the OAuth application that minted the grant
 	Scopes        []string  // as the answer stated them, where it did
 	Account       string
-	Usability     Usability
+	// AccountID is the numeric id of the account the credential acts as: the
+	// App ID of a record holding an AppKey, which it must have, and the user's
+	// of any other, 0 where it is not known.
+	AccountID int64
+	// AppKey is a GitHub App's private key, PKCS #1 DER: a record of kind
+	// [forgeapi.CredKindAppJWT] holds it, with ClientID the issuer it signs
+	// as, and no other kind does. [NewAppRecord] builds one.
+	AppKey    masked.Secret
+	Usability Usability
 	// Binding is the [Stored] Binding the record is saved under.
 	Binding int64
 	// Destination binds the credential to the destination it was saved for.
 	Destination DestinationDigest
-	// GrantDigest is DigestGrant of an App key connection's installation
-	// selector and grant, and 32 zero bytes for every other kind.
-	GrantDigest [32]byte
 }
 
 // Equal reports whether r and o are the same record: every field equal, the
@@ -81,7 +86,7 @@ type Record struct {
 func (r *Record) Equal(o *Record) bool {
 	return r.Family == o.Family && r.WebBaseURL == o.WebBaseURL && r.Kind == o.Kind &&
 		r.Token.Equal(o.Token) && r.RefreshToken.Equal(o.RefreshToken) &&
-		r.ClientID == o.ClientID && slices.Equal(r.Scopes, o.Scopes) && r.Account == o.Account &&
+		r.ClientID == o.ClientID && r.AccountID == o.AccountID && r.AppKey.Equal(o.AppKey) && slices.Equal(r.Scopes, o.Scopes) && r.Account == o.Account &&
 		r.Usability == o.Usability && r.sameTimes(o) && r.sameStoredState(o)
 }
 
@@ -91,5 +96,5 @@ func (r *Record) sameTimes(o *Record) bool {
 }
 
 func (r *Record) sameStoredState(o *Record) bool {
-	return r.Binding == o.Binding && r.Destination == o.Destination && r.GrantDigest == o.GrantDigest
+	return r.Binding == o.Binding && r.Destination == o.Destination
 }

@@ -206,6 +206,12 @@ func tokenKindOf(cred transport.Credential, classify func(token string) TokenKin
 	return classify(first.Reveal())
 }
 
+// isAppJWT reports whether cred signs as a GitHub App itself.
+func isAppJWT(cred transport.Credential) bool {
+	a := adapterOf(cred)
+	return a != nil && a.src.Kind() == CredKindAppJWT
+}
+
 // appWireOf is the App JWT transport and the installation of the last
 // acquisition cred admitted, nil and 0 where it holds none.
 func appWireOf(cred transport.Credential) (app *transport.Conn, installation int64) {
