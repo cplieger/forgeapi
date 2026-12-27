@@ -8,10 +8,11 @@ A stored source ends a sign-in only where the issuer refuses the refresh token o
 
 ### Edits, in order
 
-1. Expect `Token` to answer the stored token during an outage while that token has not expired. After its expiry, `Token` answers an error with `Retryable` true and no `Code`, where it answered `CodeReconnectRequired` before. Ask the person to sign in again on `CodeReconnectRequired` alone.
+1. Expect `Token` to answer the stored token during an outage while that token has not expired. After its expiry, `Token` answers an error with `Retryable` true, where it answered `CodeReconnectRequired` before. Its `Code` is empty, or `CodeReserveHeld` while a wait the issuer stated is held. Ask the person to sign in again on `CodeReconnectRequired` alone.
 2. Expect a declined refresh to answer the stored token too while it has not expired, and `CodeValidation` after that.
 3. Expect `Counters.RefreshOutcome` with `CredRefreshDue` for each refresh that settled nothing, at most one every 30 seconds for a record.
-4. Expect `AwaitRefresh` to release the claim of a stopped process where it marked the record spent.
+4. Expect `StoredToken` to answer a retryable error, not `CodeReconnectRequired`, for a refresh a stopped process left. The next `Token` sends that refresh again.
+5. Expect `AwaitRefresh` to release the claim of a stopped process where it marked the record spent.
 
 ## A credential writer checks its directory and lock file before each read and write
 

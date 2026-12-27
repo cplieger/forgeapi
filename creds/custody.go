@@ -29,12 +29,34 @@ type custody struct {
 	// store stamped it where that write was not acknowledged, the record a
 	// later read compares, since the store set its revision.
 	claim, owed, stamped *Record
-	// unsettled is the error of the last refresh, which settled nothing, and
-	// again the instant before which the owner answers it and sends no other.
-	// slot guards both.
-	unsettled error
-	again     time.Time
-	key       string
+	// hold keeps the owner from sending another refresh so soon after one that
+	// settled nothing, guarded by slot.
+	hold unsettled
+	key  string
+}
+
+// unsettled is a refresh that settled nothing: the pair's binding, the error it
+// answered, when, and the instant the next may be sent.
+type unsettled struct {
+	at, until time.Time
+	err       error
+	binding   uint64
+}
+
+// holds reports whether no other refresh of rec may be sent at now.
+func (h *unsettled) holds(rec *Record, now time.Time) bool {
+	return h.binding == rec.Binding && now.Before(h.until)
+}
+
+// refusal is the held refresh's error with the wait left at now.
+func (h *unsettled) refusal(now time.Time) error {
+	fe, ok := errors.AsType[*forgeapi.Error](h.err)
+	if !ok {
+		return h.err
+	}
+	left := *fe
+	left.RetryAfter = max(fe.RetryAfter-now.Sub(h.at), h.until.Sub(now))
+	return &left
 }
 
 // acquire makes the caller key's refresh owner, waiting no longer than ctx
@@ -63,6 +85,10 @@ func (s *fileStore) acquire(ctx context.Context, key string) (*custody, error) {
 	case c.slot <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		<-c.slot
+		return nil, err
 	}
 	s.cmu.Lock()
 	defer s.cmu.Unlock()

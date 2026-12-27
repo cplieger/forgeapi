@@ -95,7 +95,7 @@ func refusing() forgeapi.Option {
 func endWait(t *testing.T, s *FileStore, key string) {
 	t.Helper()
 	c := mustAcquire(t, s, key)
-	c.again = time.Time{}
+	c.hold = unsettled{}
 	s.core.leave(c)
 }
 
@@ -293,7 +293,10 @@ func TestAnExpiredTokenWaitsForTheNextRefresh(t *testing.T) {
 		tok, err := src.Token(t.Context())
 		fe, _ := errors.AsType[*forgeapi.Error](err)
 		if tok != "" || fe == nil || !fe.Retryable || fe.Kind != forgeapi.KindTransient || fe.Code != "" || !fe.Source || fe.Status != http.StatusServiceUnavailable {
-			t.Errorf("Token %d = %q, %+v, want no token and the 503's retryable transient error", i, tok, fe)
+			t.Fatalf("Token %d = %q, %+v, want no token and the 503's retryable transient error", i, tok, fe)
+		}
+		if held := fe.RetryAfter > 0 && fe.RetryAfter < time.Minute; held != (i == 1) {
+			t.Errorf("Token %d answers RetryAfter %v, want what is left of the minute once a refresh is held off", i, fe.RetryAfter)
 		}
 	}
 	if n := len(f.requests()); n != 1 {
@@ -301,6 +304,29 @@ func TestAnExpiredTokenWaitsForTheNextRefresh(t *testing.T) {
 	}
 	if got := src.State(); got != forgeapi.CredRefreshDue {
 		t.Errorf("State = %v, want refresh_due", got)
+	}
+}
+
+// TestANewSignInWaitsForNoOtherPairsRefresh replaces a pair whose refresh got
+// no answer by another due one: its refresh is sent at once.
+func TestANewSignInWaitsForNoOtherPairsRefresh(t *testing.T) {
+	setRefreshRetry(t, time.Hour)
+	f := newFakeIssuer(t, answerJSON(http.StatusServiceUnavailable, `{}`))
+	s := openStore(t, storeDir(t), WithLogger(slog.New(slog.DiscardHandler)))
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+	if tok, err := mustSource(t, conn, s, "k", made.Binding, opts).Token(t.Context()); err != nil || tok != "access-1" {
+		t.Fatalf("Setup: Token = %q, %v, want the stored token", tok, err)
+	}
+	next := dueRecord(t, conn, opts)
+	next.Token, next.RefreshToken = masked.NewSecret("access-b"), masked.NewSecret("refresh-b")
+	again, ok, err := s.Replace("k", mustLoad(t, s, "k").Record, next)
+	if err != nil || !ok {
+		t.Fatalf("Setup: Replace = %v, %v", ok, err)
+	}
+	f.script(answerJSON(http.StatusOK, rotation("Bearer")))
+	if tok, err := mustSource(t, conn, s, "k", again.Binding, opts).Token(t.Context()); err != nil || tok != "access-2" {
+		t.Errorf("Token of the new sign-in = %q, %v, want it refreshed", tok, err)
 	}
 }
 
@@ -350,8 +376,9 @@ func TestAClaimOfAnEndedProcessIsAskedAgain(t *testing.T) {
 	var o outcomes
 	s := openStore(t, dir, WithCounters(o.counters()))
 	src := mustSource(t, conn, s, "k", made.Binding, opts)
-	if tok, state, err := src.StoredToken(); err != nil || tok.Reveal() != "access-1" || state != forgeapi.CredRefreshDue {
-		t.Errorf("StoredToken over an ended writer's claim = %q, %v, %v, want its token, refresh_due", tok.Reveal(), state, err)
+	tok, state, err := src.StoredToken()
+	if fe, _ := errors.AsType[*forgeapi.Error](err); !tok.IsZero() || state != forgeapi.CredRefreshDue || fe == nil || !fe.Retryable || fe.Code != "" {
+		t.Errorf("StoredToken over an ended writer's claim = %v, %v, %v, want no token, refresh_due and a retryable error", tok, state, err)
 	}
 	if e := mustLoad(t, s, "k"); !e.Record.Equal(&claim) {
 		t.Errorf("StoredToken wrote %+v, want the claim left as it is", e.Record)
@@ -521,9 +548,9 @@ func TestAnInconclusiveReleaseHandsOutNoToken(t *testing.T) {
 		t.Errorf("Token with the release failing = %q, %v, want no token and CodeStoreFailed", tok, err)
 	}
 	if tok, err := src.Token(t.Context()); tok != "access-1" || err != nil {
-		t.Errorf("the next Token = %q, %v, want the old token from its own committed release", tok, err)
+		t.Errorf("the next Token = %q, %v, want the old token once the owed release committed", tok, err)
 	}
-	assertPhases(t, l, "claim", "release", "release", "claim", "release")
+	assertPhases(t, l, "claim", "release", "release")
 	if e := mustLoad(t, s, "k"); e.Record.Usability != UsabilityUnmarked {
 		t.Errorf("the record is %s, want released", e.Record.Usability)
 	}

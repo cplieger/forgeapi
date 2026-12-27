@@ -95,6 +95,9 @@ func (i *issuer) answered(claim *Record, h heard, body []byte, now time.Time) re
 	wait := waitOf(&h.reading, now)
 	var a tokenAnswer
 	_ = transport.Decode(&transport.Row{}, body, &a)
+	if a.AccessToken != nil && a.AccessToken.IsZero() {
+		a.AccessToken = nil
+	}
 	success := status >= 200 && status < 300
 	switch {
 	case a.Error != nil && a.AccessToken == nil:

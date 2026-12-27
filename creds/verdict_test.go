@@ -69,6 +69,7 @@ func TestTheRefreshVerdict(t *testing.T) {
 		{name: "a GitHub 400 invalid_client", family: gh, answer: answerJSON(400, `{"error":"invalid_client"}`), status: 400, verdict: verdictUnanswered, mark: UsabilityUnmarked},
 		{name: "a 200 repeating a member", family: gh, answer: answerJSON(200, `{"access_token":"a","access_token":"b","refresh_token":"r","expires_in":1,"token_type":"bearer"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
 		{name: "a 200 with no body", family: gh, answer: answerJSON(200, ``), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
+		{name: "a 200 with an empty token", family: gh, answer: answerJSON(200, `{"access_token":"","token_type":"bearer"}`), status: 200, verdict: verdictUnanswered, mark: UsabilityUnmarked},
 		{name: "a 200 with a static token", family: gh, answer: answerJSON(200, `{"access_token":"a","token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
 		{name: "a 200 with a zero expiry", family: gh, answer: answerJSON(200, `{"access_token":"a","refresh_token":"r","expires_in":0,"token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},
 		{name: "a 200 with a token the file cannot hold", family: gh, answer: answerJSON(200, `{"access_token":"a\nb","refresh_token":"r","expires_in":1,"token_type":"bearer"}`), status: 200, verdict: verdictSpent, mark: UsabilitySpent},

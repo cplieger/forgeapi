@@ -466,7 +466,7 @@ Error.Pool: forgeapi.errorOf
 Error.Refusal: forgeapi.Error.Unwrap
 Error.Remaining: forgeapi.errorOf
 Error.Reset: forgeapi.errorOf
-Error.RetryAfter: forgeapi.errorOf
+Error.RetryAfter: creds.unsettled.refusal
 Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection

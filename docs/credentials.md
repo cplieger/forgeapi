@@ -128,7 +128,7 @@ Once the app is running again, every read of a record through the writer seals t
 
 A rotating record due within its refresh lead is refreshed under a claim. The store commits the claim before the refresh is sent and settles it after, so no two refreshes of one record run at once.
 
-Only the issuer ends a sign-in. An outage, a throttle, an unreadable answer or a process that stopped during a refresh keeps the stored pair. `Token` then answers the old token while it has not expired, and after that the refresh's own error. It asks the issuer again after 30 seconds. If the issuer had replaced the pair and only its answer was lost, it refuses the next refresh, and the record reads `CredReconnectRequired`.
+Only the issuer ends a sign-in. An outage, a throttle, an unreadable answer or a process that stopped during a refresh keeps the stored pair. `Token` then answers the old token while it has not expired, and after that the refresh's own error. A call at least 30 seconds later asks the issuer again. A longer wait the issuer stated is kept. If the issuer had replaced the pair and only its answer was lost, it refuses the next refresh, and the record reads `CredReconnectRequired`.
 
 `StoredToken()` answers the committed token without refreshing, and `Committed()` answers a source that serves it with the same identity, for a client that must never refresh on its own.
 

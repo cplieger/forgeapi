@@ -33,6 +33,7 @@ const (
 	textKind            = "the stored record is not a credential a stored source serves"
 	textLapsed          = "the refresh token is past its own expiry"
 	textRefreshing      = "the stored credential is being refreshed"
+	textUnreleased      = "a stopped process left a refresh of the stored credential, which the next Token sends again"
 	textHeld            = "a refresh of the stored credential waits to be stored"
 	textDueExpired      = "the stored token has expired and its refresh is due"
 	textReplaced        = "the stored credential was replaced during each refresh of it"
@@ -123,8 +124,8 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 
 // Token answers the stored token, refreshing it first where it is due. A
 // refresh that settled nothing keeps the pair: Token answers the old token
-// while it has not expired, then that refresh's error, and asks again after
-// 30 seconds, until the issuer refuses the pair or replaces it. A record marked,
+// while it has not expired, then that refresh's error, and a call at least 30
+// seconds later asks again, until the issuer refuses the pair or replaces it. A record marked,
 // gone or for another connection is [forgeapi.CodeReconnectRequired]; a
 // store failure [forgeapi.CodeStoreFailed] with a fresh DiagID, a refreshed
 // pair it could not take stored by the next call before anything is sent. A
@@ -180,7 +181,7 @@ func (s *StoredSource) Destination() forgeapi.Destination { return s.want }
 // StoredToken answers the committed token and the state State reports, from
 // one read, never refreshing or waiting on a refresh. A record State reads
 // reconnect-required answers [forgeapi.CodeReconnectRequired]; one being
-// refreshed, a refreshed pair not yet stored and an expired token whose
+// refreshed or left so by a stopped process, a refreshed pair not yet stored and an expired token whose
 // refresh is due answer a transient, retryable error. Every refusal answers
 // the zero token; a store failure [forgeapi.CodeStoreFailed] and
 // [forgeapi.CredUnknown].
@@ -261,10 +262,10 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 		switch state, end := rec.Standing(now); {
 		case end != EndNone:
 			return masked.Secret{}, s.reconnect(opToken, end.text())
-		case state == forgeapi.CredValid || now.Before(c.again) && !expired(&rec, now):
+		case state == forgeapi.CredValid || c.hold.holds(&rec, now) && !expired(&rec, now):
 			return rec.Token, nil
-		case now.Before(c.again):
-			return masked.Secret{}, c.unsettled
+		case c.hold.holds(&rec, now):
+			return masked.Secret{}, c.hold.refusal(now)
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -327,8 +328,12 @@ func (s *StoredSource) settle(b *observe.Batch, c *custody, claim *Record, r *re
 // and counts no outcome.
 func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (masked.Secret, bool, error) {
 	w := s.store.writer()
-	rec, ok, err := w.owe(b, c, &r.owed)
 	refused := attemptRefused(r.err)
+	if !refused {
+		now := time.Now()
+		c.hold = unsettled{at: now, until: now.Add(time.Duration(refreshRetry.Load())), err: r.err, binding: s.binding}
+	}
+	rec, ok, err := w.owe(b, c, &r.owed)
 	switch {
 	case refused:
 		return masked.Secret{}, false, r.err
@@ -340,9 +345,7 @@ func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (mask
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &rec, forgeapi.CredRefreshDue, r.status, r.failure)
-	now := time.Now()
-	c.unsettled, c.again = r.err, now.Add(time.Duration(refreshRetry.Load()))
-	if now.Before(rec.Expiry) {
+	if time.Now().Before(rec.Expiry) {
 		return rec.Token, false, nil
 	}
 	return masked.Secret{}, false, r.err
@@ -372,6 +375,8 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 	rec := &v.entry.Record
 	state, end := rec.Standing(now)
 	switch {
+	case rec.Usability == UsabilityRefreshing:
+		return state, s.refusal(opStoredToken, "", codes.KindTransient, textUnreleased)
 	case end != EndNone:
 		return state, s.reconnect(opStoredToken, end.text())
 	case state == forgeapi.CredRefreshDue && expired(rec, now):

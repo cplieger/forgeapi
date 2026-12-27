@@ -224,8 +224,8 @@ func TestAClaimAnEndedProcessLeftStaysDue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the owner's load = %v", err)
 	}
-	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
-		t.Errorf("Standing after the owner's load = %v, %v, want refresh_due, none", state, reason)
+	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone || e.Record.Usability != UsabilityUnmarked {
+		t.Errorf("Standing after the owner's load = %v, %v, want refresh_due, none, the claim released", state, reason)
 	}
 }
 
