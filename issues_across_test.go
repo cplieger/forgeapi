@@ -54,6 +54,8 @@ func TestGitHubListMyIssuesSearchesTheAccountsOrTheOwnersOpenIssues(t *testing.T
 	}{
 		{name: "the_account", query: "type:issue author:@me state:open"},
 		{name: "an_owner", query: "type:issue user:example state:open", opts: []ListOption{WithOwner("example")}},
+		{name: "assigned", query: "type:issue assignee:@me state:open", opts: []ListOption{WithAssigned(true)}},
+		{name: "assigned_by_owner", query: "type:issue user:example assignee:@me state:open", opts: []ListOption{WithAssigned(true), WithOwner("example")}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(1, "", githubSearchIssue)})

@@ -1,5 +1,5 @@
 {
-  "//": "cut from this product's ReadPR fixture's first route, read 2026-12-13; the merge sends nothing on this product at this tag, so no route is reached",
+  "//": "cut from this product's ReadPR fixture's first route, read 2026-12-13; the merge sends nothing on this product at this tag, so no route is reached; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -27,6 +27,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,

@@ -30,6 +30,10 @@ const (
 // gitlabOpenItems is the state filter a cross-repository list sends.
 const gitlabOpenItems = "opened"
 
+// gitlabAssignedToMe is the scope of the items the token's user is assigned
+// to (lib/api/issues.rb:94, lib/api/helpers/merge_requests_helpers.rb:90).
+const gitlabAssignedToMe = "assigned_to_me"
+
 func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
 	const op = "ListMyIssues"
 	set, err := gitlabListing(opts)
@@ -40,8 +44,12 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
+	filter := url.Values{}
+	if set.Assigned {
+		filter.Set("scope", gitlabAssignedToMe)
+	}
 	if set.OwnerSet {
-		return c.ownerIssues(ctx, op, &set)
+		return ownerItems(ctx, c, op, &set, gitlabIssuesAcross(c), filter)
 	}
 	query, walk, err := c.restQuery(op, RepoRef{}, &set)
 	if err != nil {
@@ -51,6 +59,7 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return bounded, nil
 	}
 	query.Set("scope", "created_by_me")
+	maps.Copy(query, filter)
 	return acrossPage(ctx, c, op, gitlabIssuesAcross(c), "GET /issues", []transport.Part{transport.Literal("/issues")}, query, walk)
 }
 
@@ -129,11 +138,6 @@ func gitlabReferenced(r *gitlabwire.References) RepoRef {
 		return RepoRef{Family: FamilyGitLab}
 	}
 	return gitlabRepoRef(r.Full[:cut])
-}
-
-// ownerIssues is the cross-repository issue list under an owner scope.
-func (c *gitlabClient) ownerIssues(ctx context.Context, op string, set *transport.ListSettings) (Page[Issue], error) {
-	return ownerItems(ctx, c, op, set, gitlabIssuesAcross(c), url.Values{})
 }
 
 // ownerItems is a cross-repository list of kind under an owner scope, each

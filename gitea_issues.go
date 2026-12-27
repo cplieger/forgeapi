@@ -113,6 +113,7 @@ func (c *giteaClient) normalizeIssue(r *giteawire.Issue, repo RepoRef) Issue {
 		Ref:       IssueRef{Number: r.Number},
 		Repo:      repo,
 		ForgeID:   r.ID,
+		Assignees: loginsOf(r.Assignees, giteaLogin),
 		Title:     r.Title,
 		Body:      r.Body,
 		WebURL:    r.WebURL,
@@ -125,9 +126,14 @@ func (c *giteaClient) normalizeIssue(r *giteawire.Issue, repo RepoRef) Issue {
 		State:     memberOf(c.core, "issue state (rest)", r.State, giteaIssueRecordStates),
 		Locked:    r.IsLocked,
 	}
+	if r.Repository != nil {
+		out.RepoForgeID = r.Repository.ID
+	}
 	out.Author, out.AuthorKind = c.author(r.User)
 	return out
 }
+
+func giteaLogin(u *giteawire.User) string { return u.Login }
 
 // author is a record's author login and kind: Gitea's type from 28, or
 // where a record sends no type, Forgejo's bot mark, which reads a person
@@ -161,6 +167,23 @@ func giteaLabels(in []giteawire.Label) []Label {
 	return out
 }
 
+// giteaScope puts on query whose open items a cross-repository list asks for:
+// an owner's, and of those or of all the ones asking for the account's review,
+// assigned to it or, with no owner, opened by it.
+func giteaScope(query url.Values, set *transport.ListSettings) {
+	if set.OwnerSet {
+		query.Set("owner", set.Owner)
+	}
+	switch {
+	case set.ReviewRequested:
+		query.Set("review_requested", memberTrue)
+	case set.Assigned:
+		query.Set("assigned", memberTrue)
+	case !set.OwnerSet:
+		query.Set("created", memberTrue)
+	}
+}
+
 func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
 	const op = "ListMyIssues"
 	set, err := giteaListOptions(opts)
@@ -180,11 +203,7 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		return bounded, nil
 	}
 	query := url.Values{keyType: {memberIssues}, keyState: {stateOpenName}}
-	if set.OwnerSet {
-		query.Set("owner", set.Owner)
-	} else {
-		query.Set("created", "true")
-	}
+	giteaScope(query, &set)
 	var rows []giteawire.Issue
 	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
 	if err != nil {

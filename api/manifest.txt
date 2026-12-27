@@ -29,9 +29,10 @@ Acquisition: creds.AppJWTSource.Acquire
 Acquisition.Facts: forgeapi.admitted
 Acquisition.Token: forgeapi.admitted
 ActionState: forgeapi.PullRequest
-ActionState.Approvals: forgeapi.giteaClient.applyReviews
+ActionState.Approvals: forgeapi.ActionState.noReviews
 ActionState.AutoMergeArmed: forgeapi.giteaClient.normalizePull
-ActionState.ChangesRequested: forgeapi.giteaClient.applyReviews
+ActionState.ChangesAtHead: forgeapi.ActionState.noReviews
+ActionState.ChangesRequested: forgeapi.ActionState.noReviews
 ActionState.Checks: forgeapi.ActionState.setChecks
 ActionState.ChecksCancelled: forgeapi.ActionState.setChecks
 ActionState.ChecksFailing: forgeapi.ActionState.setChecks
@@ -376,7 +377,7 @@ ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: forgeapi.capRefused
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
-CountUnknown: forgeapi.countOf
+CountUnknown: forgeapi.ActionState.noReviews
 Counters: creds.Custody
 Counters.AddressRefusal: forgeapi.Counters.transport
 Counters.Deferred: forgeapi.Counters.transport
@@ -498,6 +499,7 @@ FamilyGitea: creds.Custody.Source
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
 FieldArmPinsHead: forgeapi.Fields
+FieldChangesAtHead: forgeapi.Fields
 FieldMergeBlocked: forgeapi.Fields
 FieldMyPRsHead: forgeapi.Fields
 FieldReviewRequested: forgeapi.Fields
@@ -529,6 +531,8 @@ IntentDefault: forgeapi.checkMergeRequest
 IntentNoSquash: forgeapi.checkMergeRequest
 IntentSquash: forgeapi.giteaClient.mergeStyle
 Issue: forgeapi.Client.CloseIssue
+Issue.Assignees: forgeapi.giteaClient.normalizeIssue
+Issue.AssigneesCut: forgeapi.githubClient.normalizeDocIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
 Issue.Body: forgeapi.giteaClient.normalizeIssue
@@ -548,6 +552,7 @@ Issue.Partial: forgeapi.Client.CreateIssue
 Issue.PublishedAt: forgeapi.githubClient.normalizeDocIssue
 Issue.Ref: forgeapi.giteaClient.normalizeIssue
 Issue.Repo: forgeapi.giteaClient.normalizeIssue
+Issue.RepoForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.State: forgeapi.giteaClient.normalizeIssue
 Issue.Title: forgeapi.giteaClient.normalizeIssue
 Issue.Type: forgeapi.gitlabClient.normalizeIssue
@@ -851,6 +856,8 @@ ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
 PullRequest.Action: forgeapi.giteaClient.applyReviews
+PullRequest.Assignees: forgeapi.giteaClient.normalizePull
+PullRequest.AssigneesCut: forgeapi.githubClient.normalizePull
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull
@@ -861,7 +868,7 @@ PullRequest.CreatedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Draft: forgeapi.giteaClient.normalizePull
 PullRequest.DueDate: forgeapi.giteaClient.normalizePull
 PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
-PullRequest.HeadSHA: forgeapi.giteaClient.normalizePull
+PullRequest.HeadSHA: forgeapi.giteaClient.applyReviews
 PullRequest.Labels: forgeapi.Client.CreatePR
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
@@ -1127,6 +1134,7 @@ Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: actions.runsPage
+WithAssigned: forgeapi.TestAContinuationHoldsItsAssignmentFilter (test)
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
@@ -1149,7 +1157,7 @@ WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
 WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
-WithReviews: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
+WithReviews: forgeapi.TestARequestForChangesSaysWhetherItIsOfTheHead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)

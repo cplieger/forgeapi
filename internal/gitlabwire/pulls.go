@@ -7,10 +7,10 @@ import (
 )
 
 // mergeRequestFields is the merge request selection both documents share,
-// its merge state behind gate. reviewers' max page size is
+// its merge state behind gate. reviewers' and assignees' max page size is
 // Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS, 100
-// (app/graphql/types/merge_request_type.rb:292-297 at v19.6.3-ee); they are
-// read whatever $reviews says, since they name the requested reviewers.
+// (app/graphql/types/merge_request_type.rb:292-297 at v19.6.3-ee); reviewers
+// are read whatever $reviews says, since they name the requested ones.
 func mergeRequestFields(gate string) string {
 	return `
       iid projectId title description webUrl createdAt updatedAt mergedAt closedAt preparedAt mergeAfter state draft
@@ -19,6 +19,7 @@ func mergeRequestFields(gate string) string {
       mergeable` + gate + `
       detailedMergeStatus` + gate + `
       autoMergeEnabled
+      assignees(first: 100) { pageInfo { hasNextPage } nodes { username } }
       labels(first: 100) { count pageInfo { hasNextPage } nodes { title color description } }
       userNotesCount
       approvedBy @include(if: $reviews) { count }
@@ -164,6 +165,7 @@ type (
 		DetailedMergeStatus string        `json:"detailedMergeStatus"`
 		AutoMergeEnabled    bool          `json:"autoMergeEnabled"`
 		Labels              *DocLabels    `json:"labels"`
+		Assignees           *DocAssignees `json:"assignees"`
 		UserNotesCount      *int          `json:"userNotesCount"`
 		ApprovedBy          *DocCount     `json:"approvedBy"`
 		Reviewers           *DocReviewers `json:"reviewers"`
@@ -174,6 +176,12 @@ type (
 	DocAuthor struct {
 		Username string `json:"username"`
 		Bot      bool   `json:"bot"`
+	}
+
+	// DocAssignees is a merge request's assignees.
+	DocAssignees struct {
+		PageInfo relay.PageInfo `json:"pageInfo"`
+		Nodes    []DocAuthor    `json:"nodes"`
 	}
 
 	// DocPath is a project selected for its path.
@@ -231,6 +239,7 @@ type (
 		State               string      `json:"state"`
 		Draft               bool        `json:"draft"`
 		Author              *RestUser   `json:"author"`
+		Assignees           []RestUser  `json:"assignees"`
 		Reviewers           []RestUser  `json:"reviewers"`
 		WebURL              string      `json:"web_url"`
 		CreatedAt           time.Time   `json:"created_at"`

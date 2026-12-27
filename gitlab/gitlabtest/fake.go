@@ -690,6 +690,15 @@ func (f *Fake) person(username string) map[string]any {
 	return f.userBasic(0, username, username)
 }
 
+// people is each of usernames as person answers it.
+func (f *Fake) people(usernames []string) []map[string]any {
+	out := make([]map[string]any, 0, len(usernames))
+	for _, u := range usernames {
+		out = append(out, f.person(u))
+	}
+	return out
+}
+
 func (f *Fake) userBasic(id int64, username, name string) map[string]any {
 	return map[string]any{keyID: id, keyUsername: username, keyName: name, keyState: "active", keyWebURL: f.WebURL() + "/" + username}
 }

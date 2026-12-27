@@ -14,11 +14,13 @@ By default each call lists the open pull requests or issues the credential's acc
 
 `ListMyPRs` under `WithReviewRequested(true)` lists the open pull requests that ask for the account's review instead: on GitHub a direct request, which GitHub drops once the account reviews, on GitLab every merge request the account is a reviewer of, and on Gitea and Forgejo a request the account has not answered.
 
+Both calls under `WithAssigned(true)` list the open items the account is assigned to instead, whoever opened them. `WithOwner` narrows that to one owner. `ListMyPRs` takes one of the two filters at a time.
+
 The state is open by construction, so `WithState` is refused with `CodeRequestInvalid` before any request, and so are `WithLabels` and `WithVisibility`.
 
 ## Rows
 
-Neither call names a repository. Each row carries its own, `PullRequest.Repo` and `PullRequest.RepoForgeID` or `Issue.Repo`, which is what you act on. `Page.Moved` is never set, because the call addresses no repository that could have moved. A rename shows up as a row whose repository differs from the one you held.
+Neither call names a repository. Each row carries its own, `Repo` and `RepoForgeID`, which is what you act on. `Page.Moved` is never set, because the call addresses no repository that could have moved. A rename shows up as a row whose repository differs from the one you held.
 
 On GitHub, Gitea and Forgejo the call reads a search index, so every page it answers carries `Page.Indexed`. The index can lag a change to a record, so an item can be missing from a page while it is still open. Before you drop one because a page no longer lists it, read it with `ReadPR` or `ReadIssue`. GitLab's pages never set `Indexed`.
 

@@ -101,7 +101,7 @@ func (c *githubClient) normalizeRESTPull(r *githubwire.RestPull, repo RepoRef) P
 	author, kind := c.restAuthor(r.User)
 	out := PullRequest{
 		Ref: PRRef{Number: r.Number}, Repo: repo, Title: r.Title, Body: r.Body, Author: author, AuthorKind: kind,
-		WebURL: r.WebURL, Labels: githubLabels(r.Labels), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		WebURL: r.WebURL, Labels: githubLabels(r.Labels), Assignees: loginsOf(r.Assignees, githubLogin), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		MergedAt: timeOf(r.MergedAt), ClosedAt: timeOf(r.ClosedAt), Draft: r.Draft, Comments: CountUnknown,
 		State: githubMapped(c, "pull request state (rest)", r.State, githubPullRecordStates),
 		Action: ActionState{

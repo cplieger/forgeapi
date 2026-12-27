@@ -1,5 +1,5 @@
 {
-  "//": "cut from the issue response GitHub documents in its REST description for API version 2026-03-10 (its issue example), read 2026-12-12; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the lock reason in REST's spelling from the lock route's enum and the type object from the issue-type schema; the versions route is Open.json",
+  "//": "cut from the issue response GitHub documents in its REST description for API version 2026-03-10 (its issue example), read 2026-12-12; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the lock reason in REST's spelling from the lock route's enum and the type object from the issue-type schema; the versions route is Open.json; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -29,6 +29,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 3,

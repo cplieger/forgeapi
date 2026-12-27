@@ -50,6 +50,7 @@ type ActionState struct {
 	MergeBlocked MergeBlockReason
 	Approvals int
 	ChangesRequested int
+	ChangesAtHead Support
 }
 type Answer struct {
 	Limit Limit
@@ -528,6 +529,7 @@ const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
 type Field string
 const FieldArmPinsHead Field = "arm_pins_head"
+const FieldChangesAtHead Field = "changes_at_head"
 const FieldMergeBlocked Field = "merge_blocked"
 const FieldMyPRsHead Field = "my_prs_head"
 const FieldReviewRequested Field = "review_requested"
@@ -567,6 +569,7 @@ const IntentSquash MergeIntent = iota + 1
 type Issue struct {
 	Ref IssueRef
 	Repo RepoRef
+	RepoForgeID int64
 	ForgeID int64
 	Title string
 	Body string
@@ -574,6 +577,7 @@ type Issue struct {
 	AuthorKind AccountKind
 	WebURL string
 	Labels []Label
+	Assignees []string
 	Comments int
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -589,6 +593,7 @@ type Issue struct {
 	TypeName string
 	Locked bool
 	LockReason LockReason
+	AssigneesCut bool
 	Partial *Partial
 }
 type IssueClose struct {
@@ -933,6 +938,7 @@ type PullRequest struct {
 	WebURL string
 	HeadSHA string
 	Labels []Label
+	Assignees []string
 	Comments int
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -949,6 +955,7 @@ type PullRequest struct {
 	State PRState
 	Draft bool
 	ReviewRequested bool
+	AssigneesCut bool
 	Action ActionState
 	Partial *Partial
 }
@@ -1227,6 +1234,7 @@ type Window struct {
 	Per time.Duration
 }
 func WithAfter(c Cursor) ListOption
+func WithAssigned(assigned bool) ListOption
 func WithAttemptHook(h AttemptHook) Option
 func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
@@ -1555,6 +1563,7 @@ type Issue struct {
 	Body string
 	State string
 	Author string
+	Assignees []string
 	Labels []int64
 	ID int64
 	Number int
@@ -1613,6 +1622,7 @@ type PullRequest struct {
 	MergedBy string
 	MergeCommit string
 	Requested []string
+	Assignees []string
 	Labels []int64
 	Reviews []Review
 	Number int
@@ -1681,6 +1691,7 @@ type Request struct {
 }
 type Review struct {
 	State string
+	CommitID string
 	ReviewerID int64
 	ID int64
 	Stale bool
@@ -2223,6 +2234,7 @@ type Issue struct {
 	Type string
 	Author string
 	AuthorType string
+	Assignees []string
 	Labels []Label
 	ID int64
 	Number int
@@ -2335,6 +2347,8 @@ type PullRequest struct {
 	ArmMethod string
 	Labels []Label
 	Reviews []string
+	ReviewSHA string
+	Assignees []string
 	Requested []string
 	Number int
 	Comments int
@@ -3032,6 +3046,7 @@ type Issue struct {
 	State string
 	IssueType string
 	Author string
+	Assignees []string
 	Labels []string
 	ID int64
 	MovedToID int64
@@ -3106,6 +3121,7 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels []string
 	Reviewers []Reviewer
+	Assignees []string
 	SourceProjectID int64
 	IID int
 	Notes int

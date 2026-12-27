@@ -26,6 +26,7 @@ type (
 		Title     string     `json:"title"`
 		Body      string     `json:"body"`
 		Labels    []Label    `json:"labels"`
+		Assignees []User     `json:"assignees"`
 		State     string     `json:"state"`
 		IsLocked  bool       `json:"is_locked"`
 		Comments  *int       `json:"comments"`

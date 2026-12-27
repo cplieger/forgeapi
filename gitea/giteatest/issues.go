@@ -26,6 +26,8 @@ type Issue struct {
 	State string
 	// Author is the author's login.
 	Author string
+	// Assignees is the logins of the users it is assigned to.
+	Assignees []string
 	// Labels is the ids of the labels it carries.
 	Labels      []int64
 	ID          int64
@@ -231,7 +233,8 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request, repo string) {
 	send(w, paged(w, r, rows))
 }
 
-// search answers the issues the user created across every repository it
+// search answers the issues the user created, or under assigned=true those it
+// is assigned to, across every repository it
 // reads, under the owner the query names, as the search route does with
 // created=true (gitea-src routers/api/v1/repo/issue.go SearchIssues).
 func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
@@ -240,7 +243,7 @@ func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, login := filterOf(r), s.f.login()
-	owner, created := r.URL.Query().Get(keyOwner), r.URL.Query().Get(keyCreated) == valueTrue
+	owner := r.URL.Query().Get(keyOwner)
 	s.f.mu.Lock()
 	type held struct {
 		full string
@@ -259,7 +262,7 @@ func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
 	for _, x := range repos {
 		for i := range s.held[x.full] {
 			is := &s.held[x.full][i]
-			if !s.holds(&q, x.full, is) || created && is.Author != login {
+			if !s.holds(&q, x.full, is) || !mine(r.URL.Query(), login, is.Author, nil, is.Assignees) {
 				continue
 			}
 			rec := s.record(x.full, is)
@@ -477,9 +480,10 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
-		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
+		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyAssignees: s.f.people(is.Assignees), keyState: is.State,
 		"is_locked": is.Locked, keyComments: is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
 		keyClosedAt: stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
+		keyRepository: s.f.repoMeta(repo),
 	}
 }
 

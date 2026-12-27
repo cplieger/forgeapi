@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded mutations-sandbox-bot response, read 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the mutation's own answer, captured on 2026-10-02 on the GitLab sandbox as a bot account: the create answers head_pipeline null, merge_status checking, detailed_merge_status preparing, merge_when_pipeline_succeeds false and its labels as name strings; the user_notes_count key cut from a recorded single merge-request REST read response, read 2026-11-16, its count replaced with the canonical subject's; adapted to GitLab's API Entities MergeRequest at v19.6.3-ee, read 2026-12-12: each project id set to the canonical repository's, the author's bot, closed_at, prepared_at, merge_after and the three build and deployment times added, the build and deployment times null as on a merge request just opened",
+  "//": "cut from a recorded mutations-sandbox-bot response, read 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the mutation's own answer, captured on 2026-10-02 on the GitLab sandbox as a bot account: the create answers head_pipeline null, merge_status checking, detailed_merge_status preparing, merge_when_pipeline_succeeds false and its labels as name strings; the user_notes_count key cut from a recorded single merge-request REST read response, read 2026-11-16, its count replaced with the canonical subject's; adapted to GitLab's API Entities MergeRequest at v19.6.3-ee, read 2026-12-12: each project id set to the canonical repository's, the author's bot, closed_at, prepared_at, merge_after and the three build and deployment times added, the build and deployment times null as on a merge request just opened; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "POST",
@@ -26,6 +26,11 @@
         "draft": false,
         "labels": [
           "example-label"
+        ],
+        "assignees": [
+          {
+            "username": "example-user"
+          }
         ],
         "user_notes_count": 3,
         "source_branch": "example-feature",

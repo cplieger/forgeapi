@@ -99,6 +99,15 @@ func directCancel(p spec.Product) forgeapi.Support {
 	return forgeapi.SupportYes
 }
 
+// changesAtHead is the canonical pull request's ChangesAtHead: its one request
+// for changes stands on the head commit, which GitLab does not say.
+func changesAtHead(p spec.Product) forgeapi.Support {
+	if p == spec.GitLab {
+		return forgeapi.SupportUnknown
+	}
+	return forgeapi.SupportYes
+}
+
 // pullChecks is the canonical pull request's fields at prefix.
 func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 	label := first(g.Labels)
@@ -118,6 +127,8 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"Labels[].Name", label.Name, labelName),
 		eq(prefix+"Labels[].Color", label.Color, labelColor),
 		eq(prefix+"Labels[].Description", label.Description, labelDesc),
+		eq(prefix+"Assignees", g.Assignees, []string{author}),
+		eq(prefix+"AssigneesCut", g.AssigneesCut, false),
 		eq(prefix+"Comments", g.Comments, commentCount),
 		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
 		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
@@ -145,6 +156,7 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"Action.DirectCancelRefusal", g.Action.DirectCancelRefusal, ""),
 		absent(prefix+"Action.Approvals", g.Action.Approvals, 2, forgeapi.CountUnknown),
 		absent(prefix+"Action.ChangesRequested", g.Action.ChangesRequested, 1, forgeapi.CountUnknown),
+		eq(prefix+"Action.ChangesAtHead", g.Action.ChangesAtHead, changesAtHead(p)),
 		eq(prefix+"Partial", g.Partial, (*forgeapi.Partial)(nil)),
 	}
 }

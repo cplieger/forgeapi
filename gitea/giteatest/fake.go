@@ -773,6 +773,35 @@ func (f *Fake) userRecord(u *User) map[string]any {
 	return rec
 }
 
+const (
+	keyAssignees  = "assignees"
+	keyRepository = "repository"
+	keyCommitID   = "commit_id"
+	// stateRequested is a review request's state in the reviews list.
+	stateRequested = "REQUEST_REVIEW"
+)
+
+// people is each of logins as person answers it.
+func (f *Fake) people(logins []string) []map[string]any {
+	out := make([]map[string]any, 0, len(logins))
+	for _, l := range logins {
+		out = append(out, f.person(l))
+	}
+	return out
+}
+
+// repoMeta is repo as an issue record names it (services/convert/issue.go:79).
+func (f *Fake) repoMeta(repo string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	owner, name, _ := strings.Cut(repo, "/")
+	var id int64
+	if i := f.repoAt(owner, name); i >= 0 {
+		id = f.repos[i].ID
+	}
+	return map[string]any{keyID: id, keyName: name, keyOwner: owner, keyFullName: repo}
+}
+
 // person is login as the products' user record answers it: the fake's user
 // in full, any other under its login alone; f.mu is not held.
 func (f *Fake) person(login string) map[string]any {

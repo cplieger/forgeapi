@@ -53,6 +53,7 @@ var (
 		{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds"},
 		{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds"},
 		{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
+		{Field: "RepoForgeID", Kind: CannotSupply, Says: "zero: the REST issue record names its repository by address alone; ListMyIssues's document names the id"},
 	}
 	issueGitLabOnly = []Departure{
 		{Field: "DuplicateOf", Kind: CannotSupply, Says: "zero: no record names a duplicate"},
@@ -191,23 +192,23 @@ func myIssuesEntries() []Entry {
 	const (
 		search      = "IssueMine"
 		giteaSearch = "GET /repos/issues/search"
-		giteaText   = "GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total"
+		giteaText   = "GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total"
 	)
 	giteaEntry := func(p Product, own []Departure) Entry {
 		return Entry{
 			Method: methodMyIssues, Product: p, Variants: ownerVariants("ListMyIssues", giteaSearch, giteaSearch, giteaSearch),
-			Rows:      []Row{baseRead(p, giteaSearch, "page", "limit", "type", "state", "created", "owner"), baseRead(p, "GET /settings/api")},
+			Rows:      []Row{baseRead(p, giteaSearch, "page", "limit", "type", "state", "created", "owner", "assigned"), baseRead(p, "GET /settings/api")},
 			Exercises: giteaText, Requests: Requests{Min: 1, Max: 2, Paged: true}, Support: Supported,
 			Departures: items(own, issueGitLabOnly, issueGitHubOnly),
 		}
 	}
 	gitlabDoc := Row{Name: ownerLookupRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
-	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 2, Points: 1, Redirect: RedirectFollow}
+	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 3, Points: 1, Redirect: RedirectFollow}
 	return []Entry{
 		{
 			Method: methodMyIssues, Product: GitHub, Variants: ownerVariants("ListMyIssues", search, search, search),
 			Rows:      []Row{githubDoc},
-			Exercises: "the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; " + resumesUnderAnyBound,
+			Exercises: "the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories, or assignee:@me under WithAssigned; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; " + resumesUnderAnyBound,
 			Requests:  Requests{Min: 0, Max: 1, Paged: true}, Support: Supported,
 			Departures: append(items([]Departure{
 				{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
@@ -222,11 +223,11 @@ func myIssuesEntries() []Entry {
 			Rows: []Row{
 				baseRead(GitLab, "GET /issues", "page", "per_page", "scope", "state", "with_labels_details"),
 				gitlabDoc,
-				baseRead(GitLab, "GET /groups/{id}/issues", "page", "per_page", "state", "with_labels_details"),
+				baseRead(GitLab, "GET /groups/{id}/issues", "page", "per_page", "scope", "state", "with_labels_details"),
 				baseRead(GitLab, "GET /users/{owner}/projects", "simple", "order_by", "sort", "id_before", "page", "per_page"),
-				baseRead(GitLab, "GET /projects/{id}/issues", "page", "per_page", "state", "with_labels_details"),
+				baseRead(GitLab, "GET /projects/{id}/issues", "page", "per_page", "scope", "state", "with_labels_details"),
 			},
-			Exercises: "GET /api/v4/issues with scope=created_by_me and state=opened; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference",
+			Exercises: "GET /api/v4/issues with scope=created_by_me and state=opened, or scope=assigned_to_me under WithAssigned, which every route below then takes too; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference",
 			Requests:  Requests{Min: 1, Max: 22, Paged: true}, Support: Supported,
 			Departures: append(items(issueGitLab, issueGitHubOnly),
 				Departure{Field: totalOnUser, Kind: CannotSupply, Says: "nil: the walk reads one route per project and none states the user's total"}),

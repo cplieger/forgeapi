@@ -20,6 +20,7 @@ var pullWritten = []Departure{
 	{Field: "ReviewRequested", Kind: CannotSupply, Says: "false: a write's answer is not read for the account's review request; ReadPR reads it"},
 	{Field: "Action.Approvals", Kind: CannotSupply, Says: "CountUnknown: the record carries no reviews"},
 	{Field: "Action.ChangesRequested", Kind: CannotSupply, Says: "CountUnknown: the record carries no reviews"},
+	{Field: "Action.ChangesAtHead", Kind: CannotSupply, Says: "SupportUnknown: the record carries no reviews"},
 }
 
 // pullWrittenChecks is a written record that carries no check fold.
