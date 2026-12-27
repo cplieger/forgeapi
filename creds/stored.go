@@ -27,13 +27,13 @@ const (
 	textGone            = "the stored record is gone"
 	textOtherConnection = "the stored record is for another connection"
 	textUnopenable      = "the stored credential does not open under the store's keys for this record"
-	textForeignClaim    = "a refresh of an ended process may have been processed"
-	textSpent           = "the stored credential is spent: the issuer rotated it and the pair it issued was lost"
+	textSpent           = "the stored credential is spent: the issuer replaced it with one no store can hold"
 	textRefusedGrant    = "the issuer refused a refresh of the stored credential"
 	textExpired         = "the stored token has expired"
 	textKind            = "the stored record is not a credential a stored source serves"
 	textLapsed          = "the refresh token is past its own expiry"
 	textRefreshing      = "the stored credential is being refreshed"
+	textUnreleased      = "a stopped process left a refresh of the stored credential, which the next Token sends again"
 	textHeld            = "a refresh of the stored credential waits to be stored"
 	textDueExpired      = "the stored token has expired and its refresh is due"
 	textReplaced        = "the stored credential was replaced during each refresh of it"
@@ -47,8 +47,8 @@ const (
 // StoredToken, State and Acquire reads the record through the store's
 // custody and refuses, before any token, one whose Binding, Destination,
 // WebBaseURL or Family is not this source's. A due record is refreshed under
-// a claim the store commits before the refresh is sent, so no refresh token
-// is sent twice. It is safe for concurrent use.
+// a claim the store commits before the refresh is sent, so no two refreshes
+// of a record run at once. It is safe for concurrent use.
 type StoredSource struct {
 	store       Store
 	unrefreshed error
@@ -123,8 +123,9 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 }
 
 // Token answers the stored token, refreshing it first where it is due. A
-// refresh that was not sent answers the old token while it has not expired;
-// one the issuer may have processed marks the record spent. A record marked,
+// refresh that settled nothing keeps the pair: Token answers the old token
+// while it has not expired, then that refresh's error, and a call at least 30
+// seconds later asks again, until the issuer refuses the pair or replaces it. A record marked,
 // gone or for another connection is [forgeapi.CodeReconnectRequired]; a
 // store failure [forgeapi.CodeStoreFailed] with a fresh DiagID, a refreshed
 // pair it could not take stored by the next call before anything is sent. A
@@ -180,7 +181,7 @@ func (s *StoredSource) Destination() forgeapi.Destination { return s.want }
 // StoredToken answers the committed token and the state State reports, from
 // one read, never refreshing or waiting on a refresh. A record State reads
 // reconnect-required answers [forgeapi.CodeReconnectRequired]; one being
-// refreshed, a refreshed pair not yet stored and an expired token whose
+// refreshed or left so by a stopped process, a refreshed pair not yet stored and an expired token whose
 // refresh is due answer a transient, retryable error. Every refusal answers
 // the zero token; a store failure [forgeapi.CodeStoreFailed] and
 // [forgeapi.CredUnknown].
@@ -250,22 +251,21 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 	defer w.leave(c)
 	ctx = observe.With(ctx, &b)
 	for range maxTurns {
-		e, foreign, err := w.load(&b, c)
-		switch {
-		case err != nil:
+		e, err := w.load(&b, c)
+		if err != nil {
 			return masked.Secret{}, s.failed(&b, opToken, err)
-		case foreign:
-			return masked.Secret{}, s.reconnect(opToken, textForeignClaim)
 		}
 		if refused := s.check(opToken, &e); refused != nil {
 			return masked.Secret{}, refused
 		}
-		rec := e.Record
-		switch state, end := rec.Standing(time.Now()); {
+		rec, now := e.Record, time.Now()
+		switch state, end := rec.Standing(now); {
 		case end != EndNone:
 			return masked.Secret{}, s.reconnect(opToken, end.text())
-		case state == forgeapi.CredValid:
+		case state == forgeapi.CredValid || c.hold.holds(&rec, now) && !expired(&rec, now):
 			return rec.Token, nil
+		case c.hold.holds(&rec, now):
+			return masked.Secret{}, c.hold.refusal(now)
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -294,7 +294,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 	switch r.verdict {
 	case verdictRotated:
 		return s.settle(b, c, &claim, &r)
-	case verdictUnsent, verdictDeclined:
+	case verdictUnsent, verdictDeclined, verdictUnanswered:
 		return s.release(b, c, &r)
 	case verdictRefused, verdictSpent:
 	}
@@ -302,7 +302,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &claim, forgeapi.CredReconnectRequired, r.status, r.failure)
-	return masked.Secret{}, false, r.err
+	return masked.Secret{}, false, r.err()
 }
 
 // settle stores the successor r answered over claim and answers its token.
@@ -321,29 +321,35 @@ func (s *StoredSource) settle(b *observe.Batch, c *custody, claim *Record, r *re
 	return rec.Token, false, nil
 }
 
-// release gives back the claim of a refresh that issued nothing. Only a
-// committed release hands out a token: one that failed or compared false
-// proves nothing of the record now stored. An attempt hook's refusal is
-// answered unchanged and counts no outcome.
+// release gives back the claim of a refresh that settled nothing and holds
+// the next one off for refreshRetry. Only a committed release hands out a
+// token: one that failed or compared false proves nothing of the record now
+// stored. An attempt hook's refusal is answered unchanged, holds nothing off
+// and counts no outcome.
 func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (masked.Secret, bool, error) {
 	w := s.store.writer()
+	refused := attemptRefused(r.err())
+	if !refused {
+		now := time.Now()
+		c.hold = unsettled{at: now, until: now.Add(time.Duration(refreshRetry.Load())), failure: *r.refusal, binding: s.binding}
+	}
 	rec, ok, err := w.owe(b, c, &r.owed)
-	refused := attemptRefused(r.err)
 	switch {
 	case refused:
-		return masked.Secret{}, false, r.err
+		return masked.Secret{}, false, r.err()
 	case err != nil && r.verdict == verdictDeclined:
-		return masked.Secret{}, false, r.err
+		return masked.Secret{}, false, r.err()
 	case err != nil:
 		return masked.Secret{}, false, s.failed(b, opToken, err)
 	case !ok:
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &rec, forgeapi.CredRefreshDue, r.status, r.failure)
-	if r.verdict == verdictUnsent && time.Now().Before(rec.Expiry) {
+	now := time.Now()
+	if now.Before(rec.Expiry) {
 		return rec.Token, false, nil
 	}
-	return masked.Secret{}, false, r.err
+	return masked.Secret{}, false, c.hold.refusal(now)
 }
 
 func attemptRefused(err error) bool {
@@ -358,8 +364,6 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 		return forgeapi.CredReconnectRequired, err
 	}
 	switch {
-	case v.foreign:
-		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textForeignClaim)
 	case v.sending:
 		return forgeapi.CredRefreshing, s.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
 	case v.owed && v.owedMark == UsabilitySpent:
@@ -372,6 +376,8 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 	rec := &v.entry.Record
 	state, end := rec.Standing(now)
 	switch {
+	case rec.Usability == UsabilityRefreshing:
+		return state, s.refusal(opStoredToken, "", codes.KindTransient, textUnreleased)
 	case end != EndNone:
 		return state, s.reconnect(opStoredToken, end.text())
 	case state == forgeapi.CredRefreshDue && expired(rec, now):

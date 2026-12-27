@@ -143,6 +143,14 @@ func due(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) creds.
 	return rec
 }
 
+// pastExpiry is due with its token expired, so only a refresh gives one.
+func pastExpiry(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) creds.Record {
+	t.Helper()
+	rec := due(t, conn, opts...)
+	rec.Expiry = time.Now().Add(-time.Second)
+	return rec
+}
+
 func source(t *testing.T, conn forgeapi.Connection, s creds.Store, binding uint64, opts ...forgeapi.Option) *creds.StoredSource {
 	t.Helper()
 	src, err := creds.NewStoredSource(conn, s, "k", binding, opts...)
@@ -557,15 +565,15 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 		status      int
 		againStatus int
 	}{
-		"refused":            {answer: status(http.StatusBadRequest, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired, status: http.StatusBadRequest},
-		"possibly processed": {answer: status(http.StatusServiceUnavailable, `{}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired, status: http.StatusServiceUnavailable},
-		"declined":           {answer: status(http.StatusBadRequest, `{"error":"invalid_client"}`), code: forgeapi.CodeValidation, again: forgeapi.CodeValidation, status: http.StatusBadRequest, againStatus: http.StatusBadRequest},
+		"refused":    {answer: status(http.StatusBadRequest, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired, status: http.StatusBadRequest},
+		"unanswered": {answer: status(http.StatusServiceUnavailable, `{}`), status: http.StatusServiceUnavailable, againStatus: http.StatusServiceUnavailable},
+		"declined":   {answer: status(http.StatusBadRequest, `{"error":"invalid_client"}`), code: forgeapi.CodeValidation, again: forgeapi.CodeValidation, status: http.StatusBadRequest, againStatus: http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newForge(t, true)
 			f.script(tc.answer)
 			s := openStore(t)
-			made := credtest.Seed(t, s, "k", due(t, f.conn(), loopback()...))
+			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
 			src := source(t, f.conn(), s, made.Binding, loopback()...)
 			_, err := src.Token(t.Context())
 			sourceErr(t, err, tc.code, tc.status)

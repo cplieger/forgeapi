@@ -95,8 +95,8 @@ func TestCloseDrainsAnAdmittedRefresh(t *testing.T) {
 		}
 		assertPhases(t, l, "claim", "settle")
 		next := openStore(t, dir)
-		if e, foreign, err := ownerLoad(t, next, "k"); err != nil || !foreign || e.Record.Usability != UsabilitySpent {
-			t.Errorf("the next writer's owner reads %+v, %v, %v, want the claim marked spent", e.Record, foreign, err)
+		if e, err := ownerLoad(t, next, "k"); err != nil || e.Record.Usability != UsabilityUnmarked {
+			t.Errorf("the next writer's owner reads %+v, %v, want the claim released", e.Record, err)
 		}
 	})
 	t.Run("an_owner_claims_nothing_once_Close_began", func(t *testing.T) {
@@ -110,7 +110,7 @@ func TestCloseDrainsAnAdmittedRefresh(t *testing.T) {
 		if _, ok, err := s.core.claim(&b, c, &made); !errors.Is(err, ErrClosed) || ok {
 			t.Errorf("claim once Close began = %v, %v, want ErrClosed", ok, err)
 		}
-		if _, _, err := s.core.load(&b, c); !errors.Is(err, ErrClosed) {
+		if _, err := s.core.load(&b, c); !errors.Is(err, ErrClosed) {
 			t.Errorf("the owner's load once Close began = %v, want ErrClosed", err)
 		}
 		s.core.leave(c)

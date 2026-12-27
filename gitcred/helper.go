@@ -246,10 +246,10 @@ func declineLine(reason, instance string) string {
 			" has expired and was not handed to git; the server holding this connection renews it, so retry once it is running"
 	case reasonRefreshing:
 		return "git credential helper: the token for " + instance +
-			" is being renewed by the server holding this connection, so it was not handed to git; retry in a moment"
+			" is being renewed by the server holding this connection, so it was not handed to git; retry in a moment, once that server is running"
 	case reasonSpent:
 		return "git credential helper: the stored credential for " + instance +
-			" was spent by a refresh whose new token this machine lost, so it was not handed to git; reconnect it"
+			" was replaced by a token this machine could not store, so it was not handed to git; reconnect it"
 	case reasonNoAccount:
 		return "git credential helper: the connection to " + instance +
 			" records no account name, which this forge needs as the git username; connect it again"

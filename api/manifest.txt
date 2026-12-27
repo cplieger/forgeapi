@@ -1329,7 +1329,7 @@ FileFloor.Load: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
 FileFloor.Reserve: creds.TestAFloorMoveRefusesACustodyLostBeforeItPublishes (test)
 FileFloor.Settle: creds.TestAFloorMoveRefusesACustodyLostBeforeItPublishes (test)
 FileStore: creds.OpenFileStore
-FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
+FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsReleased (test)
 FileStore.Close: creds.resealIn
 FileStore.Create: creds.Example (test)
 FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
@@ -1483,7 +1483,7 @@ UsabilitySpent: creds.Record.Standing
 UsabilityUnmarked: creds.Record.Standing
 WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)
 WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
-WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
+WithLogger: creds.TestAClaimNotInCustodyIsReleased (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 WithSealer: creds.resealIn
 appIdentity: creds.AppSource.facts
@@ -1507,6 +1507,7 @@ newIssuer: creds.StoredSource.openIssuer
 openReadOnly: creds.OpenFileStoreReadOnly
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
+refreshed.err: creds.StoredSource.refresh
 storedIdentity: creds.NewStoredSource
 worstFloorBytes: creds.FileFloor.Reserve
 

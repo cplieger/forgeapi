@@ -20,6 +20,14 @@ func SetRefreshLead(t testing.TB, d time.Duration) {
 	t.Cleanup(func() { refreshLead.Store(was) })
 }
 
+// setRefreshRetry moves the wait between two refreshes to d for the rest of
+// the test.
+func setRefreshRetry(t testing.TB, d time.Duration) {
+	t.Helper()
+	was := refreshRetry.Swap(int64(d))
+	t.Cleanup(func() { refreshRetry.Store(was) })
+}
+
 var mounts atomic.Int64
 
 // FakeMount is a mount path no other fake server of the process has. A

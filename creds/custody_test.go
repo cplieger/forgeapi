@@ -151,7 +151,7 @@ func mustClaim(t *testing.T, s *FileStore, key string) (*custody, Record) {
 	c := mustAcquire(t, s, key)
 	var b observe.Batch
 	defer b.Deliver()
-	e, _, err := s.core.load(&b, c)
+	e, err := s.core.load(&b, c)
 	if err != nil || !e.Present {
 		t.Fatalf("Setup: load = %+v, %v", e, err)
 	}
@@ -170,7 +170,7 @@ func owe(t *testing.T, s *FileStore, c *custody, next Record) (Record, bool, err
 }
 
 // ownerLoad reads key as its next owner does.
-func ownerLoad(t *testing.T, s *FileStore, key string) (Entry, bool, error) {
+func ownerLoad(t *testing.T, s *FileStore, key string) (Entry, error) {
 	t.Helper()
 	c := mustAcquire(t, s, key)
 	defer s.core.leave(c)
@@ -203,7 +203,7 @@ func TestAClaimIsWrittenBeforeTheSendAndSettledAfter(t *testing.T) {
 	if e := mustLoad(t, s, "k"); !e.Record.Equal(&claim) {
 		t.Error("the file does not hold the claim before the send")
 	}
-	if v := peekOf(t, s, "k"); !v.sending || v.owed || v.foreign {
+	if v := peekOf(t, s, "k"); !v.sending || v.owed {
 		t.Errorf("peek during the send = %+v, want sending alone", v)
 	}
 	got, ok, err := owe(t, s, c, successorOf(&claim, "access-2", "refresh-2"))
@@ -262,7 +262,7 @@ func TestAFailedClaimSendsNothing(t *testing.T) {
 			if v := peekOf(t, s, "k"); !v.owed || v.sending {
 				t.Errorf("peek = %+v, want the release owed", v)
 			}
-			e, _, err := ownerLoad(t, s, "k")
+			e, err := ownerLoad(t, s, "k")
 			if err != nil || e.Record.Usability != UsabilityUnmarked || !e.Record.Token.Equal(made.Token) {
 				t.Fatalf("the next owner's load = %+v, %v, want the record unmarked", e.Record, err)
 			}
@@ -292,12 +292,12 @@ func TestAHeldPairIsStoredByTheNextCallFirst(t *testing.T) {
 		t.Errorf("owe = %v, %v, want ErrStorageFailed", ok, err)
 	}
 	s.core.leave(c)
-	if v := peekOf(t, s, "k"); !v.owed || v.sending || v.foreign || !v.entry.Record.Equal(&claim) {
+	if v := peekOf(t, s, "k"); !v.owed || v.sending || !v.entry.Record.Equal(&claim) {
 		t.Errorf("peek = %+v, want the claim stored and the pair held", v)
 	}
-	e, foreign, err := ownerLoad(t, s, "k")
-	if err != nil || foreign || e.Record.Token.Reveal() != "access-2" || e.Record.Revision != claim.Revision+1 {
-		t.Errorf("the next owner's load = %+v, %v, %v, want the held pair stored", e.Record, foreign, err)
+	e, err := ownerLoad(t, s, "k")
+	if err != nil || e.Record.Token.Reveal() != "access-2" || e.Record.Revision != claim.Revision+1 {
+		t.Errorf("the next owner's load = %+v, %v, want the held pair stored", e.Record, err)
 	}
 	assertPhases(t, l, "claim", "settle", "settle")
 	if v := peekOf(t, s, "k"); v.owed {
@@ -320,7 +320,7 @@ func TestANotAcknowledgedSettleIsComparedByItsStampedRecord(t *testing.T) {
 			if !errors.Is(err, ErrNotAcknowledged) || !ok || stamped.Revision != claim.Revision+1 {
 				t.Fatalf("owe = %+v, %v, %v, want ErrNotAcknowledged with the stamped successor", stamped, ok, err)
 			}
-			e, _, err := ownerLoad(t, s, "k")
+			e, err := ownerLoad(t, s, "k")
 			if err != nil || !e.Record.Equal(&stamped) {
 				t.Errorf("the next owner's load = %+v, %v, want the stamped successor", e.Record, err)
 			}
@@ -397,7 +397,7 @@ func TestAReleaseThatComparesFalseHandsOutNoToken(t *testing.T) {
 				if e := mustLoad(t, s, "conn-7"); !e.Record.Equal(&stored.Record) || e.Present != stored.Present {
 					t.Error("the superseding write did not survive the custody's write")
 				}
-				if e, _, err := ownerLoad(t, s, "conn-7"); err != nil || e.Present && e.Record.Binding == made.Binding {
+				if e, err := ownerLoad(t, s, "conn-7"); err != nil || e.Present && e.Record.Binding == made.Binding {
 					t.Errorf("the next owner's load = %+v, %v, want the replacement or nothing", e.Record, err)
 				}
 				line := logged.String()
@@ -451,7 +451,7 @@ func TestAnInconclusiveReleaseIsOwed(t *testing.T) {
 						t.Fatalf("Setup: the second goroutine's Remove = %v", err)
 					}
 				}
-				e, _, err := ownerLoad(t, s, "k")
+				e, err := ownerLoad(t, s, "k")
 				switch {
 				case err != nil:
 					t.Errorf("the next owner's load = %v", err)
@@ -542,7 +542,7 @@ func startRefresh(t *testing.T, s *FileStore, key string) *inFlight {
 		defer s.core.leave(c)
 		var b observe.Batch
 		defer b.Deliver()
-		e, _, err := s.core.load(&b, c)
+		e, err := s.core.load(&b, c)
 		if err == nil {
 			f.claim, _, err = s.core.claim(&b, c, &e.Record)
 		}
@@ -625,7 +625,7 @@ func endedClaim(t *testing.T, dir, key string) Record {
 	return claim
 }
 
-func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
+func TestAClaimNotInCustodyIsReleased(t *testing.T) {
 	t.Run("by_the_owners_read", func(t *testing.T) {
 		dir := storeDir(t)
 		claim := endedClaim(t, dir, "k")
@@ -637,23 +637,23 @@ func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
 			},
 		}))
 		l := watchPhases(t, dir, "k")
-		if v := peekOf(t, s, "k"); !v.foreign || v.owed || v.sending || !v.entry.Record.Equal(&claim) {
-			t.Errorf("peek = %+v, want the ended writer's claim, foreign", v)
+		if v := peekOf(t, s, "k"); v.owed || v.sending || !v.entry.Record.Equal(&claim) {
+			t.Errorf("peek = %+v, want the ended writer's claim", v)
 		}
 		assertPhases(t, l)
-		e, foreign, err := ownerLoad(t, s, "k")
-		if err != nil || !foreign || e.Record.Usability != UsabilitySpent || e.Record.Revision != claim.Revision+1 {
-			t.Errorf("the owner's load = %+v, %v, %v, want the claim marked spent", e.Record, foreign, err)
+		e, err := ownerLoad(t, s, "k")
+		if err != nil || e.Record.Usability != UsabilityUnmarked || !e.Record.Token.Equal(claim.Token) || e.Record.Revision != claim.Revision+1 {
+			t.Errorf("the owner's load = %+v, %v, want the claim released over its pair", e.Record, err)
 		}
-		assertPhases(t, l, "mark")
-		if line := logged.String(); !strings.Contains(line, "a refresh of an ended process may have been processed") || !strings.Contains(line, "state=reconnect_required") {
+		assertPhases(t, l, "release")
+		if line := logged.String(); !strings.Contains(line, "a refresh of an ended process left no outcome") || !strings.Contains(line, "state=refresh_due") {
 			t.Errorf("the log = %q, want the ended refresh's line", line)
 		}
-		if e, foreign, err := ownerLoad(t, s, "k"); err != nil || foreign || e.Record.Usability != UsabilitySpent {
-			t.Errorf("a second load = %+v, %v, %v, want the spent record, nothing marked again", e.Record, foreign, err)
+		if e, err := ownerLoad(t, s, "k"); err != nil || e.Record.Usability != UsabilityUnmarked {
+			t.Errorf("a second load = %+v, %v, want the released record, nothing written again", e.Record, err)
 		}
-		assertPhases(t, l, "mark")
-		if want := []string{"github reconnect_required"}; !slices.Equal(outcomes, want) {
+		assertPhases(t, l, "release")
+		if want := []string{"github refresh_due"}; !slices.Equal(outcomes, want) {
 			t.Errorf("RefreshOutcome ran for %q, want %q", outcomes, want)
 		}
 	})
@@ -665,9 +665,9 @@ func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
 		if err := s.AwaitRefresh(t.Context(), "k"); err != nil {
 			t.Fatalf("AwaitRefresh = %v", err)
 		}
-		assertPhases(t, l, "mark")
-		if e := mustLoad(t, s, "k"); e.Record.Usability != UsabilitySpent {
-			t.Errorf("the record is %s, want spent", e.Record.Usability)
+		assertPhases(t, l, "release")
+		if e := mustLoad(t, s, "k"); e.Record.Usability != UsabilityUnmarked {
+			t.Errorf("the record is %s, want the claim released", e.Record.Usability)
 		}
 	})
 	t.Run("left_by_its_own_owner", func(t *testing.T) {
@@ -677,13 +677,13 @@ func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
 		l := watchPhases(t, dir, "k")
 		c, _ := mustClaim(t, s, "k")
 		s.core.leave(c)
-		if v := peekOf(t, s, "k"); !v.owed || v.sending || v.foreign {
-			t.Errorf("peek = %+v, want the spent mark owed", v)
+		if v := peekOf(t, s, "k"); !v.owed || v.sending {
+			t.Errorf("peek = %+v, want the release owed", v)
 		}
-		if e, _, err := ownerLoad(t, s, "k"); err != nil || e.Record.Usability != UsabilitySpent {
-			t.Errorf("the next owner's load = %+v, %v, want the claim marked spent", e.Record, err)
+		if e, err := ownerLoad(t, s, "k"); err != nil || e.Record.Usability != UsabilityUnmarked {
+			t.Errorf("the next owner's load = %+v, %v, want the claim released", e.Record, err)
 		}
-		assertPhases(t, l, "claim", "mark")
+		assertPhases(t, l, "claim", "release")
 	})
 }
 
@@ -750,7 +750,7 @@ func TestAClaimOverAValueUnderNoKeyIsRefused(t *testing.T) {
 	c := mustAcquire(t, s, "k")
 	defer s.core.leave(c)
 	var b observe.Batch
-	e, _, err := s.core.load(&b, c)
+	e, err := s.core.load(&b, c)
 	if err != nil || !e.Unopenable {
 		t.Fatalf("Setup: load = %+v, %v, want the entry unopenable", e, err)
 	}
@@ -873,7 +873,7 @@ func claimOf(t *testing.T, s *FileStore, key string) (*custody, Record, bool, er
 	c := mustAcquire(t, s, key)
 	var b observe.Batch
 	defer b.Deliver()
-	e, _, err := s.core.load(&b, c)
+	e, err := s.core.load(&b, c)
 	if err != nil {
 		t.Fatalf("Setup: load = %v", err)
 	}

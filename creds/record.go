@@ -23,8 +23,8 @@ const (
 	// UsabilityReconnectRequired is a pair whose refresh the issuer answered
 	// terminally.
 	UsabilityReconnectRequired
-	// UsabilitySpent is a pair the issuer rotated whose successor was lost, so
-	// the stored token is dead upstream while the record still holds it.
+	// UsabilitySpent is a pair the issuer replaced with one no store can hold,
+	// so the stored token is dead upstream while the record still holds it.
 	UsabilitySpent
 	// UsabilityRefreshing is a pair whose refresh is in flight: its access
 	// token is about to be invalidated or may already be. Only the store's own

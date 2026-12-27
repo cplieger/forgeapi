@@ -24,6 +24,11 @@ const (
 	errInvalidGrant = "invalid_grant"
 	// errInvalidClient is RFC 6749 section 5.2's refusal of the client.
 	errInvalidClient = "invalid_client"
+	// errUnsupportedGrant is RFC 6749 section 5.2's refusal of the grant type.
+	errUnsupportedGrant = "unsupported_grant_type"
+	// errUnknownApp is GitHub's refusal of a client it does not know, sent
+	// inside a 200.
+	errUnknownApp = "incorrect_client_credentials"
 
 	refreshGrantType = "refresh_token"
 	formRefreshToken = "refresh_token"

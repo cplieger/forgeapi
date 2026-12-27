@@ -84,8 +84,8 @@ type Error struct {
 	// under its walk, and a 408, 429 or 5xx status other than 501, 505, 506,
 	// 508, 510 and 511, whose answer repeats.
 	// A credential source's refusal that ended its credential is never
-	// retryable, whatever its status: a refresh answered 429 or 5xx may have
-	// rotated the pair. Whether to try again, and when, is the caller's decision.
+	// retryable, whatever its status. Whether to try again, and when, is the
+	// caller's decision.
 	Retryable bool
 	// Message is this library's words for the failure, on one line and
 	// bounded. A refusal the forge answered is worded by its Kind, never in
