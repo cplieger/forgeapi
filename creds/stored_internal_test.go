@@ -289,21 +289,42 @@ func TestAnExpiredTokenWaitsForTheNextRefresh(t *testing.T) {
 	made := mustCreate(t, s, "k", 0, rec)
 	src := mustSource(t, conn, s, "k", made.Binding, opts)
 
+	last := time.Hour
 	for i := range 2 {
 		tok, err := src.Token(t.Context())
 		fe, _ := errors.AsType[*forgeapi.Error](err)
 		if tok != "" || fe == nil || !fe.Retryable || fe.Kind != forgeapi.KindTransient || fe.Code != "" || !fe.Source || fe.Status != http.StatusServiceUnavailable {
 			t.Fatalf("Token %d = %q, %+v, want no token and the 503's retryable transient error", i, tok, fe)
 		}
-		if held := fe.RetryAfter > 0 && fe.RetryAfter < time.Minute; held != (i == 1) {
-			t.Errorf("Token %d answers RetryAfter %v, want what is left of the minute once a refresh is held off", i, fe.RetryAfter)
+		if fe.RetryAfter <= 0 || fe.RetryAfter > time.Minute || fe.RetryAfter >= last {
+			t.Errorf("Token %d answers RetryAfter %v after %v, want what is left of the minute", i, fe.RetryAfter, last)
 		}
+		last = fe.RetryAfter
 	}
 	if n := len(f.requests()); n != 1 {
 		t.Errorf("the issuer saw %d request(s), want 1", n)
 	}
 	if got := src.State(); got != forgeapi.CredRefreshDue {
 		t.Errorf("State = %v, want refresh_due", got)
+	}
+}
+
+func TestAnUnreachableIssuerIsAskedOnceInTheWait(t *testing.T) {
+	setRefreshRetry(t, time.Hour)
+	f, _ := rotating(t)
+	var o outcomes
+	s := openStore(t, storeDir(t), WithLogger(slog.New(slog.DiscardHandler)), WithCounters(o.counters()))
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+	src := mustSource(t, conn, s, "k", made.Binding, opts)
+	f.srv.Close()
+	for range 3 {
+		if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
+			t.Fatalf("Token with the issuer unreachable = %q, %v, want the stored token", tok, err)
+		}
+	}
+	if got := o.states(); !slices.Equal(got, []forgeapi.CredState{forgeapi.CredRefreshDue}) {
+		t.Errorf("RefreshOutcome ran with %v, want one attempt in the wait", got)
 	}
 }
 

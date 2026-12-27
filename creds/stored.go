@@ -345,10 +345,11 @@ func (s *StoredSource) release(b *observe.Batch, c *custody, r *refreshed) (mask
 		return masked.Secret{}, true, nil
 	}
 	w.outcome(b, &rec, forgeapi.CredRefreshDue, r.status, r.failure)
-	if time.Now().Before(rec.Expiry) {
+	now := time.Now()
+	if now.Before(rec.Expiry) {
 		return rec.Token, false, nil
 	}
-	return masked.Secret{}, false, r.err
+	return masked.Secret{}, false, c.hold.refusal(now)
 }
 
 func attemptRefused(err error) bool {

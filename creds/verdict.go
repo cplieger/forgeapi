@@ -59,6 +59,13 @@ var declinedMembers = map[string]string{
 	"invalid_scope":          "the issuer answered invalid_scope",
 }
 
+// declinedByGitHub are the error members GitHub answers at 200 for an app it
+// does not know or a grant it does not serve, which no wait cures.
+var declinedByGitHub = map[string]string{
+	"incorrect_client_credentials": "the issuer answered incorrect_client_credentials",
+	"unsupported_grant_type":       "the issuer answered unsupported_grant_type",
+}
+
 // refreshed is how one refresh exchange ended: the verdict, the record the
 // custody owes over the claim, the error the source answers where it did not
 // rotate, and the answered status and failure text for its outcome line.
@@ -155,12 +162,12 @@ func (i *issuer) refusedGrant(status int, member string) bool {
 }
 
 // declined answers the text of one of RFC 6749 section 5.2's status and
-// member pairs, on a family whose token endpoint answers in that shape, and
-// "" for any other answer. GitHub answers its errors at 200, and documents
-// none of them as proof a refresh issued nothing, so none of its answers is
-// declined.
+// member pairs, on a family whose token endpoint answers in that shape, or of
+// GitHub's, which answers its errors at 200, and "" for any other answer.
 func (i *issuer) declined(status int, member string) string {
 	switch {
+	case i.family == forgeapi.FamilyGitHub && status == http.StatusOK:
+		return declinedByGitHub[member]
 	case i.family == forgeapi.FamilyGitHub:
 	case status == http.StatusBadRequest:
 		return declinedMembers[member]
