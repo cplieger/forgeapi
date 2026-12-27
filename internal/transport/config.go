@@ -280,6 +280,16 @@ type ListSettings struct {
 	// assigned to.
 	Assigned    bool
 	AssignedSet bool
+	// Branch and Workflow narrow a run list to one branch's runs and one
+	// workflow file's.
+	Branch      string
+	Workflow    string
+	BranchSet   bool
+	WorkflowSet bool
+	// WaitReasons has a run list read what each run held on an environment
+	// waits for; it filters no row.
+	WaitReasons    bool
+	WaitReasonsSet bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

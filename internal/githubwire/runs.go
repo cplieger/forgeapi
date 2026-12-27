@@ -43,6 +43,16 @@ type (
 		ID       int64  `json:"id"`
 	}
 
+	// PendingDeployment is an environment a run waits for: its timer's minutes,
+	// 0 for none, and who may approve it
+	// (https://docs.github.com/en/rest/actions/workflow-runs#get-pending-deployments-for-a-workflow-run).
+	PendingDeployment struct {
+		Reviewers []struct {
+			Type string `json:"type"`
+		} `json:"reviewers"`
+		WaitTimer int `json:"wait_timer"`
+	}
+
 	// WorkflowRuns is one page of a run list.
 	WorkflowRuns struct {
 		WorkflowRuns []WorkflowRun `json:"workflow_runs"`

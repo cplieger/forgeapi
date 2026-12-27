@@ -155,6 +155,28 @@ func (s seamConn) SendAsApp(ctx context.Context, variant, row string, req *trans
 	return resp, installation, err
 }
 
+// extensionListing refuses what an extension list takes no option for: every
+// filter but, on a list of runs, the run state.
+func extensionListing(set *transport.ListSettings, list string, runs bool) error {
+	if !runs {
+		if err := takesNoRunFilter(set, list); err != nil {
+			return err
+		}
+	}
+	if err := takesNoRunPlace(set, list); err != nil {
+		return err
+	}
+	switch {
+	case set.SinceSet:
+		return localError(CodeListSinceInvalid, list+" takes no WithSince")
+	case set.OwnerSet:
+		return localError(CodeRequestInvalid, list+" lists under its own scope and takes no WithOwner")
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	}
+	return takesNoItemFilter(set, list)
+}
+
 // List is one page of a REST list on a GitHub or GitLab client; extension
 // lists are served on those families alone, so on any other it is refused
 // with nothing sent.
@@ -172,23 +194,11 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	default:
 		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
 	}
-	if err == nil && !runs {
-		err = takesNoRunFilter(&set, req.Op)
-	}
 	if err == nil {
-		err = takesNoItemFilter(&set, req.Op)
-	}
-	if err == nil && set.SinceSet {
-		err = localError(CodeListSinceInvalid, req.Op+" takes no WithSince")
+		err = extensionListing(&set, req.Op, runs)
 	}
 	if err != nil {
 		return "", nil, err
-	}
-	switch {
-	case set.OwnerSet:
-		return "", nil, localError(CodeRequestInvalid, req.Op+" lists under its own scope and takes no WithOwner")
-	case set.VisibilitySet:
-		return "", nil, localError(CodeRequestInvalid, req.Op+" takes no WithVisibility")
 	}
 	ctx = call(ctx, s.c.d.wire(), req.Op, variant)
 	var cursor Cursor

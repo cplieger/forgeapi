@@ -1229,6 +1229,7 @@ const WaitForkApproval WaitReason = iota + 2
 const WaitManualJob WaitReason = iota + 3
 type WaitReason int
 func (w WaitReason) String() string
+const WaitTimer WaitReason = iota + 4
 const WaitUnknown WaitReason = iota
 type Window struct {
 	Limit int
@@ -1237,6 +1238,7 @@ type Window struct {
 func WithAfter(c Cursor) ListOption
 func WithAssigned(assigned bool) ListOption
 func WithAttemptHook(h AttemptHook) Option
+func WithBranch(name string) ListOption
 func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
 func WithListPages(n int) Option
@@ -1268,7 +1270,9 @@ func WithStatusReadsPerInterval(n int) Option
 func WithStatusTimePerInterval(d time.Duration) Option
 func WithTagPrefix(prefix string) ListOption
 func WithVisibility(v Visibility) ListOption
+func WithWaitReasons(read bool) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
+func WithWorkflow(file string) ListOption
 
 ## package creds (./creds)
 

@@ -595,6 +595,9 @@ func ResolveSince(opts []forgeapi.ListOption) (Listing, error) {
 	if set.TagPrefixSet {
 		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
 	}
+	if set.BranchSet || set.WorkflowSet || set.WaitReasonsSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithBranch, WithWorkflow or WithWaitReasons"))
+	}
 	return Listing{
 		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
 		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet, Since: set.Since,

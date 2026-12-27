@@ -1130,6 +1130,7 @@ WaitForkApproval: forgeapi.giteaClient.normalizeRun
 WaitManualJob: forgeapi.gitlabClient.normalizeRun
 WaitReason: forgeapi.Run
 WaitReason.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+WaitTimer: forgeapi.githubClient.waitReasons
 WaitUnknown: forgeapi.githubClient.runState
 Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
@@ -1137,6 +1138,7 @@ Window.Per: forgeapi.withPacing
 WithAfter: actions.runsPage
 WithAssigned: forgeapi.TestAContinuationHoldsItsAssignmentFilter (test)
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+WithBranch: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
@@ -1168,7 +1170,9 @@ WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsInter
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+WithWaitReasons: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
 WithWireTransport: giteatest.Fake.Connection
+WithWorkflow: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.errOf
