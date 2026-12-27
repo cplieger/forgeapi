@@ -260,10 +260,10 @@ func (s *StoredSource) token(ctx context.Context) (Record, error) {
 			return v.entry.Record, nil
 		}
 	}
-	// waiting ends with ctx, and for a token that is still good after goodWait.
+	// waiting ends with ctx, and for a token that is still good at goodUntil.
 	waiting, stop := ctx, func() {}
 	if s.good(&v) {
-		waiting, stop = context.WithTimeout(ctx, time.Duration(goodWait.Load()))
+		waiting, stop = context.WithDeadline(ctx, l.goodUntil(time.Now()))
 	}
 	defer stop()
 	if err = c.take(waiting, l); err != nil {

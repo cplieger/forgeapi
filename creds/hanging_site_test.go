@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,6 +59,82 @@ func TestAHangingSiteKeepsNoGoodTokenBack(t *testing.T) {
 	}
 	if _, refreshes := f.seen(); refreshes != 1 {
 		t.Errorf("the forge saw %d refreshes, want one", refreshes)
+	}
+}
+
+// TestCallersWaitForAHangingSiteOnce asks one after the other, as the requests
+// of one operation do.
+func TestCallersWaitForAHangingSiteOnce(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	creds.SetGoodWait(t, wait)
+	f, _, _ := hanging(t)
+	s := newStore()
+	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
+	src := source(t, f.conn(), s, made.Binding, loopback()...)
+	began := time.Now()
+	for i := range 5 {
+		if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
+			t.Fatalf("call %d: Token = %q, %v, want the stored token", i+1, tok, err)
+		}
+	}
+	if took := time.Since(began); took < wait || took >= 3*wait {
+		t.Errorf("five calls took %v, want one wait of %v", took, wait)
+	}
+}
+
+// TestAnAnsweredRefreshEndsTheOldToken has the forge answer at once and the
+// app's store take long to save the answer: the old token is spent by then.
+func TestAnAnsweredRefreshEndsTheOldToken(t *testing.T) {
+	for name, answers := range map[string]struct {
+		body string
+		want string
+		code int
+	}{
+		"rotated": {`{"access_token":"access-2","refresh_token":"refresh-2","expires_in":28800,"token_type":"Bearer"}`, "access-2", http.StatusOK},
+		"refused": {`{"error":"invalid_grant"}`, "", http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			creds.SetGoodWait(t, 400*time.Millisecond)
+			f := newForge(t, true)
+			f.script(func(w http.ResponseWriter, _ *http.Request) { answer(w, answers.code, answers.body) })
+			s := newStore()
+			made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
+			var updates atomic.Int32
+			s.Script(func(_ context.Context, _ creds.Stored, write func() bool) (bool, error) {
+				if updates.Add(1) == 2 {
+					time.Sleep(800 * time.Millisecond)
+				}
+				return write(), nil
+			})
+			src := source(t, f.conn(), s, made.Binding, loopback()...)
+			if tok, err := src.Token(t.Context()); tok != answers.want || (err == nil) != (answers.want != "") {
+				t.Errorf("Token = %q, %v, want %q: the forge has answered", tok, err, answers.want)
+			}
+		})
+	}
+}
+
+// TestARefreshWhoseCallerLeftEnds waits out neither a caller without a
+// deadline nor its goroutine: it is counted once and saved.
+func TestARefreshWhoseCallerLeftEnds(t *testing.T) {
+	creds.SetGoodWait(t, time.Millisecond)
+	var outcomes atomic.Int32
+	f, arrived, release := hanging(t)
+	s := newStore(creds.WithCounters(forgeapi.Counters{RefreshOutcome: func(forgeapi.Family, forgeapi.CredState) { outcomes.Add(1) }}))
+	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
+	src := source(t, f.conn(), s, made.Binding, loopback()...)
+	if tok, err := src.Token(context.WithoutCancel(t.Context())); err != nil || tok != "access-1" {
+		t.Fatalf("Token = %q, %v, want the stored token", tok, err)
+	}
+	<-arrived
+	release()
+	for deadline := time.Now().Add(10 * time.Second); outcomes.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the refresh was never counted: its goroutine still waits for the caller that left")
+		}
+	}
+	if err := s.custody.Shutdown(t.Context()); err != nil || outcomes.Load() != 1 || s.Saved(t, "k").Token.Reveal() != "access-2" {
+		t.Errorf("Shutdown = %v after %d outcomes, want the pair saved and counted once", err, outcomes.Load())
 	}
 }
 
@@ -134,7 +211,7 @@ func TestARefreshHasATimeOfItsOwn(t *testing.T) {
 // TestAConnectionRemovedWhileASiteHangsHandsOutNothing removes the row while a
 // caller waits out the refresh.
 func TestAConnectionRemovedWhileASiteHangsHandsOutNothing(t *testing.T) {
-	creds.SetGoodWait(t, 200*time.Millisecond)
+	creds.SetGoodWait(t, time.Second)
 	f, arrived, release := hanging(t)
 	s := newStore()
 	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
@@ -150,7 +227,7 @@ func TestAConnectionRemovedWhileASiteHangsHandsOutNothing(t *testing.T) {
 	}()
 	<-arrived
 	s.Remove("k")
-	time.AfterFunc(300*time.Millisecond, release)
+	time.AfterFunc(1200*time.Millisecond, release)
 	if a := <-got; a.tok != "" || codeOf(a.err) != forgeapi.CodeReconnectRequired {
 		t.Errorf("Token = %q, %v for a connection that is gone, want %s", a.tok, a.err, forgeapi.CodeReconnectRequired)
 	}

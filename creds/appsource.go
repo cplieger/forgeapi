@@ -152,6 +152,9 @@ type AppSource struct {
 	app         int64
 	endedN      int
 	limitN      int
+	// tried is when a mint for Token last brought no token and no wait of its
+	// own, zero since one brought a token.
+	tried       time.Time
 	discardN    int
 	mu          sync.Mutex
 	grantDigest [32]byte
@@ -287,7 +290,9 @@ func (s *AppSource) facts() forgeapi.SourceFacts {
 
 // token answers the cached token or a new one. A stored key's row is read
 // before either is answered, so an App the app removed or replaced ends at its
-// next call, whatever its last token is still good for.
+// next call, whatever its last token is still good for. While the cached token
+// is due but has not expired, a caller waits at most goodWait for the next one,
+// and a mint that brought none is not tried again for refreshRetry.
 func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
 	var b observe.Batch
 	defer b.Deliver()
@@ -295,14 +300,56 @@ func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
 	if err := s.key.stands(ctx, opToken); err != nil {
 		return mintedToken{}, err
 	}
-	if t, ok := s.handOut(time.Now()); ok {
+	now := time.Now()
+	if t, ok := s.handOut(now); ok {
 		return t, nil
 	}
-	if err := s.takeStanding(ctx, opToken); err != nil {
-		return mintedToken{}, err
+	waiting := ctx
+	if t, err := s.unexpired(now, errNoToken); err == nil {
+		if s.triedLately(now) {
+			return t, nil
+		}
+		var stop context.CancelFunc
+		waiting, stop = context.WithTimeout(ctx, time.Duration(goodWait.Load()))
+		defer stop()
+	}
+	if err := s.take(waiting); err != nil {
+		if ctx.Err() != nil {
+			return mintedToken{}, err
+		}
+		return s.instead(ctx, err)
 	}
 	defer s.give()
-	return s.current(ctx, &b)
+	if err := s.key.stands(ctx, opToken); err != nil {
+		return mintedToken{}, err
+	}
+	return s.current(ctx, waiting, &b)
+}
+
+// errNoToken stands for no cached token that has not expired.
+var errNoToken = errors.New("creds: no installation token is good")
+
+// triedLately reports whether such a mint is less than refreshRetry old.
+func (s *AppSource) triedLately(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.tried.IsZero() && now.Sub(s.tried) < time.Duration(refreshRetry.Load())
+}
+
+// instead answers a caller that got no new token for err: the cached one
+// while it has not expired and the App's stored key stands. A failure that set
+// no wait of its own holds the next try off for refreshRetry.
+func (s *AppSource) instead(ctx context.Context, err error) (mintedToken, error) {
+	if gone := s.key.stands(ctx, opToken); gone != nil {
+		return mintedToken{}, gone
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if !now.Before(s.wait.until) {
+		s.tried = now
+	}
+	s.mu.Unlock()
+	return s.unexpired(now, err)
 }
 
 // takeStanding is take, refusing where the App's stored key ended while the
@@ -318,8 +365,9 @@ func (s *AppSource) takeStanding(ctx context.Context, op string) error {
 	return nil
 }
 
-// current is token for the source's one minter.
-func (s *AppSource) current(ctx context.Context, b *observe.Batch) (mintedToken, error) {
+// current is token for the source's one minter, whose mint ends with waiting:
+// a token it cut off costs nothing.
+func (s *AppSource) current(ctx, waiting context.Context, b *observe.Batch) (mintedToken, error) {
 	now := time.Now()
 	if t, ok := s.handOut(now); ok {
 		return t, nil
@@ -327,15 +375,18 @@ func (s *AppSource) current(ctx context.Context, b *observe.Batch) (mintedToken,
 	if err := s.held(opToken, now); err != nil {
 		return s.unexpired(now, err)
 	}
-	next, err := s.renew(ctx, b, opToken)
+	if t, err := s.unexpired(now, errNoToken); err == nil && s.triedLately(now) {
+		return t, nil
+	}
+	next, err := s.renew(waiting, b, opToken)
+	if err != nil {
+		return s.instead(ctx, err)
+	}
 	if gone := s.key.stands(ctx, opToken); gone != nil {
 		return mintedToken{}, gone
 	}
-	if err != nil {
-		return s.unexpired(time.Now(), err)
-	}
 	s.mu.Lock()
-	s.cached = next
+	s.cached, s.tried = next, time.Time{}
 	s.mu.Unlock()
 	return next, nil
 }

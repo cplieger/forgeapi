@@ -313,6 +313,19 @@ func (oversized) Public() crypto.PublicKey {
 	return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 4096), E: 65537}
 }
 
+// largest is a signer whose public key has 4096 bits.
+type largest struct{ crypto.Signer }
+
+func (largest) Public() crypto.PublicKey {
+	return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 4095), E: 65537}
+}
+
+func TestAnAppKeyOf4096BitsIsTaken(t *testing.T) {
+	if k, err := creds.NewAppKey("123456", largest{}); k == nil || err != nil {
+		t.Errorf("NewAppKey with 4096 bits = %v, %v, want the key", k, err)
+	}
+}
+
 func TestAnAppKeyOver4096BitsIsRefused(t *testing.T) {
 	k, err := creds.NewAppKey("123456", oversized{})
 	if k != nil || codeOf(err) != forgeapi.CodeAppKeyTooLarge {
