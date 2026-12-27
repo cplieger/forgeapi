@@ -84,14 +84,11 @@ const (
 	handlePolling handleState = iota + 1
 	handleGranted
 	handleSaved
-	// handleUnknown is a save whose outcome was not proven; the same request
-	// sent again decides it from the binding the write drew.
-	handleUnknown
 	handleEnded
 )
 
 // handle is one device sign-in, bound to who started it, the key, the
-// destination and the entry the key held then.
+// destination and the row the key held then.
 type handle struct {
 	expires time.Time
 	end     error
@@ -105,17 +102,13 @@ type handle struct {
 	session   string
 	key       string
 	version   Version
-	// digest names the save request that committed, or whose outcome is
-	// unknown.
-	digest   [32]byte
-	live     [32]byte
-	expected expectation
-	// attempted is the binding an unknown save's write drew.
-	attempted uint64
-	family    forgeapi.Family
-	state     handleState
-	// saving is held for a whole save, so two saves of one handle commit
-	// one after the other and the second reads the first's outcome.
+	live      [32]byte
+	// expected is the Binding of the row the key held at the start.
+	expected int64
+	family   forgeapi.Family
+	state    handleState
+	// saving is held for a whole save, so two saves of one handle run one
+	// after the other and the second reads the first's outcome.
 	saving sync.Mutex
 	mu     sync.Mutex
 }
@@ -155,9 +148,8 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err != nil {
 		return Device{}, err
 	}
-	e, err := c.cfg.Store.LoadSettled(d.Key)
+	e, err := c.load(ctx, opStartDevice, d.Key, t.family)
 	if err != nil {
-		err = readError(opStartDevice, t.family, err)
 		c.report(err)
 		return Device{}, err
 	}
@@ -177,7 +169,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	pctx, halt := context.WithCancel(context.WithoutCancel(ctx))
 	h := &handle{
 		id: handleID(), principal: caller.Principal, session: caller.Session, key: d.Key,
-		live: t.live, expected: expectationOf(e), expires: g.Expires(), family: t.family,
+		live: t.live, expected: bindingOf(&e), expires: g.Expires(), family: t.family,
 		grant: g, halt: halt, state: handlePolling,
 	}
 	if !c.devices.admit(caller.Principal, h) {
@@ -271,8 +263,7 @@ func (h *handle) poll(ctx context.Context) {
 	}
 }
 
-// view answers h as the person is shown it; an unknown save reads as
-// granted, since the same save sent again decides it.
+// view answers h as the person is shown it.
 func (h *handle) view() Device {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -283,7 +274,7 @@ func (h *handle) view() Device {
 	switch h.state {
 	case handlePolling:
 		d.State = DevicePolling
-	case handleGranted, handleUnknown:
+	case handleGranted:
 		d.State = DeviceGranted
 	case handleSaved:
 		d.State, d.Version = DeviceSaved, h.version
@@ -300,26 +291,42 @@ func (h *handle) endLocked(err error) {
 	h.halt()
 }
 
-// granted answers the record h holds for a check or save of d by cand,
-// where h is granted for d's key, destination and the entry e: a pending,
-// consumed or ended handle answers its state's refusal, and a draft or
-// entry other than the one the sign-in started for ends it with
-// [ErrConnectionChanged].
-func (h *handle) granted(op string, d *Draft, cand *candidate, e creds.Entry) (creds.Record, error) {
+// refusal answers why h can neither be checked nor saved yet or any more, nil
+// for a granted or saved one.
+func (h *handle) refusal() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.refusalLocked()
+}
+
+func (h *handle) refusalLocked() error {
 	switch h.state {
 	case handlePolling:
-		return creds.Record{}, ErrDevicePending
+		return ErrDevicePending
 	case handleEnded:
-		return creds.Record{}, h.end
-	case handleSaved, handleUnknown:
+		return h.end
+	case handleGranted, handleSaved:
+	}
+	return nil
+}
+
+// granted answers the record h holds for a check or save of d by cand,
+// where h is granted for d's key, destination and the row e: a pending,
+// consumed or ended handle answers its state's refusal, and a draft or
+// row other than the one the sign-in started for ends it with
+// [ErrConnectionChanged].
+func (h *handle) granted(op string, d *Draft, cand *candidate, e *creds.Entry) (creds.Record, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.refusalLocked(); err != nil {
+		return creds.Record{}, err
+	}
+	switch {
+	case h.state == handleSaved:
 		return creds.Record{}, grantConsumed(op, h.family)
-	case handleGranted:
-		if h.key != d.Key || h.live != cand.target.live || expectationOf(e) != h.expected {
-			h.endLocked(ErrConnectionChanged)
-			return creds.Record{}, ErrConnectionChanged
-		}
+	case h.key != d.Key || h.live != cand.target.live || bindingOf(e) != h.expected:
+		h.endLocked(ErrConnectionChanged)
+		return creds.Record{}, ErrConnectionChanged
 	}
 	return h.rec, nil
 }
@@ -331,7 +338,7 @@ func (c *Connector) grantedFor(op string, caller *Caller, d *Draft, cand *candid
 	if err != nil {
 		return err
 	}
-	rec, err := h.granted(op, d, cand, *e)
+	rec, err := h.granted(op, d, cand, e)
 	if err != nil {
 		return err
 	}
@@ -436,7 +443,7 @@ func (ds *devices) drop(h *handle) {
 }
 
 // endKey ends every pending or granted handle for key, since a save or
-// removal moved the entry they started from.
+// removal moved the row they started from.
 func (ds *devices) endKey(key string) {
 	ds.mu.Lock()
 	var hs []*handle

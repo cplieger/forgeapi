@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/go/masked"
 )
@@ -45,9 +44,9 @@ func (f *fakeForge) conn() forgeapi.Connection {
 }
 
 // forgeConnector is a Connector over store whose clients reach the fakes.
-func forgeConnector(t *testing.T, store creds.Store, mod func(*Config)) *Connector {
+func forgeConnector(t *testing.T, store *app, mod func(*Config)) *Connector {
 	t.Helper()
-	cfg := Config{Store: store, ClientOptions: forgeOptions, Logger: slog.New(slog.DiscardHandler)}
+	cfg := Config{Custody: store.custody, ClientOptions: forgeOptions, Logger: slog.New(slog.DiscardHandler)}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -56,18 +55,6 @@ func forgeConnector(t *testing.T, store creds.Store, mod func(*Config)) *Connect
 		t.Fatalf("Setup: New = %v", err)
 	}
 	return c
-}
-
-// saveToken creates a static record under key for conn under opts.
-func saveToken(t *testing.T, store creds.Store, key string, conn forgeapi.Connection, opts []forgeapi.Option, token string) creds.Record {
-	t.Helper()
-	tg := mustTarget(t, conn, [32]byte{}, opts...)
-	rec := tg.record(&creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret(token)}, "person", settingsOf(t, `{}`))
-	saved, ok, err := store.Create(key, 0, rec)
-	if err != nil || !ok {
-		t.Fatalf("Setup: Create = %v, %v", ok, err)
-	}
-	return saved
 }
 
 var person = Caller{Principal: "owner", Session: "s1"}

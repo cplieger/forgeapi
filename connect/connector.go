@@ -22,18 +22,17 @@ type Connector struct {
 	tickets *sealed.Sealer
 	// now is the clock a ticket's expiry and a kept token's are judged by.
 	now     func() time.Time
-	locks   keyLocks
 	cfg     Config
 	devices devices
 	k       [32]byte
 }
 
-// New validates cfg and answers its Connector: a Store is required, each Check
+// New validates cfg and answers its Connector: a Custody is required, each Check
 // needs a unique non-empty Name and a Run, and each Require entry is one of
 // forgeapi.GrantCapabilities. A refusal wraps [ErrConfigInvalid].
 func New(cfg Config) (*Connector, error) {
-	if cfg.Store == nil {
-		return nil, fmt.Errorf("%w: no Store", ErrConfigInvalid)
+	if cfg.Custody == nil {
+		return nil, fmt.Errorf("%w: no Custody", ErrConfigInvalid)
 	}
 	seen := make(map[string]bool, len(cfg.Checks))
 	for i, c := range cfg.Checks {
@@ -64,7 +63,7 @@ func New(cfg Config) (*Connector, error) {
 // Close ends every device sign-in the Connector holds and returns once each
 // one's poller has returned. Every later call that answers an error answers
 // [ErrClosed]; a second Close does nothing. A call already running at Close
-// is neither waited for nor cancelled, so close the store only once the
+// is neither waited for nor cancelled, so shut the custody down only once the
 // rows stopped being served.
 func (c *Connector) Close() {
 	for _, h := range c.devices.close() {

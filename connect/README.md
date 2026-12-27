@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/connect.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/connect) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi?filename=connect%2Fgo.mod)](https://github.com/cplieger/forgeapi/blob/main/connect/go.mod)
 
-connect is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as seven [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi and its `creds` store.
+connect is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as seven [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi. Your app keeps the connections in its own store.
 
 It is its own module beside forgeapi, so an app that does not serve these rows never builds httpwire. It is in development: its `connect/v1.0.0-dev.N` tags change without notice until its first stable tag. It is licensed under Apache-2.0.
 
@@ -10,8 +10,8 @@ It is its own module beside forgeapi, so an app that does not serve these rows n
 
 connect is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner connects a forge account from a settings screen.
 
-- A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a connection someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
-- The credential and the connection's own settings are one record of one `creds` store, written in one conditional write, so they never disagree.
+- A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a credential someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
+- The credential and your own data of the connection go into your store in one transaction of yours, so they never disagree. While you save, no refresh of the token runs, so what you save is the last token the forge gave.
 - A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination or grant is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
 - A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since connect keeps nothing about the first attempt's revoke.
 - A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end the token where the token can end itself.
@@ -25,11 +25,11 @@ go get github.com/cplieger/forgeapi/connect@latest
 
 ## Usage
 
-Build a `Connector` over your credential store, then list its rows in your table through one `AdapterUse`:
+Build a `Connector` over your app's [custody](https://github.com/cplieger/forgeapi/blob/dev/docs/credentials.md#the-custody), then list its rows in your table through one `AdapterUse`:
 
 ```go
 c, err := connect.New(connect.Config{
-    Store:         store, // a creds.Store, such as a creds.FileStore
+    Custody:       custody, // your app's one creds.Custody
     Authorize:     mayChangeConnections,
     ClientOptions: []forgeapi.Option{forgeapi.WithLogger(logger)},
 })
@@ -39,7 +39,9 @@ if err != nil {
 adapter, err := connect.Adapter(c, connect.Rows[ConnectionWire]{
     Access: read, Change: change,
     Caller: callerOf, // who sends the request, from your guard's principal
-    Draft:  draftOf,  // your connection type to a connect.Draft and its settings
+    Draft:  draftOf,  // your connection type to a connect.Draft
+    Save:   save,     // your save: the credential's row and your own data
+    Remove: remove,   // your removal of both
     Grant:  oauthApp, // the OAuth application a device sign-in asks for; nil for none
 })
 if err != nil {
@@ -51,7 +53,28 @@ table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mo
 }})
 ```
 
-`ConnectionWire` is your own wire type for a connection: its address and the settings your app keeps beside the token. `Draft` turns it into a `connect.Draft`, filling in every secret the draft keeps from the saved connection's settings, and answers the settings JSON a save stores. Register connect's enums (`Support`, `TokenKind`, `EvidenceSource`, `OwnerKind`, `Family`, `Product`, `DeviceStatus`) with `wiregen.StringEnum`.
+`ConnectionWire` is your own wire type for a connection: its address and what your app keeps beside the token. `Draft` turns it into a `connect.Draft` and fills in every secret the draft keeps from the saved connection. Register connect's enums (`Support`, `TokenKind`, `EvidenceSource`, `OwnerKind`, `Family`, `Product`, `DeviceStatus`) with `wiregen.StringEnum`.
+
+`Save` and `Remove` are one transaction of your store each:
+
+```go
+func save(ctx context.Context, s *connect.Saving, c *ConnectionWire) error {
+    return db.Save(ctx, func(ctx context.Context, tx *Tx) error {
+        // The row's binding must still be s.Expected, 0 for no row.
+        if err := expectBinding(ctx, tx, s.Key, s.Expected); err != nil {
+            return err // wraps connect.ErrConnectionChanged
+        }
+        if s.Stored != nil { // nil where the credential stays as it is
+            if err := writeCredential(ctx, tx, s.Key, *s.Stored); err != nil {
+                return err
+            }
+        }
+        return writeConnection(ctx, tx, s.Key, c)
+    })
+}
+```
+
+Answer an error that wraps `connect.ErrNothingSaved` where you know that nothing was saved, and an `*httpwire.Error` for a refusal of your own, such as a name that is taken. Any other error answers `outcome_unknown`, and the same request sent again finds out. [The rows](docs/connect.md#your-save-and-your-removal) covers both functions.
 
 `Authorize` answers whether a principal may save or remove connections. Return an error wrapping `connect.ErrNotAuthorized` to refuse one: the rows answer it `connection_forbidden` (403), and any other error `internal_error`.
 
@@ -76,10 +99,8 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/for
   - a Forgejo token, which Forgejo deletes only under the account's password, and a token on Gitea before 1.27.0.
 - A failed revoke is not tried again. The removal stands, `revoked` is false, and one Warn line names the family, the code and a diagnostic id.
 - An OAuth issuer's `error_description` and `error_uri` are dropped: no answer or log line carries an issuer's free text.
-- A connection's settings are at most 64 KiB, one JSON object whose numbers are integers.
 - A check ticket opens for 15 minutes and only in the process that sealed it, so a restart asks the person to check again.
 - A GitLab token's last-used addresses are personal data. The check answers them to the account's own caller, and every log rendering of a check prints a placeholder in their place.
-- After a restore of a whole store that carries no floor, connect cannot tell the restored records from the present ones. Reconnect each forge after such a restore.
 
 ## Documentation
 

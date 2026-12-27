@@ -3,7 +3,6 @@ package connect
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -137,9 +136,9 @@ type SupportEntry struct {
 // secret passes the retained-secret gate first, and a retarget [Config].Authorize,
 // nothing sent before them. A refusal is [ErrDraftInvalid], a store failure, the
 // gate's, Authorize's, the base's forge error, a [Check]'s own, [ErrConnectionChanged]
-// for an entry moved during a retarget's refresh wait, or a device sign-in's:
+// for a kept secret whose connection is gone, or a device sign-in's:
 // [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end, or
-// [ErrConnectionChanged], ending it, for another key, destination or entry than the start's.
+// [ErrConnectionChanged], ending it, for another key, destination or row than the start's.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
 	if err := c.open(); err != nil {
 		return Checked{}, err
@@ -151,10 +150,8 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	if err != nil {
 		return Checked{}, err
 	}
-	scope := c.cfg.Store.Scope()
-	e, err := c.cfg.Store.LoadSettled(d.Key)
+	e, err := c.current(ctx, d, &cand)
 	if err != nil {
-		err = readError(opCheck, cand.target.family, err)
 		c.report(err)
 		return Checked{}, err
 	}
@@ -174,14 +171,11 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		return Checked{}, err
 	}
 	t := ticket{
-		expected: expectationOf(e), scope: scope, who: cand.who, dest: cand.target.live,
-		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept, kind: cand.kind,
+		expected: bindingOf(&e), next: bindingOf(&e), who: cand.who, dest: cand.target.live,
+		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept,
 	}
-	if cand.from == fromStore {
-		if t.stored, err = c.storedPrint(d, &e.Record); err != nil {
-			return Checked{}, err
-		}
-		t.kind = e.Record.Kind
+	if cand.from != fromStore || !cand.target.heldBy(&e.Record) {
+		t.next = creds.NewBinding()
 	}
 	if ck.Ticket, err = c.sealTicket(&t); err != nil {
 		return Checked{}, err
@@ -189,13 +183,20 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	return ck, nil
 }
 
-// storedPrint fingerprints the saved secret a kept credential's check read:
-// the App key the draft carries, or rec's token.
-func (c *Connector) storedPrint(d *Draft, rec *creds.Record) ([32]byte, error) {
-	if d.Credential.App != nil {
-		return c.appPrint(d.Credential.App)
+// current reads the row a check of d is made over. A kept token is brought up
+// to date first, and read while no refresh of it runs.
+func (c *Connector) current(ctx context.Context, d *Draft, cand *candidate) (creds.Entry, error) {
+	if cand.from == fromStore {
+		if err := c.renew(ctx, opCheck, d, cand); err != nil {
+			return creds.Entry{}, err
+		}
+		release, err := c.cfg.Custody.Hold(ctx, d.Key)
+		if err != nil {
+			return creds.Entry{}, readError(opCheck, cand.target.family, err)
+		}
+		defer release()
 	}
-	return c.tokenPrint(rec.Kind, rec.Token, rec.RefreshToken, rec.ClientID), nil
+	return c.load(ctx, opCheck, d.Key, cand.target.family)
 }
 
 // read opens a client for d's candidate and reads its caps, then runs the
@@ -204,11 +205,6 @@ func (c *Connector) storedPrint(d *Draft, rec *creds.Record) ([32]byte, error) {
 func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
 	conn := d.Connection
 	src, err := c.source(op, d, cand, e)
-	if errors.Is(err, ErrConnectionBusy) {
-		if err = c.awaitRefresh(ctx, op, d.Key, cand.target.family, e); err == nil {
-			src, err = c.source(op, d, cand, e)
-		}
-	}
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
@@ -244,21 +240,13 @@ func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candida
 	return Checked{Caps: caps, Checks: answers}, account, nil
 }
 
-// source builds the credential op sends: a device sign-in's granted
-// token, the person's token or App key, a kept token through the store
-// where the record is saved for this destination, and for a retarget the
-// person authorised the saved token as saved, never refreshed, so no
-// refresh of it goes to the new destination; [Connector.usable] decides
-// whether that token may go.
+// source builds the credential op sends: a device sign-in's granted token, the
+// person's token or App key, or the saved token as it is saved, never
+// refreshed, so no refresh of it goes to a new destination.
 func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
 	conn, opts := d.Connection, c.cfg.ClientOptions
+	token := d.Credential.Token
 	switch {
-	case cand.granted != nil:
-		src, err := forgeapi.NewStaticSource(conn, cand.granted.Token, opts...)
-		if err != nil {
-			return nil, err
-		}
-		return src, nil
 	case d.Credential.App != nil:
 		a := d.Credential.App
 		key, err := creds.NewAppKey(a.Issuer, a.Signer)
@@ -270,70 +258,36 @@ func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry)
 			return nil, err
 		}
 		return src, nil
-	case cand.from == fromPerson:
-		src, err := forgeapi.NewStaticSource(conn, d.Credential.Token, opts...)
-		if err != nil {
+	case cand.granted != nil:
+		token = cand.granted.Token
+	case cand.from == fromStore:
+		if err := c.usable(op, &e.Record); err != nil {
 			return nil, err
 		}
-		return src, nil
-	case cand.target.heldBy(&e.Record):
-		src, err := creds.NewStoredSource(conn, c.cfg.Store, d.Key, e.Record.Binding, opts...)
-		if err != nil {
-			return nil, err
-		}
-		return src, nil
+		token = e.Record.Token
 	}
-	if err := c.usable(op, &e.Record); err != nil {
-		return nil, err
-	}
-	src, err := forgeapi.NewStaticSource(conn, e.Record.Token, opts...)
+	src, err := forgeapi.NewStaticSource(conn, token, opts...)
 	if err != nil {
 		return nil, err
 	}
 	return src, nil
 }
 
-// awaitRefresh waits for the store's refresh of key to land, which releases a
-// claim a writer that has ended left, and reloads e, answering
-// [ErrConnectionChanged] where the entry moved meanwhile. Nothing of the
-// request is written yet, so a store error is a read's.
-func (c *Connector) awaitRefresh(ctx context.Context, op, key string, family forgeapi.Family, e *creds.Entry) error {
-	if err := c.cfg.Store.AwaitRefresh(ctx, key); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		return readError(op, family, err)
-	}
-	next, err := c.cfg.Store.LoadSettled(key)
-	if err != nil {
-		return readError(op, family, err)
-	}
-	if expectationOf(next) != expectationOf(*e) {
-		return ErrConnectionChanged
-	}
-	*e = next
-	return nil
-}
-
-// usable refuses, under op, a saved token a retarget would send as saved,
-// never refreshed: a record [creds.Record.Standing] reads as ended, or a
-// token past its expiry that only the store's refresh could renew, each
-// logged with its reason; and a record under the store's refresh claim
-// [ErrConnectionBusy], which [Connector.read] waits out once.
+// usable refuses, under op, a saved token that no longer authenticates: a
+// record [creds.Record.Standing] reads as ended, or a token past its expiry,
+// each logged with its reason.
 func (c *Connector) usable(op string, rec *creds.Record) error {
 	now := c.now()
 	state, end := rec.Standing(now)
 	reason := end.String()
 	switch {
 	case state == forgeapi.CredReconnectRequired:
-	case rec.Usability == creds.UsabilityRefreshing:
-		return ErrConnectionBusy
 	case !rec.Expiry.IsZero() && !now.Before(rec.Expiry):
 		reason = reasonUnrefreshed
 	default:
 		return nil
 	}
-	c.logger().Warn("connect retarget refused the saved token", "op", op, "family", rec.Family.String(), "reason", reason)
+	c.logger().Warn("connect refused the saved token", "op", op, "family", rec.Family.String(), "reason", reason)
 	return &forgeapi.Error{
 		Op: op, Code: forgeapi.CodeReconnectRequired, Family: rec.Family, Kind: forgeapi.KindUnauthorized,
 		Message: textUnusable,

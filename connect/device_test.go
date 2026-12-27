@@ -141,7 +141,7 @@ func deviceDraft(key string) *Draft {
 }
 
 // deviceConnector is a Connector over store reaching w, with mod applied.
-func deviceConnector(t *testing.T, store creds.Store, w *deviceWire, mod func(*Config)) *Connector {
+func deviceConnector(t *testing.T, store *app, w *deviceWire, mod func(*Config)) *Connector {
 	t.Helper()
 	return forgeConnector(t, store, func(cfg *Config) {
 		cfg.ClientOptions = w.options()
@@ -194,12 +194,12 @@ type approved struct {
 // poll, the first a second after the start, wins, then checks the granted
 // credential. It runs in parallel with the other tests that wait on a
 // poll.
-func newApproved(t *testing.T, store creds.Store, mod func(*Config)) *approved {
+func newApproved(t *testing.T, store *app, mod func(*Config)) *approved {
 	t.Helper()
 	return newApprovedFor(t, store, mod, person, deviceDraft("forge"))
 }
 
-func newApprovedFor(t *testing.T, store creds.Store, mod func(*Config), caller Caller, d *Draft) *approved {
+func newApprovedFor(t *testing.T, store *app, mod func(*Config), caller Caller, d *Draft) *approved {
 	t.Helper()
 	t.Parallel()
 	f := githubtest.New(t, forgeapi.ProductGitHubCom)
@@ -234,44 +234,34 @@ func grantCode(err error) string {
 
 func TestADeviceSignInSavesTheGrantedCredential(t *testing.T) {
 	store := testStore(t)
-	cc := &countedCommit{}
-	a := newApproved(t, store, func(cfg *Config) { cfg.Commit = cc.commit })
+	a := newApproved(t, store, nil)
 	second := mustCheck(t, a.c, person, a.d).Ticket
-	v := mustSave(t, a.c, a.d, a.ticket, `{"b":1,"a":2}`)
-	e := mustLoad(t, store, "forge")
-	r := &e.Record
+	v := mustSave(t, a.c, store, a.d, a.ticket, "work")
+	r := mustLoad(t, store, "forge").Record
 	t.Run("the granted credential is stored for its account", func(t *testing.T) {
 		if r.Kind != forgeapi.CredKindRotatingOAuth || r.Token.Reveal() != "ghu_device" || r.RefreshToken.Reveal() != "ghr_device" ||
-			r.ClientID != "client-1" || r.Account != "person" || r.Family != forgeapi.FamilyGitHub || r.WebBaseURL != dotCom {
-			t.Errorf("record = %v %q %q %q %q %v %q; want the grant's rotating token for person", r.Kind, r.Token.Reveal(),
-				r.RefreshToken.Reveal(), r.ClientID, r.Account, r.Family, r.WebBaseURL)
-		}
-		if a.c.VersionOf(*r) != v {
-			t.Errorf("Save = %v; want the stored record's version %v", v, a.c.VersionOf(*r))
+			r.ClientID != "client-1" || r.Account != "person" || r.Family != forgeapi.FamilyGitHub || r.WebBaseURL != dotCom || VersionOf(r.Binding) != v {
+			t.Errorf("record = %v %q %q %q %q %v %q; want the grant's rotating token for person at %v", r.Kind, r.Token.Reveal(),
+				r.RefreshToken.Reveal(), r.ClientID, r.Account, r.Family, r.WebBaseURL, v)
 		}
 	})
 	t.Run("the sign-in reads saved", func(t *testing.T) {
-		dev, err := a.c.ReadDevice(person, a.d.Credential.Device)
-		if err != nil || dev.State != DeviceSaved || dev.Version != v {
-			t.Errorf("ReadDevice = %v %v, %v; want saved at %v", dev.State, dev.Version, err, v)
+		if dev := readState(t, a); dev.State != DeviceSaved || dev.Version != v {
+			t.Errorf("ReadDevice = %v %v; want saved at %v", dev.State, dev.Version, v)
 		}
 	})
 	t.Run("the same request again answers the same version", func(t *testing.T) {
-		requests, commits := len(a.f.Requests()), cc.n()
-		again, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{"a":2,"b":1}`))
-		if err != nil || again != v {
-			t.Errorf("Save again = %v, %v; want %v", again, err, v)
+		requests := len(a.f.Requests())
+		_, stores := store.counts()
+		if again := mustSave(t, a.c, store, a.d, a.ticket, "work"); again != v {
+			t.Errorf("Save again = %v; want %v", again, v)
 		}
-		if n := len(a.f.Requests()) - requests; n != 0 || cc.n() != commits {
-			t.Errorf("Save again sent %d requests and %d commits; want none", n, cc.n()-commits)
+		if _, n := store.counts(); len(a.f.Requests()) != requests || n != stores {
+			t.Errorf("Save again sent %d requests and wrote %d credentials; want none", len(a.f.Requests())-requests, n-stores)
 		}
 	})
 	t.Run("another request is refused as consumed", func(t *testing.T) {
-		_, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{"a":3}`))
-		if !errors.Is(err, ErrGrantConsumed) || grantCode(err) != forgeapi.CodeGrantConsumed {
-			t.Errorf("Save with other settings = %v; want %s", err, forgeapi.CodeGrantConsumed)
-		}
-		if _, err := a.c.Save(t.Context(), person, a.d, second, []byte(`{"a":2,"b":1}`)); !errors.Is(err, ErrGrantConsumed) {
+		if _, err := a.c.Save(t.Context(), person, a.d, second, store.save("x")); !errors.Is(err, ErrGrantConsumed) || grantCode(err) != forgeapi.CodeGrantConsumed {
 			t.Errorf("Save with a second check's ticket = %v; want ErrGrantConsumed", err)
 		}
 		if _, err := a.c.Check(t.Context(), person, a.d); !errors.Is(err, ErrGrantConsumed) {
@@ -285,7 +275,7 @@ func TestADeviceSignInSavesTheGrantedCredential(t *testing.T) {
 
 // inBubble is a Connector on a fresh store reaching a wire with no forge
 // API behind it, for a test run inside a synctest bubble.
-func inBubble(t *testing.T, codes string, polls ...string) (*Connector, *deviceWire, creds.Store) {
+func inBubble(t *testing.T, codes string, polls ...string) (*Connector, *deviceWire, *app) {
 	t.Helper()
 	w := newDeviceWire(codes, polls...)
 	store := testStore(t)
@@ -368,7 +358,7 @@ func TestASignInEndsWithItsGrant(t *testing.T) {
 				if _, err := c.Check(t.Context(), person, d); grantCode(err) != test.code {
 					t.Errorf("Check = %v; want %s", err, test.code)
 				}
-				if _, err := c.Save(t.Context(), person, d, "ticket", []byte(`{}`)); grantCode(err) != test.code {
+				if _, err := c.Save(t.Context(), person, d, "ticket", noSave); grantCode(err) != test.code {
 					t.Errorf("Save = %v; want %s", err, test.code)
 				}
 			})
@@ -385,7 +375,7 @@ func TestASignInIsItsCallersAlone(t *testing.T) {
 		if _, err := c.Check(t.Context(), person, d); !errors.Is(err, ErrDevicePending) {
 			t.Errorf("Check before the approval = %v; want ErrDevicePending", err)
 		}
-		if _, err := c.Save(t.Context(), person, d, "ticket", []byte(`{}`)); !errors.Is(err, ErrDevicePending) {
+		if _, err := c.Save(t.Context(), person, d, "ticket", noSave); !errors.Is(err, ErrDevicePending) {
 			t.Errorf("Save before the approval = %v; want ErrDevicePending", err)
 		}
 		for _, test := range []struct {
@@ -405,7 +395,7 @@ func TestASignInIsItsCallersAlone(t *testing.T) {
 			if _, err := c.Check(t.Context(), test.caller, &other); !errors.Is(err, ErrDeviceNotFound) {
 				t.Errorf("%s: Check = %v; want ErrDeviceNotFound", test.name, err)
 			}
-			if _, err := c.Save(t.Context(), test.caller, &other, "ticket", []byte(`{}`)); !errors.Is(err, ErrDeviceNotFound) {
+			if _, err := c.Save(t.Context(), test.caller, &other, "ticket", noSave); !errors.Is(err, ErrDeviceNotFound) {
 				t.Errorf("%s: Save = %v; want ErrDeviceNotFound", test.name, err)
 			}
 			if err := c.CancelDevice(test.caller, test.id); !errors.Is(err, ErrDeviceNotFound) {
@@ -547,12 +537,10 @@ func TestStartDeviceAnswersTheStoresRefusal(t *testing.T) {
 	if _, err := c.StartDevice(t.Context(), person, deviceDraft("a\x01b"), deviceRequest); !errors.Is(err, ErrDraftInvalid) {
 		t.Errorf("StartDevice of a key the store refuses = %v; want ErrDraftInvalid", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatalf("Setup: Close = %v", err)
-	}
+	store.setLoadErr(errStoreFault)
 	_, err := c.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
 	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opStartDevice {
-		t.Errorf("StartDevice over a closed store = %v; want a store failure of StartDevice", err)
+		t.Errorf("StartDevice over a store that does not read = %v; want a store failure of StartDevice", err)
 	}
 	if n := w.count("start"); n != 0 {
 		t.Errorf("starts sent = %d; want 0", n)
@@ -565,7 +553,7 @@ func TestAMovedEntryEndsTheSignIn(t *testing.T) {
 			c, w, store := inBubble(t, codesOf(dotCom+"/login/device", 5, 900))
 			rec := saveToken(t, store, "forge", deviceDraft("forge").Connection, w.options(), "ghp_saved")
 			dev := mustStart(t, c, person, deviceDraft("forge"))
-			if _, err := c.Remove(t.Context(), person, "forge", c.VersionOf(rec)); err != nil {
+			if _, err := c.Remove(t.Context(), person, "forge", VersionOf(rec.Binding), store.remove); err != nil {
 				t.Fatalf("Remove = %v", err)
 			}
 			synctest.Wait()
@@ -580,14 +568,14 @@ func TestAMovedEntryEndsTheSignIn(t *testing.T) {
 		})
 	})
 	for _, test := range []struct {
-		mod  func(*testing.T, creds.Store, *Draft, []forgeapi.Option)
+		mod  func(*testing.T, *app, *Draft, []forgeapi.Option)
 		name string
 	}{
-		{name: "another writer saved the key", mod: func(t *testing.T, s creds.Store, d *Draft, opts []forgeapi.Option) {
+		{name: "another writer saved the key", mod: func(t *testing.T, s *app, d *Draft, opts []forgeapi.Option) {
 			saveToken(t, s, "forge", d.Connection, opts, "ghp_other")
 		}},
-		{name: "a draft for another key", mod: func(_ *testing.T, _ creds.Store, d *Draft, _ []forgeapi.Option) { d.Key = "other" }},
-		{name: "a draft for another destination", mod: func(_ *testing.T, _ creds.Store, d *Draft, _ []forgeapi.Option) {
+		{name: "a draft for another key", mod: func(_ *testing.T, _ *app, d *Draft, _ []forgeapi.Option) { d.Key = "other" }},
+		{name: "a draft for another destination", mod: func(_ *testing.T, _ *app, d *Draft, _ []forgeapi.Option) {
 			d.Connection = forgeapi.Connection{WebBaseURL: "https://ghe.example", Family: forgeapi.FamilyGitHub}
 		}},
 	} {
@@ -653,17 +641,18 @@ func TestASaveThroughTheConnectorEndsTheKeysSignIns(t *testing.T) {
 	store := testStore(t)
 	a := newApproved(t, store, nil)
 	pat := &Draft{Key: "forge", Connection: a.d.Connection, Credential: Credential{Token: masked.NewSecret("ghp_one")}}
-	mustSave(t, a.c, pat, mustCheck(t, a.c, person, pat).Ticket, `{}`)
+	mustSave(t, a.c, store, pat, mustCheck(t, a.c, person, pat).Ticket, "x")
 	if got := readState(t, a); got.State != DeviceEnded || !errors.Is(got.Err, ErrConnectionChanged) {
 		t.Errorf("the granted sign-in after another save of its key reads %v %v; want ended, ErrConnectionChanged", got.State, got.Err)
 	}
 }
 
 func TestATicketNamesItsSignIn(t *testing.T) {
-	a := newApproved(t, testStore(t), nil)
+	store := testStore(t)
+	a := newApproved(t, store, nil)
 	other := *a.d
 	other.Credential.Device = a.approve(t, person, a.d)
-	if _, err := a.c.Save(t.Context(), person, &other, a.ticket, []byte(`{}`)); !errors.Is(err, ErrConnectionChanged) {
+	if _, err := a.c.Save(t.Context(), person, &other, a.ticket, store.save("x")); !errors.Is(err, ErrConnectionChanged) {
 		t.Errorf("Save of a second sign-in with the first's ticket = %v; want ErrConnectionChanged", err)
 	}
 }
