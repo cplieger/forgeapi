@@ -350,10 +350,6 @@ func TestAnAnswerAResendWouldMeetIsHeld(t *testing.T) {
 			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","token":"ghs_b","expires_at":"`+expires+`"}`),
 		},
 		{
-			name: "a 201 repeating its token in another case", code: forgeapi.CodeValidation, status: http.StatusCreated,
-			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","TOKEN":"ghs_b","expires_at":"`+expires+`"}`),
-		},
-		{
 			name: "a 201 over the answer bound", code: forgeapi.CodeResponseTooLarge, status: http.StatusCreated,
 			answer: answerJSON(http.StatusCreated, `{"token":"ghs_a","expires_at":"`+expires+`"}`+over),
 		},
@@ -797,5 +793,19 @@ func TestAMintsObserversRunAfterItsLock(t *testing.T) {
 	}
 	if err != nil || tok != "ghs_x" || ran != 2 {
 		t.Errorf("Token = %q, %v with RefreshOutcome run %d times, want the token and two outcomes (the nested Mint's included)", tok, err, ran)
+	}
+}
+
+// A member beside "token" in another case is another member: the token handed
+// out is the one GitHub's name carries.
+func TestAMintReadsTheTokenByItsExactName(t *testing.T) {
+	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	f := newAppFake(t, answerJSON(http.StatusCreated, `{"TOKEN":"ghs_other","token":"ghs_real","Token":"ghs_late","expires_at":"`+expires+`"}`))
+	s := newApp(t, f, InstallationByID(42))
+	for range 2 {
+		got, err := s.Token(t.Context())
+		if err != nil || got != "ghs_real" {
+			t.Fatalf("Token = %v, want the one named token", err)
+		}
 	}
 }

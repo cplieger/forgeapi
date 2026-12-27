@@ -210,8 +210,15 @@ func ResetAt(sec int64) time.Time {
 // page, even one jsonx reads as a number with data after it ("404 page not
 // found"): its status says what it is.
 func DecodeRefused(body []byte, err error) bool {
-	return jsonForm(body) && (errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
-		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8))
+	refused, ok := errors.AsType[*jsonx.Error](err)
+	if !ok || !jsonForm(body) {
+		return false
+	}
+	switch refused.Kind {
+	case jsonx.DuplicateName, jsonx.TrailingData, jsonx.InvalidUTF8, jsonx.TooLong, jsonx.TooManyElements, jsonx.TooDeep:
+		return true
+	}
+	return false
 }
 
 // jsonForm reports whether body's first byte past JSON's whitespace opens an

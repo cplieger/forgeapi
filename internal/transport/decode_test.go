@@ -53,15 +53,8 @@ func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
 
 	prior := []int{7}
 	err := Decode(decodeRow, over, &prior)
-	if !errors.Is(err, jsonx.ErrLimit) {
-		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
-	}
-	le, ok := errors.AsType[*jsonx.LimitError](err)
-	if !ok || le.Kind != jsonx.KindElements {
-		t.Errorf("error = %v, want a *jsonx.LimitError of KindElements", err)
-	}
-	if le != nil && le.Limit != 100_000 {
-		t.Errorf("the bound reported = %d, want 100,000", le.Limit)
+	if e, ok := errors.AsType[*jsonx.Error](err); !ok || e.Kind != jsonx.TooManyElements || e.Limit != 100_000 {
+		t.Fatalf("a body of 100,001 elements = %v, want the element bound of 100,000", err)
 	}
 	if !strings.HasPrefix(err.Error(), "decoding response: ") {
 		t.Errorf("error = %q, want it wrapped as a decode failure", err)
@@ -86,8 +79,8 @@ func TestDecodeRefusesTrailingData(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var into any
 			err := Decode(&Row{Name: "GET /meta"}, []byte(test.body), &into)
-			if !errors.Is(err, jsonx.ErrTrailingData) {
-				t.Fatalf("Decode(%q) = %v, want ErrTrailingData", test.body, err)
+			if !refusedAs(err, jsonx.TrailingData) {
+				t.Fatalf("Decode(%q) = %v, want TrailingData", test.body, err)
 			}
 			if into != nil {
 				t.Errorf("the destination = %v, want it untouched", into)
@@ -96,25 +89,33 @@ func TestDecodeRefusesTrailingData(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesARepeatedKey pins the refusal a forge response carrying two
-// spellings of one field now gets, instead of one field silently filled from
-// the second occurrence.
-func TestDecodeRefusesARepeatedKey(t *testing.T) {
+// refusedAs reports whether jsonx refused a document as kind.
+func refusedAs(err error, kind jsonx.Kind) bool {
+	e, ok := errors.AsType[*jsonx.Error](err)
+	return ok && e.Kind == kind
+}
+
+// A name counts as it is written: a repeat is refused, and another case of a
+// field's name is another member, which the field never takes.
+func TestDecodeTakesANameAsItIsWritten(t *testing.T) {
 	var into struct {
 		ID int `json:"id"`
 	}
-	err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into)
-	if !errors.Is(err, jsonx.ErrDuplicateKey) {
-		t.Fatalf("Decode = %v, want ErrDuplicateKey", err)
+	if err := Decode(decodeRow, []byte(`{"id":1,"id":2}`), &into); !refusedAs(err, jsonx.DuplicateName) || into.ID != 0 {
+		t.Errorf("Decode(a repeat) = %v into %+v, want DuplicateName and nothing read", err, into)
 	}
-	if into.ID != 0 {
-		t.Errorf("the destination = %+v, want it untouched", into)
+	if err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into); err != nil || into.ID != 1 {
+		t.Errorf("Decode(another case beside it) = %v into %+v, want the 1 of id", err, into)
+	}
+	into.ID = 0
+	if err := Decode(decodeRow, []byte(`{"ID":2}`), &into); err != nil || into.ID != 0 {
+		t.Errorf("Decode(another case alone) = %v into %+v, want nothing read", err, into)
 	}
 }
 
 // TestDecodeIntoAMapRefusesOnlyAnExactRepeat holds a map destination to its
 // own key rule: names a map keeps apart are two members, so only an exact
-// repeat is refused, where a struct folds case as Go's decoder matches fields.
+// repeat is refused.
 func TestDecodeIntoAMapRefusesOnlyAnExactRepeat(t *testing.T) {
 	var kept map[string]int
 	if err := Decode(metaRow, []byte(`{"Bug":1,"bug":2}`), &kept); err != nil {
@@ -126,8 +127,8 @@ func TestDecodeIntoAMapRefusesOnlyAnExactRepeat(t *testing.T) {
 
 	prior := map[string]int{"x": 7}
 	err := Decode(metaRow, []byte(`{"bug":1,"bug":2}`), &prior)
-	if !errors.Is(err, jsonx.ErrDuplicateKey) {
-		t.Fatalf("Decode(an exact repeat) = %v, want ErrDuplicateKey", err)
+	if !refusedAs(err, jsonx.DuplicateName) {
+		t.Fatalf("Decode(an exact repeat) = %v, want DuplicateName", err)
 	}
 	if len(prior) != 1 || prior["x"] != 7 {
 		t.Errorf("the destination = %v, want the untouched map", prior)
@@ -150,8 +151,8 @@ func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			into := map[string]string{"x": "y"}
 			err := Decode(metaRow, []byte(test.body), &into)
-			if !errors.Is(err, jsonx.ErrInvalidUTF8) {
-				t.Fatalf("Decode(%q) = %v, want ErrInvalidUTF8", test.body, err)
+			if !refusedAs(err, jsonx.InvalidUTF8) {
+				t.Fatalf("Decode(%q) = %v, want InvalidUTF8", test.body, err)
 			}
 			if !limits.DecodeRefused([]byte(test.body), err) {
 				t.Errorf("limits.DecodeRefused(%v) = false, want true", err)

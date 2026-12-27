@@ -11,6 +11,18 @@ A pull request and an issue name who they are assigned to, and `ListMyPRs` and `
 1. If you hold `Client.ReadIssue` behind an interface or a function type of your own, add `opts ...forgeapi.ReadOption` to its parameters. A call needs no change.
 2. Add a case for `WaitTimer` where you handle every `WaitReason`. `ListRuns` answers it only under `WithWaitReasons`.
 
+## An answer is read by the names it is written with
+
+forgeapi reads every answer with `jsonx` `v2.0.0-dev.3`, so by the rules of Go's `encoding/json/v2`. A member called `ID` no longer fills what forgeapi reads as `id`. An answer that holds both is no longer refused, only one that repeats a name exactly. No forge answer forgeapi has recorded changes by this.
+
+A change sent as a GraphQL document whose answer does not decode reaches your attempt hook as `ResultUnknown` now. It was `ResultOK`, although nobody could say what the forge had done.
+
+### Edits, in order
+
+1. If your app calls `github.com/cplieger/go/jsonx/v2` itself, do [its own steps](https://github.com/cplieger/go/blob/dev/jsonx/docs/migrating.md). forgeapi brings `v2.0.0-dev.3` with it.
+2. If your tests serve forge answers of their own, write each name as the forge does.
+3. If your attempt hook counts results or alerts on them, expect such an answer among the unknown ones.
+
 ## A GitHub App's key has at most 4096 bits
 
 `creds.ParseAppKeyPEM` and `creds.NewAppKey` refuse a larger key with the new code `CodeAppKeyTooLarge`, because every signature of it costs your app more. GitHub issues keys of 2048 bits.

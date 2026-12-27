@@ -71,7 +71,9 @@ func TestABodyOverItsCapIsAnsweredOnceWithItsFigures(t *testing.T) {
 func TestABodyCutShortIsRetriedOnARead(t *testing.T) {
 	srv, seen := scriptedServer(t, cutShort, answerWith(http.StatusOK, nil, `{"name":"a"}`))
 	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2))
-	var into struct{ Name string }
+	var into struct {
+		Name string `json:"name"`
+	}
 	if _, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/a/b", Into: &into}); err != nil {
 		t.Fatalf("a read whose first body was cut short = %v, want the retry's answer", err)
 	}

@@ -11,32 +11,26 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// members is what an answer type can fill as [decode]'s encoding/json matches
-// a member: every name at any depth, or any name at all.
+// members is what an answer type can fill as [decode] matches a member:
+// every name at any depth, or any name at all.
 type members struct {
 	names []member
 	open  bool
 }
 
-// member is one name an answer type can fill; strict is a name its tag's
-// case:strict option matches in its own case alone.
+// member is one name an answer type can fill; loose is one its tag's
+// case:ignore option matches in other spellings too, so it counts as filling
+// any name.
 type member struct {
-	name   string
-	strict bool
+	name  string
+	loose bool
 }
 
-func (m member) fills(dropped string) bool {
-	if m.strict {
-		return m.name == dropped
-	}
-	return strings.EqualFold(m.name, dropped)
-}
+func (m member) fills(dropped string) bool { return m.loose || m.name == dropped }
 
 // walked and rooted cache each answer type's [members] by type, at any depth
 // and at its top level; a row's verdict is taken against its own dropped
@@ -55,11 +49,13 @@ var (
 	jsontextValueType = reflect.TypeFor[jsontext.Value]()
 )
 
-// readsDropped refuses a request whose answer type can fill a member name its
-// row drops ([droppedRead]).
+// readsDropped refuses a request one of whose answer types, a refusal's
+// included, can fill a member name its row drops ([droppedRead]).
 func (c *Conn) readsDropped(req *Request) *Failure {
-	if why := droppedRead(&req.Row, req.Into); why != "" {
-		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+	for _, into := range []any{req.Into, req.Problem} {
+		if why := droppedRead(&req.Row, into); why != "" {
+			return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+		}
 	}
 	return nil
 }
@@ -84,8 +80,8 @@ type readsDroppedError struct{ why string }
 func (e *readsDroppedError) Error() string { return e.why }
 
 // droppedRead is why v's type can fill a member name row drops, empty where it
-// can fill none: by encoding/json's case-folding match, at any depth, or as
-// any name a map, an interface or a method in [readerTypes] takes. A name
+// can fill none: by its exact name, at any depth, or as any
+// name a map, an interface or a method in [readerTypes] takes. A name
 // starting "/" is a member of the answer's top-level object alone (RFC 6901),
 // which only the type's own members fill, so a map below them reads none.
 func droppedRead(row *Row, v any) string {
@@ -286,7 +282,7 @@ func classify(sf *reflect.StructField) (f field, inner reflect.Type, kind fieldK
 	case embed && (inner.Kind() == reflect.Map || inner == jsontextValueType):
 		return field{}, nil, anyName
 	}
-	return field{typ: sf.Type, name: tag.name, strict: tag.strict, named: tag.named}, nil, aMember
+	return field{typ: sf.Type, name: tag.name, loose: tag.loose, named: tag.named}, nil, aMember
 }
 
 // dominantOf keeps, of each name, the one field at the shallowest depth, or
@@ -324,58 +320,33 @@ func boolOrder(x, y bool) int {
 
 // fieldTag is what encoding/json reads of a struct field's json tag.
 type fieldTag struct {
-	name   string
-	named  bool
-	strict bool
-	embed  bool
+	name  string
+	named bool
+	loose bool
+	embed bool
 }
 
-// tagOf is f's [fieldTag] as the v2 engine parses it (parseFieldOptions in
-// the same file as [fieldsOf]'s source), false for a field it never fills:
-// one tagged "-", or one unexported and not embedded.
+// tagOf is f's [fieldTag] as the v2 engine reads a tag without a mistake
+// (parseFieldOptions in the same file as [fieldsOf]'s source), which refuses
+// every document for one with a mistake. It is false for a field the engine
+// never fills: one tagged "-", or one unexported and not embedded.
 func tagOf(f *reflect.StructField) (fieldTag, bool) {
 	raw := f.Tag.Get("json")
 	if raw == "-" || (!f.IsExported() && !f.Anonymous) {
 		return fieldTag{}, false
 	}
 	out := fieldTag{name: f.Name}
-	name, n, named := tagName(raw)
-	if named {
+	name, options, _ := strings.Cut(raw, ",")
+	if name != "" {
 		out.name, out.named = name, true
 	}
-	for opt := range strings.SplitSeq(raw[n:], ",") {
+	for opt := range strings.SplitSeq(options, ",") {
 		switch opt {
 		case "embed":
 			out.embed = true
-		case "case:strict":
-			out.strict = true
+		case "case:ignore":
+			out.loose = true
 		}
 	}
 	return out, true
-}
-
-// tagName is the member name a json tag gives, and the length of tag it
-// takes: up to a comma, or an identifier where a quote or a backslash comes
-// first, and none where the tag starts with one.
-func tagName(tag string) (name string, n int, named bool) {
-	if tag == "" || tag[0] == ',' {
-		return "", 0, false
-	}
-	cut := strings.IndexAny(tag, ",\\'\"`")
-	switch {
-	case cut < 0:
-		return tag, len(tag), true
-	case tag[cut] == ',':
-		return tag[:cut], cut, true
-	}
-	if r, _ := utf8.DecodeRuneInString(tag); r == '_' || unicode.IsLetter(r) {
-		m := len(tag) - len(strings.TrimLeftFunc(tag, func(r rune) bool {
-			return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r)
-		}))
-		return tag[:m], m, true
-	}
-	if i := strings.IndexByte(tag, ','); i >= 0 {
-		return "", i, false
-	}
-	return "", len(tag), false
 }

@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"slices"
 	"strconv"
@@ -124,7 +125,7 @@ func (c *githubClient) document(ctx context.Context, row string, req *transport.
 		var cost struct {
 			RateLimit *githubwire.DocRateLimit `json:"rateLimit"`
 		}
-		if json.Unmarshal(env.Data, &cost) == nil && cost.RateLimit != nil && cost.RateLimit.Cost > 0 {
+		if jsonv2.Unmarshal(env.Data, &cost) == nil && cost.RateLimit != nil && cost.RateLimit.Cost > 0 {
 			c.core.Price(cost.RateLimit.Cost)
 		}
 	}

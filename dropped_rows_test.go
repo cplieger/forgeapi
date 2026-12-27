@@ -50,10 +50,9 @@ func (r *droppedFromAnswer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
-// droppedTypes is each answer type that can fill member name as encoding/json
-// matches a member: by name behind a slice and a pointer, by a name differing
-// in case alone, through a promoted embedded struct, and as any member a map,
-// an interface or a v2 unmarshaler takes.
+// droppedTypes is each answer type that can fill member name: by name behind a
+// slice and a pointer, through a promoted embedded struct, and as any member a
+// map, an interface or a v2 unmarshaler takes.
 func droppedTypes(name string) []struct {
 	name string
 	into reflect.Type
@@ -61,16 +60,11 @@ func droppedTypes(name string) []struct {
 	leaf := func(tag string) reflect.Type {
 		return reflect.StructOf([]reflect.StructField{{Name: "Member", Type: reflect.TypeFor[string](), Tag: reflect.StructTag(`json:"` + tag + `"`)}})
 	}
-	parts := strings.Split(name, "_")
-	for i, p := range parts {
-		parts[i] = strings.ToUpper(p[:1]) + p[1:]
-	}
 	return []struct {
 		name string
 		into reflect.Type
 	}{
 		{name: "nested", into: reflect.SliceOf(reflect.StructOf([]reflect.StructField{{Name: "Parent", Type: reflect.PointerTo(leaf(name)), Tag: `json:"parent"`}}))},
-		{name: "case_variant_" + strings.Join(parts, "_"), into: leaf(strings.Join(parts, "_"))},
 		{name: "embedded", into: reflect.StructOf([]reflect.StructField{{Name: "Promoted", Type: leaf(name), Anonymous: true}})},
 		{name: "a_map", into: reflect.TypeFor[map[string]any]()},
 		{name: "an_any", into: reflect.TypeFor[any]()},
