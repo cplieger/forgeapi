@@ -52,18 +52,18 @@ const (
 // for a token request it refused before issuing anything, each with the text
 // the refresh answers; at 401 it answers invalid_client alone.
 var declinedMembers = map[string]string{
-	"invalid_request":        "the issuer answered invalid_request",
-	errInvalidClient:         "the issuer answered invalid_client",
-	"unauthorized_client":    "the issuer answered unauthorized_client",
-	"unsupported_grant_type": "the issuer answered unsupported_grant_type",
-	"invalid_scope":          "the issuer answered invalid_scope",
+	"invalid_request":     "the issuer answered invalid_request",
+	errInvalidClient:      "the issuer answered invalid_client",
+	"unauthorized_client": "the issuer answered unauthorized_client",
+	errUnsupportedGrant:   "the issuer answered unsupported_grant_type",
+	"invalid_scope":       "the issuer answered invalid_scope",
 }
 
 // declinedByGitHub are the error members GitHub answers at 200 for an app it
 // does not know or a grant it does not serve, which no wait cures.
 var declinedByGitHub = map[string]string{
-	"incorrect_client_credentials": "the issuer answered incorrect_client_credentials",
-	"unsupported_grant_type":       "the issuer answered unsupported_grant_type",
+	errUnknownApp:       "the issuer answered incorrect_client_credentials",
+	errUnsupportedGrant: declinedMembers[errUnsupportedGrant],
 }
 
 // refreshed is how one refresh exchange ended: the verdict, the record the
