@@ -44,8 +44,8 @@ const (
 	EndGrantLapsed
 	// EndSpent is a record marked [UsabilitySpent].
 	EndSpent
-	// EndRefused is a record carrying any other mark but
-	// [UsabilityRefreshing]: a refresh the issuer refused.
+	// EndRefused is a record carrying any other mark: a refresh the issuer
+	// refused.
 	EndRefused
 )
 
@@ -82,16 +82,13 @@ func (r EndReason) text() string {
 // Standing answers where r sits at now, read on its own: [forgeapi.CredValid],
 // [forgeapi.CredRefreshDue], or [forgeapi.CredReconnectRequired] with the
 // [EndReason] that ended it, [EndNone] otherwise. It never answers
-// [forgeapi.CredRefreshing], a source's live state: a record under a refresh
-// claim is due. A rotating record is due within its lead (five minutes,
-// or half its lifetime from Issued where shorter), past expiry too, while a
+// [forgeapi.CredRefreshing], which only a source's State knows. A rotating
+// record is due within its lead (five minutes, or half its lifetime from Issued where shorter), past expiry too, while a
 // refresh can be sent; with no refresh token or grant it is valid until expiry.
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason) {
 	switch {
 	case r.Usability == UsabilitySpent:
 		return forgeapi.CredReconnectRequired, EndSpent
-	case r.Usability == UsabilityRefreshing:
-		return forgeapi.CredRefreshDue, EndNone
 	case r.Usability != UsabilityUnmarked:
 		return forgeapi.CredReconnectRequired, EndRefused
 	case r.Kind == forgeapi.CredKindStatic && expired(r, now):

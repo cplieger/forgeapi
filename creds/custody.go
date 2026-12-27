@@ -1,39 +1,56 @@
 package creds
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/sealed/v2"
 )
 
-// custody is one key's refresh custody in one store: the owner a refresh of
-// the key runs under, and the claim that refresh committed before its send
-// with the write still owed over it. Only this store's owner of the key
-// writes a claim, so a claim the file holds that is not this one was made by
-// a writer that has ended.
-type custody struct {
+// saveTimeout bounds the save of a refresh's answer, which no caller's
+// context ends: the answer is the only copy of the new pair.
+const saveTimeout = 30 * time.Second
+
+// Custody refreshes the credentials an app keeps, one refresh at a time for
+// each key. An app builds one over its [Keeper] and uses it for the life of
+// the process: a second one over the same rows could send one refresh token
+// twice. Never call it, or a source of it, inside a transaction of the app's
+// own store, since a refresh in flight waits for that store.
+type Custody struct {
+	keeper   Keeper
+	logger   *slog.Logger
+	lanes    map[string]*lane
+	counters forgeapi.Counters
+	mu       sync.Mutex
+	closing  bool
+}
+
+// lane is one key's place in line. Whoever has the slot is the only one to
+// refresh or change the key's row.
+type lane struct {
 	slot chan struct{}
-	// claim, owed and stamped are guarded by fileStore.mu. claim is the claim
-	// as the store stamped it, nil where none is held; owed is the record due
-	// over it, nil while its exchange is in flight; stamped is owed as the
-	// store stamped it where that write was not acknowledged, the record a
-	// later read compares, since the store set its revision.
-	claim, owed, stamped *Record
-	// hold keeps the owner from sending another refresh so soon after one that
-	// settled nothing, guarded by slot.
-	hold unsettled
 	key  string
+	// now is guarded by Custody.mu, and hold by slot.
+	now  progress
+	hold unsettled
+}
+
+// progress is how far a key's refreshes got: the answer the keeper has not
+// saved yet, nil for none, whether one is in flight, and a count of the
+// changes of either.
+type progress struct {
+	owed    *Record
+	changes uint64
+	sending bool
 }
 
 // unsettled is a refresh that settled nothing: the pair's binding, the error it
@@ -41,7 +58,7 @@ type custody struct {
 type unsettled struct {
 	at, until time.Time
 	failure   transport.Failure
-	binding   uint64
+	binding   int64
 }
 
 // holds reports whether no other refresh of rec may be sent at now.
@@ -56,415 +73,236 @@ func (h *unsettled) refusal(now time.Time) error {
 	return link.ErrorOf(&f)
 }
 
-// acquire makes the caller key's refresh owner, waiting no longer than ctx
-// allows, and answers its custody, which the caller hands to leave. A store
-// whose Close began answers ErrClosed; one that began while the caller
-// waited admits it, and refuses every call it then makes.
-func (s *fileStore) acquire(ctx context.Context, key string) (*custody, error) {
+// NewCustody builds the custody of k's credentials, reading and sending
+// nothing. k must not be nil.
+func NewCustody(k Keeper, opts ...Option) *Custody {
+	c := &Custody{keeper: k, lanes: map[string]*lane{}}
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyOption(c)
+		}
+	}
+	return c
+}
+
+// Load answers key's entry as last saved. An invalid key answers
+// [ErrRecordInvalid], and a Keeper's error is answered as it gave it.
+func (c *Custody) Load(ctx context.Context, key string) (Entry, error) {
+	if !validKey(key) {
+		return Entry{}, ErrRecordInvalid
+	}
+	stored, present, err := c.keeper.Load(ctx, key)
+	if err != nil {
+		return Entry{}, err
+	}
+	return entryOf(&stored, present), nil
+}
+
+// Hold keeps every refresh of key from beginning until release is called. It
+// first waits for one in flight, bounded by ctx, and saves what a refresh left
+// unsaved. An app holds a key from the read of its row until the save or
+// removal of it returned, so the pair it read is the last one the forge gave.
+// A token that needs no refresh is handed out during a hold; one that does
+// waits for release, so its holder never asks for it. A second release does
+// nothing.
+func (c *Custody) Hold(ctx context.Context, key string) (release func(), err error) {
+	l, err := c.lane(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.take(ctx, l); err != nil {
+		return nil, err
+	}
+	var b observe.Batch
+	release = sync.OnceFunc(func() { l.leave(); b.Deliver() })
+	if _, err := c.settle(ctx, &b, l); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// Shutdown refuses every later refresh and hold with [ErrClosed], waits for
+// those in flight and saves what a refresh left unsaved, each bounded by ctx.
+// An app calls it before it closes its store. It answers an error where a new
+// pair is still unsaved or a holder did not finish; calling it again tries
+// again.
+func (c *Custody) Shutdown(ctx context.Context) error {
+	c.mu.Lock()
+	c.closing = true
+	lanes := slices.Collect(maps.Values(c.lanes))
+	c.mu.Unlock()
+	var b observe.Batch
+	defer b.Deliver()
+	errs := make([]error, len(lanes))
+	var drained sync.WaitGroup
+	for i, l := range lanes {
+		drained.Go(func() { errs[i] = c.drain(ctx, &b, l) })
+	}
+	drained.Wait()
+	return errors.Join(errs...)
+}
+
+// drain waits for l's holder and saves what a refresh left unsaved.
+func (c *Custody) drain(ctx context.Context, b *observe.Batch, l *lane) error {
+	if err := l.enter(ctx); err != nil {
+		return err
+	}
+	defer l.leave()
+	if _, err := c.settle(ctx, b, l); err != nil {
+		return fmt.Errorf("creds: a renewed credential is not saved: %w", err)
+	}
+	return nil
+}
+
+// lane answers key's lane, made at its first use.
+func (c *Custody) lane(key string) (*lane, error) {
 	if !validKey(key) {
 		return nil, ErrRecordInvalid
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.cmu.Lock()
-	if s.closing {
-		s.cmu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
 		return nil, ErrClosed
 	}
-	c := s.custodies[key]
-	if c == nil {
-		c = &custody{slot: make(chan struct{}, 1), key: key}
-		s.custodies[key] = c
+	l := c.lanes[key]
+	if l == nil {
+		l = &lane{slot: make(chan struct{}, 1), key: key}
+		c.lanes[key] = l
 	}
-	s.cmu.Unlock()
-	select {
-	case c.slot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	return l, nil
+}
+
+// take is [lane.enter] for a call a Shutdown refuses.
+func (c *Custody) take(ctx context.Context, l *lane) error {
+	if err := l.enter(ctx); err != nil {
+		return err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		l.leave()
+		return ErrClosed
+	}
+	return nil
+}
+
+// enter waits for the lane's slot, no longer than ctx allows.
+func (l *lane) enter(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		<-c.slot
-		return nil, err
+		return err
 	}
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
-	s.owners++
-	return c, nil
-}
-
-// leave ends the caller's ownership of c. A claim whose exchange the owner
-// left without an outcome is owed its release.
-func (s *fileStore) leave(c *custody) {
-	s.mu.Lock()
-	if c.claim != nil && c.owed == nil {
-		released := *c.claim
-		released.Usability = UsabilityUnmarked
-		c.owed = &released
-	}
-	s.mu.Unlock()
-	<-c.slot
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
-	s.owners--
-	if s.owners == 0 {
-		s.drained.Broadcast()
+	select {
+	case l.slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
-// view is a key's entry as a read that writes no custody record sees it.
+func (l *lane) leave() { <-l.slot }
+
+// view is a key's entry with how far its refreshes got.
 type view struct {
 	entry Entry
-	// owed is a write the custody owes and has not committed: a held pair, a
-	// release or a mark, which owedMark names. sending is a refresh of this
-	// store in flight.
-	owed, sending bool
-	owedMark      Usability
+	progress
 }
 
-// peek answers key's entry with what its custody holds, without taking the
-// key's owner or writing a custody record.
-func (s *fileStore) peek(b *observe.Batch, key string) (view, error) {
-	if !validKey(key) {
-		return view{}, ErrRecordInvalid
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, err := s.entryHeld(b, key, false)
-	if err != nil {
-		return view{}, err
-	}
-	s.cmu.Lock()
-	c := s.custodies[key]
-	s.cmu.Unlock()
-	v := view{entry: e}
-	if c != nil {
-		v.owed, v.sending = c.owed != nil, c.claim != nil && c.owed == nil
-		if v.owed {
-			v.owedMark = c.owed.Usability
+// view answers key's entry without waiting for its lane. A read a refresh
+// moved past is read again, so a pair being replaced is never read as settled.
+func (c *Custody) view(ctx context.Context, key string) (view, error) {
+	for {
+		before := c.progressOf(key)
+		e, err := c.Load(ctx, key)
+		if err != nil || c.progressOf(key) == before {
+			return view{entry: e, progress: before}, err
 		}
 	}
-	return v, nil
 }
 
-// load answers c's key's entry to its owner, writing first what the custody
-// owes; one that fails answers its error and no entry. A claim the file holds
-// that this store did not make was left by a writer that has ended, and is
-// released.
-func (s *fileStore) load(b *observe.Batch, c *custody) (Entry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.isClosing() {
-		return Entry{}, ErrClosed
+func (c *Custody) progressOf(key string) progress {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l := c.lanes[key]; l != nil {
+		return l.now
 	}
-	if c.owed != nil {
-		if _, _, err := s.settleOwed(b, c); err != nil {
-			return Entry{}, err
-		}
-	}
-	st, err := s.state(false, c.key)
+	return progress{}
+}
+
+func (c *Custody) progressed(l *lane, sending bool, owed *Record) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	l.now = progress{owed: owed, sending: sending, changes: l.now.changes + 1}
+}
+
+// update saves rec at key. False is a row that was replaced or removed, which
+// a second read proves, so a keeper's wrong false drops no pair.
+func (c *Custody) update(ctx context.Context, key string, rec *Record) (bool, error) {
+	stored, err := rec.Stored()
 	if err != nil {
-		return Entry{}, err
+		return false, err
 	}
-	r, ok := st.records[c.key]
+	ok, err := c.keeper.Update(ctx, key, stored)
+	if ok || err != nil {
+		return ok && err == nil, err
+	}
+	now, present, err := c.keeper.Load(ctx, key)
 	switch {
-	case !ok:
-		return Entry{AbsentAt: st.absent[c.key]}, nil
-	case r.count(openUnopenable) > 0:
-		return Entry{Record: r.rec, Present: true, Unopenable: true}, nil
-	case r.rec.Usability == UsabilityRefreshing:
-		return s.releaseForeign(b, st, c.key, r)
+	case err != nil:
+		return false, err
+	case present && now.Binding == rec.Binding:
+		return false, errUpdateRefused
 	}
-	if s.out == nil {
-		_, _ = s.reseal(b, st, c.key)
-	}
-	return Entry{Record: r.rec, Present: true}, nil
+	return false, nil
 }
 
-func (s *fileStore) releaseForeign(b *observe.Batch, st *fileState, key string, r *row) (Entry, error) {
-	next := r.rec
-	next.Usability = UsabilityUnmarked
-	next.Revision++
-	st.records[key] = r.with(&next)
-	if err := s.commit(b, st, key, next.Family, maxFileBytes, false); err != nil {
-		return Entry{}, err
+// settle saves what l's last refresh left unsaved, for the holder of its
+// slot. It answers false where the row was replaced or removed, and then
+// nothing is owed; an error leaves it owed.
+func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, error) {
+	owed := c.progressOf(l.key).owed
+	if owed == nil {
+		return true, nil
 	}
-	s.outcome(b, &next, forgeapi.CredRefreshDue, 0, "a refresh of an ended process left no outcome")
-	return Entry{Record: next, Present: true}, nil
+	ok, err := c.update(ctx, l.key, owed)
+	if err != nil {
+		return false, err
+	}
+	c.progressed(l, false, nil)
+	if !ok && owed.Usability == UsabilityUnmarked {
+		family, instance := owed.Family.String(), owed.WebBaseURL
+		c.log(b, func(log *slog.Logger) {
+			log.Warn("forgeapi refreshed credential dropped: its connection was replaced during the refresh",
+				"family", family, "instance", instance)
+		})
+	}
+	return ok, nil
 }
 
 // outcome counts and logs, through b, one refresh of rec ending at reached:
-// at Info where it reached CredValid, else at Warn naming failure. The line
-// names the family, the instance and the status, never a key or a token.
-func (s *fileStore) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredState, status int, failure string) {
-	family := rec.Family
-	if c := s.counters; c.RefreshOutcome != nil {
-		b.Add(func() { c.RefreshOutcome(family, reached) })
+// at Info where it reached CredValid, else at Warn naming failure.
+func (c *Custody) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredState, status int, failure string) {
+	family, instance := rec.Family, rec.WebBaseURL
+	if n := c.counters; n.RefreshOutcome != nil {
+		b.Add(func() { n.RefreshOutcome(family, reached) })
 	}
-	level, instance := slog.LevelWarn, rec.WebBaseURL
+	level := slog.LevelWarn
 	if reached == forgeapi.CredValid {
 		level = slog.LevelInfo
 	}
-	s.log(b, func(l *slog.Logger) {
-		l.Log(context.Background(), level, "forgeapi credential refresh", "family", family.String(), "instance", instance,
+	c.log(b, func(log *slog.Logger) {
+		log.Log(context.Background(), level, "forgeapi credential refresh", "family", family.String(), "instance", instance,
 			"state", reached.String(), "status", status, "failure", failure)
 	})
 }
 
-// claim writes cur, the record the owner read, marked refreshing, before its
-// refresh is sent, and answers the claim as committed; false is a record that
-// changed since the read. It refuses a refresh that would leave the claim no
-// room to settle. Where it answers any error nothing may be sent: a claim not
-// acknowledged is released by the owner's next read.
-func (s *fileStore) claim(b *observe.Batch, c *custody, cur *Record) (Record, bool, error) {
-	if cur.Usability != UsabilityUnmarked {
-		return Record{}, false, ErrRecordInvalid
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c.claim != nil {
-		return Record{}, false, ErrRecordInvalid
-	}
-	st, err := s.state(true, "")
-	if err != nil {
-		return Record{}, false, err
-	}
-	stored, held := st.records[c.key]
-	switch {
-	case !held || !stored.rec.Equal(cur):
-		return Record{}, false, nil
-	case stored.count(openUnopenable) > 0:
-		return Record{}, false, ErrRecordInvalid
-	}
-	next := stored.rec
-	next.Usability = UsabilityRefreshing
-	next.Revision++
-	st.records[c.key] = stored.with(&next)
-	err = s.commit(b, st, c.key, next.Family, maxFileBytes, true)
-	switch {
-	case err == nil:
-		c.claim = &next
-	case errors.Is(err, ErrNotAcknowledged):
-		released := next
-		released.Usability = UsabilityUnmarked
-		c.claim, c.owed = &next, &released
-	default:
-		return Record{}, false, err
-	}
-	answer := next
-	answer.Scopes = slices.Clone(next.Scopes)
-	return answer, true, err
-}
-
-// owe settles the owner's claim with next once its exchange ended: the claim
-// released, unmarked over the same pair, where nothing settled the pair; the
-// successor; or a mark. It answers the committed record; false is a claim a
-// public write replaced or removed, after which nothing is owed. A write
-// that fails leaves next owed to the owner's next read, and one not
-// acknowledged holds it as the store stamped it.
-func (s *fileStore) owe(b *observe.Batch, c *custody, next *Record) (Record, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c.claim == nil || c.owed != nil || !custodial(c.claim, next) {
-		return Record{}, false, ErrRecordInvalid
-	}
-	owed := *next
-	owed.Scopes = slices.Clone(next.Scopes)
-	c.owed = &owed
-	rec, ok, err := s.settleOwed(b, c)
-	if errors.Is(err, ErrRecordInvalid) {
-		// A record the file cannot hold never becomes owed: the owner may
-		// still settle its claim with a mark.
-		c.owed = nil
-	}
-	return rec, ok, err
-}
-
-// custodial reports whether next is a write the custody may make over claim:
-// another pair, its times, scopes and mark, under the claim's lineage.
-func custodial(claim, next *Record) bool {
-	if next.Usability == UsabilityRefreshing || next.Binding != 0 && next.Binding != claim.Binding {
-		return false
-	}
-	c := *next
-	c.Token, c.RefreshToken, c.Scopes, c.Usability = claim.Token, claim.RefreshToken, claim.Scopes, claim.Usability
-	c.Issued, c.IssuerCreated, c.Expiry, c.RefreshExpiry = claim.Issued, claim.IssuerCreated, claim.Expiry, claim.RefreshExpiry
-	c.Binding, c.Revision, c.SettingsRevision = claim.Binding, claim.Revision, claim.SettingsRevision
-	return c.Equal(claim)
-}
-
-// settleOwed writes c's owed record over its claim inside the caller's hold
-// of mu, through served, so an owner admitted before Close writes it. A
-// stored record equal to the stamped one is that write landed; a stored
-// record that is neither it nor the claim ends the custody.
-func (s *fileStore) settleOwed(b *observe.Batch, c *custody) (Record, bool, error) {
-	st, err := s.served(true, "")
-	if err != nil {
-		return Record{}, false, err
-	}
-	stored, held := st.records[c.key]
-	switch {
-	case held && c.stamped != nil && stored.rec.Equal(c.stamped):
-		done := stored.rec
-		c.claim, c.owed, c.stamped = nil, nil, nil
-		return done, true, nil
-	case !held || !stored.rec.Equal(c.claim):
-		s.dropped(b, c)
-		c.claim, c.owed, c.stamped = nil, nil, nil
-		return Record{}, false, nil
-	}
-	next := *c.owed
-	next.Binding, next.Revision, next.SettingsRevision = c.claim.Binding, c.claim.Revision+1, c.claim.SettingsRevision
-	c.stamped = nil
-	st.records[c.key] = stored.with(&next)
-	err = s.commit(b, st, c.key, next.Family, maxFileBytes, false)
-	switch {
-	case err == nil:
-		c.claim, c.owed = nil, nil
-	case errors.Is(err, ErrNotAcknowledged):
-		stamped := next
-		c.stamped = &stamped
-	default:
-		return Record{}, false, err
-	}
-	next.Scopes = slices.Clone(next.Scopes)
-	return next, true, err
-}
-
-// dropped logs a successor the custody drops because its claim was replaced
-// or removed: the pair was never written, so no copy of it remains.
-func (s *fileStore) dropped(b *observe.Batch, c *custody) {
-	if c.owed.Usability != UsabilityUnmarked || c.owed.Token.Equal(c.claim.Token) {
-		return
-	}
-	family, instance := c.claim.Family.String(), c.claim.WebBaseURL
-	s.log(b, func(l *slog.Logger) {
-		l.Warn("forgeapi refreshed credential dropped: its connection was replaced during the refresh",
-			"family", family, "instance", instance)
-	})
-}
-
-// log hands line the store's logger through b. A line names no key, path or
-// secret.
-func (s *fileStore) log(b *observe.Batch, line func(*slog.Logger)) {
-	logger := s.logger
+// log hands line the custody's logger through b.
+func (c *Custody) log(b *observe.Batch, line func(*slog.Logger)) {
+	logger := c.logger
 	b.Add(func() {
 		if logger == nil {
 			logger = slog.Default()
 		}
 		line(logger)
 	})
-}
-
-// awaitRefresh waits for key's refresh in flight, bounded by ctx, and
-// finishes what its custody owes.
-func (s *fileStore) awaitRefresh(ctx context.Context, b *observe.Batch, key string) error {
-	c, err := s.acquire(ctx, key)
-	if err != nil {
-		return err
-	}
-	defer s.leave(c)
-	_, err = s.load(b, c)
-	return err
-}
-
-// AwaitRefresh returns once no refresh of key is in flight in this store: it
-// waits for one, bounded by ctx, writes what a refresh left owed, and
-// releases a claim a writer that has ended made. It sends nothing. It answers
-// ctx's error where ctx ends first, and a store error where that write
-// fails.
-func (s *FileStore) AwaitRefresh(ctx context.Context, key string) error {
-	var b observe.Batch
-	defer s.deliver(&b)
-	return s.core.awaitRefresh(ctx, &b, key)
-}
-
-// claimed answers the rows of st that are claims still owing a write: each
-// key's claim this store holds where st holds it as stamped, and key's where
-// claiming is set.
-func (s *fileStore) claimed(st *fileState, key string, claiming bool) []*row {
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
-	var out []*row
-	for k, c := range s.custodies {
-		r, held := st.records[k]
-		if held && (claiming && k == key || c.claim != nil && r.rec.Equal(c.claim)) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// revisionsLeft reports whether every claim's owed write has a revision
-// left.
-func revisionsLeft(claims []*row) bool {
-	for _, r := range claims {
-		if r.rec.Revision+1 > transport.MaxSafeInteger {
-			return false
-		}
-	}
-	return true
-}
-
-// growth answers the bytes the claims' owed writes may add to the file, each
-// counted at its largest successor.
-func growth(claims []*row) int {
-	n := 0
-	for _, r := range claims {
-		n += max(0, successorBytes(r)-rowBytes(r))
-	}
-	return n
-}
-
-var (
-	// longestScopes is the 4 KiB scope bound spent on one-byte scopes, the
-	// spelling that costs the most bytes in the file.
-	longestScopes = slices.Repeat([]string{"s"}, maxScopeBytes)
-	// latestInstant has the longest spelling the file writes.
-	latestInstant = time.Date(9999, 12, 31, 23, 59, 59, 999_999_999, time.UTC)
-	longestToken  = strings.Repeat("A", sealed.AtRestLen(maxTokenBytes))
-)
-
-// successorBytes answers the bytes the largest write a claim may owe takes:
-// both tokens at their bound, the scopes and every time at their longest,
-// and the longest mark. A successor, a release and a mark are no larger.
-func successorBytes(r *row) int {
-	m := *r
-	m.rec.Scopes = longestScopes
-	m.rec.Issued, m.rec.IssuerCreated, m.rec.Expiry, m.rec.RefreshExpiry = latestInstant, latestInstant, latestInstant, latestInstant
-	m.rec.Usability = UsabilityReconnectRequired
-	m.sealed[fieldToken], m.sealed[fieldRefreshToken] = longestToken, longestToken
-	return rowBytes(&m)
-}
-
-// rowBytes answers the bytes r's record takes in the file. A sealed value's
-// length follows from its payload's alone (sealed.AtRestLen), so a value not
-// sealed yet is measured as one of that length.
-func rowBytes(r *row) int {
-	m := *r
-	for f := range fieldCount {
-		if n := payloadLen(&m.rec, f); m.sealed[f] == "" && n > 0 {
-			m.sealed[f] = strings.Repeat("A", sealed.AtRestLen(n))
-		}
-	}
-	var buf bytes.Buffer
-	w := fileWriter{enc: jsontext.NewEncoder(&buf)}
-	w.record("", &m)
-	return buf.Len()
-}
-
-func payloadLen(rec *Record, f field) int {
-	switch f {
-	case fieldToken:
-		return len(rec.Token.Reveal())
-	case fieldRefreshToken:
-		return len(rec.RefreshToken.Reveal())
-	case fieldDestination:
-		if rec.Destination.IsZero() {
-			return 0
-		}
-		return len(rec.Destination.sum)
-	default:
-		return len(rec.Settings.Reveal())
-	}
 }

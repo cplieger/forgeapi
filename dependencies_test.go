@@ -26,9 +26,9 @@ var admitted = map[string]string{
 	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",
 	"github.com/cplieger/go/urlform":       "one refusal at entry, a pasted instance URL whose browser reading differs from net/url's, and the ASCII-only host gate and case fold an identifier from outside is compared under",
 	"github.com/cplieger/go/masked":        "the secret type every connection and credential secret is kept in",
-	"github.com/cplieger/go/sealed/v2":     "the credential store's secrets sealed at rest under the app's own key",
-	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the credential store's private directory, atomic replace and writer lease",
-	"github.com/cplieger/go/slogx":         "a requirement of sealed, linked into the credential store's builds through it",
+	"github.com/cplieger/go/sealed/v2":     "the example of a keeper over a private file, which seals its texts, in tests alone",
+	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the example keeper's private directory, atomic replace and lease, in tests alone",
+	"github.com/cplieger/go/slogx":         "a requirement of sealed, in no build of this library",
 	"github.com/cplieger/go/proxyrule":     "a requirement of httpclient, which checks a proxy URL and tells the statuses worth a retry with it, linked into every build through it",
 	"pgregory.net/rapid":                   "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
 	"golang.org/x/net":                     "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
@@ -45,8 +45,7 @@ var admitted = map[string]string{
 // why its type belongs on this library's surface: its major is adopted on purpose,
 // because translating it at the boundary would defeat what it is for.
 var surfaceTypes = map[string]string{
-	"github.com/cplieger/go/masked":    "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
-	"github.com/cplieger/go/sealed/v2": "the credential store seals with the app's own key, handed over as its Sealer, and joins the app's key rotation through sealed's re-seal hook, so translating either would hand the key or the hook's contract through a copy",
+	"github.com/cplieger/go/masked": "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
 }
 
 // TestDependencySetIsTheAdmittedOne holds the module graph to the allowlist above,

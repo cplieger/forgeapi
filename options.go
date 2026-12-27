@@ -161,13 +161,9 @@ type Counters struct {
 	// ([CodePollIntervalHeld]) never fires it, nor does Gitea, which sends no
 	// budget signal.
 	Deferred func(family Family, op string)
-	// NonDurableCredentialWrite fires for each credential store write a power
-	// loss may take back, its publication not proved durable. It runs after
-	// the store released its locks, so it may call the store.
-	NonDurableCredentialWrite func(family Family)
 	// RefreshOutcome fires once per end of a stored credential's refresh or an
 	// App installation token's mint, by the state reached. It runs after the
-	// source and the store released their locks, so it may call either.
+	// source released its locks, so it may call it.
 	RefreshOutcome func(family Family, state CredState)
 	// HelperDecline fires for each get the git credential helper declines, by
 	// reason: unowned_origin, input_invalid, path_required, ambiguous_owner,

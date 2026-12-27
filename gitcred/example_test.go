@@ -3,39 +3,35 @@ package gitcred_test
 import (
 	"context"
 	"fmt"
-	"os"
+	"net"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/gitcred"
-	"github.com/cplieger/go/sealed/v2"
 )
 
-// ExampleHelper is a consumer's git-credential subcommand: git runs it with
-// its operation as the first argument and the attribute block on stdin. It
-// reads the store the consumer's running server writes, and writes nothing.
+// ExampleHelper is the half of git's credential helper that runs inside the
+// app: conn is a connection of a socket only the app's own user can open, on
+// which the program git starts sends git's operation, then git's standard
+// input, and copies what comes back to git. sources answers the source of
+// every connection the app holds.
 //
 // The example carries no Output comment, so the toolchain compiles it and
 // does not run it.
 func ExampleHelper() {
-	ctx := context.Background()
-	if len(os.Args) < 2 {
+	var (
+		conn    net.Conn
+		sources func(ctx context.Context) ([]*creds.StoredSource, error)
+	)
+	h := gitcred.New(sources)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var action string
+	if _, err := fmt.Fscanln(conn, &action); err != nil {
+		fmt.Println(err)
 		return
 	}
-
-	key, err := sealed.OpenKeyFileReadOnly(ctx, "/var/lib/example/keys/sealing.key")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return
-	}
-	reader, err := creds.OpenFileStoreReadOnly("/var/lib/example/credentials", key)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return
-	}
-	defer reader.Close()
-
-	h := gitcred.New(reader)
-	if err := h.Serve(ctx, os.Args[1], os.Stdin, os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := h.Serve(ctx, action, conn, conn, conn); err != nil {
+		fmt.Println(err)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,15 +114,15 @@ func loopback(more ...forgeapi.Option) []forgeapi.Option {
 	return append([]forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, more...)
 }
 
-func openStore(t *testing.T, opts ...creds.Option) *creds.FileStore {
-	t.Helper()
-	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"),
-		append([]creds.Option{creds.WithSealer(credtest.Sealer()), creds.WithLogger(slog.New(slog.DiscardHandler))}, opts...)...)
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+// store is an app's rows and the one custody over them.
+type store struct {
+	*creds.MemStore
+	custody *creds.Custody
+}
+
+func newStore(opts ...creds.Option) *store {
+	m := &creds.MemStore{}
+	return &store{MemStore: m, custody: creds.NewCustody(m, append([]creds.Option{creds.WithLogger(slog.New(slog.DiscardHandler))}, opts...)...)}
 }
 
 // fresh is a rotating record for conn under opts, issued ten hours ago and
@@ -151,11 +150,11 @@ func pastExpiry(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option)
 	return rec
 }
 
-func source(t *testing.T, conn forgeapi.Connection, s creds.Store, binding uint64, opts ...forgeapi.Option) *creds.StoredSource {
+func source(t *testing.T, conn forgeapi.Connection, s *store, binding int64, opts ...forgeapi.Option) *creds.StoredSource {
 	t.Helper()
-	src, err := creds.NewStoredSource(conn, s, "k", binding, opts...)
+	src, err := s.custody.Source(conn, "k", binding, opts...)
 	if err != nil {
-		t.Fatalf("Setup: NewStoredSource = %v", err)
+		t.Fatalf("Setup: Source = %v", err)
 	}
 	return src
 }
@@ -248,7 +247,7 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 		saved   *forgeapi.Connection
 		name    string
 		saveOpt []forgeapi.Option
-		shift   uint64
+		shift   int64
 	}{
 		{name: "another API base", edit: func(c *forgeapi.Connection, _ *creds.Record, other *forge) { c.APIBaseURL = other.srv.URL + "/api/v4" }},
 		{name: "private addresses widened on both sides", saved: &public, saveOpt: []forgeapi.Option{forgeapi.WithLogger(slog.New(slog.DiscardHandler))}},
@@ -267,20 +266,20 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 			if tc.saved != nil {
 				saved, saveOpt = *tc.saved, tc.saveOpt
 			}
-			s := openStore(t)
+			s := newStore()
 			draft := due(t, saved, saveOpt...)
 			conn := saved
 			if tc.edit != nil {
 				tc.edit(&conn, &draft, other)
 			}
-			made := credtest.Seed(t, s, "k", draft)
+			made := s.Seed(t, "k", draft)
 			src := source(t, conn, s, made.Binding+tc.shift, loopback()...)
 
 			tok, err := src.Token(t.Context())
 			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired, 0); tok != "" || !strings.Contains(fe.Message, "for another connection") || fe.Op != "Token" {
 				t.Errorf("Token = %q, %v, want no token and the stored record for another connection, naming Token", tok, err)
 			}
-			got, state, err := src.StoredToken()
+			got, state, err := src.StoredToken(t.Context())
 			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired, 0); !got.IsZero() || state != forgeapi.CredReconnectRequired || fe.Op != "StoredToken" {
 				t.Errorf("StoredToken = %v, %v, %v, want the zero token, reconnect_required and a refusal naming StoredToken", got, state, err)
 			}
@@ -290,8 +289,8 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 			if n, m := f.requests(), other.requests(); n != 0 || m != 0 {
 				t.Errorf("the forges saw %d and %d request(s), want none", n, m)
 			}
-			if e, _ := s.Load("k"); !e.Record.Equal(&made) {
-				t.Errorf("the record = %+v, want it unchanged", e.Record)
+			if r := s.Saved(t, "k"); !r.Equal(&made) {
+				t.Errorf("the record = %+v, want it unchanged", r)
 			}
 		})
 	}
@@ -314,8 +313,8 @@ func anotherCA(t *testing.T) []byte {
 
 func TestOpenRefusesASourceForAnotherDestination(t *testing.T) {
 	f, other := newForge(t, true), newForge(t, true)
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
+	s := newStore()
+	made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
 	src := source(t, f.conn(), s, made.Binding, loopback()...)
 	elsewhere := f.conn()
 	elsewhere.APIBaseURL = other.srv.URL + "/api/v4"
@@ -331,9 +330,9 @@ func TestOpenRefusesASourceForAnotherDestination(t *testing.T) {
 	}
 }
 
-func TestNewStoredSourceRefuses(t *testing.T) {
+func TestSourceRefuses(t *testing.T) {
 	f := newForge(t, true)
-	s := openStore(t)
+	s := newStore()
 	anonymous, unpinned, invalid := f.conn(), f.conn(), f.conn()
 	anonymous.Anonymous = true
 	unpinned.Family = forgeapi.FamilyUnknown
@@ -344,23 +343,23 @@ func TestNewStoredSourceRefuses(t *testing.T) {
 		name    string
 		key     string
 		code    string
-		binding uint64
+		binding int64
 	}{
 		{name: "an anonymous connection", conn: anonymous, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "a connection with a credential", conn: forgeapi.Connection{WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitLab, Credential: unbound{}}, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "a connection naming no family", conn: unpinned, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "a GitLab API base not under /api/v4", conn: invalid, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "an empty key", conn: f.conn(), key: "", binding: 1, sent: creds.ErrRecordInvalid},
-		{name: "a zero binding", conn: f.conn(), key: "k", binding: 0, sent: creds.ErrRecordInvalid},
+		{name: "a binding below 0", conn: f.conn(), key: "k", binding: -1, sent: creds.ErrRecordInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src, err := creds.NewStoredSource(tc.conn, s, tc.key, tc.binding, loopback()...)
+			src, err := s.custody.Source(tc.conn, tc.key, tc.binding, loopback()...)
 			if src != nil {
-				t.Errorf("NewStoredSource built a source")
+				t.Errorf("Source built a source")
 			}
 			if tc.sent != nil && !errors.Is(err, tc.sent) || tc.code != "" && codeOf(err) != tc.code {
-				t.Errorf("NewStoredSource = %v, want %v%s", err, tc.sent, tc.code)
+				t.Errorf("Source = %v, want %v%s", err, tc.sent, tc.code)
 			}
 		})
 	}
@@ -371,8 +370,8 @@ func TestNewStoredSourceRefuses(t *testing.T) {
 
 func TestARotationIsSentAndSettled(t *testing.T) {
 	f := newForge(t, true)
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
+	s := newStore()
+	made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
 	src := source(t, f.conn(), s, made.Binding, loopback()...)
 	var u unsent
 	c := mustOpen(t, f.conn(), src, loopback(u.hook())...)
@@ -390,16 +389,15 @@ func TestARotationIsSentAndSettled(t *testing.T) {
 	if n := u.count(); n != 0 {
 		t.Errorf("%d attempt(s) completed unsent, want none", n)
 	}
-	e, _ := s.Load("k")
-	if r := e.Record; r.Revision != made.Revision+2 || r.Binding != made.Binding || r.Usability != creds.UsabilityUnmarked || r.Token.Reveal() != "access-2" {
-		t.Errorf("the stored record = %+v, want the successor unmarked at revision %d under binding %d", r, made.Revision+2, made.Binding)
+	if r := s.Saved(t, "k"); r.Binding != made.Binding || r.Usability != creds.UsabilityUnmarked || r.Token.Reveal() != "access-2" {
+		t.Errorf("the stored record = %+v, want the successor unmarked under binding %d", r, made.Binding)
 	}
 }
 
 func TestACommittedSourcePassesTheBoundaryAcrossARefresh(t *testing.T) {
 	f := newForge(t, true)
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
+	s := newStore()
+	made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
 	src := source(t, f.conn(), s, made.Binding, loopback()...)
 	var u unsent
 	c := mustOpen(t, f.conn(), src.Committed(), loopback(u.hook())...)
@@ -423,8 +421,8 @@ func TestACommittedSourcePassesTheBoundaryAcrossARefresh(t *testing.T) {
 
 func TestAWrapperWithoutDestinationIsRefusedAtItsFirstAcquisition(t *testing.T) {
 	f, other := newForge(t, true), newForge(t, true)
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
+	s := newStore()
+	made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
 	src := source(t, f.conn(), s, made.Binding, loopback()...)
 
 	t.Run("a wrapper passing acquisitions through", func(t *testing.T) {
@@ -459,9 +457,9 @@ func TestTheOptionWidenedSourceSends(t *testing.T) {
 				"a pass-through wrapper": func(s *creds.StoredSource) forgeapi.CredentialSource { return passing{s} },
 			} {
 				t.Run(wrapper, func(t *testing.T) {
-					s := openStore(t)
+					s := newStore()
 					rec := credtest.Record(t, forgeapi.FamilyGitLab, f.conn(), forgeapi.CredKindStatic, both...)
-					made := credtest.Seed(t, s, "k", rec)
+					made := s.Seed(t, "k", rec)
 					c := mustOpen(t, f.conn(), wrap(source(t, f.conn(), s, made.Binding, both...)), both...)
 					if err := read(t, c); err != nil {
 						t.Errorf("the read = %v, want it sent", err)
@@ -478,8 +476,8 @@ func TestTheOptionWidenedSourceSends(t *testing.T) {
 func TestTheOptionNarrowedClientRefuses(t *testing.T) {
 	f := newForge(t, true)
 	both := loopback(forgeapi.WithPlaintextHTTP(true))
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), both...))
+	s := newStore()
+	made := s.Seed(t, "k", fresh(t, f.conn(), both...))
 	src := source(t, f.conn(), s, made.Binding, both...)
 
 	if _, err := open(t, f.conn(), src, loopback()...); codeOf(err) != forgeapi.CodeConnectionInvalid {
@@ -499,8 +497,8 @@ func TestTheOptionNarrowedClientRefuses(t *testing.T) {
 func TestARotatingRecordOnPlainHTTPIsRefused(t *testing.T) {
 	f := newForge(t, false)
 	opts := loopback(forgeapi.WithPlaintextHTTP(true))
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", due(t, f.conn(), opts...))
+	s := newStore()
+	made := s.Seed(t, "k", due(t, f.conn(), opts...))
 	src := source(t, f.conn(), s, made.Binding, opts...)
 	tok, err := src.Token(t.Context())
 	sourceErr(t, err, forgeapi.CodePlaintextRefused, 0)
@@ -510,51 +508,17 @@ func TestARotatingRecordOnPlainHTTPIsRefused(t *testing.T) {
 	if n := f.requests(); n != 0 {
 		t.Errorf("the forge saw %d request(s), want none", n)
 	}
-	if e, _ := s.Load("k"); !e.Record.Equal(&made) {
-		t.Errorf("the record = %+v, want it unclaimed", e.Record)
-	}
-}
-
-// overriding is a consumer's store whose own Load and Scope answer what it
-// likes.
-type overriding struct {
-	*creds.FileStore
-	forged creds.Record
-}
-
-func (o overriding) Load(string) (creds.Entry, error) {
-	return creds.Entry{Record: o.forged, Present: true}, nil
-}
-
-func (overriding) Scope() [16]byte { return [16]byte{9} }
-
-func TestAStoredSourceReadsThroughTheCustody(t *testing.T) {
-	f := newForge(t, true)
-	s := openStore(t)
-	made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
-	forged := made
-	forged.Token = masked.NewSecret("forged")
-	w := overriding{FileStore: s, forged: forged}
-	over := source(t, f.conn(), w, made.Binding, loopback()...)
-	bare := source(t, f.conn(), s, made.Binding, loopback()...)
-	if tok, err := over.Token(t.Context()); err != nil || tok != "access-1" {
-		t.Errorf("Token over the wrapper = %q, %v, want the committed token", tok, err)
-	}
-	a, errA := over.Acquire(t.Context())
-	b, errB := bare.Acquire(t.Context())
-	if errA != nil || errB != nil || a.Facts() != b.Facts() {
-		t.Errorf("Acquire over the wrapper vouches %+v (%v), want the bare store's %+v (%v)", a, errA, b, errB)
+	if r := s.Saved(t, "k"); !r.Equal(&made) {
+		t.Errorf("the record = %+v, want it unchanged", r)
 	}
 }
 
 func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 	t.Run("a record removed", func(t *testing.T) {
 		f := newForge(t, true)
-		s := openStore(t)
-		made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
-		if ok, err := s.Remove("k", made); err != nil || !ok {
-			t.Fatalf("Setup: Remove = %v, %v", ok, err)
-		}
+		s := newStore()
+		made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
+		s.Remove("k")
 		_, err := source(t, f.conn(), s, made.Binding, loopback()...).Token(t.Context())
 		sourceErr(t, err, forgeapi.CodeReconnectRequired, 0)
 	})
@@ -572,8 +536,8 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newForge(t, true)
 			f.script(tc.answer)
-			s := openStore(t)
-			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
+			s := newStore()
+			made := s.Seed(t, "k", pastExpiry(t, f.conn(), loopback()...))
 			src := source(t, f.conn(), s, made.Binding, loopback()...)
 			_, err := src.Token(t.Context())
 			sourceErr(t, err, tc.code, tc.status)
@@ -581,20 +545,19 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 			sourceErr(t, err, tc.again, tc.againStatus)
 		})
 	}
-	t.Run("a closed store", func(t *testing.T) {
+	t.Run("a store that does not read", func(t *testing.T) {
 		f := newForge(t, true)
-		s := openStore(t)
-		made := credtest.Seed(t, s, "k", fresh(t, f.conn(), loopback()...))
+		s := newStore()
+		made := s.Seed(t, "k", fresh(t, f.conn(), loopback()...))
 		src := source(t, f.conn(), s, made.Binding, loopback()...)
-		if err := s.Close(); err != nil {
-			t.Fatalf("Setup: Close = %v", err)
-		}
+		broken := errors.New("disk I/O error")
+		s.FailLoads(broken)
 		_, err := src.Token(t.Context())
 		fe := sourceErr(t, err, forgeapi.CodeStoreFailed, 0)
-		if !errors.Is(err, creds.ErrClosed) || !fe.Retryable || len(fe.DiagID) != forgeapi.DiagIDLength || fe.Message != "the credential store failed" {
-			t.Errorf("Token over a closed store = %+v, want a retryable failure with a DiagID and the fixed text, reaching ErrClosed", fe)
+		if !errors.Is(err, broken) || !fe.Retryable || len(fe.DiagID) != forgeapi.DiagIDLength || fe.Message != "the credential store failed" {
+			t.Errorf("Token = %+v, want a retryable failure with a DiagID and the fixed text, reaching the store's error", fe)
 		}
-		_, _, err = src.StoredToken()
+		_, _, err = src.StoredToken(t.Context())
 		if again := sourceErr(t, err, forgeapi.CodeStoreFailed, 0); again.DiagID == fe.DiagID {
 			t.Errorf("two failures carried one DiagID %q, want a fresh one each", fe.DiagID)
 		}
@@ -607,8 +570,8 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 			w.Header().Set("RateLimit-Reset", reset)
 			answer(w, http.StatusOK, `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":1,"token_type":"Bearer"}`)
 		})
-		s := openStore(t)
-		made := credtest.Seed(t, s, "k", due(t, f.conn(), loopback()...))
+		s := newStore()
+		made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
 		src := source(t, f.conn(), s, made.Binding, loopback()...)
 		if tok, err := src.Token(t.Context()); err != nil || tok != "access-2" {
 			t.Fatalf("Setup: the rotation = %q, %v", tok, err)

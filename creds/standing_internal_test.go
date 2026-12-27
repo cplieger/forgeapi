@@ -12,15 +12,13 @@ import (
 
 // standingRows are a record for every branch of the standing rule at now,
 // each an edit of a GitLab rotating record issued ten hours before now and
-// valid for one more hour, under the shipped lead. unreachable is a record
-// a source's state never reads as it stands, since its peek answers first.
+// valid for one more hour, under the shipped lead.
 var standingRows = []struct {
-	edit        func(r *Record, now time.Time)
-	name        string
-	family      forgeapi.Family
-	state       forgeapi.CredState
-	reason      EndReason
-	unreachable bool
+	edit   func(r *Record, now time.Time)
+	name   string
+	family forgeapi.Family
+	state  forgeapi.CredState
+	reason EndReason
 }{
 	{name: "a static token stating no expiry", edit: static(time.Time{}), state: forgeapi.CredValid},
 	{name: "a static token before its expiry", edit: staticFor(time.Second), state: forgeapi.CredValid},
@@ -81,11 +79,8 @@ var standingRows = []struct {
 	{name: "a rotating record whose refresh was refused", edit: func(r *Record, _ time.Time) {
 		r.Usability = UsabilityReconnectRequired
 	}, state: forgeapi.CredReconnectRequired, reason: EndRefused},
-	{name: "a rotating record under a refresh claim", edit: func(r *Record, _ time.Time) {
-		r.Usability = UsabilityRefreshing
-	}, state: forgeapi.CredRefreshDue, unreachable: true},
 	{name: "a record carrying an unknown mark", edit: func(r *Record, _ time.Time) {
-		r.Usability = UsabilityRefreshing + 1
+		r.Usability = UsabilitySpent + 1
 	}, state: forgeapi.CredReconnectRequired, reason: EndRefused},
 }
 
@@ -112,7 +107,7 @@ func standingSource(t *testing.T, family forgeapi.Family, now time.Time, edit fu
 	rec := dueRecord(t, conn, opts)
 	rec.Binding, rec.Issued, rec.Expiry = 1, now.Add(-10*time.Hour), now.Add(time.Hour)
 	edit(&rec, now)
-	return mustSource(t, conn, openStore(t, storeDir(t)), "k", 1, opts), rec
+	return mustSource(t, conn, custodyOf(&MemStore{}), "k", 1, opts), rec
 }
 
 func TestStanding(t *testing.T) {
@@ -150,9 +145,6 @@ func refusalOf(err error) refusal {
 func TestAStoredSourceReadsARecordAsStandingDoes(t *testing.T) {
 	now := time.Now()
 	for _, row := range standingRows {
-		if row.unreachable {
-			continue
-		}
 		t.Run(row.name, func(t *testing.T) {
 			src, rec := standingSource(t, familyOf(row.family), now, row.edit)
 			state, reason := rec.Standing(now)
@@ -171,61 +163,6 @@ func TestAStoredSourceReadsARecordAsStandingDoes(t *testing.T) {
 				t.Errorf("the source's refusal = %+v, want %+v", r, want)
 			}
 		})
-	}
-}
-
-func TestARecordLoadedWhileItsRefreshIsInFlightIsDue(t *testing.T) {
-	arrived, release := make(chan struct{}), make(chan struct{})
-	f := newFakeIssuer(t, func(w http.ResponseWriter, r *http.Request) {
-		close(arrived)
-		<-release
-		answerJSON(http.StatusOK, rotation("bearer"))(w, r)
-	})
-	s := openStore(t, storeDir(t))
-	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
-	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
-	src := mustSource(t, conn, s, "k", made.Binding, opts)
-	done := make(chan error, 1)
-	go func() {
-		_, err := src.Token(t.Context())
-		done <- err
-	}()
-	select {
-	case <-arrived:
-	case err := <-done:
-		t.Fatalf("Token returned %v before it reached the issuer", err)
-	}
-	during, loadErr := s.Load("k")
-	close(release)
-	if err := <-done; err != nil || loadErr != nil {
-		t.Fatalf("the refreshing Token = %v, the Load during it = %v", err, loadErr)
-	}
-	if mark := during.Record.Usability; mark != UsabilityRefreshing {
-		t.Fatalf("Setup: the record during the refresh is %s, want refreshing", mark)
-	}
-	if state, reason := during.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
-		t.Errorf("Standing during the refresh = %v, %v, want refresh_due, none", state, reason)
-	}
-	after := mustLoad(t, s, "k")
-	if state, reason := after.Record.Standing(time.Now()); state != forgeapi.CredValid || reason != EndNone {
-		t.Errorf("Standing after the refresh = %v, %v, want valid, none", state, reason)
-	}
-}
-
-func TestAClaimAnEndedProcessLeftStaysDue(t *testing.T) {
-	dir := storeDir(t)
-	endedClaim(t, dir, "k")
-	s := openStore(t, dir)
-	loaded := mustLoad(t, s, "k")
-	if state, reason := loaded.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
-		t.Errorf("Standing of the loaded claim = %v, %v, want refresh_due, none", state, reason)
-	}
-	e, err := ownerLoad(t, s, "k")
-	if err != nil {
-		t.Fatalf("the owner's load = %v", err)
-	}
-	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone || e.Record.Usability != UsabilityUnmarked {
-		t.Errorf("Standing after the owner's load = %v, %v, want refresh_due, none, the claim released", state, reason)
 	}
 }
 

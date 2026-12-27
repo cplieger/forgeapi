@@ -110,10 +110,7 @@ type GrantRequest struct {
 // every value that decides when a poll may be sent is the grant's own, and
 // the accessors answer copies for display. Poll and Close may be called from
 // any goroutine.
-type DeviceGrant struct {
-	g      *grant
-	events *Events
-}
+type DeviceGrant struct{ g *grant }
 
 // grantState is how far a grant got; the zero value is a pending grant.
 type grantState int
@@ -309,25 +306,19 @@ func (d *DeviceGrant) Expires() time.Time { return d.g.expires }
 // asked for. It never waits for a poll in flight.
 func (d *DeviceGrant) Interval() time.Duration { return time.Duration(d.g.shown.Load()) }
 
-// Deferred answers a view of the same grant whose Poll captures its counters
-// and log lines into e rather than running them at its return, so a caller
-// holding a lock of its own runs them with e.Deliver once it released it. A
-// nil e answers a view that runs them at each call's return.
-func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant { return &DeviceGrant{g: d.g, events: e} }
-
 // Poll waits for the next poll's instant, never closer than the interval to
 // another poll of the grant, then sends one; the wait ends with nothing sent
 // at the expiry ([forgeapi.CodeGrantExpired]), at ctx's end or at Close
 // ([forgeapi.CodeGrantDenied]). It answers the record and true once, the zero
 // record and false while approval is pending, then
 // [forgeapi.CodeGrantConsumed]; the record carries the start's destination
-// digest and zero Binding and Revision. A terminal OAuth answer ends the grant
+// digest and a new Binding. A terminal OAuth answer ends the grant
 // and every later Poll repeats it whole; a throttle or failure leaves it open.
 // Every failure has Source true and the status the issuer answered the poll,
 // zero where none was read or sent.
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 	var b observe.Batch
-	defer d.deliver(&b)
+	defer b.Deliver()
 	return d.g.poll(observe.With(ctx, &b))
 }
 
@@ -336,14 +327,6 @@ func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 // Close waits only for a poll's exchange in flight, and a record that poll
 // won stays its caller's.
 func (d *DeviceGrant) Close() { d.g.stop() }
-
-func (d *DeviceGrant) deliver(b *observe.Batch) {
-	if d.events != nil {
-		d.events.take(b)
-		return
-	}
-	b.Deliver()
-}
 
 func (g *grant) poll(ctx context.Context) (Record, bool, error) {
 	for {
@@ -553,7 +536,7 @@ func (g *grant) holdFor(now time.Time, wait time.Duration) {
 // understand the token type"), a lifetime of neither kind, or a value past
 // a stored record's bounds.
 func (g *grant) granted(a *tokenAnswer, now time.Time) (Record, bool) {
-	if !transport.EqualASCIIFold(a.TokenType, "bearer") || a.AccessToken == nil || !validToken([]byte(a.AccessToken.Reveal())) {
+	if !transport.EqualASCIIFold(a.TokenType, "bearer") || a.AccessToken == nil || !validToken(a.AccessToken.Secret) {
 		return Record{}, false
 	}
 	scopes := a.scopes()
@@ -563,13 +546,14 @@ func (g *grant) granted(a *tokenAnswer, now time.Time) (Record, bool) {
 	rec := Record{
 		Family: g.family, WebBaseURL: g.web, Kind: forgeapi.CredKindStatic, Token: a.AccessToken.Secret,
 		Issued: now, IssuerCreated: a.created(), ClientID: g.clientID, Scopes: scopes, Destination: g.atRest,
+		Binding: NewBinding(),
 	}
 	switch {
 	case a.ExpiresIn == nil:
 		if a.RefreshToken != nil || a.RefreshTokenExpiresIn != nil {
 			return Record{}, false
 		}
-	case *a.ExpiresIn > 0 && a.RefreshToken != nil && validToken([]byte(a.RefreshToken.Reveal())) &&
+	case *a.ExpiresIn > 0 && a.RefreshToken != nil && validToken(a.RefreshToken.Secret) &&
 		(a.RefreshTokenExpiresIn == nil || *a.RefreshTokenExpiresIn > 0):
 		rec.Kind, rec.Expiry, rec.RefreshToken = forgeapi.CredKindRotatingOAuth, now.Add(seconds(*a.ExpiresIn)), a.RefreshToken.Secret
 		if a.RefreshTokenExpiresIn != nil {

@@ -28,14 +28,17 @@ func sourceError(t *testing.T, err error, status int) *forgeapi.Error {
 	return fe
 }
 
-// assertKeptClaim fails where owed is not claim with mark u: a release or a
-// mark changes nothing else.
-func assertKeptClaim(t *testing.T, claim, owed *Record, u Usability) {
+// assertOwed fails where owed is not cur with mark u, or for no mark where a
+// save is owed at all: a refresh that settled nothing writes nothing.
+func assertOwed(t *testing.T, cur, owed *Record, u Usability) {
 	t.Helper()
-	want := *claim
-	want.Usability = u
+	want := Record{}
+	if u != UsabilityUnmarked {
+		want = *cur
+		want.Usability = u
+	}
 	if !owed.Equal(&want) {
-		t.Errorf("owed %+v, want the claim marked %s", owed, u)
+		t.Errorf("owed %+v, want %+v", owed, want)
 	}
 }
 
@@ -98,12 +101,12 @@ func TestTheRefreshVerdict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeIssuer(t, tc.answer)
 			i := openIssuerAt(t, f.srv, tc.family)
-			claim := refreshClaim(t, tc.family, f.srv.URL)
-			got := i.refresh(t.Context(), &claim)
+			cur := duePair(t, tc.family, f.srv.URL)
+			got := i.refresh(t.Context(), &cur)
 			if got.verdict != tc.verdict {
 				t.Errorf("verdict %d, want %d", got.verdict, tc.verdict)
 			}
-			assertKeptClaim(t, &claim, &got.owed, tc.mark)
+			assertOwed(t, &cur, &got.owed, tc.mark)
 			if n := len(f.requests()); n != 1 {
 				t.Errorf("the issuer saw %d request(s), want 1", n)
 			}
@@ -137,16 +140,16 @@ func TestTheRefreshVerdict(t *testing.T) {
 func TestAThrottleHoldsTheNextRefresh(t *testing.T) {
 	f := newFakeIssuer(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "60"))
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
-	claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
-	if got := i.refresh(t.Context(), &claim); got.verdict != verdictUnanswered {
+	cur := duePair(t, forgeapi.FamilyGitLab, f.srv.URL)
+	if got := i.refresh(t.Context(), &cur); got.verdict != verdictUnanswered {
 		t.Fatalf("Setup: the throttled refresh's verdict %d, want unanswered", got.verdict)
 	}
 	f.script(answerJSON(http.StatusOK, rotation("bearer")))
-	got := i.refresh(t.Context(), &claim)
+	got := i.refresh(t.Context(), &cur)
 	if got.verdict != verdictUnsent {
 		t.Errorf("verdict %d, want unsent", got.verdict)
 	}
-	assertKeptClaim(t, &claim, &got.owed, UsabilityUnmarked)
+	assertOwed(t, &cur, &got.owed, UsabilityUnmarked)
 	if n := len(f.requests()); n != 1 {
 		t.Errorf("the issuer saw %d request(s), want only the throttled one", n)
 	}
@@ -158,12 +161,12 @@ func TestAThrottleHoldsTheNextRefresh(t *testing.T) {
 func TestADeclinedRefreshWithRetryAfterHoldsNothing(t *testing.T) {
 	f := newFakeIssuer(t, answerJSON(http.StatusBadRequest, `{"error":"invalid_client"}`, "Retry-After", "60"))
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
-	claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
-	if got := i.refresh(t.Context(), &claim); got.verdict != verdictDeclined {
+	cur := duePair(t, forgeapi.FamilyGitLab, f.srv.URL)
+	if got := i.refresh(t.Context(), &cur); got.verdict != verdictDeclined {
 		t.Fatalf("Setup: verdict %d, want declined", got.verdict)
 	}
 	f.script(answerJSON(http.StatusOK, rotation("Bearer")))
-	if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
+	if got := i.refresh(t.Context(), &cur); got.verdict != verdictRotated {
 		t.Errorf("the next refresh's verdict %d (%v), want rotated", got.verdict, got.err())
 	}
 	if n := len(f.requests()); n != 2 {
@@ -175,13 +178,13 @@ func TestAnUnsentRefreshReleasesTheClaim(t *testing.T) {
 	t.Run("a refused connection", func(t *testing.T) {
 		f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("bearer")))
 		i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
-		claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
+		cur := duePair(t, forgeapi.FamilyGitLab, f.srv.URL)
 		f.srv.Close()
-		got := i.refresh(t.Context(), &claim)
+		got := i.refresh(t.Context(), &cur)
 		if got.verdict != verdictUnsent {
 			t.Errorf("verdict %d, want unsent", got.verdict)
 		}
-		assertKeptClaim(t, &claim, &got.owed, UsabilityUnmarked)
+		assertOwed(t, &cur, &got.owed, UsabilityUnmarked)
 		if fe := sourceError(t, got.err(), 0); fe.Code != forgeapi.CodeUnreachable {
 			t.Errorf("code %q, want %q", fe.Code, forgeapi.CodeUnreachable)
 		}
@@ -195,8 +198,8 @@ func TestAnUnsentRefreshReleasesTheClaim(t *testing.T) {
 		i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
 			Before: func(context.Context, forgeapi.Attempt) error { return hookErr },
 		}))
-		claim := refreshClaim(t, forgeapi.FamilyGitHub, f.srv.URL)
-		got := i.refresh(t.Context(), &claim)
+		cur := duePair(t, forgeapi.FamilyGitHub, f.srv.URL)
+		got := i.refresh(t.Context(), &cur)
 		if got.verdict != verdictUnsent {
 			t.Errorf("verdict %d, want unsent", got.verdict)
 		}
@@ -222,15 +225,15 @@ func TestARotationBehindAThrottleEndsAtTheNextRefresh(t *testing.T) {
 		answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1")(w, r)
 	})
 	i := openIssuerAt(t, gateway.srv, forgeapi.FamilyGitLab)
-	claim := refreshClaim(t, forgeapi.FamilyGitLab, gateway.srv.URL)
-	got := i.refresh(t.Context(), &claim)
+	cur := duePair(t, forgeapi.FamilyGitLab, gateway.srv.URL)
+	got := i.refresh(t.Context(), &cur)
 	if got.verdict != verdictUnanswered {
 		t.Errorf("verdict %d, want unanswered", got.verdict)
 	}
-	assertKeptClaim(t, &claim, &got.owed, UsabilityUnmarked)
+	assertOwed(t, &cur, &got.owed, UsabilityUnmarked)
 
 	direct := openIssuerAt(t, upstream.srv, forgeapi.FamilyGitLab)
-	if got = direct.refresh(t.Context(), &claim); got.verdict != verdictRefused {
+	if got = direct.refresh(t.Context(), &cur); got.verdict != verdictRefused {
 		t.Errorf("the next refresh's verdict %d (%v), want refused", got.verdict, got.err())
 	}
 	if rotated, reused := iss.counts(); rotated != 1 || reused != 1 {
@@ -249,12 +252,12 @@ func TestA2xxOverTheBoundsSpends(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeIssuer(t, answerJSON(http.StatusOK, body))
 			i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
-			claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
-			got := i.refresh(t.Context(), &claim)
+			cur := duePair(t, forgeapi.FamilyGitLab, f.srv.URL)
+			got := i.refresh(t.Context(), &cur)
 			if got.verdict != verdictSpent {
 				t.Errorf("verdict %d, want spent", got.verdict)
 			}
-			assertKeptClaim(t, &claim, &got.owed, UsabilitySpent)
+			assertOwed(t, &cur, &got.owed, UsabilitySpent)
 			if fe := sourceError(t, got.err(), http.StatusOK); fe.Code != forgeapi.CodeReconnectRequired || fe.Message != textOversized {
 				t.Errorf("the refresh answered %q %q, want %q %q", fe.Code, fe.Message, forgeapi.CodeReconnectRequired, textOversized)
 			}
@@ -264,8 +267,8 @@ func TestA2xxOverTheBoundsSpends(t *testing.T) {
 		at := strings.Repeat("a", maxTokenBytes)
 		f := newFakeIssuer(t, answerJSON(http.StatusOK, `{"access_token":"`+at+`","refresh_token":"`+at+`","expires_in":60,"token_type":"bearer","scope":"`+strings.Repeat("s", maxScopeBytes)+`"}`))
 		i := openIssuerAt(t, f.srv, forgeapi.FamilyGitLab)
-		claim := refreshClaim(t, forgeapi.FamilyGitLab, f.srv.URL)
-		if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
+		cur := duePair(t, forgeapi.FamilyGitLab, f.srv.URL)
+		if got := i.refresh(t.Context(), &cur); got.verdict != verdictRotated {
 			t.Errorf("verdict %d (%v), want rotated", got.verdict, got.err())
 		}
 	})
@@ -287,13 +290,13 @@ func TestARefreshReadsTokenType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation(tc.tokenType)))
 			i := openIssuerAt(t, f.srv, tc.family)
-			claim := refreshClaim(t, tc.family, f.srv.URL)
-			got := i.refresh(t.Context(), &claim)
+			cur := duePair(t, tc.family, f.srv.URL)
+			got := i.refresh(t.Context(), &cur)
 			if !tc.rotates {
 				if got.verdict != verdictSpent {
 					t.Errorf("verdict %d, want spent", got.verdict)
 				}
-				assertKeptClaim(t, &claim, &got.owed, UsabilitySpent)
+				assertOwed(t, &cur, &got.owed, UsabilitySpent)
 				return
 			}
 			if got.verdict != verdictRotated || got.err() != nil {
@@ -302,8 +305,8 @@ func TestARefreshReadsTokenType(t *testing.T) {
 			if !got.owed.Token.Equal(masked.NewSecret("access-2")) || !got.owed.RefreshToken.Equal(masked.NewSecret("refresh-2")) || got.owed.Usability != UsabilityUnmarked {
 				t.Errorf("owed %+v, want the pair access-2, refresh-2, unmarked", got.owed)
 			}
-			if !custodial(&claim, &got.owed) {
-				t.Errorf("owed %+v is not a write the custody may make over the claim", got.owed)
+			if got.owed.Binding != cur.Binding || got.owed.Destination != cur.Destination {
+				t.Errorf("owed %+v, want the row's own binding and destination", got.owed)
 			}
 		})
 	}
@@ -322,7 +325,7 @@ func TestARefreshKeepsGitLabsCreatedAt(t *testing.T) {
 		},
 		{name: "GitHub", family: forgeapi.FamilyGitHub, body: rotation("bearer")},
 		{
-			name: "past the instants the file holds", family: forgeapi.FamilyGitLab,
+			name: "past the instants a text holds", family: forgeapi.FamilyGitLab,
 			body: `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":7200,"token_type":"Bearer","created_at":253402300800}`,
 		},
 	}
@@ -330,9 +333,9 @@ func TestARefreshKeepsGitLabsCreatedAt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeIssuer(t, answerJSON(http.StatusOK, tc.body))
 			i := openIssuerAt(t, f.srv, tc.family)
-			claim := refreshClaim(t, tc.family, f.srv.URL)
+			cur := duePair(t, tc.family, f.srv.URL)
 			before := time.Now()
-			got := i.refresh(t.Context(), &claim)
+			got := i.refresh(t.Context(), &cur)
 			after := time.Now()
 			if got.verdict != verdictRotated {
 				t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err())
@@ -364,8 +367,8 @@ func TestARotationKeepsTheScopesItStatesNone(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeIssuer(t, answerJSON(http.StatusOK, tc.body))
 			i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub)
-			claim := refreshClaim(t, forgeapi.FamilyGitHub, f.srv.URL)
-			got := i.refresh(t.Context(), &claim)
+			cur := duePair(t, forgeapi.FamilyGitHub, f.srv.URL)
+			got := i.refresh(t.Context(), &cur)
 			if got.verdict != verdictRotated || !slices.Equal(got.owed.Scopes, tc.scopes) {
 				t.Errorf("verdict %d, scopes %q, want rotated with %q", got.verdict, got.owed.Scopes, tc.scopes)
 			}
@@ -384,8 +387,8 @@ func TestTheRefreshSendsTheDeviceClientsForm(t *testing.T) {
 		t.Run(family.String(), func(t *testing.T) {
 			f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("bearer")))
 			i := openIssuerAt(t, f.srv, family)
-			claim := refreshClaim(t, family, f.srv.URL)
-			i.refresh(t.Context(), &claim)
+			cur := duePair(t, family, f.srv.URL)
+			i.refresh(t.Context(), &cur)
 			seen := f.requests()
 			if len(seen) != 1 {
 				t.Fatalf("the issuer saw %d request(s), want 1", len(seen))
@@ -408,8 +411,8 @@ func TestTheRefreshGoesToTheSourcesDestination(t *testing.T) {
 	f := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("bearer")))
 	other := newFakeIssuer(t, answerJSON(http.StatusOK, rotation("bearer")))
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub)
-	claim := refreshClaim(t, forgeapi.FamilyGitHub, other.srv.URL)
-	if got := i.refresh(t.Context(), &claim); got.verdict != verdictRotated {
+	cur := duePair(t, forgeapi.FamilyGitHub, other.srv.URL)
+	if got := i.refresh(t.Context(), &cur); got.verdict != verdictRotated {
 		t.Fatalf("verdict %d (%v), want rotated", got.verdict, got.err())
 	}
 	if len(f.requests()) != 1 || len(other.requests()) != 0 {
@@ -424,8 +427,8 @@ func TestTheRefreshIgnoresTheCallersCancel(t *testing.T) {
 		answerJSON(http.StatusOK, rotation("bearer"))(w, r)
 	})
 	i := openIssuerAt(t, f.srv, forgeapi.FamilyGitHub)
-	claim := refreshClaim(t, forgeapi.FamilyGitHub, f.srv.URL)
-	if got := i.refresh(ctx, &claim); got.verdict != verdictRotated {
+	cur := duePair(t, forgeapi.FamilyGitHub, f.srv.URL)
+	if got := i.refresh(ctx, &cur); got.verdict != verdictRotated {
 		t.Errorf("verdict %d (%v), want the rotation the issuer answered after the caller cancelled", got.verdict, got.err())
 	}
 }

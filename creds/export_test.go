@@ -1,10 +1,12 @@
 package creds
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,4 +92,127 @@ func reportOf(fe *forgeapi.Error) reported {
 		status: fe.Status, remaining: fe.Remaining, source: fe.Source, retryable: fe.Retryable, secondary: fe.Secondary,
 		capability: fe.Capability, evidence: fe.Evidence.Source, detail: fe.Evidence.Detail, floor: fe.Evidence.Floor,
 	}
+}
+
+// MemStore is a [Keeper] in memory whose saves a test may script. It exists
+// beside credstest.Memory because that package imports this one.
+type MemStore struct {
+	rows map[string]Stored
+	// onUpdate, where set, answers each Update instead; write saves the row
+	// as Update would.
+	onUpdate func(ctx context.Context, next Stored, write func() bool) (bool, error)
+	mu       sync.Mutex
+	updates  int
+	failLoad error
+	// afterLoad, where set, runs once after the next Load read its row and
+	// before it answers.
+	afterLoad func()
+}
+
+var _ Keeper = (*MemStore)(nil)
+
+func (m *MemStore) Load(_ context.Context, key string) (Stored, bool, error) {
+	m.mu.Lock()
+	s, ok := m.rows[key]
+	err, after := m.failLoad, m.afterLoad
+	m.afterLoad = nil
+	m.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return s, ok, err
+}
+
+// AfterLoad runs fn once, after the next Load read its row and before it
+// answers.
+func (m *MemStore) AfterLoad(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.afterLoad = fn
+}
+
+func (m *MemStore) Update(ctx context.Context, key string, next Stored) (bool, error) {
+	write := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if now, ok := m.rows[key]; !ok || now.Binding != next.Binding {
+			return false
+		}
+		m.rows[key] = next
+		return true
+	}
+	m.mu.Lock()
+	m.updates++
+	scripted := m.onUpdate
+	m.mu.Unlock()
+	if scripted != nil {
+		return scripted(ctx, next, write)
+	}
+	return write(), nil
+}
+
+// Script answers every later Update with fn, the default again for nil.
+func (m *MemStore) Script(fn func(ctx context.Context, next Stored, write func() bool) (bool, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onUpdate = fn
+}
+
+// FailLoads makes every later Load answer err, nil for none.
+func (m *MemStore) FailLoads(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.failLoad = err
+}
+
+// Updates counts the Updates so far.
+func (m *MemStore) Updates() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.updates
+}
+
+// Put saves s at key.
+func (m *MemStore) Put(key string, s Stored) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.rows == nil {
+		m.rows = map[string]Stored{}
+	}
+	m.rows[key] = s
+}
+
+// Remove removes key's row.
+func (m *MemStore) Remove(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rows, key)
+}
+
+// Seed saves rec at key under a new Binding and answers it as saved.
+func (m *MemStore) Seed(t testing.TB, key string, rec Record) Record {
+	t.Helper()
+	rec.Binding = NewBinding()
+	s, err := rec.Stored()
+	if err != nil {
+		t.Fatalf("Setup: Stored = %v", err)
+	}
+	m.Put(key, s)
+	return rec
+}
+
+// Saved answers key's record as saved, the zero Record where there is none.
+func (m *MemStore) Saved(t testing.TB, key string) Record {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.rows[key]
+	if !ok {
+		return Record{}
+	}
+	rec, err := s.Record()
+	if err != nil {
+		t.Fatalf("the row at %q does not read: %v", key, err)
+	}
+	return rec
 }

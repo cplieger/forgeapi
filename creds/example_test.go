@@ -8,12 +8,10 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/sealed/v2"
 )
 
 // Example signs a person in with GitHub's device grant, saves the answered
-// record in a file store sealed under the app's key file, and opens a client
-// on the stored source.
+// record through the app's own store, and opens a client on its source.
 //
 // The examples carry no Output comment, so the toolchain compiles them and
 // does not run them: running them would start a sign-in or mint a token at
@@ -21,26 +19,15 @@ import (
 func Example() {
 	ctx := context.Background()
 
-	keys, err := sealed.OpenKeyFile(ctx, "/var/lib/example/keys/sealing.key")
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer keys.Close() // after the store, which seals with its Sealer
-	if keys.Sealer().KeyIDs().Current == "" {
-		// Only a new install creates a key: a record sealed under a key the
-		// file lost opens under no other, so that file is restored instead.
-		if err := keys.Create(ctx); err != nil {
+	// An app's own store: two functions over a table, and the app's own save.
+	// ExampleKeeper shows one over a file.
+	var store *fileKeeper
+	custody := creds.NewCustody(store) // one for the life of the process
+	defer func() {
+		if err := custody.Shutdown(ctx); err != nil { // before the store is closed
 			fmt.Println(err)
-			return
 		}
-	}
-	store, err := creds.OpenFileStore("/var/lib/example/credentials", creds.WithSealer(keys.Sealer()))
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer store.Close()
+	}()
 
 	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
 	grant, err := creds.StartDeviceGrant(ctx, conn, forgeapi.FamilyGitHub, creds.GrantRequest{ClientID: "Iv1.your-oauth-app"})
@@ -72,22 +59,22 @@ func Example() {
 	}
 
 	const key = "github"
-	entry, err := store.Load(key)
+	release, err := custody.Hold(ctx, key) // no refresh of the key begins meanwhile
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	saved, ok, err := store.Create(key, entry.AbsentAt, rec)
-	switch {
-	case err != nil:
+	stored, err := rec.Stored()
+	if err == nil {
+		err = store.Put(ctx, key, stored) // with the app's own data, in one save
+	}
+	release()
+	if err != nil {
 		fmt.Println(err)
-		return
-	case !ok:
-		fmt.Println("the key changed; check again")
 		return
 	}
 
-	src, err := creds.NewStoredSource(conn, store, key, saved.Binding)
+	src, err := custody.Source(conn, key, rec.Binding)
 	if err != nil {
 		fmt.Println(err)
 		return
