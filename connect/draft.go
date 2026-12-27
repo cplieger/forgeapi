@@ -1,10 +1,8 @@
 package connect
 
 import (
-	"crypto"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"hash"
@@ -41,9 +39,11 @@ type Draft struct {
 	// stay unset: connect sets the credential it checks.
 	Connection forgeapi.Connection
 	Credential Credential
+	// Reach is what Connection may do beyond [Config].ClientOptions.
+	Reach Reach
 	// Keep names the saved connection's secrets the draft keeps rather than
 	// supplies anew. A draft keeping any is held to the saved record's
-	// destination and grant before anything is sent.
+	// destination before anything is sent.
 	Keep Keep
 }
 
@@ -53,23 +53,20 @@ type Draft struct {
 type Credential struct {
 	// Token is a token the person supplies.
 	Token masked.Secret
-	// App is a GitHub App's private key and the one installation it acts
-	// through. Its key is the consumer's to store, so a draft keeping a
-	// saved App key sets Keep.Credential and carries the key here too.
+	// App is a GitHub App, which the saved connection then acts as: one key
+	// for all its installations. The check reads the App itself.
 	App *AppKey
 	// Device is the handle [Connector.StartDevice] answered, standing for
 	// the credential its grant gave.
 	Device string
 }
 
-// AppKey is a GitHub App's private key, the installation a connection acts
-// through and the grant it asks there.
+// AppKey is a GitHub App's private key as GitHub issued it, and the client id
+// or app id it signs as.
 type AppKey struct {
-	Signer crypto.Signer
-	// Issuer is the App's client id or app id, as [creds.NewAppKey] takes it.
-	Issuer       string
-	Grant        creds.AppGrant
-	Installation creds.Installation
+	Issuer string
+	// PEM is the key file, which [creds.ParseAppKeyPEM] reads.
+	PEM masked.Secret
 }
 
 // Keep is the set of a saved connection's secrets a draft keeps.
@@ -77,8 +74,7 @@ type Keep struct {
 	// Headers are the names of the connection headers whose saved value the
 	// draft keeps, compared without regard to case.
 	Headers []string
-	// Credential keeps the saved token, or with Credential.App the saved App
-	// key.
+	// Credential keeps the saved token or App key.
 	Credential    bool
 	ClientKey     bool
 	ProxyPassword bool
@@ -141,6 +137,10 @@ func (p *Probe) options() []forgeapi.GrantOption {
 	return []forgeapi.GrantOption{forgeapi.WithProbe(p.Owner, p.Needs...)}
 }
 
+// errAppProbed is a probe beside a GitHub App: who it reaches and what it may
+// do there are its installations'.
+var errAppProbed = fmt.Errorf("%w: a probe of a GitHub App", ErrDraftInvalid)
+
 // provenance answers where d's credential comes from, or [ErrDraftInvalid]
 // naming the field that is wrong.
 func (d *Draft) provenance() (provenance, error) {
@@ -151,6 +151,8 @@ func (d *Draft) provenance() (provenance, error) {
 		return 0, fmt.Errorf("%w: the connection names its own credential", ErrDraftInvalid)
 	case d.Probe != nil && d.Probe.Owner == "":
 		return 0, fmt.Errorf("%w: a probe with no owner", ErrDraftInvalid)
+	case d.Probe != nil && d.Credential.App != nil:
+		return 0, errAppProbed
 	}
 	return d.Credential.provenance(d.Keep.Credential)
 }
@@ -166,27 +168,16 @@ func (c *Credential) provenance(kept bool) (provenance, error) {
 		return fromDevice, nil
 	}
 	switch {
-	case app != nil && token:
-		return 0, fmt.Errorf("%w: both a token and an App key", ErrDraftInvalid)
-	case app != nil && (app.Signer == nil || app.Issuer == ""):
-		return 0, fmt.Errorf("%w: an App key with no signer or issuer", ErrDraftInvalid)
-	case token && kept:
-		return 0, fmt.Errorf("%w: a new token and a kept credential", ErrDraftInvalid)
+	case app != nil && token, (token || app != nil) && kept:
+		return 0, fmt.Errorf("%w: more than one credential", ErrDraftInvalid)
 	case kept:
 		return fromStore, nil
-	case app != nil || token:
-		return fromPerson, nil
+	case app == nil && !token:
+		return 0, fmt.Errorf("%w: no credential", ErrDraftInvalid)
+	case app != nil && (app.PEM.IsZero() || app.Issuer == ""):
+		return 0, fmt.Errorf("%w: an App with no key or issuer", ErrDraftInvalid)
 	}
-	return 0, fmt.Errorf("%w: no credential", ErrDraftInvalid)
-}
-
-// grant answers the creds.DigestGrant of d's App installation and grant, and
-// zero for every other credential.
-func (d *Draft) grant() [32]byte {
-	if a := d.Credential.App; a != nil {
-		return creds.DigestGrant(a.Installation, a.Grant)
-	}
-	return [32]byte{}
+	return fromPerson, nil
 }
 
 // candidate is what a check binds of one request: who asks, where the
@@ -203,9 +194,6 @@ type candidate struct {
 	probe [32]byte
 	kept  [32]byte
 	from  provenance
-	// kind is the credential's kind, and CredKindUnknown for a kept token
-	// or a device sign-in until its record is read.
-	kind forgeapi.CredKind
 }
 
 // candidateOf answers what caller's request for d binds, sending nothing: a
@@ -216,7 +204,10 @@ func (c *Connector) candidateOf(caller *Caller, d *Draft) (candidate, error) {
 	if err != nil {
 		return candidate{}, err
 	}
-	t, err := targetOf(d.Connection, c.cfg.ClientOptions, d.grant())
+	if d.Credential.App != nil && !c.cfg.Apps {
+		return candidate{}, &RefusedError{Reason: ReasonAppUnsupported}
+	}
+	t, err := targetOf(d.Connection, c.options(d.Reach))
 	if err != nil {
 		return candidate{}, err
 	}
@@ -224,17 +215,13 @@ func (c *Connector) candidateOf(caller *Caller, d *Draft) (candidate, error) {
 	cand.who = whoDigest(caller, d.Key)
 	switch {
 	case d.Credential.App != nil:
-		cand.kind = forgeapi.CredKindAppInstallation
-		if from == fromPerson {
-			cand.cred, err = c.appPrint(d.Credential.App)
-		}
+		cand.cred = c.appPrint(d.Credential.App)
 	case from == fromDevice:
 		cand.cred = c.devicePrint(d.Credential.Device)
 	case from == fromPerson:
-		cand.kind = forgeapi.CredKindStatic
 		cand.cred = c.tokenPrint(forgeapi.CredKindStatic, d.Credential.Token, masked.Secret{}, "")
 	}
-	return cand, err
+	return cand, nil
 }
 
 // whoDigest is SHA-256 of the principal, the session and the key, each
@@ -260,19 +247,14 @@ func (c *Connector) tokenPrint(kind forgeapi.CredKind, token, refresh masked.Sec
 	return [32]byte(h.Sum(nil))
 }
 
-// appPrint is the HMAC under the Connector's key of an App key's issuer and
-// its public key, so the same key bytes under another App are another
-// credential. A public key x509 cannot encode is [ErrDraftInvalid].
-func (c *Connector) appPrint(a *AppKey) ([32]byte, error) {
-	pub, err := x509.MarshalPKIXPublicKey(a.Signer.Public())
-	if err != nil {
-		return [32]byte{}, fmt.Errorf("%w: the App key's public key does not encode", ErrDraftInvalid)
-	}
+// appPrint is the HMAC under the Connector's key of an App's issuer and key
+// file, so the same key under another issuer is another credential.
+func (c *Connector) appPrint(a *AppKey) [32]byte {
 	h := hmac.New(sha256.New, c.k[:])
 	writeField(h, "app")
 	writeField(h, a.Issuer)
-	writeField(h, string(pub))
-	return [32]byte(h.Sum(nil)), nil
+	writeField(h, a.PEM.Reveal())
+	return [32]byte(h.Sum(nil))
 }
 
 func writeCount(h hash.Hash, n int) {

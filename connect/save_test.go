@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -345,6 +346,7 @@ func TestAStaleSaveRefreshesNobodysToken(t *testing.T) {
 
 func TestTheConsumersErrorIsAnsweredAsItsClass(t *testing.T) {
 	own := &httpwire.Error{Code: "name_taken"}
+	refused := &RefusedError{Reason: "one_host_only"}
 	for name, tc := range map[string]struct {
 		fail error
 		code string
@@ -355,6 +357,7 @@ func TestTheConsumersErrorIsAnsweredAsItsClass(t *testing.T) {
 		"changed":       {fail: ErrConnectionChanged, is: ErrConnectionChanged, wire: "connection_changed"},
 		"nothing saved": {fail: fmt.Errorf("%w: %w", ErrNothingSaved, errStoreFault), code: forgeapi.CodeStoreFailed, is: errStoreFault, wire: "store_unavailable", line: "WARN connect credential store failed op=Save"},
 		"its own error": {fail: own, is: own, wire: "name_taken"},
+		"its refusal":   {fail: refused, is: refused, wire: "connection_refused"},
 		"any other":     {fail: errStoreFault, code: forgeapi.CodeOutcomeUnknown, is: ErrOutcomeUnknown, wire: "outcome_unknown", line: "WARN connect write outcome unknown op=Save"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -395,6 +398,9 @@ func wireCode(err error) string {
 	if c := sentinelCode(err); c != "" {
 		return string(c)
 	}
+	if errors.As(err, new(*RefusedError)) {
+		return string(codeRefusedByApp)
+	}
 	if e, ok := errors.AsType[*httpwire.Error](err); ok {
 		return string(e.Code)
 	}
@@ -402,7 +408,8 @@ func wireCode(err error) string {
 }
 
 // refreshingForge fronts a GHES fake with a token endpoint rotating its
-// refresh token, so a stored rotating record refreshes on its way there.
+// refresh token, so a stored rotating record refreshes on its way there, and
+// with a device sign-in the person approves at once.
 // A non-nil stall holds each refresh until it is closed, after signalling
 // reached.
 type refreshingForge struct {
@@ -423,7 +430,13 @@ func newRefreshingForge(t *testing.T) *refreshingForge {
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/login/oauth/access_token" {
+		switch r.URL.Path {
+		case "/login/oauth/access_token":
+		case "/login/device/code":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, codesOf(f.srv.URL+"/login/device", 1, 900))
+			return
+		default:
 			proxy.ServeHTTP(w, r)
 			return
 		}
@@ -453,8 +466,13 @@ func (f *refreshingForge) conn() forgeapi.Connection {
 // dueToken saves f's rotating token at "forge", due within a minute.
 func dueToken(t *testing.T, a *app, f *refreshingForge) creds.Record {
 	t.Helper()
+	return dueTokenUnder(t, a, f, forgeOptions)
+}
+
+func dueTokenUnder(t *testing.T, a *app, f *refreshingForge, opts []forgeapi.Option) creds.Record {
+	t.Helper()
 	now := time.Now()
-	return a.seedSecret(t, "forge", f.conn(), [32]byte{}, forgeOptions, creds.Record{
+	return a.seedSecret(t, "forge", f.conn(), opts, creds.Record{
 		Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("ghu_1"), RefreshToken: masked.NewSecret("ghr_1"),
 		ClientID: "Iv1.client", Issued: now.Add(-8 * time.Hour), Expiry: now.Add(time.Minute), RefreshExpiry: now.Add(time.Hour),
 	})
@@ -529,7 +547,7 @@ func TestARetargetMovesTheLastPair(t *testing.T) {
 		t.Fatalf("Save after the refresh = %v; want it saved", err)
 	}
 	r := mustLoad(t, a, "forge").Record
-	if want := mustTarget(t, moved.conn(), [32]byte{}, forgeOptions...); !want.heldBy(&r) || r.Token.Reveal() != "ghu_2" || r.RefreshToken.Reveal() != "ghr_2" || r.Binding == rec.Binding {
+	if want := mustTarget(t, moved.conn(), forgeOptions...); !want.heldBy(&r) || r.Token.Reveal() != "ghu_2" || r.RefreshToken.Reveal() != "ghr_2" || r.Binding == rec.Binding {
 		t.Errorf("the row = %q at %s; want the refreshed pair at the new address under a new binding", r.Token.Reveal(), r.WebBaseURL)
 	}
 	if _, err := src.Token(t.Context()); err == nil {

@@ -2,7 +2,11 @@ package connect_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -151,7 +155,7 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, log
 	var err error
 	rc.c, err = connect.New(connect.Config{
 		Custody: creds.NewCustody(&rc.store, creds.WithLogger(slog.New(slog.DiscardHandler))), ClientOptions: opts, Logger: logger,
-		Authorize: func(context.Context, string) error { return rc.deny },
+		Authorize: func(context.Context, string) error { return rc.deny }, Apps: true,
 	})
 	if err != nil {
 		t.Fatalf("Setup: New = %v", err)
@@ -305,10 +309,105 @@ func TestTheAdapterCarriesItsCodes(t *testing.T) {
 		"grant_consumed", "forge_device_pending", "forge_device_busy", "forge_device_unsupported", "forge_device_expired",
 		"forge_device_denied", "forge_caps_insufficient", "forge_token_invalid", "forge_app_key_invalid",
 		"forge_unknown_product", "forge_unreachable", "forge_rate_limited", "forge_refused", "connection_forbidden",
+		"connection_account_changed", "connection_refused",
 	} {
 		if _, ok := cat.Lookup(code); !ok || cat.Adapter(code) != "connect" {
 			t.Errorf("catalog %s = %v from %q, want it from connect", code, ok, cat.Adapter(code))
 		}
+	}
+}
+
+func TestARowAnswersTheTypedRefusals(t *testing.T) {
+	t.Run("another account", func(t *testing.T) {
+		rc := newRowsCase(t, nil)
+		rc.checkAndSave(t, "ghp_one")
+		rc.fake.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+		a := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_two"}`, "s1", "")
+		if a.status != http.StatusConflict || a.env.Code != "connection_account_changed" || !strings.Contains(string(a.body), `"saved":"person"`) || !strings.Contains(string(a.body), `"found":"somebody"`) {
+			t.Errorf("forge.check = %d %s, want both logins", a.status, a.body)
+		}
+	})
+	t.Run("the app's own refusal", func(t *testing.T) {
+		rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
+			r.Draft = func(context.Context, string, *wirefixture.Conn) (*connect.Draft, error) {
+				return nil, &connect.RefusedError{Reason: "one_host_only"}
+			}
+		})
+		for _, target := range []string{"/api/forges/detect", "/api/forges/check", "/api/forges/devices/begin"} {
+			body := `{"key":"forge","connection":` + rc.conn("") + `}`
+			if strings.HasSuffix(target, "detect") {
+				body = `{"connection":` + rc.conn("") + `}`
+			}
+			if a := rc.send(t, http.MethodPost, target, body, "s1", ""); a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_refused" || a.env.Reason != "one_host_only" {
+				t.Errorf("%s = %d %s, want the app's reason", target, a.status, a.body)
+			}
+		}
+	})
+	t.Run("a check's own refusal, on a save too", func(t *testing.T) {
+		rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
+			own := r.Draft
+			r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, error) {
+				if c.Note == "no" {
+					return nil, fmt.Errorf("own: %w", &connect.RefusedError{Reason: "not_that_one"})
+				}
+				return own(ctx, key, c)
+			}
+		})
+		body := `{"key":"forge","connection":` + rc.conn(`,"note":"no"`) + `,"token":"ghp_one","check_ticket":"x"}`
+		if a := rc.send(t, http.MethodPost, "/api/forges/connect", body, "s1", ""); a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_refused" || a.env.Reason != "not_that_one" {
+			t.Errorf("forge.connect = %d %s, want the app's reason", a.status, a.body)
+		}
+	})
+}
+
+// TestAnAppGoesThroughTheRows checks and saves an App over the wire, and sends
+// the save again as after a lost answer.
+func TestAnAppGoesThroughTheRows(t *testing.T) {
+	f := githubtest.NewTLS(t, forgeapi.ProductGHES)
+	f.Apps.SetApp(&githubtest.App{ID: 123456, Slug: "an-app", Name: "An App"})
+	conn, opts := f.Connection()
+	rc := newRowsCaseOn(t, f, opts, nil, func(r *connect.Rows[wirefixture.Conn]) {
+		r.Draft = func(context.Context, string, *wirefixture.Conn) (*connect.Draft, error) {
+			c := conn
+			c.Family = forgeapi.FamilyGitHub
+			return &connect.Draft{Connection: c}, nil
+		}
+	})
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("Setup: rsa.GenerateKey = %v", err)
+	}
+	file, err := json.Marshal(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	draft := `"key":"forge","connection":` + rc.conn("") + `,"app":{"issuer":"123456","private_key":` + string(file) + `}`
+	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	var res struct {
+		Ticket  string `json:"check_ticket"`
+		Account string `json:"account"`
+	}
+	if err := json.Unmarshal(ck.body, &res); err != nil || ck.status != http.StatusOK || res.Account != "an-app" {
+		t.Fatalf("forge.check = %d %s, want the App", ck.status, ck.body)
+	}
+	var first string
+	for try := range 2 {
+		sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		if sv.status != http.StatusOK || try == 1 && string(sv.body) != first {
+			t.Fatalf("forge.connect, try %d = %d %s, want the same answer twice (%s)", try+1, sv.status, sv.body, first)
+		}
+		first = string(sv.body)
+	}
+	st, ok, err := rc.store.Load(t.Context(), "forge")
+	if err != nil || !ok {
+		t.Fatalf("Load = %v, %v", ok, err)
+	}
+	if rec, err := st.Record(); err != nil || rec.AccountID != 123456 || rec.Kind != forgeapi.CredKindAppJWT || rec.AppKey.Reveal() != string(x509.MarshalPKCS1PrivateKey(key)) {
+		t.Errorf("the saved record = %+v, %v, want the App with its key", rec, err)
+	}
+	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn("")+`,"app":{"issuer":"1","private_key":"no key at all"}}`, "s1", "")
+	if bad.status != http.StatusBadRequest || bad.env.Code != "forge_app_key_invalid" || bad.env.Reason != forgeapi.CodeAppKeyInvalid || strings.Contains(string(bad.body), "no key at all") {
+		t.Errorf("forge.check of a bad key = %d %s, want forge_app_key_invalid without its text", bad.status, bad.body)
 	}
 }
 
@@ -648,6 +747,40 @@ func TestDetectOverTheRow(t *testing.T) {
 	var got connect.DetectResult
 	if err := json.Unmarshal(a.body, &got); a.status != http.StatusOK || err != nil || got.Family != "github" || got.Product != "ghes" {
 		t.Errorf("forge.detect = %d %s, want a GHES github", a.status, a.body)
+	}
+}
+
+// TestDetectReachesWhatTheConnectionMay detects a forge of the home network
+// through the row, which only the connection's own reach allows.
+func TestDetectReachesWhatTheConnectionMay(t *testing.T) {
+	for reach, status := range map[connect.Reach]int{
+		{PrivateAddresses: true, PlaintextHTTP: true}: http.StatusOK,
+		{}: http.StatusUnprocessableEntity,
+	} {
+		f := githubtest.New(t, forgeapi.ProductGHES)
+		opts := []forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+		rc := newRowsCaseOn(t, f, opts, nil, func(r *connect.Rows[wirefixture.Conn]) {
+			own := r.Draft
+			r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, error) {
+				d, err := own(ctx, key, c)
+				d.Reach = reach
+				return d, err
+			}
+		})
+		if a := rc.send(t, http.MethodPost, "/api/forges/detect", `{"connection":`+rc.conn("")+`}`, "s1", ""); a.status != status {
+			t.Errorf("forge.detect under %+v = %d %s, want %d", reach, a.status, a.body, status)
+		}
+	}
+}
+
+// TestARemovalTheAppRefuses answers the consumer's own refusal of a removal.
+func TestARemovalTheAppRefuses(t *testing.T) {
+	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
+		r.Remove = func(context.Context, *connect.Removing) error { return &connect.RefusedError{Reason: "still_used"} }
+	})
+	v := rc.checkAndSave(t, "ghp_one")
+	if a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", ""); a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_refused" || a.env.Reason != "still_used" {
+		t.Errorf("forge.delete = %d %s, want the app's reason", a.status, a.body)
 	}
 }
 

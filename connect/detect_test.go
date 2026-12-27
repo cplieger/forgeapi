@@ -12,7 +12,7 @@ func TestDetectNamesTheForge(t *testing.T) {
 	f := newForge(t, 0)
 	c := forgeConnector(t, testStore(t), nil)
 	conn := forgeapi.Connection{WebBaseURL: f.web + "/", Credential: staticToken("ghp_one")}
-	got, err := c.Detect(t.Context(), conn)
+	got, err := c.Detect(t.Context(), conn, Reach{})
 	if err != nil {
 		t.Fatalf("Detect = %v", err)
 	}
@@ -34,7 +34,7 @@ func TestDetectSendsNoSecretOfTheConnection(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var fe *forgeapi.Error
-			if _, err := c.Detect(t.Context(), conn); !errors.As(err, &fe) || fe.Code != forgeapi.CodeConnectionInvalid {
+			if _, err := c.Detect(t.Context(), conn, Reach{}); !errors.As(err, &fe) || fe.Code != forgeapi.CodeConnectionInvalid {
 				t.Errorf("Detect = %v; want %s", err, forgeapi.CodeConnectionInvalid)
 			}
 		})

@@ -144,7 +144,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err := d.startable(); err != nil {
 		return Device{}, err
 	}
-	t, err := targetOf(d.Connection, c.cfg.ClientOptions, [32]byte{})
+	t, err := targetOf(d.Connection, c.options(d.Reach))
 	if err != nil {
 		return Device{}, err
 	}
@@ -161,7 +161,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err != nil {
 		return Device{}, err
 	}
-	g, err := creds.StartDeviceGrant(ctx, d.Connection, t.family, req, c.cfg.ClientOptions...)
+	g, err := creds.StartDeviceGrant(ctx, d.Connection, t.family, req, c.options(d.Reach)...)
 	if err != nil {
 		c.devices.admit(caller.Principal, nil)
 		return Device{}, err
@@ -342,7 +342,7 @@ func (c *Connector) grantedFor(op string, caller *Caller, d *Draft, cand *candid
 	if err != nil {
 		return err
 	}
-	cand.granted, cand.kind = &rec, rec.Kind
+	cand.granted = &rec
 	return nil
 }
 

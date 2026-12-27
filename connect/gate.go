@@ -11,8 +11,8 @@ import (
 // gate refuses, where d keeps a saved secret of e, key's row,
 // before a transport is built: no saved record [ErrConnectionChanged], one
 // whose secret does not open [ErrReconnectRequired], a kept credential of
-// another form [ErrDraftInvalid], and one saved for another family,
-// destination or grant [ErrSecretRetarget] unless caller authorised it. It
+// another form [ErrDraftInvalid], and one saved for another family
+// or destination [ErrSecretRetarget] unless caller authorised it. It
 // compares with what the record holds, never a digest recomputed under
 // today's options, so an option widened since the save is a retarget too.
 func gate(caller *Caller, d *Draft, t *target, e *creds.Entry) error {
@@ -24,7 +24,7 @@ func gate(caller *Caller, d *Draft, t *target, e *creds.Entry) error {
 		return ErrConnectionChanged
 	case e.Unopenable:
 		return ErrReconnectRequired
-	case d.Keep.Credential && !keepable(&e.Record, d.Credential.App != nil):
+	case d.Keep.Credential && !keepable(&e.Record):
 		return fmt.Errorf("%w: the kept credential is not of the saved connection's form", ErrDraftInvalid)
 	case !t.heldBy(&e.Record) && !caller.Retarget:
 		return ErrSecretRetarget
@@ -46,12 +46,11 @@ func (c *Connector) retargetGate(ctx context.Context, caller *Caller, d *Draft, 
 	return nil
 }
 
-// keepable reports whether a draft may keep rec's credential: an App
-// installation's with the App key the consumer's settings hold, a token's
-// with no key, since the record holds the token.
-func keepable(rec *creds.Record, app bool) bool {
-	if app {
-		return rec.Kind == forgeapi.CredKindAppInstallation
+// keepable reports whether rec holds a credential a draft may keep.
+func keepable(rec *creds.Record) bool {
+	switch rec.Kind {
+	case forgeapi.CredKindStatic, forgeapi.CredKindRotatingOAuth, forgeapi.CredKindAppJWT:
+		return true
 	}
-	return rec.Kind == forgeapi.CredKindStatic || rec.Kind == forgeapi.CredKindRotatingOAuth
+	return false
 }

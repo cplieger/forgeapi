@@ -215,18 +215,21 @@ func TestCheckRunsTheConsumerChecksInOrder(t *testing.T) {
 func TestCheckRefusesAnInvalidDraftBeforeAnyRequest(t *testing.T) {
 	f := newForge(t, 0)
 	c := forgeConnector(t, testStore(t), nil)
-	key := appSigner(t)
+	key := appPEM(t)
 	cases := map[string]func(d *Draft){
 		"no key":                  func(d *Draft) { d.Key = "" },
 		"an anonymous connection": func(d *Draft) { d.Connection.Anonymous = true },
 		"its own credential":      func(d *Draft) { d.Connection.Credential = staticToken("ghp_two") },
 		"no credential":           func(d *Draft) { d.Credential = Credential{} },
 		"a token and a kept one":  func(d *Draft) { d.Keep.Credential = true },
-		"a token and an App key":  func(d *Draft) { d.Credential.App = &AppKey{Signer: key, Issuer: "Iv1"} },
-		"an App key, no issuer":   func(d *Draft) { d.Credential = Credential{App: &AppKey{Signer: key}} },
-		"an App key, no signer":   func(d *Draft) { d.Credential = Credential{App: &AppKey{Issuer: "Iv1"}} },
-		"a probe with no owner":   func(d *Draft) { d.Probe = &Probe{Needs: []string{"contents:read"}} },
-		"no family":               func(d *Draft) { d.Connection.Family = forgeapi.FamilyUnknown },
+		"a token and an App key":  func(d *Draft) { d.Credential.App = &AppKey{PEM: key, Issuer: "Iv1"} },
+		"an App key, no issuer":   func(d *Draft) { d.Credential = Credential{App: &AppKey{PEM: key}} },
+		"an App key and a kept one": func(d *Draft) {
+			d.Credential, d.Keep.Credential = Credential{App: &AppKey{PEM: key, Issuer: "Iv1"}}, true
+		},
+		"an App with no key":    func(d *Draft) { d.Credential = Credential{App: &AppKey{Issuer: "Iv1"}} },
+		"a probe with no owner": func(d *Draft) { d.Probe = &Probe{Needs: []string{"contents:read"}} },
+		"no family":             func(d *Draft) { d.Connection.Family = forgeapi.FamilyUnknown },
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {

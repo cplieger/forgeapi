@@ -20,9 +20,12 @@ type Caps struct {
 	Permissions []string
 	Credential  forgeapi.TokenKind
 	// OwnersPartial is true where Owners is not the whole list: the forge
-	// marked the page partial, another page follows, or, for an App
-	// installation, which reads no account, the owners were not read.
+	// marked the page partial, another page follows, or, for a GitHub App,
+	// whose owners are its installations', they were not read.
 	OwnersPartial bool
+	// App is true for a GitHub App, whose Credential is unknown: it signs in
+	// with its key and has no token of its own.
+	App bool
 }
 
 // clone answers c with its slices unshared, so a consumer's check cannot

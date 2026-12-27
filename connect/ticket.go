@@ -30,7 +30,8 @@ type ticket struct {
 	who     [32]byte
 	dest    [32]byte
 	cred    [32]byte
-	grant   [32]byte
+	// account is the account the check found, so a save never stores another.
+	account [32]byte
 	probe   [32]byte
 	kept    [32]byte
 }
@@ -41,7 +42,7 @@ func (t *ticket) expired(now time.Time) bool {
 }
 
 func (t *ticket) digests() []*[32]byte {
-	return []*[32]byte{&t.who, &t.dest, &t.cred, &t.grant, &t.probe, &t.kept}
+	return []*[32]byte{&t.who, &t.dest, &t.cred, &t.account, &t.probe, &t.kept}
 }
 
 // encode answers t's payload.
@@ -92,7 +93,7 @@ func (c *Connector) openTicket(value string, cand *candidate) (ticket, error) {
 	}
 	t, ok := decodeTicket(payload)
 	switch {
-	case !ok, t.who != cand.who, t.dest != cand.target.live, t.grant != cand.target.grant,
+	case !ok, t.who != cand.who, t.dest != cand.target.live,
 		!hmac.Equal(t.cred[:], cand.cred[:]), t.probe != cand.probe, t.kept != cand.kept:
 		return ticket{}, ErrConnectionChanged
 	}

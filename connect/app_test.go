@@ -134,21 +134,20 @@ func (a *app) seed(t *testing.T, key string, rec creds.Record) creds.Record {
 	return rec
 }
 
-// seedSecret saves secret at key for conn under opts, for the account person.
-func (a *app) seedSecret(t *testing.T, key string, conn forgeapi.Connection, grant [32]byte, opts []forgeapi.Option, secret creds.Record) creds.Record {
+// seedSecret saves secret at key for conn under opts, for the fakes' account
+// person.
+func (a *app) seedSecret(t *testing.T, key string, conn forgeapi.Connection, opts []forgeapi.Option, secret creds.Record) creds.Record {
 	t.Helper()
-	tg := mustTarget(t, conn, grant, opts...)
-	secret.Family, secret.WebBaseURL, secret.Destination, secret.GrantDigest = tg.family, tg.web, tg.dest, tg.grant
-	if secret.Kind != forgeapi.CredKindAppInstallation {
-		secret.Account = "person"
-	}
+	tg := mustTarget(t, conn, opts...)
+	secret.Family, secret.WebBaseURL, secret.Destination = tg.family, tg.web, tg.dest
+	secret.Account, secret.AccountID = "person", 7
 	return a.seed(t, key, secret)
 }
 
 // saveToken saves a static token at key for conn under opts.
 func saveToken(t *testing.T, a *app, key string, conn forgeapi.Connection, opts []forgeapi.Option, token string) creds.Record {
 	t.Helper()
-	return a.seedSecret(t, key, conn, [32]byte{}, opts, creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret(token)})
+	return a.seedSecret(t, key, conn, opts, creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret(token)})
 }
 
 func mustLoad(t *testing.T, a *app, key string) creds.Entry {
@@ -171,7 +170,7 @@ func mustSave(t *testing.T, c *Connector, a *app, d *Draft, ticket, name string)
 
 func mustConnector(t *testing.T, a *app) *Connector {
 	t.Helper()
-	c, err := New(Config{Custody: a.custody, Logger: slog.New(slog.DiscardHandler)})
+	c, err := New(Config{Custody: a.custody, Logger: slog.New(slog.DiscardHandler), Apps: true})
 	if err != nil {
 		t.Fatalf("Setup: New = %v", err)
 	}

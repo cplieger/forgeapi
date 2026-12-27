@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/go/masked"
 )
 
@@ -93,7 +92,7 @@ func TestATicketExpiresAfterFifteenMinutes(t *testing.T) {
 		c := mustConnector(t, store)
 		d := &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_one")}}
 		cand := mustCandidate(t, c, person, d)
-		tk := ticket{who: cand.who, dest: cand.target.live, cred: cand.cred, probe: cand.probe, kept: cand.kept}
+		tk := ticket{who: cand.who, dest: cand.target.live, cred: cand.cred, account: [32]byte{9}, probe: cand.probe, kept: cand.kept}
 		v, err := c.sealTicket(&tk)
 		if err != nil {
 			t.Fatalf("sealTicket = %v", err)
@@ -109,26 +108,24 @@ func TestATicketExpiresAfterFifteenMinutes(t *testing.T) {
 	})
 }
 
-func TestATicketOpensOnlyForTheInstallationItChecked(t *testing.T) {
+func TestATicketOpensOnlyForTheAppItChecked(t *testing.T) {
 	store := testStore(t)
 	c := mustConnector(t, store)
-	draft := func(sel creds.Installation) *Draft {
-		return &Draft{Key: "app", Connection: githubConn, Credential: Credential{App: &AppKey{
-			Signer: appSigner(t), Issuer: "Iv1.one", Installation: sel, Grant: creds.FullGrant(),
-		}}}
+	draft := func(issuer string) *Draft {
+		return &Draft{Key: "app", Connection: githubConn, Credential: Credential{App: &AppKey{PEM: appPEM(t), Issuer: issuer}}}
 	}
-	cand := mustCandidate(t, c, person, draft(creds.InstallationOfOrg("acme")))
-	tk := ticket{who: cand.who, dest: cand.target.live, cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept}
+	cand := mustCandidate(t, c, person, draft("Iv1.one"))
+	tk := ticket{who: cand.who, dest: cand.target.live, cred: cand.cred, account: [32]byte{9}, probe: cand.probe, kept: cand.kept}
 	v, err := c.sealTicket(&tk)
 	if err != nil {
 		t.Fatalf("sealTicket = %v", err)
 	}
 	if _, err := c.openTicket(v, &cand); err != nil {
-		t.Errorf("openTicket = %v; want it open for its own installation", err)
+		t.Errorf("openTicket = %v; want it open for its own App", err)
 	}
-	other := mustCandidate(t, c, person, draft(creds.InstallationOfUser("acme")))
+	other := mustCandidate(t, c, person, draft("Iv1.two"))
 	if _, err := c.openTicket(v, &other); !errors.Is(err, ErrConnectionChanged) {
-		t.Errorf("openTicket = %v; want ErrConnectionChanged for another installation", err)
+		t.Errorf("openTicket = %v; want ErrConnectionChanged for another App", err)
 	}
 }
 
@@ -142,7 +139,7 @@ func TestATicketExpiresAtItsSecond(t *testing.T) {
 func TestTicketPayloadRoundTrips(t *testing.T) {
 	want := ticket{
 		expected: 7, next: 1<<63 - 1, expires: 1_900_000_000, who: [32]byte{1}, dest: [32]byte{2}, cred: [32]byte{3},
-		grant: [32]byte{5}, probe: [32]byte{6}, kept: [32]byte{7},
+		account: [32]byte{5}, probe: [32]byte{6}, kept: [32]byte{7},
 	}
 	b := want.encode()
 	if got, ok := decodeTicket(b); !ok || got != want {

@@ -2,11 +2,16 @@ package connect
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -17,7 +22,8 @@ import (
 // from an extension package by the consumer's composition root.
 type Check struct {
 	// Run answers the fact's value, or nil, nil where it does not apply to this
-	// connection. Its error is answered as the check's own refusal.
+	// connection. A [RefusedError] is answered as the consumer's own refusal,
+	// connection_refused with its reason.
 	Run func(ctx context.Context, c *forgeapi.Client, caps Caps) (any, error)
 	// Name is the check's name in the check's answer, such as "app_access".
 	Name string
@@ -33,8 +39,11 @@ type CheckAnswer struct {
 type Checked struct {
 	// Ticket is the sealed ticket the save of the same draft takes back.
 	Ticket string
-	Checks []CheckAnswer
-	Caps   Caps
+	// Account is the login the credential acts as, a GitHub App's short name
+	// for an App.
+	Account string
+	Checks  []CheckAnswer
+	Caps    Caps
 }
 
 // CheckResult is the check's wire answer. It is built from [Checked] through
@@ -45,10 +54,13 @@ type CheckResult struct {
 	Reach *SupportEntry `json:"reach,omitempty"`
 	// Token is what the forge states about the token itself; absent where it
 	// states nothing, as every family but GitLab does.
-	Token      *TokenResult `json:"token,omitempty"`
-	Ticket     string       `json:"check_ticket"`
-	Credential TokenKind    `json:"credential"`
-	Owners     []Owner      `json:"owners"`
+	Token  *TokenResult `json:"token,omitempty"`
+	Ticket string       `json:"check_ticket"`
+	// Account is the login the credential acts as, a GitHub App's short name
+	// for an App.
+	Account    string    `json:"account"`
+	Credential TokenKind `json:"credential"`
+	Owners     []Owner   `json:"owners"`
 	// Grant holds one entry per forgeapi.GrantCapabilities key, in its order.
 	Grant []SupportEntry `json:"grant"`
 	// Permissions holds one entry per probed permission, in request order.
@@ -62,7 +74,7 @@ type CheckResult struct {
 // what a save takes back.
 func (r CheckResult) LogValue() slog.Value {
 	attrs := []slog.Attr{
-		slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),
+		slog.String("account", r.Account), slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),
 		slog.Any("permissions", r.Permissions), slog.Any("checks", r.Checks),
 		slog.String("credential", string(r.Credential)), slog.Bool("owners_partial", r.OwnersPartial),
 	}
@@ -173,16 +185,16 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 			return Checked{}, err
 		}
 	}
-	ck, _, err := c.read(ctx, opCheck, d, &cand, &e)
+	ck, account, err := c.read(ctx, opCheck, d, &cand, &e)
 	if err != nil {
 		c.report(err)
 		return Checked{}, err
 	}
 	t := ticket{
 		expected: bindingOf(&e), next: bindingOf(&e), who: cand.who, dest: cand.target.live,
-		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept,
+		cred: cand.cred, account: accountDigest(&account), probe: cand.probe, kept: cand.kept,
 	}
-	if cand.from != fromStore || !cand.target.heldBy(&e.Record) {
+	if cand.from != fromStore || !cand.target.heldBy(&e.Record) || !accountSaved(&e.Record, &account) {
 		t.next = creds.NewBinding()
 	}
 	if ck.Ticket, err = c.sealTicket(&t); err != nil {
@@ -205,7 +217,10 @@ func (c *Connector) keep(ctx context.Context, d *Draft, cand *candidate) (releas
 
 // read opens a client for d's candidate and reads its caps, then runs the
 // consumer's checks on the same client. It answers the account the forge
-// named, which an App installation, reading no account, leaves zero.
+// named, a GitHub App under its own key. An App has no owners and no
+// permissions of its own, since those are its installations', so neither is
+// read. A row at the key that holds another account's credential is refused
+// before anything else is read.
 func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
 	conn := d.Connection
 	src, err := c.source(op, d, cand, e)
@@ -213,64 +228,152 @@ func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candida
 		return Checked{}, forgeapi.Account{}, err
 	}
 	conn.Credential = src
-	cl, err := forgeapi.Open(ctx, conn, c.cfg.ClientOptions...)
+	cl, err := forgeapi.Open(ctx, conn, c.options(d.Reach)...)
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
 	defer cl.Close()
-	caps := Caps{OwnersPartial: true, Credential: forgeapi.TokenAppInstallation}
-	var account forgeapi.Account
-	if cand.kind != forgeapi.CredKindAppInstallation {
-		if account, err = cl.Whoami(ctx); err != nil {
-			return Checked{}, forgeapi.Account{}, err
-		}
-		var page forgeapi.Page[forgeapi.Owner]
-		if page, err = cl.ListOwners(ctx); err != nil {
-			return Checked{}, forgeapi.Account{}, err
-		}
-		caps.Credential, caps.Owners, caps.TokenFacts = account.Credential, page.Items, account.TokenFacts
-		caps.OwnersPartial = page.Partial != nil || page.Next != ""
-	}
-	if d.Probe != nil {
-		caps.Probed, caps.Permissions = d.Probe.Owner, slices.Clone(d.Probe.Needs)
-	}
-	if caps.Grant, err = cl.GrantCaps(ctx, d.Probe.options()...); err != nil {
+	account, err := cl.Whoami(ctx)
+	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
+	}
+	err = sameAccount(e, cand, &account)
+	if err != nil {
+		return Checked{}, forgeapi.Account{}, err
+	}
+	caps := Caps{
+		OwnersPartial: true, Credential: account.Credential, TokenFacts: account.TokenFacts,
+		App: account.Kind == forgeapi.AccountKindApp,
+	}
+	switch {
+	case caps.App && d.Probe != nil:
+		return Checked{}, forgeapi.Account{}, errAppProbed
+	case !caps.App:
+		err = readReach(ctx, cl, d.Probe, &caps)
+		if err != nil {
+			return Checked{}, forgeapi.Account{}, err
+		}
 	}
 	answers, err := c.runChecks(ctx, cl, &caps)
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
-	return Checked{Caps: caps, Checks: answers}, account, nil
+	return Checked{Caps: caps, Checks: answers, Account: account.Login}, account, nil
+}
+
+// readReach reads the owners the account reaches and what it may do.
+func readReach(ctx context.Context, cl *forgeapi.Client, p *Probe, caps *Caps) error {
+	page, err := cl.ListOwners(ctx)
+	if err != nil {
+		return err
+	}
+	caps.Owners, caps.OwnersPartial = page.Items, page.Partial != nil || page.Next != ""
+	if p != nil {
+		caps.Probed, caps.Permissions = p.Owner, slices.Clone(p.Needs)
+	}
+	caps.Grant, err = cl.GrantCaps(ctx, p.options()...)
+	return err
+}
+
+// sameAccount refuses found, read with cand's credential, where e's row holds
+// another account's. Every forge counts its accounts from 1, so a new
+// credential at another address has to agree with the saved login too. A row
+// whose account was never saved by its number, or whose text is gone, refuses
+// nobody.
+func sameAccount(e *creds.Entry, cand *candidate, found *forgeapi.Account) error {
+	saved, t := &e.Record, &cand.target
+	if !e.Present || e.Unopenable || saved.AccountID == 0 {
+		return nil
+	}
+	same := saved.AccountID == found.ID && (saved.Kind == forgeapi.CredKindAppJWT) == (found.Kind == forgeapi.AccountKindApp)
+	switch {
+	case saved.Family != t.family:
+		same = false
+	case saved.WebBaseURL == t.web:
+		same = same || t.family == forgeapi.FamilyGitLab && found.Kind == forgeapi.AccountKindBot && sameTokenOwner(saved.Account, found.Login)
+	case cand.from != fromStore:
+		same = same && strings.EqualFold(saved.Account, found.Login)
+	}
+	if same {
+		return nil
+	}
+	return &AccountChangedError{Saved: saved.Account, Found: found.Login}
+}
+
+// sameTokenOwner reports whether a and b are the bot users of two tokens of
+// one GitLab group or project, which makes a new user for each token
+// (docs.gitlab.com/user/project/settings/project_access_tokens, "Bot users
+// for projects").
+func sameTokenOwner(a, b string) bool {
+	owner := tokenBot.FindString(a)
+	return owner != "" && owner == tokenBot.FindString(b)
+}
+
+// tokenBot is the login of a group or project access token's bot user, up to
+// what GitLab draws for each token.
+var tokenBot = regexp.MustCompile(`^(?:group|project)_\d+_bot_`)
+
+// accountSaved reports whether rec names found as the forge does now.
+func accountSaved(rec *creds.Record, found *forgeapi.Account) bool {
+	return rec.AccountID == found.ID && rec.Account == found.Login
+}
+
+// accountDigest is SHA-256 of what a forge says the account is by itself: its
+// number and whether it is a GitHub App.
+func accountDigest(a *forgeapi.Account) [32]byte {
+	h := sha256.New()
+	writeField(h, strconv.FormatInt(a.ID, 10))
+	writeField(h, strconv.FormatBool(a.Kind == forgeapi.AccountKindApp))
+	return [32]byte(h.Sum(nil))
 }
 
 // source builds the credential op sends: a device sign-in's granted token, the
-// person's token or App key, or the saved token as it is saved, never
+// person's token or App, or the saved one as it is saved, a token never
 // refreshed, so no refresh of it goes to a new destination.
 func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
-	conn, opts := d.Connection, c.cfg.ClientOptions
+	conn, opts := d.Connection, c.options(d.Reach)
 	token := d.Credential.Token
 	switch {
 	case d.Credential.App != nil:
-		a := d.Credential.App
-		key, err := creds.NewAppKey(a.Issuer, a.Signer)
+		key, err := creds.ParseAppKeyPEM(d.Credential.App.Issuer, []byte(d.Credential.App.PEM.Reveal()))
 		if err != nil {
 			return nil, err
 		}
-		src, err := creds.NewAppSource(conn, key, creds.AppSourceConfig{Installation: a.Installation, Grant: a.Grant}, opts...)
-		if err != nil {
-			return nil, err
-		}
-		return src, nil
+		return appSource(conn, key, opts)
 	case cand.granted != nil:
 		token = cand.granted.Token
 	case cand.from == fromStore:
 		if err := c.usable(op, &e.Record); err != nil {
 			return nil, err
 		}
+		if e.Record.Kind == forgeapi.CredKindAppJWT {
+			return savedApp(conn, &e.Record, opts)
+		}
 		token = e.Record.Token
 	}
 	src, err := forgeapi.NewStaticSource(conn, token, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return src, nil
+}
+
+// savedApp is the source of rec's App for conn, which a retarget the person
+// authorised sends elsewhere than rec was saved for.
+func savedApp(conn forgeapi.Connection, rec *creds.Record, opts []forgeapi.Option) (forgeapi.CredentialSource, error) {
+	signer, err := x509.ParsePKCS1PrivateKey([]byte(rec.AppKey.Reveal()))
+	if err != nil {
+		return nil, ErrReconnectRequired
+	}
+	key, err := creds.NewAppKey(rec.ClientID, signer)
+	if err != nil {
+		return nil, err
+	}
+	return appSource(conn, key, opts)
+}
+
+func appSource(conn forgeapi.Connection, key *creds.AppKey, opts []forgeapi.Option) (forgeapi.CredentialSource, error) {
+	src, err := creds.NewAppJWTSource(conn, key, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -326,9 +429,12 @@ func (c *Connector) runChecks(ctx context.Context, cl *forgeapi.Client, caps *Ca
 func (ck *Checked) Result() CheckResult {
 	g := ck.Caps.Grant
 	r := CheckResult{
-		Ticket: ck.Ticket, Owners: ownersOf(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
+		Ticket: ck.Ticket, Account: ck.Account, Owners: ownersOf(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
 		Credential: enumOf[TokenKind](ck.Caps.Credential.String()), OwnersPartial: ck.Caps.OwnersPartial,
 		Grant: []SupportEntry{}, Permissions: []SupportEntry{}, Token: tokenResult(ck.Caps.TokenFacts),
+	}
+	if ck.Caps.App {
+		r.Credential = tokenApp
 	}
 	if r.Checks == nil {
 		r.Checks = []CheckAnswer{}

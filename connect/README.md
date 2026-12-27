@@ -12,10 +12,11 @@ connect is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner conne
 
 - A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a credential someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
 - The credential and your own data of the connection go into your store in one transaction of yours, so they never disagree. While you save, no refresh of the token runs, so what you save is the last token the forge gave.
-- A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination or grant is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
+- A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
 - A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since connect keeps nothing about the first attempt's revoke.
 - A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end the token where the token can end itself.
-- The check answers every grant verdict with its evidence, the owners the account reaches, and whether that list is whole.
+- A connection keeps its account. A token or App of another account is refused, with both names, so a wrong paste never swaps an account under the data your app holds for it.
+- The check answers the account, every grant verdict with its evidence, the owners the account reaches, and whether that list is whole.
 
 ## Install
 
@@ -102,7 +103,7 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/for
 - A remove ends the token at the forge only where the token can end itself with what connect holds: a GitLab device sign-in, a static GitLab token, and a static Gitea token on Gitea 1.27.0 or later. `revoked` is false for every other credential, and the person ends it in the forge's settings:
   - a GitHub personal access token, fine-grained or classic;
   - a GitHub OAuth token from a device sign-in, since GitHub's revoke takes the OAuth application's client secret;
-  - a GitHub App installation, whose saved record holds no token;
+  - a GitHub App, whose key a person deletes on the App's page;
   - a Forgejo token, which Forgejo deletes only under the account's password, and a token on Gitea before 1.27.0.
 - A failed revoke is not tried again. The removal stands, `revoked` is false, and one Warn line names the family, the code and a diagnostic id.
 - An OAuth issuer's `error_description` and `error_uri` are dropped: no answer or log line carries an issuer's free text.

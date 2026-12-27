@@ -33,6 +33,8 @@ const (
 	codeRateLimited       errcode.Code = "forge_rate_limited"
 	codeRefused           errcode.Code = "forge_refused"
 	codeForbidden         errcode.Code = "connection_forbidden"
+	codeAccountChanged    errcode.Code = "connection_account_changed"
+	codeRefusedByApp      errcode.Code = "connection_refused"
 
 	actionRetarget = "secret_retarget"
 	reasonDraft    = "draft"
@@ -46,6 +48,13 @@ const (
 // reads the credential as lacking.
 type CapsDetail struct {
 	Missing []string `json:"missing"`
+}
+
+// AccountDetail is connection_account_changed's detail: the login the saved
+// connection acts as, and the one the new credential does.
+type AccountDetail struct {
+	Saved string `json:"saved"`
+	Found string `json:"found"`
 }
 
 // specs are connect's codes as the catalog takes them.
@@ -63,12 +72,14 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeDeviceDenied:      {Status: http.StatusConflict, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
 		codeCaps:              {Status: http.StatusUnprocessableEntity, Remediation: "Use a credential that holds the grants the detail names.", NoEffect: true, Detail: reflect.TypeFor[CapsDetail]()},
 		codeTokenInvalid:      {Status: http.StatusBadRequest, Remediation: "Use a token the forge accepts: this one was refused as not signed in.", NoEffect: true},
-		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key, its App id or its installation, then check it again.", NoEffect: true},
+		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key or its App id, then check it again.", NoEffect: true},
 		codeUnknownProduct:    {Status: http.StatusBadRequest, Remediation: "Check the address: it names no forge this app can connect.", NoEffect: true},
 		codeUnreachable:       {Status: http.StatusBadGateway, Remediation: "Check that the forge is reachable from the app, then send the request again.", NoEffect: true},
 		codeRateLimited:       {Status: http.StatusTooManyRequests, Remediation: "The forge limits this credential's requests; send the request again after the Retry-After delay.", NoEffect: true, RetryAfter: time.Second},
 		codeRefused:           {Status: http.StatusUnprocessableEntity, Remediation: "The forge refused the request the reason names; fix the credential's access, then check it again.", NoEffect: true},
 		codeForbidden:         {Status: http.StatusForbidden, Remediation: "Ask an account that may change the app's forge connections to make this change.", NoEffect: true},
+		codeAccountChanged:    {Status: http.StatusConflict, Remediation: "Use a credential of the account the connection acts as, or add the other account as a connection of its own.", NoEffect: true, Detail: reflect.TypeFor[AccountDetail]()},
+		codeRefusedByApp:      {Status: http.StatusUnprocessableEntity, Remediation: "This app does not take the connection, for the reason it names.", NoEffect: true},
 	}
 }
 
@@ -103,15 +114,19 @@ func owner() *httpwire.Owner {
 			"ErrConfigInvalid": ErrConfigInvalid, "ErrVersionInvalid": ErrVersionInvalid,
 			"ErrDeviceNotFound": ErrDeviceNotFound, "ErrDeviceBusy": ErrDeviceBusy,
 			"ErrDevicePending": ErrDevicePending, "ErrGrantConsumed": ErrGrantConsumed,
-			"ErrNotAuthorized": ErrNotAuthorized, "ErrClosed": ErrClosed,
+			"ErrNotAuthorized": ErrNotAuthorized, "ErrClosed": ErrClosed, "ErrAccountChanged": ErrAccountChanged,
 		},
-		Types: map[string]reflect.Type{"MissingGrantsError": reflect.TypeFor[*MissingGrantsError]()},
+		Types: map[string]reflect.Type{
+			"MissingGrantsError": reflect.TypeFor[*MissingGrantsError](), "AccountChangedError": reflect.TypeFor[*AccountChangedError](),
+			"RefusedError": reflect.TypeFor[*RefusedError](),
+		},
 		Outside: map[string]string{
 			"ErrSecretRetarget":   "a row answers it as the person action secret_retarget, through RequirePerson",
 			"ErrNothingSaved":     "a save or removal answers it as a store failure",
 			"ErrConfigInvalid":    "New answers it at start, before any row is built",
 			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.delete's handler",
 			"ErrCapsInsufficient": "a save answers it as a MissingGrantsError, which carries the grants",
+			"ErrAccountChanged":   "a row answers it as an AccountChangedError, which carries both logins",
 			"ErrClosed":           "an app closes its Connector as it stops serving, so a row racing that answers internal_error",
 		},
 		Codes: ownerCodes,
@@ -128,6 +143,14 @@ var ownerCodes = []httpwire.OwnerCode{
 			d.Missing = append(d.Missing, string(g))
 		}
 		return &httpwire.Error{Code: codeCaps, Detail: d}
+	}},
+	{Type: reflect.TypeFor[*AccountChangedError](), Code: codeAccountChanged, Answer: func(err error, _ time.Time) *httpwire.Error {
+		a, _ := errors.AsType[*AccountChangedError](err)
+		return &httpwire.Error{Code: codeAccountChanged, Detail: AccountDetail{Saved: a.Saved, Found: a.Found}}
+	}},
+	{Type: reflect.TypeFor[*RefusedError](), Code: codeRefusedByApp, Answer: func(err error, _ time.Time) *httpwire.Error {
+		r, _ := errors.AsType[*RefusedError](err)
+		return &httpwire.Error{Code: codeRefusedByApp, Reason: r.Reason}
 	}},
 	{Err: ErrNotAuthorized, Code: codeForbidden},
 	{Err: ErrConnectionChanged, Code: codeChanged},
@@ -153,13 +176,14 @@ var (
 		forgeapi.CodeFamilyUndetected: codeUnknownProduct, forgeapi.CodeFamilyMismatch: codeUnknownProduct,
 		forgeapi.CodeGrantUnsupported: codeDeviceUnsupported, forgeapi.CodeGrantExpired: codeDeviceExpired,
 		forgeapi.CodeGrantDenied: codeDeviceDenied, forgeapi.CodeAppKeyInvalid: codeAppKeyInvalid,
-		forgeapi.CodeAppGrantInvalid: codeAppKeyInvalid, forgeapi.CodeReconnectRequired: codeReconnect,
+		forgeapi.CodeReconnectRequired: codeReconnect,
 	}
 )
 
 // wireError answers err as a row returns it: an Authorize error as
 // [ErrNotAuthorized] where it wraps it, else as one that answers
-// internal_error; a connect sentinel as itself, for the owner to map; a
+// internal_error; a consumer's [RefusedError] as itself, whatever it is joined
+// with; a connect sentinel as itself, for the owner to map; a
 // base error as connect's code for it, with the base's code as its reason and
 // the wait it states;
 // any other error as itself, which answers internal_error unless it is an
@@ -170,6 +194,9 @@ func wireError(err error) error {
 			return ErrNotAuthorized
 		}
 		return errAuthorizeFailed
+	}
+	if refused, ok := errors.AsType[*RefusedError](err); ok {
+		return refused
 	}
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || sentinelCode(err) != "" {
