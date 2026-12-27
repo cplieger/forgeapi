@@ -49,7 +49,7 @@ A draft that keeps a saved secret and names another destination or App grant tha
 
 - a record the store reads as ended answers `reconnect_required`, and connect logs one Warn line with the end reason and no token;
 - a token past its expiry answers `reconnect_required` too, logged as `expired_unrefreshed`, even where the store would refresh it at the saved destination;
-- a token a refresh is replacing waits for that refresh and is read again: the refreshed token is sent, a claim a stopped process left is released and its token is sent while it is valid, a refresh still claimed after the wait answers `connection_busy`, and a record replaced meanwhile answers `connection_changed`;
+- a token a refresh is replacing waits for that refresh and is read again: the refreshed token is sent, a refresh that got no usable answer or that a stopped process left keeps the old token, which is sent while it has not expired, a refresh still claimed after the wait answers `connection_busy`, and a record replaced meanwhile answers `connection_changed`;
 - a rotating token that states no expiry answers `reconnect_required`, as the store refuses it;
 - a token not yet due for a refresh is sent, even where its refresh token lapsed, since the token itself is still valid.
 
