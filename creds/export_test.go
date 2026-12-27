@@ -33,14 +33,6 @@ func setRefreshRetry(t testing.TB, d time.Duration) {
 // DigestGrant is digestGrant.
 var DigestGrant = digestGrant
 
-// SetGoodWait moves how long a caller with a good token waits for a refresh
-// to d for the rest of the test.
-func SetGoodWait(t testing.TB, d time.Duration) {
-	t.Helper()
-	was := goodWait.Swap(int64(d))
-	t.Cleanup(func() { goodWait.Store(was) })
-}
-
 var mounts atomic.Int64
 
 // FakeMount is a mount path no other fake server of the process has. A
