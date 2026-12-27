@@ -1,5 +1,5 @@
 {
-  "//": "cut from the issue response GitLab documents in its issues API documentation at v19.6.3-ee, read 2026-12-12, its keys checked against its Issue, IssueBasic and IssuableEntity API entities at that tag; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the single read answers its labels as names, its single-issue route passing no with_labels_details",
+  "//": "cut from the issue response GitLab documents in its issues API documentation at v19.6.3-ee, read 2026-12-12, its keys checked against its Issue, IssueBasic and IssuableEntity API entities at that tag; trimmed to the fields the case asserts; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject; the single read answers its labels as names, its single-issue route passing no with_labels_details; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -20,6 +20,11 @@
         "closed_at": null,
         "labels": [
           "example-label"
+        ],
+        "assignees": [
+          {
+            "username": "example-user"
+          }
         ],
         "author": {
           "id": 42,

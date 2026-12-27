@@ -234,7 +234,7 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		item.Partial = c.partial(PartialGraphQLPartial, 0)
 	}
 	if set.skipReviews {
-		item.Action.Approvals, item.Action.ChangesRequested = CountUnknown, CountUnknown
+		item.Action.noReviews()
 	}
 	one := []PullRequest{item}
 	c.directOn(ctx, op, forgeID, one)
@@ -270,6 +270,12 @@ func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *git
 			Approvals:        CountUnknown,
 			ChangesRequested: gitlabChangesRequested(n.Reviewers),
 		},
+	}
+	if out.Action.ChangesRequested == 0 {
+		out.Action.ChangesAtHead = SupportNo
+	}
+	if a := n.Assignees; a != nil {
+		out.Assignees, out.AssigneesCut = loginsOf(a.Nodes, func(u *gitlabwire.DocAuthor) string { return u.Username }), !a.PageInfo.Ends()
 	}
 	if n.Author != nil {
 		out.Author, out.AuthorKind = n.Author.Username, AccountKindUser

@@ -37,6 +37,7 @@ type (
 		UpdatedAt        time.Time      `json:"updated_at"`
 		ClosedAt         *time.Time     `json:"closed_at"`
 		Labels           []RestLabel    `json:"labels"`
+		Assignees        []RestUser     `json:"assignees"`
 		Comments         *int           `json:"comments"`
 		Locked           bool           `json:"locked"`
 		ActiveLockReason string         `json:"active_lock_reason"`
@@ -125,8 +126,9 @@ var IssueMine = Document{
         duplicateOf { number repository { databaseId } }
         author { __typename login }
         labels(first: 100) { nodes { name color description } }
+        assignees(first: 10) { totalCount nodes { login } }
         comments { totalCount }
-        repository { nameWithOwner }
+        repository { databaseId nameWithOwner }
       }
     }
   }
@@ -178,6 +180,12 @@ type (
 		Nodes []RestLabel `json:"nodes"`
 	}
 
+	// DocAssignees is an item's first assignees.
+	DocAssignees struct {
+		Nodes      []DocActor `json:"nodes"`
+		TotalCount int        `json:"totalCount"`
+	}
+
 	// DocSearchIssue is one search row: an Issue by its typename, or a
 	// member of another type the issue fragment selects nothing of.
 	DocSearchIssue struct {
@@ -200,6 +208,7 @@ type (
 		DuplicateOf      *DocLinkedIssue `json:"duplicateOf"`
 		Author           *DocActor       `json:"author"`
 		Labels           *DocLabels      `json:"labels"`
+		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *DocCount       `json:"comments"`
 		Repository       *DocRepoRef     `json:"repository"`
 	}

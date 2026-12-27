@@ -1,9 +1,11 @@
 package giteatest
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,6 +51,8 @@ type PullRequest struct {
 	// Requested is the logins of the users asked to review it whose request
 	// stands (services/convert/pull.go:121-132).
 	Requested []string
+	// Assignees is the logins of the users it is assigned to.
+	Assignees []string
 	// Labels is the ids of the labels it carries.
 	Labels  []int64
 	Reviews []Review
@@ -71,7 +75,9 @@ type PullRequest struct {
 type Review struct {
 	// State is "APPROVED", "REQUEST_CHANGES", "COMMENT", "PENDING" or
 	// "REQUEST_REVIEW".
-	State      string
+	State string
+	// CommitID is the commit it was given for, the head where empty.
+	CommitID   string
 	ReviewerID int64
 	ID         int64
 	Stale      bool
@@ -207,9 +213,15 @@ func (s *Pulls) read(w http.ResponseWriter, repo string, pr *PullRequest) {
 func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
 	out := make([]map[string]any, 0, len(pr.Reviews))
 	for _, rv := range pr.Reviews {
+		// A request names no commit (models/issues/review.go AddReviewRequest).
+		commit := cmp.Or(rv.CommitID, pr.HeadSHA)
+		if rv.State == stateRequested {
+			commit = rv.CommitID
+		}
 		out = append(out, map[string]any{
 			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
-			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
+			keyCommitID: commit,
+			keyWebURL:   s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})
 	}
 	send(w, out)
@@ -239,7 +251,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyDraft: pr.Draft,
 		keyComments: pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, keyMerged: pr.Merged,
 		"base": branch(pr.BaseRef, pr.BaseSHA), "head": branch(pr.HeadRef, pr.HeadSHA), "merge_base": pr.MergeBase,
-		"requested_reviewers": requested, keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
+		"requested_reviewers": requested, keyAssignees: s.f.people(pr.Assignees), keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
 		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 		"merge_commit_sha": nullString(pr.MergeCommit), "merged_by": s.mergedBy(pr),
 	}
@@ -247,12 +259,13 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 
 // search answers the issue search's pull request rows: the open pull
 // requests of every repository, or the owner's, that the account opened or,
-// under review_requested, is asked to review, each as an issue record naming
+// under review_requested, is asked to review or, under assigned, is assigned
+// to, each as an issue record naming
 // its repository and its PullRequestMeta (routers/api/v1/repo/issue.go:91-230
 // SearchIssues, modules/structs/issue.go:31-44).
 func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 	q, login := r.URL.Query(), s.f.login()
-	owner, created, asked := q.Get(keyOwner), q.Get(keyCreated) == valueTrue, q.Get("review_requested") == valueTrue
+	owner := q.Get(keyOwner)
 	s.f.mu.Lock()
 	ids := map[string]int64{}
 	for i := range s.f.repos {
@@ -266,7 +279,7 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 	for _, repo := range slices.Sorted(maps.Keys(ids)) {
 		for i := range s.held[repo] {
 			pr := &s.held[repo][i]
-			if pr.State != valueOpen || created && pr.Author != login || asked && !slices.Contains(pr.Requested, login) {
+			if pr.State != valueOpen || !mine(q, login, pr.Author, pr.Requested, pr.Assignees) {
 				continue
 			}
 			o, name, _ := strings.Cut(repo, "/")
@@ -274,15 +287,23 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 			meta := map[string]any{keyMerged: pr.Merged, keyMergedAt: stamp(pr.MergedAt), keyDraft: pr.Draft, keyWebURL: page}
 			rows = append(rows, map[string]any{
 				keyID: int64(pr.Number) + 1000, keyNumber: pr.Number, keyUser: s.f.person(pr.Author), keyTitle: pr.Title, keyBody: pr.Body,
-				keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyComments: pr.Comments,
+				keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyAssignees: s.f.people(pr.Assignees), keyState: pr.State, keyComments: pr.Comments,
 				keyWebURL: page, keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt), keyClosedAt: stamp(pr.ClosedAt),
 				keyDueDate: stamp(pr.DueDate), "pull_request": meta,
-				"repository": map[string]any{keyID: ids[repo], keyName: name, keyOwner: o, keyFullName: repo},
+				keyRepository: map[string]any{keyID: ids[repo], keyName: name, keyOwner: o, keyFullName: repo},
 			})
 		}
 	}
 	s.mu.Unlock()
 	send(w, paged(w, r, rows))
+}
+
+// mine reports whether the search's created, review_requested and assigned
+// filters select login's item of author, asked of and assigned to those named.
+func mine(q url.Values, login, author string, asked, assigned []string) bool {
+	return (q.Get(keyCreated) != valueTrue || author == login) &&
+		(q.Get("review_requested") != valueTrue || slices.Contains(asked, login)) &&
+		(q.Get("assigned") != valueTrue || slices.Contains(assigned, login))
 }
 
 // writeRoutes routes the pull request creation and edit.
@@ -486,7 +507,7 @@ func (s *Pulls) review(w http.ResponseWriter, r *http.Request, repo string, pr *
 		commit = pr.HeadSHA
 	}
 	send(w, map[string]any{
-		keyID: id, keyUser: s.f.person(login), keyBody: body.Body, keyState: body.Event, "commit_id": commit,
+		keyID: id, keyUser: s.f.person(login), keyBody: body.Body, keyState: body.Event, keyCommitID: commit,
 		keyStale: commit != pr.HeadSHA, keyOfficial: false, keyDismissed: false,
 		keyWebURL:      s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(id, 10),
 		"submitted_at": stamp(s.f.now()),
@@ -511,8 +532,8 @@ func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, _ strin
 			pr.Requested = append(pr.Requested, login)
 		}
 		id := int64(len(pr.Reviews)) + 80
-		pr.Reviews = append(pr.Reviews, Review{ID: id, State: "REQUEST_REVIEW"})
-		out = append(out, map[string]any{keyID: id, keyUser: s.f.person(login), keyState: "REQUEST_REVIEW", keyStale: false, keyOfficial: false, keyDismissed: false})
+		pr.Reviews = append(pr.Reviews, Review{ID: id, State: stateRequested})
+		out = append(out, map[string]any{keyID: id, keyUser: s.f.person(login), keyState: stateRequested, keyCommitID: "", keyStale: false, keyOfficial: false, keyDismissed: false})
 	}
 	sendAt(w, http.StatusCreated, out)
 }

@@ -55,6 +55,8 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels         []string
 	Reviewers      []Reviewer
+	// Assignees are the usernames of the users it is assigned to.
+	Assignees []string
 	// SourceProjectID is the fork it is opened from, zero for its own
 	// project.
 	SourceProjectID int64
@@ -97,7 +99,7 @@ func (s *MergeRequests) Add(projectID int64, mr *MergeRequest) {
 		s.held = map[int64][]MergeRequest{}
 	}
 	held := *mr
-	held.Labels, held.Reviewers = slices.Clone(mr.Labels), slices.Clone(mr.Reviewers)
+	held.Labels, held.Reviewers, held.Assignees = slices.Clone(mr.Labels), slices.Clone(mr.Reviewers), slices.Clone(mr.Assignees)
 	s.held[projectID] = append(s.held[projectID], held)
 }
 
@@ -131,7 +133,7 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 		"sourceBranch": mr.SourceBranch, "sourceProject": source, "targetBranch": mr.TargetBranch, "diffHeadSha": mr.HeadSHA,
 		"autoMergeEnabled": mr.AutoMerge,
 		keyLabels:          map[string]any{keyCount: len(mr.Labels), keyPageInfo: map[string]any{keyHasNextPage: len(nodes) < len(mr.Labels)}, keyNodes: nodes},
-		"userNotesCount":   mr.Notes, "headPipeline": pipeline,
+		"userNotesCount":   mr.Notes, "headPipeline": pipeline, keyAssignees: assigneesDoc(mr.Assignees),
 	}
 	if mergeState {
 		node["mergeable"], node["detailedMergeStatus"] = mr.Mergeable, mr.DetailedMergeStatus
@@ -253,7 +255,8 @@ func (s *MergeRequests) lists(m *seam.Mux) {
 
 // sendAcross answers, a page at a time, the merge requests of every
 // readable project holds keeps that the query's state and scope select, the
-// scope defaulting to def: the user's own, those it reviews, or all
+// scope defaulting to def: the user's own, those it reviews or is assigned
+// to, or all
 // (doc/api/merge_requests.md:104), each as MergeRequestBasic answers it.
 func (s *MergeRequests) sendAcross(w http.ResponseWriter, r *http.Request, def string, holds func(path string, project int64) bool) {
 	q := r.URL.Query()
@@ -296,10 +299,28 @@ func selects(state, scope, login string, me int64, mr *MergeRequest) bool {
 		return false
 	case scope == "created_by_me":
 		return mr.Author == login
+	case scope == scopeAssigned:
+		return slices.Contains(mr.Assignees, login)
 	case scope == "reviews_for_me":
 		return slices.ContainsFunc(mr.Reviewers, func(rv Reviewer) bool { return rv.UserID == me })
 	}
 	return true
+}
+
+// scopeAssigned is the scope of the items the token's user is assigned to.
+const scopeAssigned = "assigned_to_me"
+
+const keyAssignees = "assignees"
+
+// assigneesDoc is usernames as the documents' assignees connection answers
+// them.
+func assigneesDoc(usernames []string) map[string]any {
+	held := seam.First(usernames, nestedWindow)
+	nodes := make([]map[string]any, 0, len(held))
+	for _, u := range held {
+		nodes = append(nodes, map[string]any{keyUsername: u})
+	}
+	return map[string]any{keyPageInfo: map[string]any{keyHasNextPage: len(held) < len(usernames)}, keyNodes: nodes}
 }
 
 // row is mr of project p as MergeRequestBasic answers it
@@ -322,7 +343,7 @@ func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Labe
 	return map[string]any{
 		keyIID: mr.IID, keyProjectID: p.ID, "source_project_id": source, "target_project_id": p.ID,
 		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
-		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers,
+		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers, keyAssignees: s.f.people(mr.Assignees),
 		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
 		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), keyMergedAt: stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),

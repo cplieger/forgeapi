@@ -612,6 +612,7 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 	return []check{
 		eq(prefix+"Ref", g.Ref, forgeapi.IssueRef{Number: issueNumber}),
 		eq(prefix+"Repo", g.Repo, repoRef(p)),
+		eq(prefix+"RepoForgeID", g.RepoForgeID, int64(repoForgeID)),
 		eq(prefix+"ForgeID", g.ForgeID, int64(issueForgeID)),
 		eq(prefix+"Title", g.Title, issueTitle),
 		eq(prefix+"Body", g.Body, issueBody),
@@ -621,6 +622,8 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 		eq(prefix+"Labels[].Name", label.Name, labelName),
 		eq(prefix+"Labels[].Color", label.Color, labelColor),
 		eq(prefix+"Labels[].Description", label.Description, labelDesc),
+		eq(prefix+"Assignees", g.Assignees, []string{author}),
+		eq(prefix+"AssigneesCut", g.AssigneesCut, false),
 		eq(prefix+"Comments", g.Comments, commentCount),
 		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
 		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),

@@ -143,22 +143,24 @@ func (c *gitlabClient) listMoved(ctx context.Context, op string, resp *transport
 // normalizeIssue is the issue record normalizer.
 func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Issue {
 	out := Issue{
-		Ref:        IssueRef{Number: r.IID},
-		Repo:       repo,
-		ForgeID:    r.ID,
-		Title:      r.Title,
-		Body:       r.Description,
-		AuthorKind: AccountKindUnknown,
-		WebURL:     r.WebURL,
-		Labels:     gitlabLabels(r.Labels),
-		Comments:   countOf(r.UserNotesCount),
-		CreatedAt:  r.CreatedAt,
-		UpdatedAt:  r.UpdatedAt,
-		ClosedAt:   timeOf(r.ClosedAt),
-		DueDate:    c.date("issue due date (rest)", r.DueDate),
-		State:      memberOf(c.core, "issue state (rest)", r.State, gitlabIssueRecordStates),
-		Type:       memberOf(c.core, "issue type (rest)", r.IssueType, gitlabIssueTypes),
-		Locked:     r.DiscussionLocked != nil && *r.DiscussionLocked,
+		Ref:         IssueRef{Number: r.IID},
+		Repo:        repo,
+		ForgeID:     r.ID,
+		RepoForgeID: r.ProjectID,
+		Assignees:   loginsOf(r.Assignees, gitlabLogin),
+		Title:       r.Title,
+		Body:        r.Description,
+		AuthorKind:  AccountKindUnknown,
+		WebURL:      r.WebURL,
+		Labels:      gitlabLabels(r.Labels),
+		Comments:    countOf(r.UserNotesCount),
+		CreatedAt:   r.CreatedAt,
+		UpdatedAt:   r.UpdatedAt,
+		ClosedAt:    timeOf(r.ClosedAt),
+		DueDate:     c.date("issue due date (rest)", r.DueDate),
+		State:       memberOf(c.core, "issue state (rest)", r.State, gitlabIssueRecordStates),
+		Type:        memberOf(c.core, "issue type (rest)", r.IssueType, gitlabIssueTypes),
+		Locked:      r.DiscussionLocked != nil && *r.DiscussionLocked,
 	}
 	if r.Author != nil {
 		out.Author = r.Author.Username
@@ -171,6 +173,8 @@ func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Iss
 	}
 	return out
 }
+
+func gitlabLogin(u *gitlabwire.RestUser) string { return u.Username }
 
 // issueLink reads an issue's API address, /projects/{id}/issues/{iid}
 // (lib/api/entities/issue.rb:43-45), zero for any other.

@@ -1,5 +1,5 @@
 {
-  "//": "cut from GitLab's API Entities MergeRequest the update route presents (lib, api, merge_requests.rb), as Client.ReopenPR.json records it at v19.6.3-ee, read 2026-12-12; ids, URLs and times replaced with the canonical subject",
+  "//": "cut from GitLab's API Entities MergeRequest the update route presents (lib, api, merge_requests.rb), as Client.ReopenPR.json records it at v19.6.3-ee, read 2026-12-12; ids, URLs and times replaced with the canonical subject; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "PUT",
@@ -26,6 +26,11 @@
         "draft": false,
         "labels": [
           "example-label"
+        ],
+        "assignees": [
+          {
+            "username": "example-user"
+          }
         ],
         "user_notes_count": 3,
         "source_branch": "example-feature",

@@ -285,7 +285,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	}
 	c.applyChecks(&item, &fold, stop, at.other)
 	if set.skipReviews {
-		item.Action.Approvals, item.Action.ChangesRequested = CountUnknown, CountUnknown
+		item.Action.noReviews()
 	}
 	return item, nil
 }
@@ -436,7 +436,8 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 	if n.Labels != nil {
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
-	out.Action.Approvals, out.Action.ChangesRequested = githubReviewCounts(n.Reviews)
+	out.Assignees, out.AssigneesCut = githubAssignees(n.Assignees)
+	githubReviews(&out.Action, n.Reviews, n.HeadRefOID)
 	reviewRequested(&out, n.ReviewRequests)
 	return out
 }
@@ -473,20 +474,34 @@ func reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
 	}
 }
 
-// githubReviewCounts is the approving and change-requesting reviewers among
-// a pull request's latest opinionated reviews, both [CountUnknown] where
-// the row carries none or fewer than its total.
-func githubReviewCounts(r *githubwire.DocReviews) (approvals, changes int) {
+// githubReviews puts on a the approving and change-requesting reviewers among
+// a pull request's latest opinionated reviews at head, all unknown where the
+// row carries none or fewer than its total.
+func githubReviews(a *ActionState, r *githubwire.DocReviews, head string) {
 	if r == nil || r.TotalCount > len(r.Nodes) {
-		return CountUnknown, CountUnknown
+		a.noReviews()
+		return
 	}
+	atHead := 0
 	for _, n := range r.Nodes {
 		switch n.State {
 		case "APPROVED":
-			approvals++
+			a.Approvals++
 		case "CHANGES_REQUESTED":
-			changes++
+			a.ChangesRequested++
+			if n.Commit != nil && n.Commit.OID == head {
+				atHead++
+			}
 		}
 	}
-	return approvals, changes
+	a.ChangesAtHead = changesAtHead(atHead)
+}
+
+// githubAssignees is an item's assignees and whether they were cut, nil where
+// the document left them out.
+func githubAssignees(in *githubwire.DocAssignees) (logins []string, cut bool) {
+	if in == nil {
+		return nil, false
+	}
+	return loginsOf(in.Nodes, func(a *githubwire.DocActor) string { return a.Login }), in.TotalCount > len(in.Nodes)
 }
