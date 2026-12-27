@@ -11,7 +11,7 @@ Three lists can grow without that: the kind of a token, the product of a site an
 ### Edits, in order
 
 1. Take these versions together, with the steps of [wiregen](https://github.com/cplieger/go/blob/dev/wiregen/docs/migrating.md), [httpwire](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) and [forgeapi](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md).
-2. Show a `credential`, a `product` or a `source` your page does not know as it is written.
+2. Show a `credential`, a `product` or a `source` your page does not know as unknown, with the word itself beside it, and decide nothing by it. What a site can do follows from its `family`, what a token may do from the verdicts, and whether a kept token can be used from the server's answer.
 3. Regenerate your document, reference and client, and deploy the client with the server.
 
 ## The module is called forgewire
