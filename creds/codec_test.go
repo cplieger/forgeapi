@@ -1,6 +1,7 @@
 package creds_test
 
 import (
+	"crypto/x509"
 	"errors"
 	"reflect"
 	"slices"
@@ -17,7 +18,7 @@ import (
 func storedRecord(t *testing.T) creds.Record {
 	t.Helper()
 	rec := fullRecord(t)
-	rec.GrantDigest, rec.Usability = [32]byte{}, creds.UsabilitySpent
+	rec.AppKey, rec.Usability = masked.Secret{}, creds.UsabilitySpent
 	rec.Issued = rec.Issued.Add(123_456_789 * time.Nanosecond)
 	return rec
 }
@@ -26,19 +27,18 @@ func TestARecordReadsBackFromItsStoredForm(t *testing.T) {
 	full := storedRecord(t)
 	v := reflect.ValueOf(full)
 	for i := range v.NumField() {
-		if name := v.Type().Field(i).Name; v.Field(i).IsZero() && name != "GrantDigest" {
+		if name := v.Type().Field(i).Name; v.Field(i).IsZero() && name != "AppKey" {
 			t.Errorf("Setup: %s is zero, so its round trip proves nothing", name)
 		}
 	}
-	app := creds.Record{
-		Family: full.Family, WebBaseURL: full.WebBaseURL, Kind: forgeapi.CredKindAppInstallation,
-		Binding: 1<<63 - 1, Destination: full.Destination, GrantDigest: [32]byte{1},
+	app := appRecord(t)
+	static := creds.Record{
+		Family: full.Family, WebBaseURL: full.WebBaseURL, Kind: forgeapi.CredKindStatic,
+		Binding: 1<<63 - 1, Destination: full.Destination, Token: masked.NewSecret(strings.Repeat("~", 8192)),
 	}
-	static := app
-	static.Kind, static.GrantDigest, static.Token = forgeapi.CredKindStatic, [32]byte{}, masked.NewSecret(strings.Repeat("~", 8192))
 	unrefreshed := full
 	unrefreshed.RefreshToken = masked.Secret{}
-	for name, rec := range map[string]creds.Record{"rotating": full, "app installation": app, "static": static, "rotating without a refresh token": unrefreshed} {
+	for name, rec := range map[string]creds.Record{"rotating": full, "a GitHub App": app, "static": static, "rotating without a refresh token": unrefreshed} {
 		t.Run(name, func(t *testing.T) {
 			s, err := rec.Stored()
 			if err != nil {
@@ -67,8 +67,9 @@ func TestARecordNoAppCanKeepIsRefused(t *testing.T) {
 		"a refresh token with a newline":  func(r *creds.Record) { r.RefreshToken = masked.NewSecret("a\nb") },
 		"a rotating token with no expiry": func(r *creds.Record) { r.Expiry = time.Time{} },
 		"a static token beside a refresh": func(r *creds.Record) { r.Kind = forgeapi.CredKindStatic },
-		"an app record holding a token":   func(r *creds.Record) { r.Kind = forgeapi.CredKindAppInstallation },
-		"a grant of a kind that has none": func(r *creds.Record) { r.GrantDigest = [32]byte{1} },
+		"an installation's token":         func(r *creds.Record) { r.Kind = forgeapi.CredKindAppInstallation },
+		"an App key beside a token":       func(r *creds.Record) { r.AppKey = masked.NewSecret("der") },
+		"an account below zero":           func(r *creds.Record) { r.AccountID = -1 },
 		"a scope with a space":            func(r *creds.Record) { r.Scopes = []string{"read user"} },
 		"scopes past their bound":         func(r *creds.Record) { r.Scopes = slices.Repeat([]string{"abcd"}, 1025) },
 		"a mark no release writes":        func(r *creds.Record) { r.Usability = 99 },
@@ -76,6 +77,32 @@ func TestARecordNoAppCanKeepIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := storedRecord(t)
+			edit(&rec)
+			if s, err := rec.Stored(); !errors.Is(err, creds.ErrRecordInvalid) || !s.Text.IsZero() {
+				t.Errorf("Stored = %v, %v, want no text and ErrRecordInvalid", s, err)
+			}
+		})
+	}
+}
+
+func TestAnAppRecordIsAKeyAndItsApp(t *testing.T) {
+	for name, edit := range map[string]func(*creds.Record){
+		"no key":        func(r *creds.Record) { r.AppKey = masked.Secret{} },
+		"no key at all": func(r *creds.Record) { r.AppKey = masked.NewSecret("not a key") },
+		"a small key": func(r *creds.Record) {
+			r.AppKey = masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(smallPrivateKey(t))))
+		},
+		"no App ID":        func(r *creds.Record) { r.AccountID = 0 },
+		"no issuer":        func(r *creds.Record) { r.ClientID = "" },
+		"an issuer in two": func(r *creds.Record) { r.ClientID = "Iv1 a" },
+		"a token":          func(r *creds.Record) { r.Token = masked.NewSecret("t") },
+		"a refresh token":  func(r *creds.Record) { r.RefreshToken = masked.NewSecret("t") },
+		"an expiry":        func(r *creds.Record) { r.Expiry = time.Now() },
+		"another family":   func(r *creds.Record) { r.Family = forgeapi.FamilyGitLab },
+		"a mark":           func(r *creds.Record) { r.Usability = creds.UsabilitySpent },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := appRecord(t)
 			edit(&rec)
 			if s, err := rec.Stored(); !errors.Is(err, creds.ErrRecordInvalid) || !s.Text.IsZero() {
 				t.Errorf("Stored = %v, %v, want no text and ErrRecordInvalid", s, err)

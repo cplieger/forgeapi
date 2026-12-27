@@ -3,7 +3,6 @@ package creds
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"runtime"
 	"time"
 
@@ -45,16 +44,11 @@ const (
 // token, one whose Binding, Destination, WebBaseURL or Family is not this
 // source's. It is safe for concurrent use.
 type StoredSource struct {
-	custody     *Custody
 	unrefreshed error
 	issuer      *issuer
-	key         string
 	identity    string
 	destination string
-	want        forgeapi.Destination
-	atRest      DestinationDigest
-	binding     int64
-	family      forgeapi.Family
+	row         place
 }
 
 var (
@@ -80,19 +74,12 @@ func (c *Custody) Source(conn forgeapi.Connection, key string, binding int64, op
 	case !validKey(key) || binding < 0:
 		return nil, ErrRecordInvalid
 	}
-	want, err := forgeapi.DestinationOf(conn, opts...)
+	at, err := placeOf(c, conn, key, binding, opts)
 	if err != nil {
 		return nil, err
 	}
-	atRest, err := DigestDestination(conn, opts...)
-	if err != nil {
-		return nil, err
-	}
-	sum := want.Digest()
-	s := &StoredSource{
-		custody: c, want: want, key: key, atRest: atRest, binding: binding, family: conn.Family,
-		identity: storedIdentity(key, binding, sum), destination: string(sum[:]),
-	}
+	sum := at.want.Digest()
+	s := &StoredSource{row: at, identity: storedIdentity(key, binding, sum), destination: string(sum[:])}
 	if err := s.openIssuer(&conn, opts); err != nil {
 		return nil, err
 	}
@@ -110,9 +97,9 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 		s.issuer = i
 		runtime.AddCleanup(s, (*issuer).Close, i)
 	case fe != nil && fe.Code == forgeapi.CodeGrantUnsupported:
-		s.unrefreshed = s.refusal(opToken, fe.Code, codes.KindUnknown, textNoGrant)
+		s.unrefreshed = s.row.refusal(opToken, fe.Code, codes.KindUnknown, textNoGrant)
 	case fe != nil && fe.Code == forgeapi.CodePlaintextRefused:
-		s.unrefreshed = s.refusal(opToken, fe.Code, codes.KindUnknown, textPlaintext)
+		s.unrefreshed = s.row.refusal(opToken, fe.Code, codes.KindUnknown, textPlaintext)
 	default:
 		return err
 	}
@@ -142,7 +129,7 @@ func (s *StoredSource) Current(ctx context.Context) (Record, error) {
 }
 
 // Family is the family of the connection the source was built for.
-func (s *StoredSource) Family() forgeapi.Family { return s.family }
+func (s *StoredSource) Family() forgeapi.Family { return s.row.family }
 
 // Acquire answers Token's token with this source's identity, the same for
 // its life, so a client passes every refreshed token of it.
@@ -185,11 +172,11 @@ func (s *StoredSource) State() forgeapi.CredState {
 func (s *StoredSource) peek() (view, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
-	return s.custody.view(ctx, s.key)
+	return s.row.custody.view(ctx, s.row.key)
 }
 
 // Destination is DestinationOf the connection the source was built for.
-func (s *StoredSource) Destination() forgeapi.Destination { return s.want }
+func (s *StoredSource) Destination() forgeapi.Destination { return s.row.want }
 
 // StoredToken answers the saved token and the state State reports, from one
 // read, never refreshing or waiting on a refresh. A record State reads
@@ -201,9 +188,9 @@ func (s *StoredSource) Destination() forgeapi.Destination { return s.want }
 func (s *StoredSource) StoredToken(ctx context.Context) (token masked.Secret, state forgeapi.CredState, err error) {
 	var b observe.Batch
 	defer b.Deliver()
-	v, err := s.custody.view(ctx, s.key)
+	v, err := s.row.custody.view(ctx, s.row.key)
 	if err != nil {
-		return masked.Secret{}, forgeapi.CredUnknown, s.failed(&b, opStoredToken, err)
+		return masked.Secret{}, forgeapi.CredUnknown, s.row.failed(ctx, &b, opStoredToken, err)
 	}
 	if state, err = s.stateOf(&v, time.Now()); err != nil {
 		return masked.Secret{}, state, err
@@ -249,7 +236,7 @@ func (c *CommittedSource) Kind() forgeapi.CredKind { return c.src.Kind() }
 func (c *CommittedSource) State() forgeapi.CredState { return c.src.State() }
 
 // Destination is the StoredSource's.
-func (c *CommittedSource) Destination() forgeapi.Destination { return c.src.want }
+func (c *CommittedSource) Destination() forgeapi.Destination { return c.src.row.want }
 
 // token answers the record whose token Token reveals. A good one is read
 // alone; any other waits for the key's lane, no longer than ctx allows.
@@ -257,22 +244,22 @@ func (c *CommittedSource) Destination() forgeapi.Destination { return c.src.want
 func (s *StoredSource) token(ctx context.Context) (Record, error) {
 	var b observe.Batch
 	defer b.Deliver()
-	c := s.custody
-	l, err := c.lane(s.key)
+	c := s.row.custody
+	l, err := c.lane(s.row.key)
 	if err != nil {
-		return Record{}, s.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	}
-	v, err := c.view(ctx, s.key)
+	v, err := c.view(ctx, s.row.key)
 	switch {
 	case err != nil:
-		return Record{}, s.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	case v.owed == nil && !v.sending && s.check(opToken, &v.entry) == nil:
 		if state, _ := v.entry.Record.Standing(time.Now()); state == forgeapi.CredValid {
 			return v.entry.Record, nil
 		}
 	}
 	if err = c.take(ctx, l); err != nil {
-		return Record{}, s.failed(&b, opToken, err)
+		return Record{}, s.row.failed(ctx, &b, opToken, err)
 	}
 	done := make(chan answered)
 	go s.inLane(ctx, l, done)
@@ -317,12 +304,12 @@ func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered
 // row is read once more: one that settled nothing, or whose row was replaced
 // or removed.
 func (s *StoredSource) turn(ctx context.Context, b *observe.Batch, l *lane, asked bool) (rec Record, again bool, err error) {
-	if _, err = s.custody.settle(ctx, b, l); err != nil {
-		return Record{}, false, s.failed(b, opToken, err)
+	if _, err = s.row.custody.settle(ctx, b, l); err != nil {
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
-	e, err := s.custody.Load(ctx, s.key)
+	e, err := s.row.custody.Load(ctx, s.row.key)
 	if err != nil {
-		return Record{}, false, s.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
 	if refused := s.check(opToken, &e); refused != nil {
 		return Record{}, false, refused
@@ -332,7 +319,7 @@ func (s *StoredSource) turn(ctx context.Context, b *observe.Batch, l *lane, aske
 	held := asked || l.hold.holds(&e.Record, now)
 	switch {
 	case end != EndNone:
-		return Record{}, false, s.reconnect(opToken, end.text())
+		return Record{}, false, s.row.reconnect(opToken, end.text())
 	case state == forgeapi.CredValid || held && !expired(&e.Record, now):
 		return e.Record, false, nil
 	case held:
@@ -347,11 +334,11 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, l *lane, c
 	if s.issuer == nil {
 		return Record{}, false, s.unrefreshed
 	}
-	c := s.custody
-	ok, err := c.update(ctx, s.key, cur)
+	c := s.row.custody
+	ok, err := c.update(ctx, s.row.key, cur)
 	switch {
 	case err != nil:
-		return Record{}, false, s.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	case !ok:
 		return Record{}, true, nil
 	}
@@ -375,7 +362,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, l *lane, c
 		return Record{}, false, r.err()
 	case err != nil:
 		c.outcome(b, cur, forgeapi.CredRefreshDue, r.status, textNotStored)
-		return Record{}, false, s.failed(b, opToken, err)
+		return Record{}, false, s.row.failed(ctx, b, opToken, err)
 	}
 	c.outcome(b, cur, forgeapi.CredValid, r.status, "")
 	return r.owed, false, nil
@@ -390,7 +377,7 @@ func (s *StoredSource) unsettled(b *observe.Batch, l *lane, cur *Record, r *refr
 	}
 	now := time.Now()
 	l.hold = unsettled{at: now, until: now.Add(time.Duration(refreshRetry.Load())), failure: *r.refusal, binding: cur.Binding}
-	s.custody.outcome(b, cur, forgeapi.CredRefreshDue, r.status, r.failure)
+	s.row.custody.outcome(b, cur, forgeapi.CredRefreshDue, r.status, r.failure)
 	return Record{}, true, nil
 }
 
@@ -407,65 +394,33 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 	}
 	switch {
 	case v.sending:
-		return forgeapi.CredRefreshing, s.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
+		return forgeapi.CredRefreshing, s.row.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
 	case v.owed != nil && v.owed.Usability == UsabilitySpent:
-		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textSpent)
+		return forgeapi.CredReconnectRequired, s.row.reconnect(opStoredToken, textSpent)
 	case v.owed != nil && v.owed.Usability != UsabilityUnmarked:
-		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textRefusedGrant)
+		return forgeapi.CredReconnectRequired, s.row.reconnect(opStoredToken, textRefusedGrant)
 	case v.owed != nil:
-		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textHeld)
+		return forgeapi.CredRefreshDue, s.row.refusal(opStoredToken, "", codes.KindTransient, textHeld)
 	}
 	rec := &v.entry.Record
 	state, end := rec.Standing(now)
 	switch {
 	case end != EndNone:
-		return state, s.reconnect(opStoredToken, end.text())
+		return state, s.row.reconnect(opStoredToken, end.text())
 	case state == forgeapi.CredRefreshDue && expired(rec, now):
-		return state, s.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
+		return state, s.row.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
 	}
 	return state, nil
 }
 
-// check refuses an entry that holds no credential of this source's: no row,
-// one that does not open, or one saved for another connection.
+// check is the place's, and refuses a GitHub App's key, which is no token:
+// [Custody.AppKey] serves it.
 func (s *StoredSource) check(op string, e *Entry) error {
-	r := &e.Record
-	switch {
-	case !e.Present:
-		return s.reconnect(op, textGone)
-	case e.Unopenable:
-		return s.reconnect(op, textUnopenable)
-	case r.Binding != s.binding || r.Destination != s.atRest || r.WebBaseURL != s.want.Web() || r.Family != s.family:
-		return s.reconnect(op, textOtherConnection)
-	}
-	return nil
-}
-
-// failed answers a store's err as the source does, logging its DiagID
-// through b; a context's own error is answered unchanged.
-func (s *StoredSource) failed(b *observe.Batch, op string, err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err := s.row.check(op, e); err != nil {
 		return err
 	}
-	id, family := transport.DiagID(), s.family
-	s.custody.log(b, func(l *slog.Logger) {
-		l.Warn("forgeapi credential store failed", "op", op, "family", family.String(),
-			"code", forgeapi.CodeStoreFailed, "diag_id", id)
-	})
-	return link.ErrorOf(&transport.Failure{
-		Op: op, Code: forgeapi.CodeStoreFailed, Family: transport.Product(family), Source: true,
-		Kind: codes.KindTransient, Retryable: true, Message: transport.Own(textStoreFailed), DiagID: id,
-		Refusal: err,
-	})
-}
-
-func (s *StoredSource) reconnect(op, text string) error {
-	return s.refusal(op, forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text)
-}
-
-func (s *StoredSource) refusal(op, code string, kind codes.Kind, text string) error {
-	return link.ErrorOf(&transport.Failure{
-		Op: op, Code: code, Family: transport.Product(s.family), Source: true,
-		Kind: kind, Retryable: transport.Retryable(kind, 0), Message: transport.Own(text),
-	})
+	if e.Record.Kind == forgeapi.CredKindAppJWT {
+		return s.row.reconnect(op, textKind)
+	}
+	return nil
 }

@@ -40,6 +40,9 @@ var (
 func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
+	if isAppJWT(c.credential) {
+		return c.whoamiApp(ctx, op)
+	}
 	user, resp, err := c.readUser(ctx, op)
 	if err != nil {
 		return Account{}, err
@@ -64,6 +67,26 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 		Kind:       githubMapped(c, "account type (rest)", user.Type, githubAccountKinds),
 		Credential: tokenKindOf(c.credential, githubTokenKind),
 	}, nil
+}
+
+// whoamiApp answers the App whose JWT the connection sends, which has no user
+// record: GET /app is the one identity read it may make.
+func (c *githubClient) whoamiApp(ctx context.Context, op string) (Account, error) {
+	if err := c.ensurePin(ctx, op); err != nil {
+		return Account{}, err
+	}
+	var app githubwire.RestApp
+	req := declare(c.core, "GET /app", &transport.Request{Op: op, Method: http.MethodGet, Path: "/app", Page: 1, Into: &app})
+	req.Unconditional = true
+	resp, err := c.core.Do(ctx, req)
+	c.noteResponse(resp)
+	if err != nil {
+		return Account{}, err
+	}
+	if app.ID <= 0 {
+		return Account{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+	}
+	return Account{ID: app.ID, Login: app.Slug, Name: app.Name, WebURL: app.WebURL, CreatedAt: app.CreatedAt, Kind: AccountKindApp}, nil
 }
 
 // Without an owner scope it asks the identity-scoped route for the repositories the

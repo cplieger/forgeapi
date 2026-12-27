@@ -230,12 +230,15 @@ const (
 	AccountKindMannequin
 	// AccountKindEnterpriseUser is a GitHub account an enterprise manages.
 	AccountKindEnterpriseUser
+	// AccountKindApp is a GitHub App itself, which [Client.Whoami] answers
+	// under the App's own JWT.
+	AccountKindApp
 )
 
 // String returns the member's spelling: "unknown", "user", "bot",
-// "organization", "mannequin" or "enterprise_user".
+// "organization", "mannequin", "enterprise_user" or "app".
 func (a AccountKind) String() string {
-	return nameOf([]string{nameUnknown, memberUser, "bot", "organization", "mannequin", "enterprise_user"}, a)
+	return nameOf([]string{nameUnknown, memberUser, "bot", "organization", "mannequin", "enterprise_user", "app"}, a)
 }
 
 var _ fmt.Stringer = AccountKind(0)

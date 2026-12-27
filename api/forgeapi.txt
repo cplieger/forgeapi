@@ -17,6 +17,7 @@ type Account struct {
 }
 type AccountKind int
 func (a AccountKind) String() string
+const AccountKindApp AccountKind = iota + 6
 const AccountKindBot AccountKind = iota + 2
 const AccountKindEnterpriseUser AccountKind = iota + 5
 const AccountKindMannequin AccountKind = iota + 4
@@ -1262,6 +1263,12 @@ func WithWireTransport(rt http.RoundTripper) Option
 
 ## package creds (./creds)
 
+type AppCredential struct {
+	PEM masked.Secret
+	Slug string
+	ClientID string
+	ID int64
+}
 type AppGrant struct {
 	Permissions map[string]string
 	Repositories []string
@@ -1274,7 +1281,7 @@ type AppJWTSource struct {
 func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error)
 func (s *AppJWTSource) Destination() forgeapi.Destination
 func (*AppJWTSource) Kind() forgeapi.CredKind
-func (*AppJWTSource) State() forgeapi.CredState
+func (s *AppJWTSource) State() forgeapi.CredState
 func (s *AppJWTSource) Token(ctx context.Context) (string, error)
 type AppKey struct {
 	// contains unexported members
@@ -1309,6 +1316,7 @@ func (c *CommittedSource) Token(ctx context.Context) (string, error)
 type Custody struct {
 	// contains unexported members
 }
+func (c *Custody) AppKey(ctx context.Context, conn forgeapi.Connection, key string, binding int64, opts ...forgeapi.Option) (*AppKey, error)
 func (c *Custody) Hold(ctx context.Context, key string) (release func(), err error)
 func (c *Custody) Load(ctx context.Context, key string) (Entry, error)
 func (c *Custody) Shutdown(ctx context.Context) error
@@ -1331,7 +1339,6 @@ func (d *DeviceGrant) UserCode() string
 func (d *DeviceGrant) VerificationURI() string
 func (d *DeviceGrant) VerificationURIComplete() string
 func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (DestinationDigest, error)
-func DigestGrant(sel Installation, g AppGrant) [32]byte
 const EndCannotRefresh EndReason = iota + 2
 const EndExpired EndReason = iota + 1
 const EndGrantLapsed EndReason = iota + 3
@@ -1376,6 +1383,7 @@ type Keeper interface {
 }
 func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Option) (*AppJWTSource, error)
 func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error)
+func NewAppRecord(conn forgeapi.Connection, app AppCredential, opts ...forgeapi.Option) (Record, error)
 func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, opts ...forgeapi.Option) (*AppSource, error)
 func NewBinding() int64
 func NewCustody(k Keeper, opts ...Option) *Custody
@@ -1397,10 +1405,11 @@ type Record struct {
 	ClientID string
 	Scopes []string
 	Account string
+	AccountID int64
+	AppKey masked.Secret
 	Usability Usability
 	Binding int64
 	Destination DestinationDigest
-	GrantDigest [32]byte
 }
 func (r *Record) Equal(o *Record) bool
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason)

@@ -30,6 +30,9 @@ func setRefreshRetry(t testing.TB, d time.Duration) {
 	t.Cleanup(func() { refreshRetry.Store(was) })
 }
 
+// DigestGrant is digestGrant.
+var DigestGrant = digestGrant
+
 var mounts atomic.Int64
 
 // FakeMount is a mount path no other fake server of the process has. A

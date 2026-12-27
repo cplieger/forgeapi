@@ -15,7 +15,8 @@ Account.Scopes: forgeapi.giteaClient.whoami
 Account.TokenFacts: forgeapi.gitlabClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
 AccountKind: forgeapi.Account
-AccountKind.String: an interface's String
+AccountKind.String: creds.TestAnAppIsWhoItSaysItIs (test)
+AccountKindApp: forgeapi.githubClient.whoamiApp
 AccountKindBot: forgeapi.giteaAccountKinds
 AccountKindEnterpriseUser: forgeapi.githubAccountKinds
 AccountKindMannequin: forgeapi.githubAccountKinds
@@ -243,7 +244,7 @@ CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: actions.InboundDomains
 CodeChecksPending: forgeapi.Codes
-CodeConnectionInvalid: creds.Custody.Source
+CodeConnectionInvalid: creds.AppKey.serves
 CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
@@ -281,7 +282,7 @@ CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
 CodeQueueRequired: forgeapi.Codes
-CodeReconnectRequired: creds.StoredSource.reconnect
+CodeReconnectRequired: creds.AppSource.failed
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
 CodeRedirectRefused: forgeapi.Codes
@@ -305,7 +306,7 @@ CodeStackRequired: forgeapi.Codes
 CodeStackTooDeep: forgeapi.Codes
 CodeStackUnreadable: forgeapi.Codes
 CodeStaleHead: forgeapi.Codes
-CodeStoreFailed: creds.StoredSource.failed
+CodeStoreFailed: creds.AppSource.failed
 CodeStrategyNotAllowed: forgeapi.Codes
 CodeStrategyRequired: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
@@ -397,15 +398,15 @@ CredKindAppJWT: creds.AppJWTSource.Kind
 CredKindRotatingOAuth: creds.Record.Standing
 CredKindStatic: creds.Record.Standing
 CredKindUnknown: creds.Record.storableKind
-CredReconnectRequired: creds.AppSource.State
-CredRefreshDue: creds.AppSource.State
-CredRefreshing: creds.AppSource.State
+CredReconnectRequired: creds.AppKey.state
+CredRefreshDue: creds.AppSource.settle
+CredRefreshing: creds.AppSource.sourceState
 CredState: creds.AppJWTSource.State
 CredState.String: creds.AppSource.outcome
-CredUnknown: creds.StoredSource.State
-CredValid: creds.AppJWTSource.State
+CredUnknown: creds.AppKey.state
+CredValid: creds.AppKey.state
 CredentialSource: creds._
-CredentialSource.Kind: forgeapi.checkAppSource
+CredentialSource.Kind: forgeapi.adapt
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
 Cursor: actions.place
@@ -426,8 +427,8 @@ DefaultStatusTimePerInterval: forgeapi.DefaultBudget
 Destination: creds.AppJWTSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Digest: creds.Custody.Source
-Destination.Web: creds.NewAppSource
-DestinationOf: creds.Custody.Source
+Destination.Web: creds.NewAppRecord
+DestinationOf: creds.NewAppJWTSource
 DiagIDLength: creds.TestEveryStoredSourceFailureIsTheSources (test)
 DirEntry: forgeapi.Client.ListDir
 DirEntry.Kind: forgeapi.giteaClient.dirTree
@@ -1238,6 +1239,11 @@ withFields: forgeapi.Client.Caps
 
 ## package creds (github.com/cplieger/forgeapi/v3/creds)
 
+AppCredential: creds.NewAppRecord
+AppCredential.ClientID: creds.NewAppRecord
+AppCredential.ID: creds.NewAppRecord
+AppCredential.PEM: creds.NewAppRecord
+AppCredential.Slug: creds.NewAppRecord
 AppGrant: creds.AppSource
 AppGrant.Permissions: creds.AppGrant.body
 AppGrant.Repositories: creds.AppGrant.body
@@ -1248,7 +1254,7 @@ AppJWTSource.Acquire: creds.TestAClientIDIssuerNamesNoApp (test)
 AppJWTSource.Destination: an interface's Destination
 AppJWTSource.Kind: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
-AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
+AppJWTSource.Token: creds.TestAStoredAppMintsForEachInstallation (test)
 AppJWTSource.facts: creds.AppJWTSource.Acquire
 AppKey: creds.AppJWTSource
 AppKey.Format: the standard library's Format
@@ -1260,9 +1266,9 @@ AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Discard: creds.TestADiscardAfterARevokeIsSentFindsNoToken (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.ExampleAppSource (test)
-AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
+AppSource.Resolve: creds.TestAHoldDoesNotHideAGoneApp (test)
 AppSource.Revoke: creds.TestAClientOfAHeldAccountSendsNothing (test)
-AppSource.State: creds.AppSource.settle
+AppSource.State: creds.TestAMintIsSentOncePerCall (test)
 AppSource.Token: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSourceConfig: creds.NewAppSource
 AppSourceConfig.Grant: creds.NewAppSource
@@ -1274,8 +1280,9 @@ CommittedSource.Kind: an interface's Kind
 CommittedSource.State: an interface's State
 CommittedSource.Token: an interface's Token
 Custody: creds.NewCustody
+Custody.AppKey: creds.TestAStoreFailingAnywhereInAMintIsTheStores (test)
 Custody.Hold: creds.Example (test)
-Custody.Load: creds.Custody.view
+Custody.Load: creds.AppKey.state
 Custody.Shutdown: creds.Example (test)
 Custody.Source: creds.Example (test)
 Custody.lane: creds.Custody.Hold
@@ -1292,8 +1299,7 @@ DeviceGrant.Poll: creds.Example (test)
 DeviceGrant.UserCode: creds.Example (test)
 DeviceGrant.VerificationURI: creds.Example (test)
 DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
-DigestDestination: creds.Custody.Source
-DigestGrant: creds.NewAppSource
+DigestDestination: creds.StartDeviceGrant
 EndCannotRefresh: creds.EndReason.text
 EndExpired: creds.EndReason.text
 EndGrantLapsed: creds.EndReason.text
@@ -1304,11 +1310,11 @@ EndReason.text: creds.StoredSource.stateOf
 EndRefused: creds.EndReason.text
 EndSpent: creds.EndReason.text
 Entry: creds.Custody.Load
-Entry.Present: creds.StoredSource.check
-Entry.Record: creds.StoredSource.Kind
-Entry.Unopenable: creds.StoredSource.check
+Entry.Present: creds.entryOf
+Entry.Record: creds.AppKey.state
+Entry.Unopenable: creds.entryOf
 ErrClosed: creds.Custody.lane
-ErrRecordInvalid: creds.Custody.Load
+ErrRecordInvalid: creds.Custody.AppKey
 FullGrant: creds.AppGrant.checked
 GrantRequest: creds.StartDeviceGrant
 GrantRequest.ClientID: creds.StartDeviceGrant
@@ -1317,7 +1323,7 @@ Installation: creds.AppSource
 Installation.check: creds.NewAppSource
 InstallationByID: apps.installationClient (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
-InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
+InstallationOfOrg: creds.TestAHoldDoesNotHideAGoneApp (test)
 InstallationOfRepo: creds.ExampleAppSource (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
 InstallationToken: creds.AppSource.Mint
@@ -1334,24 +1340,26 @@ Keeper.Load: creds.Custody.Load
 Keeper.Update: creds.Custody.update
 NewAppJWTSource: creds.TestAClientOfAHeldAccountSendsNothing (test)
 NewAppKey: apps.installationClient (test)
+NewAppRecord: creds.TestNewAppRecordRefusals (test)
 NewAppSource: apps.installationClient (test)
-NewBinding: creds.grant.granted
+NewBinding: creds.NewAppRecord
 NewCustody: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 Option: creds.NewCustody
-ParseAppKeyPEM: seam.AppKeyValid
+ParseAppKeyPEM: creds.NewAppRecord
 Record: creds.Custody.outcome
-Record.Account: creds.Record.Equal
+Record.Account: creds.NewAppRecord
+Record.AccountID: creds.Custody.AppKey
+Record.AppKey: creds.AppKey.signerNow
 Record.Binding: creds.Custody.update
-Record.ClientID: creds.Record.Equal
-Record.Destination: creds.Record.Stored
+Record.ClientID: creds.Custody.AppKey
+Record.Destination: creds.NewAppRecord
 Record.Equal: credstest.holds
 Record.Expiry: creds.Record.Standing
 Record.Family: creds.Custody.outcome
-Record.GrantDigest: creds.Record.Stored
-Record.Issued: creds.Record.Stored
+Record.Issued: creds.NewAppRecord
 Record.IssuerCreated: creds.Record.Stored
-Record.Kind: creds.Record.Equal
+Record.Kind: creds.AppKey.state
 Record.RefreshExpiry: creds.Record.Standing
 Record.RefreshToken: creds.Record.Equal
 Record.Scopes: creds.Record.Equal
@@ -1391,6 +1399,7 @@ UsabilityUnmarked: creds.Custody.settle
 WithCounters: creds.TestABeforeRefusalLeavesThePair (test)
 WithLogger: creds.TestALogHandlerMayHoldTheKey (test)
 appIdentity: creds.AppSource.facts
+digestGrant: creds.NewAppSource
 issuer.Close: creds.StoredSource.openIssuer
 issuer.refresh: creds.StoredSource.refresh
 jwtIdentity: creds.NewAppJWTSource

@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"crypto/x509"
 	jsonv2 "encoding/json/v2"
 	"slices"
 	"time"
@@ -36,11 +37,12 @@ type storedRecord struct {
 	Scopes        []string  `json:"scopes,omitempty"`
 	Format        int       `json:"format"`
 	Destination   [32]byte  `json:"destination"`
-	GrantDigest   [32]byte  `json:"grant_digest,omitzero"`
+	AppKey        []byte    `json:"app_key,omitempty"`
+	AccountID     int64     `json:"account_id,omitzero"`
 }
 
 var (
-	storedKinds    = []forgeapi.CredKind{forgeapi.CredKindStatic, forgeapi.CredKindRotatingOAuth, forgeapi.CredKindAppInstallation}
+	storedKinds    = []forgeapi.CredKind{forgeapi.CredKindStatic, forgeapi.CredKindRotatingOAuth, forgeapi.CredKindAppJWT}
 	storedFamilies = []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea}
 	storedMarks    = []Usability{UsabilityUnmarked, UsabilityReconnectRequired, UsabilitySpent}
 )
@@ -56,7 +58,7 @@ func (r *Record) Stored() (Stored, error) {
 		Token: r.Token.Reveal(), RefreshToken: r.RefreshToken.Reveal(), ClientID: r.ClientID,
 		Issued: r.Issued.UTC(), IssuerCreated: r.IssuerCreated.UTC(), Expiry: r.Expiry.UTC(), RefreshExpiry: r.RefreshExpiry.UTC(),
 		Scopes: r.Scopes, Account: r.Account, Usability: r.Usability.String(),
-		Destination: r.Destination.sum, GrantDigest: r.GrantDigest,
+		Destination: r.Destination.sum, AppKey: []byte(r.AppKey.Reveal()), AccountID: r.AccountID,
 	})
 	if err != nil {
 		return Stored{}, ErrRecordInvalid
@@ -84,7 +86,7 @@ func (s *Stored) Record() (Record, error) {
 		Token: masked.NewSecret(f.Token), RefreshToken: masked.NewSecret(f.RefreshToken), ClientID: f.ClientID,
 		Issued: f.Issued, IssuerCreated: f.IssuerCreated, Expiry: f.Expiry, RefreshExpiry: f.RefreshExpiry,
 		Scopes: f.Scopes, Account: f.Account, Usability: mark, Binding: s.Binding,
-		Destination: DestinationDigest{sum: f.Destination}, GrantDigest: f.GrantDigest,
+		Destination: DestinationDigest{sum: f.Destination}, AppKey: masked.NewSecret(string(f.AppKey)), AccountID: f.AccountID,
 	}
 	if !r.storable() {
 		return Record{}, ErrRecordInvalid
@@ -95,19 +97,19 @@ func (s *Stored) Record() (Record, error) {
 // storable reports whether r is a credential an app keeps: a family, a
 // destination, and a kind with the members that kind has and no other.
 func (r *Record) storable() bool {
-	return r.Binding > 0 && r.WebBaseURL != "" && !r.Destination.IsZero() &&
+	return r.Binding > 0 && r.AccountID >= 0 && r.WebBaseURL != "" && !r.Destination.IsZero() &&
 		slices.Contains(storedFamilies, r.Family) && slices.Contains(storedMarks, r.Usability) &&
 		storableScopes(r.Scopes) && r.storableKind()
 }
 
-// storableKind holds r to its kind. An App installation's record holds no
+// storableKind holds r to its kind. A GitHub App's record holds its key and no
 // token: its tokens are minted, never stored.
 func (r *Record) storableKind() bool {
 	renewed := !r.RefreshToken.IsZero() || !r.RefreshExpiry.IsZero()
-	if r.Kind == forgeapi.CredKindAppInstallation {
-		return r.Token.IsZero() && r.Expiry.IsZero() && !renewed
+	if r.Kind == forgeapi.CredKindAppJWT {
+		return r.storableApp() && !renewed
 	}
-	if !validToken(r.Token) || r.GrantDigest != [32]byte{} {
+	if !validToken(r.Token) || !r.AppKey.IsZero() {
 		return false
 	}
 	switch r.Kind {
@@ -118,6 +120,16 @@ func (r *Record) storableKind() bool {
 	case forgeapi.CredKindUnknown, forgeapi.CredKindAppInstallation, forgeapi.CredKindAppJWT:
 	}
 	return false
+}
+
+// storableApp reports whether r is a GitHub App: its key and what names it.
+func (r *Record) storableApp() bool {
+	if r.Family != forgeapi.FamilyGitHub || r.Usability != UsabilityUnmarked || r.AccountID <= 0 ||
+		validIssuer(r.ClientID) != nil || !r.Token.IsZero() || !r.Expiry.IsZero() {
+		return false
+	}
+	key, err := x509.ParsePKCS1PrivateKey([]byte(r.AppKey.Reveal()))
+	return err == nil && validSigner(key) == nil
 }
 
 func spelled[T interface{ String() string }](members []T, s string) (T, bool) {

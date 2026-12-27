@@ -49,9 +49,12 @@ func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Opt
 	if err != nil {
 		return nil, err
 	}
+	if err := key.serves(want); err != nil {
+		return nil, err
+	}
 	sum := want.Digest()
 	return &AppJWTSource{
-		key: key, want: want, app: appID(key.issuer),
+		key: key, want: want, app: key.app,
 		identity: jwtIdentity(key.issuer, sum), destination: string(sum[:]),
 	}, nil
 }
@@ -68,7 +71,7 @@ func appID(issuer string) int64 {
 // Token answers a fresh App JWT, as [AppKey.JWT] does.
 func (s *AppJWTSource) Token(ctx context.Context) (string, error) {
 	jwt, err := s.key.sign(ctx, opToken)
-	return jwt.Reveal(), err
+	return jwt.Reveal(), signRefusal(err)
 }
 
 // Acquire answers Token's JWT with the App's identity, the same for the
@@ -82,7 +85,7 @@ func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error
 	}
 	jwt, err := s.key.sign(ctx, opToken)
 	if err != nil {
-		return nil, err
+		return nil, signRefusal(err)
 	}
 	return newAcquisition(jwt, s.facts()), nil
 }
@@ -94,9 +97,10 @@ func (s *AppJWTSource) facts() forgeapi.SourceFacts {
 // Kind is [forgeapi.CredKindAppJWT].
 func (*AppJWTSource) Kind() forgeapi.CredKind { return forgeapi.CredKindAppJWT }
 
-// State is [forgeapi.CredValid]: a JWT is signed for each request, so none is
-// ever due.
-func (*AppJWTSource) State() forgeapi.CredState { return forgeapi.CredValid }
+// State is [forgeapi.CredValid], since a JWT is signed for each request and
+// none is ever due. Where the App's key is stored it reads the row, as
+// [StoredSource.State] does.
+func (s *AppJWTSource) State() forgeapi.CredState { return s.key.state() }
 
 // Destination is DestinationOf the connection the source was built for.
 func (s *AppJWTSource) Destination() forgeapi.Destination { return s.want }

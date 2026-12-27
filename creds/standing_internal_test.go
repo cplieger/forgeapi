@@ -1,6 +1,10 @@
 package creds
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"testing"
@@ -27,7 +31,7 @@ var standingRows = []struct {
 		static(time.Time{})(r, now)
 		r.Usability = UsabilitySpent
 	}, state: forgeapi.CredReconnectRequired, reason: EndSpent},
-	{name: "an App installation record", edit: func(r *Record, _ time.Time) {
+	{name: "an installation's token", edit: func(r *Record, _ time.Time) {
 		r.Kind = forgeapi.CredKindAppInstallation
 	}, state: forgeapi.CredReconnectRequired, reason: EndCannotRefresh},
 	{name: "a record of the unknown kind", edit: func(r *Record, _ time.Time) {
@@ -211,3 +215,52 @@ func familyOf(f forgeapi.Family) forgeapi.Family {
 	}
 	return f
 }
+
+// TestAnAppsKeyStandsAndIsNoToken holds a stored App's key valid on its own,
+// and a source of tokens built over its row to refusing it: it would hand out
+// an empty token.
+func TestAnAppsKeyStandsAndIsNoToken(t *testing.T) {
+	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+	dest, err := DigestDestination(conn)
+	if err != nil {
+		t.Fatalf("Setup: DigestDestination = %v", err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("Setup: rsa.GenerateKey = %v", err)
+	}
+	rec := Record{
+		Family: forgeapi.FamilyGitHub, WebBaseURL: "https://github.com", Kind: forgeapi.CredKindAppJWT, Destination: dest,
+		AppKey: masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(key))), ClientID: "1", AccountID: 1, Binding: 9,
+	}
+	if state, end := rec.Standing(time.Now()); state != forgeapi.CredValid || end != EndNone {
+		t.Errorf("Standing = %v, %v, want valid for good", state, end)
+	}
+	bare := rec
+	bare.AppKey = masked.Secret{}
+	if state, end := bare.Standing(time.Now()); state != forgeapi.CredReconnectRequired || end != EndCannotRefresh {
+		t.Errorf("Standing without the key = %v, %v, want %v", state, end, EndCannotRefresh)
+	}
+	src, err := NewCustody(oneRow{rec: rec}).Source(conn, "app", 9)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
+	}
+	tok, err := src.Token(t.Context())
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if tok != "" || !ok || fe.Code != forgeapi.CodeReconnectRequired || src.State() != forgeapi.CredReconnectRequired {
+		t.Errorf("Token = %q, %v in state %v, want a refusal", tok, err, src.State())
+	}
+	if _, _, err := src.StoredToken(t.Context()); err == nil {
+		t.Error("StoredToken answered an App's key as a token")
+	}
+}
+
+// oneRow is a Keeper of one row that is never written.
+type oneRow struct{ rec Record }
+
+func (k oneRow) Load(context.Context, string) (Stored, bool, error) {
+	s, err := k.rec.Stored()
+	return s, true, err
+}
+
+func (oneRow) Update(context.Context, string, Stored) (bool, error) { return false, nil }

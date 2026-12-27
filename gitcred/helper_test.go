@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -485,9 +488,14 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 		{name: "a record marked reconnect_required", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) { r.Usability = creds.UsabilityReconnectRequired })
 		}},
-		{name: "an App installation record", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
+		{name: "a GitHub App's record", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				t.Fatalf("Setup: rsa.GenerateKey = %v", err)
+			}
 			s.save(t, "k", "https://forge.example", "", func(r *creds.Record) {
-				r.Family, r.Kind, r.Token = forgeapi.FamilyGitHub, forgeapi.CredKindAppInstallation, masked.Secret{}
+				r.Family, r.Kind, r.Token = forgeapi.FamilyGitHub, forgeapi.CredKindAppJWT, masked.Secret{}
+				r.AppKey, r.AccountID, r.ClientID = masked.NewSecret(string(x509.MarshalPKCS1PrivateKey(key))), 1, "1"
 			})
 		}},
 		{name: "a row whose text does not open", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
