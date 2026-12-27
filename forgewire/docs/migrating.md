@@ -1,0 +1,90 @@
+# Upgrading
+
+This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until `v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below the first one call it by that name.
+
+## The module is called forgewire
+
+`github.com/cplieger/forgeapi/connect` is now `github.com/cplieger/forgeapi/forgewire`, by the same rule as `accesswire`: the name says that it brings a library's rows for your API. Its types, its functions, the rows, their paths and their codes keep their names. The old module gets no further version.
+
+forgewire requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.118`. A key file for a GitHub App over 4096 bits now answers `forge_app_key_invalid`, with the reason `app_key_too_large`.
+
+### Edits, in order
+
+1. If your pin is older than `connect/v1.0.0-dev.63`, do the parts below this one first.
+2. Replace the import path `github.com/cplieger/forgeapi/connect` with `github.com/cplieger/forgeapi/forgewire`, and the package name `connect` with `forgewire` in front of its names. Run `go get github.com/cplieger/forgeapi/forgewire@<version>` and `go mod tidy`.
+3. If you match log lines or alert on them, they begin with `forgewire` where they began with `connect`.
+4. Regenerate your document, reference and client. In the document the rows' `adapter` is `forgewire`, so Wire-Version moves, and a page that is still open answers `409 wire_mismatch` until it is loaded again.
+
+## A GitHub App can be connected, and a connection keeps its account
+
+connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.117`. A person can connect a GitHub App with its key file, one connection for all its installations. The old App draft, which named a single installation and a signer of yours, is gone. No released app used it.
+
+On the wire, the bodies of `forge.check` and `forge.connect` take an `app` beside `token`. The check answers the `account`, and `credential` can be `app`. The codes `connection_account_changed` and `connection_refused` are new.
+
+### Edits, in order
+
+1. If your app can act through the installations of a GitHub App, set `Config.Apps`. Without it, connect refuses an App with `connection_refused`, reason `app_unsupported`.
+2. Handle `connection_account_changed` where you handle a refused check or save. Its detail names both accounts. Keep your own rule against a changed account for a row whose text is gone, as after a restore: connect knows no account there.
+3. Drop `AppKey.Signer`, `AppKey.Grant` and `AppKey.Installation` from a draft of your own. `AppKey` is the `Issuer` and the key file in `PEM`. For [an App in your store](https://github.com/cplieger/forgeapi/blob/dev/docs/credentials.md#a-stored-app), build a source for each installation in your app.
+4. Pass a `Reach` to `Connector.Detect`, the zero one for no change. If you built several Connectors because connections differ in private addresses or plain HTTP, keep one and set `Draft.Reach`. Take `WithPrivateAddresses` and `WithPlaintextHTTP` out of `Config.ClientOptions` then, since those hold for every connection. Pass the same two options where your app opens its own client on such a connection. Store `Saving.Reach` with the connection, and set `Removing.Reach` in your removal.
+5. Answer a `*connect.RefusedError` from `Rows.Draft` or a `Config.Checks` entry for a refusal of your own. Before, such an error of a check answered `internal_error`.
+6. Expect `Saving.Stored` in a save that keeps a token whose row has no account number yet, or whose account was renamed. The token is the same, under a new `Binding`.
+7. Regenerate your document, reference and client, and deploy the client with the server. Wire-Version moves, so a page that is still open answers `409 wire_mismatch` until it is loaded again.
+
+## Your app saves its connections itself
+
+connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.116`, where an app keeps its credentials in its own store. connect checks a connection and hands it to your save. It writes nothing itself any more. Take forgeapi's own steps for that version first.
+
+On the wire, `connection_busy` is gone, `forge_unreachable` can carry a `Retry-After`, and a connection's `version` is a number in decimal of at most 19 characters. The rows, their request bodies and their other answers are unchanged.
+
+### Edits, in order
+
+1. Replace `Config.Store` with `Config.Custody`, your app's one `creds.Custody`. Remove `Config.Commit`, `Config.Owner` and `Config.Connection`.
+2. Set `Rows.Save` and `Rows.Remove`. [Your save and your removal](rows.md#your-save-and-your-removal) says what each does in its transaction. What you did inside `Config.Commit`, and what `Config.Connection` answered, moves there. List the codes of your own refusals in `Rows.SaveCodes` and `Rows.RemoveCodes`. If `Rows.Access` and `Rows.Change` differ, set `Config.Authorize`.
+3. Drop the settings from what `Rows.Draft` answers: it is `(*Draft, error)` now. Your `Save` gets your connection type from the request and stores it.
+4. In Go, pass your save and your removal to `Connector.Save` and `Connector.Remove` as the last argument.
+5. Build a version with `connect.VersionOf(binding)` from the row's `Binding`. If a page also has to notice a change of your own data, compare a version of your own in your save.
+6. Drop `ErrConnectionBusy` and `ErrCommitMisuse`, and `connection_busy` in a client.
+7. Regenerate your document, reference and client, and deploy the client with the server.
+
+## An outage no longer asks for a new sign-in
+
+connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.114`, where only the forge ends a stored sign-in. Its rows, codes, Go API and Wire-Version are unchanged.
+
+### Edits, in order
+
+1. Expect a check at the saved destination to send a kept token that is due for a refresh while the forge is down or busy, as long as that token has not expired. Once it has expired, the row answers `forge_unreachable` or `forge_rate_limited`. Before, both answered `reconnect_required`.
+2. Expect a check at a new destination to send a kept token that a stopped process was refreshing, as long as that token has not expired, where it answered `reconnect_required` before. If the forge had already replaced that token, the row answers `forge_token_invalid`, so offer a new sign-in there too. A kept token that has expired still answers `reconnect_required` at a new destination.
+3. Take forgeapi's own steps from `v3.0.0-dev.100` to `v3.0.0-dev.114` in its `docs/migrating.md`.
+
+## The error envelope follows httpwire's newer contract, and every 429 carries a wait
+
+connect now requires `github.com/cplieger/go/httpwire` `v1.0.0-dev.90`, `github.com/cplieger/go/wiregen/v3` `v3.0.0-dev.81` and `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.100`. Its rows, request bodies, success answers, access and Go API are unchanged. The error envelope changed with httpwire:
+
+- Every 429 carries a wait, in `Retry-After` and in the envelope's `retry_after_ms`. `forge_device_busy` waits 60 s. `forge_rate_limited` waits as long as the forge or a hold states, and at least 1 s.
+- An `upstream` detail no longer has a `message` member, and the document lists httpwire's newer request refusals.
+- The concept pages changed, so Wire-Version moves: a write that sends the old one answers `409 wire_mismatch`.
+
+### Edits, in order
+
+1. Take httpwire's own steps from `v1.0.0-dev.65` to `v1.0.0-dev.90` and wiregen's from `v3.0.0-dev.55` to `v3.0.0-dev.81`, each in that module's `docs/migrating.md`. A guard whose person check refused a step-up with a 401 code answers a 403 code of its own now.
+2. Regenerate your document, reference and client, and deploy the client with the server: an older client's envelope decoder refuses an `upstream` detail with no `message`.
+
+## Four connect rows move onto httpwire's reserved verbs
+
+connect now requires `github.com/cplieger/go/httpwire` `v1.0.0-dev.60`, `github.com/cplieger/go/wiregen/v3` `v3.0.0-dev.55` and `github.com/cplieger/go/httpserver/v3` `v3.0.0-dev.40`. httpwire, from `v1.0.0-dev.56`, holds a row whose name ends in a reserved verb to that verb's shape, and refuses any other verb on a `PUT` or `DELETE` row. Four of connect's rows broke that rule. Three take new names, and two of those new paths with them; `forge.device.cancel` keeps its name and becomes a `POST` on a new path. Their bodies, answers, codes and access, the wire types and the `Connector` methods are unchanged.
+
+| Before | After | Method and path, under the table's `Prefix` |
+| --- | --- | --- |
+| `forge.save`, `connect.RowSave` | `forge.connect`, `connect.RowConnect` | `POST /forges/connect`, was `POST /forges/save` |
+| `forge.remove`, `connect.RowRemove` | `forge.delete`, `connect.RowDelete` | `DELETE /forges/{key}?version=`, unchanged |
+| `forge.device.start`, `connect.RowDeviceStart` | `forge.device.begin`, `connect.RowDeviceBegin` | `POST /forges/devices/begin`, was `POST /forges/devices/start` |
+| `forge.device.cancel`, `connect.RowDeviceCancel` | unchanged | `POST /forges/devices/{handle}/cancel`, was `DELETE /forges/devices/{handle}` |
+
+### Edits, in order
+
+1. Take httpwire's own steps from your version to `v1.0.0-dev.60`, wiregen's to `v3.0.0-dev.55` and httpserver's to `v3.0.0-dev.40`, each in that module's `docs/migrating.md`.
+2. Rename `connect.RowSave`, `connect.RowRemove` and `connect.RowDeviceStart` in your `AdapterUse`'s `Mount` or `Skip` to `connect.RowConnect`, `connect.RowDelete` and `connect.RowDeviceBegin`, and any row name you wrote as text the same way.
+3. Drop a `forge` entry from your `Table.Areas`: connect's adapter now describes its `forge` area, and httpwire refuses an area described twice.
+4. Regenerate your document, reference and client. The three renamed rows' operation ids and the client's names for them follow the new row names, such as `forge.save` becoming `forge.connect` and `forgeSave` becoming `forgeConnect`; `forge.device.cancel` keeps its operation id and client names, and each row of the `forge` area now carries the `forge` tag.
+5. Point a hand-written client at the new paths and send `forge.device.cancel` as a `POST` with no body. The old paths and the `DELETE` of a handle now answer `not_found` or `method_not_allowed`.
