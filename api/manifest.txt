@@ -61,6 +61,7 @@ Answer.Status: forgeapi.answerOf
 Asset: forgeapi.Client.AddReleaseAsset
 Asset.ContentType: forgeapi.githubAsset
 Asset.CreatedAt: forgeapi.giteaAsset
+Asset.Digest: forgeapi.githubAsset
 Asset.DownloadURL: forgeapi.giteaAsset
 Asset.Downloads: forgeapi.giteaAsset
 Asset.External: forgeapi.giteaAsset

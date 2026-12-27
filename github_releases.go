@@ -151,7 +151,7 @@ func (c *githubClient) normalizeRelease(r *githubwire.RestRelease) Release {
 // githubAsset is the release asset record normalizer.
 func githubAsset(a *githubwire.RestAsset) Asset {
 	return Asset{
-		Name: a.Name, DownloadURL: a.DownloadURL, ContentType: a.ContentType, Size: a.Size,
+		Name: a.Name, DownloadURL: a.DownloadURL, ContentType: a.ContentType, Digest: a.Digest, Size: a.Size,
 		Downloads: a.DownloadCount, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
 }
