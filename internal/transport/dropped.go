@@ -49,11 +49,13 @@ var (
 	jsontextValueType = reflect.TypeFor[jsontext.Value]()
 )
 
-// readsDropped refuses a request whose answer type can fill a member name its
-// row drops ([droppedRead]).
+// readsDropped refuses a request one of whose answer types, a refusal's
+// included, can fill a member name its row drops ([droppedRead]).
 func (c *Conn) readsDropped(req *Request) *Failure {
-	if why := droppedRead(&req.Row, req.Into); why != "" {
-		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+	for _, into := range []any{req.Into, req.Problem} {
+		if why := droppedRead(&req.Row, into); why != "" {
+			return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+		}
 	}
 	return nil
 }
@@ -324,9 +326,10 @@ type fieldTag struct {
 	embed bool
 }
 
-// tagOf is f's [fieldTag] as the v2 engine parses it (parseFieldOptions in
-// the same file as [fieldsOf]'s source), false for a field it never fills:
-// one tagged "-", or one unexported and not embedded.
+// tagOf is f's [fieldTag] as the v2 engine reads a tag without a mistake
+// (parseFieldOptions in the same file as [fieldsOf]'s source), which refuses
+// every document for one with a mistake. It is false for a field the engine
+// never fills: one tagged "-", or one unexported and not embedded.
 func tagOf(f *reflect.StructField) (fieldTag, bool) {
 	raw := f.Tag.Get("json")
 	if raw == "-" || (!f.IsExported() && !f.Anonymous) {

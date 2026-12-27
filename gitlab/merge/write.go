@@ -3,6 +3,7 @@ package merge
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"strconv"
@@ -228,7 +229,7 @@ func (t *train) add(ctx context.Context, iid int, req *Request, param string) (O
 		var message struct {
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(raw, &message)
+		_ = jsonv2.Unmarshal(raw, &message)
 		code := forgeapi.CodeNotMergeable
 		if a.Status == http.StatusConflict && strings.HasPrefix(message.Message, staleHead) {
 			code = forgeapi.CodeStaleHead
@@ -240,7 +241,7 @@ func (t *train) add(ctx context.Context, iid int, req *Request, param string) (O
 	}
 	out := Outcome{State: OutcomeEnqueued, Attributed: true, Entry: unknownEntry(req.BaseRef)}
 	var cars []wireCar
-	if json.Unmarshal(raw, &cars) != nil {
+	if jsonv2.Unmarshal(raw, &cars) != nil {
 		out.Followup = a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the train's answer to the add is no list of cars"))
 		return out, nil
 	}

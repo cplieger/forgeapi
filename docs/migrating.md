@@ -8,7 +8,7 @@ forgeapi reads every answer with `jsonx` `v2.0.0-dev.3`, so by the rules of Go's
 
 ### Edits, in order
 
-1. Take `github.com/cplieger/go/jsonx/v2` `v2.0.0-dev.3` or later, and do [its own steps](https://github.com/cplieger/go/blob/dev/jsonx/docs/migrating.md) where your app calls it.
+1. If your app calls `github.com/cplieger/go/jsonx/v2` itself, do [its own steps](https://github.com/cplieger/go/blob/dev/jsonx/docs/migrating.md). forgeapi brings `v2.0.0-dev.3` with it.
 2. If your tests serve forge answers of their own, write each name as the forge does.
 
 ## A GitHub App's key has at most 4096 bits

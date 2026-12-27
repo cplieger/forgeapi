@@ -186,11 +186,15 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		{name: "a_top_level_name_below_a_struct", into: new(droppedArray), dropped: []string{"/secret"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			body := `{}`
+			if len(test.dropped) > 0 {
+				body = `{"` + strings.TrimPrefix(test.dropped[0], "/") + `":"planted"}`
+			}
 			var sent atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				sent.Add(1)
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{}`)
+				_, _ = io.WriteString(w, body)
 			}))
 			t.Cleanup(srv.Close)
 			var befores atomic.Int32
@@ -205,6 +209,9 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 				if err != nil || sent.Load() != 1 {
 					t.Errorf("the request = %v after %d send(s), want it sent once", err, sent.Load())
 				}
+				if read, err := json.Marshal(test.into); err != nil || strings.Contains(string(read), "planted") {
+					t.Errorf("the answer read is %s, %v, want nothing of the dropped member", read, err)
+				}
 				return
 			}
 			var fe *Failure
@@ -218,6 +225,20 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 				t.Errorf("the instance saw %d request(s) and Before ran %d time(s), want 0 and 0", sent.Load(), befores.Load())
 			}
 		})
+	}
+}
+
+// A refusal's own answer type is held to the same rule.
+func TestARefusalTypeThatCanReadADroppedMemberIsRefusedBeforeSending(t *testing.T) {
+	srv, seen := scriptedServer(t, answerWith(http.StatusNotFound, nil, `{"secret":"planted"}`))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
+	_, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{
+		Op: "ReadRepo", Method: http.MethodGet, Path: "/repos/1", Exchange: ExchangeRead, Replay: ReplayRead,
+		Row: Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}, Answers: []int{http.StatusNotFound}, Into: new(droppedTimes), Problem: new(droppedLeaf),
+	})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RequestInvalid || seen.Load() != 0 {
+		t.Errorf("the request = %v after %d send(s), want %s and none sent", err, seen.Load(), codes.RequestInvalid)
 	}
 }
 
@@ -394,7 +415,7 @@ func TestAStructWithAMistakenTagReadsNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			field.Type = reflect.TypeFor[string]()
 			into := reflect.New(reflect.StructOf([]reflect.StructField{field}))
-			if err := Decode(&Row{Name: "GET /repos/{id}"}, []byte(`{"secret":"planted"}`), into.Interface()); err == nil {
+			if err := Decode(&Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}, []byte(`{"secret":"planted"}`), into.Interface()); err == nil {
 				t.Error("Decode = nil, want the mistaken struct refused")
 			}
 			if !into.Elem().IsZero() {

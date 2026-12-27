@@ -2226,7 +2226,8 @@ func Decode(row *Row, body []byte, v any) error {
 // decode reads one response body under the decode bounds: the bytes, the
 // elements at every depth, the nesting depth, anything after the value, a
 // string that is not Unicode text, and a member name repeated in one object. A
-// name counts as it is written, so a field takes no other case of its own.
+// name counts as it is written, so a field takes no other case of its own
+// unless its tag asks for that.
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
 func decode(body []byte, v any) error {
