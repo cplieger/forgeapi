@@ -38,6 +38,10 @@ const (
 // 2048-bit App keys, so a smaller signer is a misconfiguration.
 const minAppKeyBits = 2048
 
+// maxAppKeyBits is the largest: a key a person pastes is signed with on every
+// request, and the cost grows with the cube of its size.
+const maxAppKeyBits = 4096
+
 const opJWT = "JWT"
 
 // jwtHeader is every App JWT's header segment, RS256 being the one algorithm
@@ -87,7 +91,8 @@ func (k *AppKey) LogValue() slog.Value {
 // its numeric App ID, signing through signer, so a key held in a KMS or HSM
 // never enters the process. It refuses with [forgeapi.CodeAppKeyInvalid] an
 // issuer that is empty or holds whitespace or a non-printable character, a
-// nil signer, and a signer whose public key is not RSA or is under 2048 bits.
+// nil signer, and a signer whose public key is not RSA or is under 2048 bits,
+// and with [forgeapi.CodeAppKeyTooLarge] one over 4096 bits.
 func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error) {
 	if err := validIssuer(issuer); err != nil {
 		return nil, err
@@ -109,6 +114,9 @@ func validSigner(signer crypto.Signer) error {
 	}
 	if pub.N.BitLen() < minAppKeyBits {
 		return appKeyInvalid("the App key's RSA modulus is under 2048 bits")
+	}
+	if pub.N.BitLen() > maxAppKeyBits {
+		return link.ErrorOf(transport.Local(forgeapi.CodeAppKeyTooLarge, "the App key's RSA modulus is over 4096 bits"))
 	}
 	return nil
 }

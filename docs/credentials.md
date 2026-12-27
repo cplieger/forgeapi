@@ -104,7 +104,7 @@ Test your keeper with `credstest.TestKeeper(t, open)` from `creds/credstest`. It
 
 - `Source(conn, key, binding, opts...)` answers the source of one connection, described [below](#stored-sources).
 - `Load(ctx, key)` answers the row as an `Entry`. Its `Unopenable` is true for a row whose text does not read as a credential.
-- `Hold(ctx, key)` waits for a renewal in flight and keeps the next one from beginning until you call `release`. Hold a key from your read of its row until your save or removal returned. Then the credential you read is the last one the forge gave. A good token is handed out during a hold. A token that is due waits, so never ask for it while you hold its key.
+- `Hold(ctx, key)` waits for a renewal in flight and keeps the next one from beginning until you call `release`. Hold a key from your read of its row until your save or removal returned. Then the credential you read is the last one the forge gave. A good token is handed out during a hold. A token that is due waits, for 3 seconds as long as it has not expired, so never ask for it while you hold its key.
 - `Shutdown(ctx)` refuses new renewals, waits for those in flight, and saves what is still unsaved. Call it when your app ends, before you close your store. It answers an error where a new pair is still unsaved, and calling it again tries again. The custody stays shut.
 
 Never call the custody or a source inside a transaction of your own store: a renewal in flight waits for that store. If your store closes and opens again while your app runs, do not shut the custody down. Keep it and let your two functions use the open store.
@@ -115,7 +115,7 @@ Never call the custody or a source inside a transaction of your own store: a ren
 
 `custody.Source(conn, key, binding, opts...)` builds the source of the credential saved at `key` under `binding`, for the connection and options the client is opened with. Before any token, it refuses a row whose `Binding`, destination, `WebBaseURL` or `Family` is not its own with `CodeReconnectRequired`. So a new `Binding` needs a new source. A connection with no credential yet has a source under binding 0, which asks for a sign-in. A connection whose API base, CA, client certificate, proxy or options changed is checked and saved again before its source hands out a token.
 
-A rotating credential is renewed once it is due, 5 minutes before its expiry. The source first saves the row as it stands. Where that fails, nothing is sent, so a disk that is full already costs no sign-in. Then it sends the renewal and saves the new pair. A caller whose context ends leaves at once, and the renewal goes on without it. Where your store cannot take the new pair, the custody keeps it in memory and saves it before anything else happens with that connection.
+A rotating credential is renewed once it is due, 5 minutes before its expiry. The source first saves the row as it stands. Where that fails, nothing is sent, so a disk that is full already costs no sign-in. Then it sends the renewal and saves the new pair. A caller whose context ends leaves at once, and the renewal goes on without it. If a forge takes longer than 3 seconds, a caller gets the old token as long as that has not expired, and the renewal goes on too. Where your store cannot take the new pair, the custody keeps it in memory and saves it before anything else happens with that connection.
 
 Only the issuer ends a sign-in. An outage, a throttle or an unreadable answer keeps the stored pair. `Token` then answers the old token while it has not expired, and after that the renewal's own error. A call at least 30 seconds later asks the issuer again. A longer wait the issuer stated is kept. If a process stopped after the issuer replaced the pair and before the save, the new pair is lost. The issuer then refuses the next renewal, and the connection asks for a new sign-in.
 
@@ -153,7 +153,7 @@ A credential that no longer authenticates answers nil. It refuses every other re
 
 ## GitHub App sources
 
-`creds.ParseAppKeyPEM(issuer, pem)` or `creds.NewAppKey(issuer, signer)` holds an App's private key, the issuer being its numeric App id or its client id. `(*AppKey).JWT(ctx)` answers a fresh JWT as a `masked.Secret`. An `AppKey` prints and logs as the fixed text `creds.AppKey{[redacted]}`, naming neither its key nor its issuer.
+`creds.ParseAppKeyPEM(issuer, pem)` or `creds.NewAppKey(issuer, signer)` holds an App's private key of 2048 to 4096 bits, the issuer being its numeric App id or its client id. `(*AppKey).JWT(ctx)` answers a fresh JWT as a `masked.Secret`. An `AppKey` prints and logs as the fixed text `creds.AppKey{[redacted]}`, naming neither its key nor its issuer.
 
 `creds.NewAppSource(conn, key, cfg, opts...)` is the source of one installation for its life. `cfg.Installation` names it by id (`InstallationByID`), by account (`InstallationOfUser`, `InstallationOfOrg`, `InstallationOfRepo`), by GitHub Enterprise Cloud enterprise (`InstallationOfEnterprise`, refused on GitHub Enterprise Server and beside any grant but `FullGrant`), or as the only one (`OnlyInstallation`). `cfg.Grant` is `FullGrant()` or an `AppGrant` of permissions over at most 500 repositories named by `Repositories` and `RepositoryIDs` together.
 

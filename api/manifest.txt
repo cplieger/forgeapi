@@ -195,7 +195,7 @@ Client.ListOwners: conformance.operations (test)
 Client.ListPRs: conformance.pullOperations (test)
 Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
-Client.ListRuns: conformance.resolveRun (test)
+Client.ListRuns: actions.TestListRunsByStateKeepsARunBesideOneThatLeaves (test)
 Client.ListTags: conformance.workItemOperations (test)
 Client.LockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.MergePR: conformance.TestLiveAFineGrainedMergeIsRefusedAtItsWrite (test)
@@ -239,6 +239,7 @@ CodeAnswerAmbiguous: forgeapi.Codes
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: apps.ConvertManifest
+CodeAppKeyTooLarge: creds.validSigner
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes

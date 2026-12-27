@@ -114,7 +114,9 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 // [forgeapi.CodeReconnectRequired]; a store failure [forgeapi.CodeStoreFailed]
 // with a fresh DiagID, and a refreshed pair it did not take is saved by the
 // next call before anything is sent. A call whose context ends while a refresh
-// of the key runs answers its error, and the refresh goes on.
+// of the key runs answers its error, and the refresh goes on. So it does where
+// a refresh takes longer than 3 seconds: Token then answers the old token as
+// long as that has not expired.
 func (s *StoredSource) Token(ctx context.Context) (string, error) {
 	rec, err := s.token(ctx)
 	return rec.Token.Reveal(), err
@@ -258,18 +260,45 @@ func (s *StoredSource) token(ctx context.Context) (Record, error) {
 			return v.entry.Record, nil
 		}
 	}
-	if err = c.take(ctx, l); err != nil {
-		return Record{}, s.row.failed(ctx, &b, opToken, err)
+	// waiting ends with ctx, and for a token that is still good after goodWait.
+	waiting, stop := ctx, func() {}
+	if s.good(&v) {
+		waiting, stop = context.WithTimeout(ctx, time.Duration(goodWait.Load()))
 	}
-	done := make(chan answered)
-	go s.inLane(ctx, l, done)
+	defer stop()
+	if err = c.take(waiting, l); err != nil {
+		return s.meanwhile(ctx, &b, err)
+	}
+	done, left := make(chan answered), make(chan struct{})
+	defer close(left)
+	go s.inLane(ctx, l, done, left)
 	select {
 	case a := <-done:
 		defer a.calls.Deliver()
 		return a.rec, a.err
-	case <-ctx.Done():
-		return Record{}, ctx.Err()
+	case <-waiting.Done():
+		return s.meanwhile(ctx, &b, waiting.Err())
 	}
+}
+
+// good reports a token that is due and has not expired.
+func (s *StoredSource) good(v *view) bool {
+	return v.owed == nil && s.check(opToken, &v.entry) == nil && !expired(&v.entry.Record, time.Now())
+}
+
+// meanwhile answers a caller that waited long enough for a refresh: err, or the
+// stored token where that is still good.
+func (s *StoredSource) meanwhile(ctx context.Context, b *observe.Batch, err error) (Record, error) {
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		v, failed := s.row.custody.view(ctx, s.row.key)
+		if failed != nil {
+			return Record{}, s.row.failed(ctx, b, opToken, failed)
+		}
+		if s.good(&v) {
+			return v.entry.Record, nil
+		}
+	}
+	return Record{}, s.row.failed(ctx, b, opToken, err)
 }
 
 // answered is what a source's turn in its key's lane ended with, and the
@@ -283,7 +312,7 @@ type answered struct {
 // inLane is a caller's turn in the lane it took, which it leaves. It runs on
 // a goroutine of its own, since a refresh that was sent goes on after its
 // caller left; then it makes the observer calls itself.
-func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered) {
+func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered, left <-chan struct{}) {
 	a := answered{calls: &observe.Batch{}}
 	under := observe.With(ctx, a.calls)
 	var again bool
@@ -294,7 +323,7 @@ func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered
 	l.leave()
 	select {
 	case done <- a:
-	case <-ctx.Done():
+	case <-left:
 		a.calls.Deliver()
 	}
 }

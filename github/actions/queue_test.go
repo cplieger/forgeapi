@@ -430,6 +430,48 @@ func TestListQueuedRunsKeepsARunOfASecondAnotherLeaves(t *testing.T) {
 	}
 }
 
+// The base's list by state walks as this package's does.
+func TestListRunsByStateKeepsARunBesideOneThatLeaves(t *testing.T) {
+	for name, test := range map[string]struct {
+		seconds []int
+		when    string
+	}{
+		"another page":    {[]int{9, 8, 7, 6, 5}, "queued"},
+		"the same second": {[]int{8, 8, 8, 7}, "queued <="},
+		"under a since":   {[]int{9, 8, 7, 6, 5}, "queued >="},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var f *githubtest.Fake
+			var moved sync.Once
+			hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+				if sent := filters(f); len(sent) > 0 && strings.HasPrefix(sent[len(sent)-1], test.when) {
+					moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
+				}
+			}}
+			c, fake := dotCom(t, forgeapi.WithAttemptHook(hook), forgeapi.WithListPages(9))
+			f = fake
+			var want []int64
+			for i, second := range test.seconds {
+				f.Actions.AddRun(queuedAt(int64(i+1), second))
+				want = append(want, int64(i+1))
+			}
+			opts := []forgeapi.ListOption{forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithPageBound(2)}
+			if name == "under a since" {
+				opts = append(opts, forgeapi.WithSince(queuedAt(1, 0).CreatedAt))
+			}
+			page, err := c.ListRuns(t.Context(), helloWorld, opts...)
+			var got []int64
+			for i := range page.Items {
+				got = append(got, page.Items[i].Ref.ID)
+			}
+			slices.Sort(got)
+			if err != nil || page.Partial != nil || !slices.Equal(got, want) {
+				t.Errorf("ListRuns = runs %v, partial %+v, %v; want %v, whole", got, page.Partial, err, want)
+			}
+		})
+	}
+}
+
 // GitHub answers an unchanged full page 304 with no next link, so whether a
 // page follows it is read from the count.
 func TestListQueuedRunsReadAgainFromTheCacheStaysWhole(t *testing.T) {

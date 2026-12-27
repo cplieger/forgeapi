@@ -111,17 +111,21 @@ func TestTheRunWindowBindsACreatedFilter(t *testing.T) {
 
 // GitHub links the page past its 1,000-run window and answers it with no run
 // and a total_count of 0 (read from github.com on 27 December 2026), so a walk
-// that follows the link ends at a page that hides what the window cut.
+// that follows the link ends at a page that hides what the window cut. A state
+// GitHub spells several ways is walked by time, which reads on below the
+// window but for a second that holds more runs than it.
 func TestListRunsByStateEndsAtTheResultWindow(t *testing.T) {
 	const runsRoute = "GET /repos/octocat/Hello-World/actions/runs"
 	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		status, conclusion string
 		state              forgeapi.RunState
-		requests           int
+		apart              time.Duration
+		requests, omitted  int
 	}{
-		"one_status":       {status: "completed", conclusion: "success", state: forgeapi.RunCompleted, requests: 10},
-		"several_statuses": {status: "queued", state: forgeapi.RunQueued, requests: 12},
+		"one_status":                  {status: "completed", conclusion: "success", state: forgeapi.RunCompleted, apart: time.Second, requests: 10, omitted: 50},
+		"several_statuses":            {status: "queued", state: forgeapi.RunQueued, apart: time.Second, requests: 13},
+		"several_statuses_one_second": {status: "queued", state: forgeapi.RunQueued, requests: 13, omitted: 50},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := githubtest.New(t, forgeapi.ProductGitHubCom)
@@ -129,7 +133,7 @@ func TestListRunsByStateEndsAtTheResultWindow(t *testing.T) {
 			for id := range int64(1050) {
 				f.Actions.AddRun(&githubtest.WorkflowRun{
 					ID: id + 1, RunNumber: id + 1, Repo: "octocat/Hello-World", RepoID: 1, Name: "ci", Event: "push",
-					Status: test.status, Conclusion: test.conclusion, CreatedAt: at.Add(-time.Duration(id) * time.Second),
+					Status: test.status, Conclusion: test.conclusion, CreatedAt: at.Add(-time.Duration(id) * test.apart),
 				})
 			}
 			f.Actions.SetRunWindow(1000)
@@ -148,8 +152,11 @@ func TestListRunsByStateEndsAtTheResultWindow(t *testing.T) {
 				read += len(page.Items)
 				last = page
 			}
-			if p := last.Partial; read != 1000 || p == nil || p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1000 || p.OmittedAtLeast != 50 {
-				t.Errorf("the walk read %d runs and ended with %+v, want 1,000 and the result window, 50 omitted", read, p)
+			switch p := last.Partial; {
+			case read != 1050-test.omitted, test.omitted == 0 && p != nil:
+				t.Errorf("the walk read %d runs and ended with %+v, want %d", read, p, 1050-test.omitted)
+			case test.omitted > 0 && (p == nil || p.Reason != forgeapi.PartialResultWindow || p.OmittedAtLeast != test.omitted):
+				t.Errorf("the walk ended with %+v, want the result window and %d omitted", p, test.omitted)
 			}
 			if n := f.Sent(runsRoute); n != test.requests {
 				t.Errorf("the walk sent %d requests, want %d", n, test.requests)
