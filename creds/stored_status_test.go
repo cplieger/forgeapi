@@ -7,7 +7,6 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/forgeapi/v3/internal/credtest"
 )
 
 // refreshRefusals are a GitLab token endpoint's refusals of a refresh, in
@@ -70,8 +69,8 @@ func TestARefreshRefusalKeepsTheIssuersStatus(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := newForge(t, true)
 			f.script(test.answer)
-			s := openStore(t)
-			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
+			s := newStore()
+			made := s.Seed(t, "k", pastExpiry(t, f.conn(), loopback()...))
 			_, err := source(t, f.conn(), s, made.Binding, loopback()...).Token(t.Context())
 			assertRefreshRefusal(t, "Token", err, test.code, test.kind, test.status, test.retryable)
 			assertFigures(t, "Token", err, test.pool, test.remaining)
@@ -87,8 +86,8 @@ func TestAClientAnswersTheRefreshRefusalsStatus(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := newForge(t, true)
 			f.script(test.answer)
-			s := openStore(t)
-			made := credtest.Seed(t, s, "k", pastExpiry(t, f.conn(), loopback()...))
+			s := newStore()
+			made := s.Seed(t, "k", pastExpiry(t, f.conn(), loopback()...))
 			src := source(t, f.conn(), s, made.Binding, loopback()...)
 			c, err := forgeapi.Open(t.Context(), withCredential(f.conn(), src), loopback()...)
 			if err == nil {

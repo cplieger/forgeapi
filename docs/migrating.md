@@ -2,6 +2,24 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Your app keeps its credentials itself
+
+`creds` has no store of its own any more. Your app keeps each connection's credential in its own database, or in a private file, and gives `creds` two functions to read and update it. Gone are `FileStore`, `ReadOnlyFileStore`, `Floor`, `FileFloor`, `ResealHook`, `Settings`, `Store`, `Events` and the options and errors that belonged to them. Nothing reads the old store's files. [Stored credentials](credentials.md#stored-credentials) describes the new shape.
+
+The `connect` module before its next dev tag still needs the old store. If your app uses `connect`, wait for that tag.
+
+### Edits, in order
+
+1. Give your store a row for each connection with a key, a `Binding` and a sealed text, and write the two functions of `creds.Keeper` over it. Run `credstest.TestKeeper` over them.
+2. Build one `creds.NewCustody(keeper, opts...)` for your app in place of `creds.OpenFileStore`. `WithLogger` and `WithCounters` stay. Call its `Shutdown` before you close your store.
+3. Save a new connection in your own transaction: set `Record.Binding` from `creds.NewBinding()`, take the text from `rec.Stored()`, seal it and write the row. A record from a device sign-in already carries a new `Binding`. Do this, and every removal, between `custody.Hold` and its `release`, where you called `Create`, `Replace`, `Remove` and `AwaitRefresh` before.
+4. Keep what you stored in `Record.Settings` in your own tables. Seal the secrets in it, such as header values, a client key or a proxy password.
+5. Replace `creds.NewStoredSource(conn, store, key, binding, opts...)` with `custody.Source(conn, key, binding, opts...)`. `Binding` is an `int64` now. `Record.Revision` and `Record.SettingsRevision` are gone.
+6. Pass a context to `StoredToken`.
+7. Drop `UsabilityRefreshing` and `Counters.NonDurableCredentialWrite`.
+8. Build git's helper inside your running app with `gitcred.New(sources, opts...)`, and let the program git starts pass its input there. In `Counters.HelperDecline`, `unavailable` takes the place of `expired` and `refreshing`, and `reconnect_required` that of `spent`.
+9. Have every person sign in again, or paste their token again. Remove the old folder afterwards: end its tokens at the forge first, since removing a file ends no token.
+
 ## Waiting runs can be read by state and time, past 1,000
 
 `actions.ListQueuedRuns` takes list options now. `forgeapi.WithRunState` reads the runs of one state. It asks for one to three GitHub statuses, where the plain call asks for six, and each takes one request per 100 runs. `forgeapi.WithSince` reads the runs created at or after a time. The walk now goes on past the 1,000 runs GitHub serves for one filter. The page still says in `Partial` when a page budget or a single second with more than 1,000 runs cut it.

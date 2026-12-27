@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	plantedKeyBody    = "MIIEplantedClientKeyBodyOnlyThisTestHolds"
 	plantedToken      = "planted-access-token-value"
 	plantedRefresh    = "planted-refresh-token-value"
 	plantedDeviceCode = "planted-device-code-value"
@@ -62,29 +61,21 @@ func checkPrintsNone(t *testing.T, name string, v any, secrets ...string) {
 	}
 }
 
-// plantedSettings holds a TLS client key and a proxy password.
-func plantedSettings(t *testing.T) creds.Settings {
-	t.Helper()
-	pem := "-----BEGIN PRIVATE KEY-----\n" + plantedKeyBody + "\n-----END PRIVATE KEY-----\n"
-	data, err := json.Marshal(map[string]string{"client_key": pem, "proxy_password": "planted-proxy-password"})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	return mustSettings(t, string(data))
-}
-
-// TestTheRecordTypesPrintNoSecret plants a TLS client key in Settings and
-// tokens in a Record, then reads every printer of the record, its entry and
-// its parts.
+// TestTheRecordTypesPrintNoSecret plants tokens in a Record, then reads every
+// printer of the record, its entry, its stored form and its parts.
 func TestTheRecordTypesPrintNoSecret(t *testing.T) {
 	rec := fullRecord(t)
-	rec.Token, rec.RefreshToken, rec.Settings = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh), plantedSettings(t)
+	rec.Token, rec.RefreshToken, rec.GrantDigest = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh), [32]byte{}
+	stored, err := rec.Stored()
+	if err != nil {
+		t.Fatalf("Setup: Stored = %v", err)
+	}
 	entry := creds.Entry{Record: rec, Present: true}
 	if !strings.Contains(fmt.Sprintf("%+v", rec), "Account:person") {
 		t.Fatal("Setup: the record's printer shows none of its fields, so the leak checks prove nothing")
 	}
-	secrets := []string{plantedKeyBody, plantedToken, plantedRefresh, "planted-proxy-password"}
-	values := map[string]any{"record": rec, "record_pointer": &rec, "entry": entry, "settings": rec.Settings, "destination": rec.Destination}
+	secrets := []string{plantedToken, plantedRefresh}
+	values := map[string]any{"record": rec, "record_pointer": &rec, "entry": entry, "stored": stored, "destination": rec.Destination}
 	for name, v := range values {
 		checkPrintsNone(t, name, v, secrets...)
 	}
@@ -100,7 +91,7 @@ func TestTheRecordTypesPrintNoSecret(t *testing.T) {
 			{In: reflect.TypeFor[creds.Record](), Name: "GrantDigest"},
 		},
 	}
-	for _, line := range maskedtest.Unmasked(allow, reflect.TypeFor[creds.Record](), reflect.TypeFor[creds.Entry](), reflect.TypeFor[creds.Settings]()) {
+	for _, line := range maskedtest.Unmasked(allow, reflect.TypeFor[creds.Record](), reflect.TypeFor[creds.Entry](), reflect.TypeFor[creds.Stored]()) {
 		t.Errorf("a field can carry a secret in clear: %s", line)
 	}
 }

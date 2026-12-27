@@ -35,7 +35,7 @@ const (
 	formClientID     = "client_id"
 	refreshOp        = "Refresh"
 
-	// lastInstant is the latest instant the file spells, 9999-12-31T23:59:59Z
+	// lastInstant is the latest instant a stored text spells, 9999-12-31T23:59:59Z
 	// in Unix seconds.
 	lastInstant = 253402300799
 )
@@ -100,27 +100,27 @@ func formCore(conn *forgeapi.Connection, opts []forgeapi.Option, plaintext strin
 
 func (i *issuer) Close() { i.core.Close() }
 
-// refresh sends claim's refresh token once and answers how the exchange
+// refresh sends cur's refresh token once and answers how the exchange
 // ended. It runs on a context the caller cannot cancel, bounded by the
 // connection's operation deadline: an exchange the issuer processed has
-// spent the claim's pair, and its answer is the only copy of the next.
+// spent the pair, and its answer is the only copy of the next.
 // Observer calls go to ctx's batch.
-func (i *issuer) refresh(ctx context.Context, claim *Record) refreshed {
+func (i *issuer) refresh(ctx context.Context, cur *Record) refreshed {
 	req := &transport.Request{
 		Op: refreshOp, Method: http.MethodPost, Path: i.path,
 		Form: url.Values{
-			formClientID:     {claim.ClientID},
+			formClientID:     {cur.ClientID},
 			"grant_type":     {refreshGrantType},
-			formRefreshToken: {claim.RefreshToken.Reveal()},
+			formRefreshToken: {cur.RefreshToken.Reveal()},
 		},
-		Secrets:      []masked.Secret{claim.RefreshToken},
+		Secrets:      []masked.Secret{cur.RefreshToken},
 		Exchange:     transport.ExchangeMint,
 		Replay:       transport.ReplayNone,
 		NoCredential: true,
 		NoRedirect:   true,
 	}
 	resp, err := i.core.Do(transport.Call(context.WithoutCancel(ctx), refreshOp), req)
-	return i.judge(claim, resp, err, time.Now())
+	return i.judge(cur, resp, err, time.Now())
 }
 
 // tokenAnswer is every member of a token endpoint's answer a refresh reads.
@@ -179,18 +179,17 @@ func (a *tokenAnswer) oversized() bool {
 }
 
 // storable reports whether every value of a pair [tokenAnswer.rotates]
-// admits is one the file holds.
+// admits is one a stored text holds.
 func (a *tokenAnswer) storable() bool {
-	return validToken([]byte(a.AccessToken.Reveal())) && validToken([]byte(a.RefreshToken.Reveal())) &&
-		!slices.ContainsFunc(a.scopes(), func(s string) bool { return !validScope(s) })
+	return validToken(a.AccessToken.Secret) && validToken(a.RefreshToken.Secret) && storableScopes(a.scopes())
 }
 
-// successor is claim with the pair a answered, received at now. Expiry is
+// successor is cur with the pair a answered, received at now. Expiry is
 // measured on this process's clock, on which the refresh lead is decided;
-// the issuer's own minting instant is kept apart. Scopes stay claim's where
+// the issuer's own minting instant is kept apart. Scopes stay cur's where
 // the answer states none, since a refresh cannot change them.
-func successor(claim *Record, a *tokenAnswer, now time.Time) Record {
-	next := *claim
+func successor(cur *Record, a *tokenAnswer, now time.Time) Record {
+	next := *cur
 	next.Token, next.RefreshToken = a.AccessToken.Secret, a.RefreshToken.Secret
 	next.Issued, next.Expiry = now, now.Add(seconds(*a.ExpiresIn))
 	next.RefreshExpiry, next.IssuerCreated = time.Time{}, time.Time{}
@@ -198,16 +197,15 @@ func successor(claim *Record, a *tokenAnswer, now time.Time) Record {
 		next.RefreshExpiry = now.Add(seconds(*a.RefreshTokenExpiresIn))
 	}
 	next.IssuerCreated = a.created()
-	next.Scopes = slices.Clone(claim.Scopes)
+	next.Scopes = slices.Clone(cur.Scopes)
 	if scopes := a.scopes(); len(scopes) > 0 {
 		next.Scopes = scopes
 	}
-	next.Usability = UsabilityUnmarked
 	return next
 }
 
 // created is the issuer's own minting instant, GitLab's created_at, and the
-// zero time where the answer states none the file can spell.
+// zero time where the answer states none a stored text can spell.
 func (a *tokenAnswer) created() time.Time {
 	if c := a.CreatedAt; c != nil && *c > 0 && *c <= lastInstant {
 		return time.Unix(*c, 0).UTC()

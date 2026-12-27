@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// fuzzBases are the records FuzzServe reads, by token: the host each was
+// fuzzBases are the connections FuzzServe reads, by token: the host each was
 // saved for and its path segments.
 var fuzzBases = map[string]struct {
 	base, host string

@@ -27,7 +27,7 @@ var selectorKinds = map[selector]string{
 // permissions sorted by name each followed by its level, the repository names
 // and the repository ids in decimal, each list sorted, without duplicates and
 // led by its count. It is stored with a record, so the encoding is part of
-// the credential file's format.
+// the stored form.
 func DigestGrant(sel Installation, g AppGrant) [32]byte {
 	h := sha256.New()
 	writeField(h, selectorKinds[sel.by])
@@ -72,7 +72,7 @@ func writeField(h hash.Hash, s string) {
 // DestinationDigest is the destination a stored credential is bound to, in a
 // form equal in every process for one destination. It can confirm a guessed
 // proxy password or gateway header offline, so every printer and
-// encoding/json render it masked, and the store keeps it sealed. Compare two
+// encoding/json render it masked, and a [Stored] text holds it. Compare two
 // with ==; the zero value names no destination.
 type DestinationDigest struct {
 	sum [32]byte

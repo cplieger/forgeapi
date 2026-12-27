@@ -26,24 +26,17 @@ const (
 	// UsabilitySpent is a pair the issuer replaced with one no store can hold,
 	// so the stored token is dead upstream while the record still holds it.
 	UsabilitySpent
-	// UsabilityRefreshing is a pair whose refresh is in flight: its access
-	// token is about to be invalidated or may already be. Only the store's own
-	// refresh writes it.
-	UsabilityRefreshing
 )
 
 // String returns the member's spelling: "unmarked", "reconnect_required",
-// "spent" or "refreshing", as the store's file spells it. A value outside the
-// members is spelled reconnect_required, because an unknown mark must not
-// read as usable.
+// or "spent", as a stored text spells it. A value outside the members is
+// spelled reconnect_required, because an unknown mark must not read as usable.
 func (u Usability) String() string {
 	switch u {
 	case UsabilityUnmarked:
 		return "unmarked"
 	case UsabilitySpent:
 		return "spent"
-	case UsabilityRefreshing:
-		return "refreshing"
 	case UsabilityReconnectRequired:
 	}
 	return "reconnect_required"
@@ -51,11 +44,10 @@ func (u Usability) String() string {
 
 var _ fmt.Stringer = Usability(0)
 
-// Record is one connection's stored credential and the consumer's
-// configuration of it. The consumer builds it from what a grant answered, or
-// for a personal access token; the store sets Binding, Revision and
-// SettingsRevision. A zero Record has the unknown kind and reads as
-// reconnect-required, never as a static token that needs no refresh.
+// Record is one connection's credential. The consumer takes it from a grant,
+// or builds it for a personal access token, and keeps it as its [Record.Stored].
+// A zero Record has the unknown kind and reads as reconnect-required, never as
+// a static token that needs no refresh.
 type Record struct {
 	// Family and WebBaseURL name the connection the credential was saved
 	// for, WebBaseURL as [forgeapi.Destination.Web] spells it: a stored
@@ -74,28 +66,18 @@ type Record struct {
 	Scopes        []string  // as the answer stated them, where it did
 	Account       string
 	Usability     Usability
-	// Binding names one credential lineage in its store: drawn by the store
-	// at Create and at a Replace passing 0, never drawn twice in one store
-	// history, and 0 only in a record not yet stored.
-	Binding uint64
-	// Revision is set by the store: 1 at Create, one more at every write.
-	Revision uint64
+	// Binding is the [Stored] Binding the record is saved under.
+	Binding int64
 	// Destination binds the credential to the destination it was saved for.
 	Destination DestinationDigest
 	// GrantDigest is DigestGrant of an App key connection's installation
 	// selector and grant, and 32 zero bytes for every other kind.
 	GrantDigest [32]byte
-	// Settings is the consumer's configuration of the connection, opaque to
-	// this package.
-	Settings Settings
-	// SettingsRevision is set by the store: 1 at Create, one more at every
-	// public Replace, unchanged by a refresh's own writes.
-	SettingsRevision uint64
 }
 
 // Equal reports whether r and o are the same record: every field equal, the
 // times as instants with [time.Time.Equal], the secrets with their own Equal
-// and the scopes in order. A conditional write commits by it.
+// and the scopes in order.
 func (r *Record) Equal(o *Record) bool {
 	return r.Family == o.Family && r.WebBaseURL == o.WebBaseURL && r.Kind == o.Kind &&
 		r.Token.Equal(o.Token) && r.RefreshToken.Equal(o.RefreshToken) &&
@@ -109,7 +91,5 @@ func (r *Record) sameTimes(o *Record) bool {
 }
 
 func (r *Record) sameStoredState(o *Record) bool {
-	return r.Binding == o.Binding && r.Revision == o.Revision &&
-		r.Destination == o.Destination && r.GrantDigest == o.GrantDigest &&
-		r.Settings.Equal(o.Settings) && r.SettingsRevision == o.SettingsRevision
+	return r.Binding == o.Binding && r.Destination == o.Destination && r.GrantDigest == o.GrantDigest
 }

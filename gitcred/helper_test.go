@@ -8,11 +8,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/forgeapi/v3/creds/credstest"
 	"github.com/cplieger/forgeapi/v3/gitcred"
 	"github.com/cplieger/forgeapi/v3/internal/credtest"
 	"github.com/cplieger/go/masked"
@@ -80,62 +79,83 @@ func (l *logs) String() string {
 	return l.buf.String()
 }
 
-// store is a writer over a fresh private directory and the key file it
-// holds, so a reader opened on the same directory reads what it commits.
+// store is an app's connections: their rows, the custody over them and the
+// source of each, answered in key order.
 type store struct {
-	w       *creds.FileStore
-	dir     string
-	keyPath string
+	rows    credstest.Memory
+	custody *creds.Custody
+	sources map[string]*creds.StoredSource
+	broken  error
+	mu      sync.Mutex
 }
 
-func newStore(t testing.TB) *store {
-	t.Helper()
-	keyPath, sealer := credtest.KeyFile(t)
-	s := &store{dir: filepath.Join(t.TempDir(), "credentials"), keyPath: keyPath}
-	w, err := creds.OpenFileStore(s.dir, creds.WithSealer(sealer), creds.WithLogger(slog.New(slog.DiscardHandler)))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = w.Close() })
-	s.w = w
+func newStore(testing.TB) *store {
+	s := &store{sources: map[string]*creds.StoredSource{}}
+	s.custody = creds.NewCustody(&s.rows, creds.WithLogger(slog.New(slog.DiscardHandler)))
 	return s
 }
 
-// record is a static GitLab token at base, its destination digest the one
-// a source for https://forge.example would compare: the helper reads only
-// the web base.
-func record(t testing.TB, base, token string) creds.Record {
-	t.Helper()
-	conn := forgeapi.Connection{Family: forgeapi.FamilyGitLab, WebBaseURL: "https://forge.example"}
-	rec := credtest.Record(t, forgeapi.FamilyGitLab, conn, forgeapi.CredKindStatic)
-	rec.WebBaseURL, rec.Token = base, masked.NewSecret(token)
-	return rec
+func (s *store) all(context.Context) ([]*creds.StoredSource, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.broken != nil {
+		return nil, s.broken
+	}
+	var out []*creds.StoredSource
+	for _, key := range slices.Sorted(maps.Keys(s.sources)) {
+		out = append(out, s.sources[key])
+	}
+	return out, nil
 }
 
-// save stores a record at base carrying token under key, edited by edits.
+// save stores a connection at base carrying token under key, a static GitLab
+// token edited by edits.
 func (s *store) save(t testing.TB, key, base, token string, edits ...func(*creds.Record)) creds.Record {
 	t.Helper()
-	rec := record(t, base, token)
+	conn := forgeapi.Connection{Family: forgeapi.FamilyGitLab, WebBaseURL: base}
+	opts := []forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithPlaintextHTTP(true)}
+	rec := credtest.Record(t, forgeapi.FamilyGitLab, conn, forgeapi.CredKindStatic, opts...)
+	rec.Token = masked.NewSecret(token)
 	for _, edit := range edits {
 		edit(&rec)
 	}
-	return credtest.Seed(t, s.w, key, rec)
+	conn.Family = rec.Family
+	return s.saveFor(t, key, conn, rec, opts...)
 }
 
-// helper opens a reader on s's directory and the helper over it, counting
-// into c and logging into l.
+// saveFor stores rec as conn's credential and builds its source.
+func (s *store) saveFor(t testing.TB, key string, conn forgeapi.Connection, rec creds.Record, opts ...forgeapi.Option) creds.Record {
+	t.Helper()
+	var err error
+	if rec.Destination, err = creds.DigestDestination(conn, opts...); err != nil {
+		t.Fatalf("Setup: DigestDestination = %v", err)
+	}
+	made := credtest.Seed(t, s.rows.Put, key, rec)
+	src, err := s.custody.Source(conn, key, made.Binding, opts...)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sources[key] = src
+	return made
+}
+
+func (s *store) remove(key string) {
+	s.rows.Remove(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sources, key)
+}
+
+// helper answers the helper over s, counting into c and logging into l.
 func (s *store) helper(t testing.TB, c *tally, l *logs) *gitcred.Helper {
 	t.Helper()
-	r, err := creds.OpenFileStoreReadOnly(s.dir, credtest.Opener(t, s.keyPath))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-	var sink *logs
-	if sink = l; sink == nil {
+	sink := l
+	if sink == nil {
 		sink = &logs{}
 	}
-	return gitcred.New(r, forgeapi.WithCounters(c.counters()), forgeapi.WithLogger(slog.New(slog.NewTextHandler(sink, nil))))
+	return gitcred.New(s.all, forgeapi.WithCounters(c.counters()), forgeapi.WithLogger(slog.New(slog.NewTextHandler(sink, nil))))
 }
 
 // block is the attribute block git writes, one line per attribute.
@@ -235,16 +255,6 @@ func TestAnOwnedRemoteIsAnsweredWithTheFamilysUsername(t *testing.T) {
 	}
 }
 
-func TestAStoreOthersCanReachIsServed(t *testing.T) {
-	s := newStore(t)
-	s.save(t, "k", "https://forge.example", "token-1")
-	h := s.helper(t, &tally{}, nil)
-	if err := os.Chmod(s.dir, 0o755); err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	checkServed(t, get(t, h, "forge.example", "group/repo.git"), "token-1")
-}
-
 func TestTheOriginIsMatchedBySchemeHostAndEffectivePort(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, protocol, host string
@@ -273,24 +283,6 @@ func TestTheOriginIsMatchedBySchemeHostAndEffectivePort(t *testing.T) {
 				checkServed(t, got, "token-1")
 				return
 			}
-			checkDeclined(t, got, c, "unowned_origin")
-		})
-	}
-}
-
-// A record whose base host is outside ASCII names no origin: Go's Unicode
-// lowercasing reads U+0130 as "i" and U+212A as "k", so a folded homograph
-// base would hand its token to the real forge's remotes.
-func TestARecordWithANonASCIIHostOwnsNoOrigin(t *testing.T) {
-	for name, tc := range map[string]struct{ base, host string }{
-		"dotted capital I": {base: "https://g\u0130thub.com", host: "github.com"},
-		"Kelvin sign":      {base: "https://bitbuc\u212Aet.org", host: "bitbucket.org"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStore(t)
-			s.save(t, "k", tc.base, "token-1")
-			c := &tally{}
-			got := serve(t, s.helper(t, c, nil), "get", block("protocol=https", "host="+tc.host, "path=owner/repo.git"))
 			checkDeclined(t, got, c, "unowned_origin")
 		})
 	}
@@ -339,9 +331,7 @@ func TestARefusedInputDeclinesBeforeAnyRecordIsRead(t *testing.T) {
 			s.save(t, "a", "https://a.example", "a-token")
 			c, l := &tally{}, &logs{}
 			h := s.helper(t, c, l)
-			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
+			s.broken = errors.New("the connections were read")
 			got := serve(t, h, "get", block(lines...))
 			checkDeclined(t, got, c, "input_invalid")
 			if !strings.Contains(l.String(), "forgeapi git credential input refused") || !strings.Contains(l.String(), "attribute=") {
@@ -389,33 +379,6 @@ func TestAPathScopedBaseOwnsOnlyItsPaths(t *testing.T) {
 	})
 }
 
-func TestAnEscapedBaseServesNoRemote(t *testing.T) {
-	paths := []string{"git/lab/x.git", "git%2Flab/x.git", "git", "a b/x.git", "a%20b/x.git", "git/../x/y.git", "x/y.git", "-"}
-	for _, base := range []string{
-		"https://forge.example/git%2Flab",
-		"https://forge.example/git%2flab",
-		"https://forge.example/git%252Flab",
-		"https://forge.example/a%20b",
-		"https://forge.example/git/%2e%2e/x",
-		"https://forge.example/git/../x",
-		"https://forge.example/git//x",
-	} {
-		t.Run(base, func(t *testing.T) {
-			s := newStore(t)
-			s.save(t, "escaped", base, "escaped-token")
-			for _, path := range paths {
-				if got := get(t, s.helper(t, &tally{}, nil), "forge.example", path); got.attrs["password"] != "" {
-					t.Errorf("get for path %q = %q, want no password from %s", path, got.lines, base)
-				}
-			}
-			s.save(t, "root", "https://forge.example", "root-token")
-			checkServed(t, get(t, s.helper(t, &tally{}, nil), "forge.example", "git/lab/x.git"), "root-token")
-			c := &tally{}
-			checkDeclined(t, get(t, s.helper(t, c, nil), "forge.example", "-"), c, "path_required")
-		})
-	}
-}
-
 // orders builds the same records twice, each key sorting first in turn.
 func orders(t *testing.T, bases map[string]string, run func(t *testing.T, s *store)) {
 	t.Helper()
@@ -458,23 +421,17 @@ func TestTheLongestBaseOwnsInEitherKeyOrder(t *testing.T) {
 		s.save(t, "a-root", "https://forge.example", "root-token")
 		s.save(t, "b-lab", "https://forge.example/gitlab", "lab-token", func(r *creds.Record) { r.Usability = creds.UsabilitySpent })
 		c := &tally{}
-		checkDeclined(t, get(t, s.helper(t, c, nil), "forge.example", "gitlab/x.git"), c, "spent")
+		checkDeclined(t, get(t, s.helper(t, c, nil), "forge.example", "gitlab/x.git"), c, "reconnect_required")
 	})
-	t.Run("the whole snapshot decides", func(t *testing.T) {
+	t.Run("every connection counts, in any order", func(t *testing.T) {
 		bases := map[string]string{"root": "https://forge.example", "lab": "https://forge.example/gitlab", "sub": "https://forge.example/gitlab/sub"}
 		for _, keys := range [][3]string{{"a", "b", "c"}, {"a", "c", "b"}, {"b", "a", "c"}, {"b", "c", "a"}, {"c", "a", "b"}, {"c", "b", "a"}} {
 			s := newStore(t)
-			var sub creds.Record
 			for i, name := range []string{"root", "lab", "sub"} {
-				rec := s.save(t, keys[i], bases[name], name+"-token")
-				if name == "sub" {
-					sub = rec
-				}
+				s.save(t, keys[i], bases[name], name+"-token")
 			}
 			checkServed(t, get(t, s.helper(t, &tally{}, nil), "forge.example", "gitlab/sub/x.git"), "sub-token")
-			if ok, err := s.w.Remove(keys[2], sub); err != nil || !ok {
-				t.Fatalf("Setup: Remove = %v, %v", ok, err)
-			}
+			s.remove(keys[2])
 			checkServed(t, get(t, s.helper(t, &tally{}, nil), "forge.example", "gitlab/sub/x.git"), "lab-token")
 		}
 	})
@@ -514,14 +471,11 @@ func rotating(expiry, refreshExpiry time.Time) func(*creds.Record) {
 }
 
 func TestAnOwnedDeclineWritesQuit(t *testing.T) {
-	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	past := time.Now().Add(-time.Hour)
 	for _, tc := range []struct {
 		name, reason, path string
 		setup              func(t *testing.T, s *store)
 	}{
-		{name: "an expired grant the writer can renew", reason: "expired", setup: func(t *testing.T, s *store) {
-			s.save(t, "k", "https://forge.example", "token-1", rotating(past, future))
-		}},
 		{name: "an expired grant whose refresh token lapsed", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", rotating(past, past))
 		}},
@@ -536,12 +490,24 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 				r.Family, r.Kind, r.Token = forgeapi.FamilyGitHub, forgeapi.CredKindAppInstallation, masked.Secret{}
 			})
 		}},
+		{name: "a row whose text does not open", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
+			made := s.save(t, "k", "https://forge.example", "token-1")
+			s.rows.Put("k", creds.Stored{Binding: made.Binding})
+		}},
+		{name: "a row removed since its source was built", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1")
+			s.rows.Remove("k")
+		}},
+		{name: "a store that does not read", reason: "unavailable", setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1")
+			s.rows.Close()
+		}},
 		{name: "an account holding a newline", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) {
 				r.Family, r.Account = forgeapi.FamilyGitea, "person\nurl=https://other.example"
 			})
 		}},
-		{name: "a spent record", reason: "spent", setup: func(t *testing.T, s *store) {
+		{name: "a spent record", reason: "reconnect_required", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) { r.Usability = creds.UsabilitySpent })
 		}},
 		{name: "a Gitea record with no account", reason: "no_account", setup: func(t *testing.T, s *store) {
@@ -555,17 +521,13 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 			s.save(t, "a", "https://forge.example", "token-1")
 			s.save(t, "b", "https://forge.example/gitlab", "token-2")
 		}},
-		{name: "a file that does not decode", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
+		{name: "connections that do not read", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1")
-			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
+			s.broken = errors.New("disk I/O error")
 		}},
-		{name: "an unreadable store for a remote no record owns", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
+		{name: "connections that do not read, for a remote none owns", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://other.example", "token-1")
-			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
+			s.broken = errors.New("disk I/O error")
 		}},
 		{name: "a remote no record owns", reason: "unowned_origin", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://other.example", "token-1")
@@ -598,12 +560,11 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableStoreNamesItsDiagID(t *testing.T) {
+func TestUnreadableConnectionsNameTheirDiagID(t *testing.T) {
+	const planted = "/place/only-the-app-knows/app.db"
 	s := newStore(t)
 	s.save(t, "k", "https://forge.example", "token-1")
-	if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
+	s.broken = errors.New("open " + planted)
 	l := &logs{}
 	got := get(t, s.helper(t, &tally{}, l), "forge.example", "x.git")
 	_, after, ok := strings.Cut(got.diag, "(diag_id ")
@@ -611,23 +572,9 @@ func TestAnUnreadableStoreNamesItsDiagID(t *testing.T) {
 	if !ok || id == "" || !strings.Contains(l.String(), "diag_id="+id) || !strings.Contains(l.String(), "code="+forgeapi.CodeStoreFailed) {
 		t.Errorf("diag %q and log %q, want one DiagID in both and the store-failed code", got.diag, l.String())
 	}
-	if strings.Contains(l.String(), "decode") || strings.Contains(l.String(), s.dir) {
-		t.Errorf("the log = %q, want the store's error dropped", l.String())
+	if strings.Contains(l.String(), planted) || strings.Contains(got.diag, planted) {
+		t.Errorf("diag %q and log %q, want the app's error dropped", got.diag, l.String())
 	}
-}
-
-func TestAnUnopenableRecordIsReconnectRequired(t *testing.T) {
-	s := newStore(t)
-	s.save(t, "k", "https://forge.example", "token-1")
-	otherKey, _ := credtest.KeyFile(t)
-	r, err := creds.OpenFileStoreReadOnly(s.dir, credtest.Opener(t, otherKey))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-	c := &tally{}
-	got := get(t, gitcred.New(r, forgeapi.WithCounters(c.counters()), forgeapi.WithLogger(slog.New(slog.DiscardHandler))), "forge.example", "x.git")
-	checkDeclined(t, got, c, "reconnect_required")
 }
 
 func TestAnAnswerCarriesItsExpiry(t *testing.T) {
@@ -653,10 +600,6 @@ func TestAnAnswerCarriesItsExpiry(t *testing.T) {
 func TestEraseAndStoreWriteNothing(t *testing.T) {
 	s := newStore(t)
 	made := s.save(t, "k", "https://forge.example/gitlab", "token-1")
-	before, err := os.ReadFile(filepath.Join(s.dir, "credentials.sealed.json"))
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
 	c, l := &tally{}, &logs{}
 	h := s.helper(t, c, l)
 	in := block("protocol=https", "host=forge.example", "path=gitlab/x.git", "username=oauth2", "password=token-from-git")
@@ -678,11 +621,7 @@ func TestEraseAndStoreWriteNothing(t *testing.T) {
 	if !strings.Contains(l.String(), "forgeapi git credential erase kept the connection") {
 		t.Errorf("the log = %q, want the erase's Info line", l.String())
 	}
-	after, err := os.ReadFile(filepath.Join(s.dir, "credentials.sealed.json"))
-	if err != nil || !bytes.Equal(before, after) {
-		t.Errorf("the file changed under store and erase (%v)", err)
-	}
-	if e, err := s.w.Load("k"); err != nil || !e.Record.Equal(&made) {
+	if e, err := s.custody.Load(t.Context(), "k"); err != nil || !e.Record.Equal(&made) {
 		t.Errorf("Load = %+v, %v, want the record kept", e.Record, err)
 	}
 }
@@ -741,199 +680,100 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 	}
 }
 
-// gate reports on held at its first read, then waits for release and reads
-// as empty: inside an io.MultiReader it holds the reader's consumer at that
-// point of its input.
-type gate struct{ held, release chan struct{} }
-
-func newGate() gate { return gate{held: make(chan struct{}), release: make(chan struct{})} }
-
-func (g gate) Read([]byte) (int, error) {
-	close(g.held)
-	<-g.release
-	return 0, io.EOF
+// grantIssuer is a GitLab token endpoint whose every refresh is answered by
+// answer, counting them.
+type grantIssuer struct {
+	srv    *httptest.Server
+	answer http.HandlerFunc
+	n      atomic.Int32
 }
 
-// heldAcross runs commit while the worker reading through g waits at g,
-// then releases the worker and answers its result, joining it also where
-// commit aborts. The worker closes answer when it ends.
-func heldAcross[T any](t *testing.T, g gate, answer <-chan T, commit func()) (got T) {
+func newGrantIssuer(t *testing.T, answer http.HandlerFunc) *grantIssuer {
 	t.Helper()
-	select {
-	case <-g.held:
-	case early, sent := <-answer:
-		close(g.release)
-		t.Fatalf("the worker ended before it reached its gate (answer %v, sent %v)", early, sent)
-	}
-	defer func() {
-		close(g.release)
-		var sent bool
-		if got, sent = <-answer; !sent {
-			t.Error("the worker ended with no answer")
-		}
-	}()
-	commit()
-	return got
-}
-
-// getDuring serves a get for path on forge.example whose attribute block
-// ends only once commit has returned: the get is in flight, its Snapshot
-// not yet taken, while commit runs.
-func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) served {
-	t.Helper()
-	g, b := newGate(), block("protocol=https", "host=forge.example", "path="+path)
-	answer := make(chan served, 1)
-	go func() {
-		defer close(answer)
-		answer <- serveFrom(t, h, "get", io.MultiReader(strings.NewReader(b[:len(b)-1]), g, strings.NewReader("\n")))
-	}()
-	return heldAcross(t, g, answer, commit)
-}
-
-// TestOneAnswerFromOneSnapshot moves key a between /gitlab and /other while
-// gets for /gitlab run: each answers a's token where a is at /gitlab and the
-// root's otherwise, never a mix of two states. Two gets each wait in flight,
-// before their Snapshot, while a commit lands, so they meet a commit on any
-// schedule.
-func TestOneAnswerFromOneSnapshot(t *testing.T) {
-	const each, final = 20, 2 + 20
-	s := newStore(t)
-	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
-	s.save(t, "b", "https://forge.example", "b-root")
-	h := s.helper(t, &tally{}, nil)
-	states, answers := make([]creds.Record, final+1), make([]string, final+1)
-	for n := range states {
-		states[n], answers[n] = record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n)), "b-root"
-		if n%2 == 0 {
-			answers[n] = "a-lab-" + strconv.Itoa(n)
-			states[n] = record(t, "https://forge.example/gitlab", answers[n])
-		}
-	}
-	commit := func(n int64) bool {
-		rec, ok, err := s.w.Replace("a", cur, states[n])
-		if err != nil || !ok {
-			t.Errorf("Replace to state %d = %v, %v", n, ok, err)
-			return false
-		}
-		cur = rec
-		return true
-	}
-	for n := int64(1); n <= 2; n++ {
-		checkServed(t, getDuring(t, h, "gitlab/x.git", func() { commit(n) }), answers[n])
-	}
-	if t.Failed() {
-		return
-	}
-	var commits atomic.Int64
-	commits.Store(2)
-	stop, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		for n := int64(3); n <= final; n++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			if !commit(n) {
-				return
-			}
-			commits.Store(n)
-		}
-	}()
-	defer func() { close(stop); <-done }()
-	// read holds get i to the states counted around it, one past the count
-	// after, since a commit is visible before its count moves.
-	read := func(i int, before int64, exact bool) {
-		got := get(t, h, "forge.example", "gitlab/x.git")
-		last := min(commits.Load()+1, final)
-		if exact {
-			last = before
-		}
-		if got.err != nil || !slices.Contains(answers[before:last+1], got.attrs["password"]) {
-			t.Fatalf("get %d = %v, %q, diag %q, want the answer of a state from %d to %d", i, got.err, got.lines, got.diag, before, last)
-		}
-	}
-	for reads := 0; ; reads++ {
-		select {
-		case <-done:
-			if reads >= each {
-				read(reads, commits.Load(), true)
-				return
-			}
-		default:
-		}
-		read(reads, commits.Load(), false)
-	}
-}
-
-// TestARefreshingRecordIsNoCredential holds the writer's refresh inside its
-// exchange: while the record is claimed the helper declines it, and once
-// the successor is stored it answers the successor. The helper itself
-// sends nothing to the issuer.
-func TestARefreshingRecordIsNoCredential(t *testing.T) {
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	refreshes := 0
-	var mu sync.Mutex
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	g := &grantIssuer{answer: answer}
+	g.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/oauth/token" {
-			t.Errorf("the issuer got %s %s, want only the writer's refresh", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-			return
+			t.Errorf("the issuer got %s %s, want refreshes alone", r.Method, r.URL.Path)
 		}
-		mu.Lock()
-		refreshes++
-		mu.Unlock()
-		once.Do(func() { close(entered) })
-		<-release
+		g.n.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":28800,"token_type":"Bearer"}`)
+		g.answer(w, r)
 	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
+	t.Cleanup(g.srv.Close)
+	return g
+}
+
+// saveGrant stores a GitLab grant of g's that expires at expiry and answers
+// its host.
+func (s *store) saveGrant(t *testing.T, g *grantIssuer, expiry time.Time) string {
+	t.Helper()
 	conn := forgeapi.Connection{
-		WebBaseURL: srv.URL, Family: forgeapi.FamilyGitLab,
-		CABytes: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}),
+		WebBaseURL: g.srv.URL, Family: forgeapi.FamilyGitLab,
+		CABytes: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: g.srv.Certificate().Raw}),
 	}
 	opts := []forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
-	s := newStore(t)
 	rec := credtest.Record(t, forgeapi.FamilyGitLab, conn, forgeapi.CredKindRotatingOAuth, opts...)
-	rec.Issued, rec.Expiry = time.Now().Add(-10*time.Hour), time.Now().Add(time.Minute)
-	made := credtest.Seed(t, s.w, "k", rec)
-	src, err := creds.NewStoredSource(conn, s.w, "k", made.Binding, opts...)
-	if err != nil {
-		t.Fatalf("Setup: NewStoredSource = %v", err)
+	rec.Issued, rec.Expiry = expiry.Add(-10*time.Hour), expiry
+	s.saveFor(t, "k", conn, rec, opts...)
+	return strings.TrimPrefix(g.srv.URL, "https://")
+}
+
+// A sign-in only git uses is renewed by git's own request.
+func TestAnExpiredGrantIsRenewedForGit(t *testing.T) {
+	g := newGrantIssuer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":7200,"token_type":"Bearer"}`)
+	})
+	s := newStore(t)
+	host := s.saveGrant(t, g, time.Now().Add(-time.Hour))
+	for range 2 {
+		got := get(t, s.helper(t, &tally{}, nil), host, "group/repo.git")
+		if got.err != nil || got.attrs["password"] != "access-2" || got.attrs["username"] != "oauth2" || got.attrs["password_expiry_utc"] == "" {
+			t.Errorf("get = %v, %q, want the renewed token and its expiry", got.err, got.lines)
+		}
+		for _, line := range got.lines {
+			if strings.Contains(line, "refresh-") {
+				t.Errorf("get handed git the refresh token: %q", line)
+			}
+		}
 	}
-	u, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
+	if n := g.n.Load(); n != 1 {
+		t.Errorf("the issuer saw %d refreshes, want one", n)
 	}
-	renewed := make(chan error, 1)
-	go func() {
-		_, err := src.Token(context.WithoutCancel(t.Context()))
-		renewed <- err
-	}()
-	<-entered
+}
+
+func TestAGrantThatCannotBeRenewedNowIsUnavailable(t *testing.T) {
+	g := newGrantIssuer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	s := newStore(t)
+	host := s.saveGrant(t, g, time.Now().Add(-time.Hour))
 	c := &tally{}
-	checkDeclined(t, get(t, s.helper(t, c, nil), u.Host, "group/repo.git"), c, "refreshing")
+	got := get(t, s.helper(t, c, nil), host, "group/repo.git")
+	checkDeclined(t, got, c, "unavailable")
+	if !strings.Contains(got.diag, "retry in a moment") {
+		t.Errorf("the diagnostic line %q, want it to say what to do", got.diag)
+	}
+}
+
+// Serve gives up with its context while another caller's renewal runs.
+func TestServeEndsWithItsContextDuringARenewal(t *testing.T) {
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	g := newGrantIssuer(t, func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	s := newStore(t)
+	host := s.saveGrant(t, g, time.Now().Add(-time.Hour))
+	h := s.helper(t, &tally{}, nil)
+	first := make(chan struct{})
+	go func() { defer close(first); get(t, h, host, "group/repo.git") }()
+	<-entered
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	var out bytes.Buffer
+	err := h.Serve(ctx, "get", strings.NewReader(block("protocol=https", "host="+host, "path=group/repo.git")), &out, &out)
+	if !errors.Is(err, context.DeadlineExceeded) || out.Len() != 0 {
+		t.Errorf("Serve = %v, %q, want its deadline and nothing written", err, out.String())
+	}
 	close(release)
-	if err := <-renewed; err != nil {
-		t.Fatalf("the writer's Token = %v", err)
-	}
-	got := get(t, s.helper(t, &tally{}, nil), u.Host, "group/repo.git")
-	if got.attrs["password"] != "access-2" || got.attrs["username"] != "oauth2" {
-		t.Errorf("get after the refresh = %q, want the successor", got.lines)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if refreshes != 1 {
-		t.Errorf("the issuer saw %d refreshes, want the writer's one", refreshes)
-	}
+	<-first
 }

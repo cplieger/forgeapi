@@ -103,8 +103,8 @@ func resetAfterRead(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// refreshClaim is a rotating record of family at web, claimed for its refresh.
-func refreshClaim(t *testing.T, family forgeapi.Family, web string) Record {
+// duePair is a rotating record of family at web whose refresh is sent.
+func duePair(t *testing.T, family forgeapi.Family, web string) Record {
 	t.Helper()
 	issued := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	return Record{
@@ -112,8 +112,7 @@ func refreshClaim(t *testing.T, family forgeapi.Family, web string) Record {
 		Token: masked.NewSecret("access-1"), RefreshToken: masked.NewSecret("refresh-1"),
 		ClientID: "client-1", Scopes: []string{"repo"}, Account: "person",
 		Issued: issued, Expiry: issued.Add(8 * time.Hour), RefreshExpiry: issued.Add(30 * 24 * time.Hour),
-		Destination: DestinationDigest{sum: [32]byte{1}}, Settings: codecSettings(t, `{"slot":1}`),
-		Usability: UsabilityRefreshing, Binding: 3, Revision: 5, SettingsRevision: 2,
+		Destination: DestinationDigest{sum: [32]byte{1}}, Binding: 3,
 	}
 }
 

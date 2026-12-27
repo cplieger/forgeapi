@@ -313,6 +313,7 @@ func TestTheCallersOwnEndIsAnswered(t *testing.T) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
+			return
 		}
 		mintedAnswer("ghs_late")(w, r)
 	})
