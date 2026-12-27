@@ -55,7 +55,7 @@ func TestEveryCallAfterCloseAnswersErrClosed(t *testing.T) {
 	v := VersionOf(saved.Binding)
 	d := deviceDraft("forge")
 	calls := map[string]func() error{
-		"Detect": func() error { _, err := c.Detect(t.Context(), d.Connection); return err },
+		"Detect": func() error { _, err := c.Detect(t.Context(), d.Connection, Reach{}); return err },
 		"Check":  func() error { _, err := c.Check(t.Context(), person, d); return err },
 		"Save":   func() error { _, err := c.Save(t.Context(), person, d, "ticket", store.save("x")); return err },
 		"Remove": func() error { _, err := c.Remove(t.Context(), person, "forge", v, store.remove); return err },

@@ -1,6 +1,9 @@
 package connect
 
 import (
+	"fmt"
+	"io"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -8,8 +11,12 @@ import (
 	"github.com/cplieger/go/jsonx/v2"
 )
 
-// unknown is every wire enum's member for a value the forge left untold.
-const unknown = "unknown"
+const (
+	// unknown is every wire enum's member for a value the forge left untold.
+	unknown = "unknown"
+	// tokenApp is a GitHub App's [TokenKind].
+	tokenApp = "app"
+)
 
 // enumOf answers s as a member of E's closed list, unknown where the list
 // lacks it, so a value a later forgeapi adds never escapes the list.
@@ -30,12 +37,13 @@ type Support string
 // Values answers the verdicts, in the document's order.
 func (Support) Values() []string { return []string{unknown, "yes", "no"} }
 
-// TokenKind is what the forge calls the checked token, on the wire.
+// TokenKind is what the forge calls the checked token, on the wire, and "app"
+// for a GitHub App, which signs in with its key.
 type TokenKind string
 
 // Values answers the token kinds, in the document's order.
 func (TokenKind) Values() []string {
-	return []string{unknown, "classic", "fine_grained", "oauth", "app_user", "app_installation"}
+	return []string{unknown, "classic", "fine_grained", "oauth", "app_user", "app_installation", tokenApp}
 }
 
 // EvidenceSource is where a verdict's evidence came from, on the wire.
@@ -114,6 +122,39 @@ type Token string
 // Bytes bounds a Token.
 func (Token) Bytes() (lo, hi int) { return 1, 8192 }
 
+// secretText is what fmt and slog print of a secret a request carries.
+const secretText = "[redacted]"
+
+// LogValue renders t as a placeholder.
+func (Token) LogValue() slog.Value { return slog.StringValue(secretText) }
+
+// Format renders t as a placeholder, for every verb.
+func (Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }
+
+// Issuer is a GitHub App's client id, or its app id in digits.
+type Issuer string
+
+// Bytes bounds an Issuer.
+func (Issuer) Bytes() (lo, hi int) { return 1, 128 }
+
+// PrivateKey is the key file GitHub issued an App, in PEM.
+type PrivateKey string
+
+// Bytes bounds a PrivateKey.
+func (PrivateKey) Bytes() (lo, hi int) { return 1, 16384 }
+
+// LogValue renders k as a placeholder.
+func (PrivateKey) LogValue() slog.Value { return slog.StringValue(secretText) }
+
+// Format renders k as a placeholder, for every verb.
+func (PrivateKey) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }
+
+// AppRequest is a GitHub App a person connects.
+type AppRequest struct {
+	Issuer     Issuer     `json:"issuer"`
+	PrivateKey PrivateKey `json:"private_key"`
+}
+
 // Handle names a device sign-in, as forge.device.begin answered it.
 type Handle string
 
@@ -157,12 +198,13 @@ type DetectRequest[D any] struct {
 }
 
 // DraftRequest is forge.check's body: the connection, the credential it
-// carries and the probe. A draft with no token and no device sign-in keeps
-// the saved credential, or carries an App key in Connection.
+// carries and the probe. A draft with no token, no App and no device sign-in
+// keeps the saved credential.
 type DraftRequest[D any] struct {
 	Connection D             `json:"connection"`
 	Probe      *ProbeRequest `json:"probe,omitempty"`
 	Token      *Token        `json:"token,omitempty"`
+	App        *AppRequest   `json:"app,omitempty"`
 	Device     *Handle       `json:"device,omitempty"`
 	Key        Key           `json:"key"`
 }
@@ -173,6 +215,7 @@ type SaveRequest[D any] struct {
 	Connection D             `json:"connection"`
 	Probe      *ProbeRequest `json:"probe,omitempty"`
 	Token      *Token        `json:"token,omitempty"`
+	App        *AppRequest   `json:"app,omitempty"`
 	Device     *Handle       `json:"device,omitempty"`
 	Key        Key           `json:"key"`
 	Ticket     Ticket        `json:"check_ticket"`

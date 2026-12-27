@@ -78,7 +78,7 @@ func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection) *revok
 			ClientID: "client-1", Issued: issued, Expiry: issued.Add(2 * time.Hour),
 		}
 	}
-	saved := store.seedSecret(t, "forge", conn, [32]byte{}, opts, *secret)
+	saved := store.seedSecret(t, "forge", conn, opts, *secret)
 	logs := &strings.Builder{}
 	cfg := Config{Custody: store.custody, ClientOptions: opts, Logger: slog.New(slog.NewTextHandler(logs, nil))}
 	c, err := New(cfg)

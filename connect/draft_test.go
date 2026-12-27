@@ -1,14 +1,14 @@
 package connect
 
 import (
-	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"sync"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/go/masked"
 )
 
@@ -24,10 +24,16 @@ var appKeys = sync.OnceValue(func() [2]*rsa.PrivateKey {
 	return keys
 })
 
-// appSigner is a 2048-bit RSA App key, the same within one test binary.
-func appSigner(t *testing.T) crypto.Signer {
+// appPEM is the key file of a 2048-bit App key, the same within one test
+// binary.
+func appPEM(t *testing.T) masked.Secret {
 	t.Helper()
-	return appKeys()[0]
+	return pemOf(appKeys()[0])
+}
+
+// pemOf is key as GitHub's key file holds it.
+func pemOf(key *rsa.PrivateKey) masked.Secret {
+	return masked.NewSecret(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 }
 
 func mustCandidate(t *testing.T, c *Connector, caller Caller, d *Draft) candidate {
@@ -41,48 +47,32 @@ func mustCandidate(t *testing.T, c *Connector, caller Caller, d *Draft) candidat
 
 func TestTheFingerprintNamesTheWholeCredential(t *testing.T) {
 	c := mustConnector(t, testStore(t))
-	app := func(issuer string, key crypto.Signer, sel creds.Installation) *Draft {
-		return &Draft{Key: "app", Connection: githubConn, Credential: Credential{App: &AppKey{
-			Issuer: issuer, Signer: key, Installation: sel, Grant: creds.FullGrant(),
-		}}}
+	app := func(issuer string, key masked.Secret) *Draft {
+		return &Draft{Key: "app", Connection: githubConn, Credential: Credential{App: &AppKey{Issuer: issuer, PEM: key}}}
 	}
-	org := creds.InstallationOfOrg("acme")
-	base := mustCandidate(t, c, person, app("Iv1.one", appSigner(t), org))
-	t.Run("the same App key prints the same", func(t *testing.T) {
-		if mustCandidate(t, c, person, app("Iv1.one", appSigner(t), org)).cred != base.cred {
-			t.Error("two candidates of one App key printed differently")
+	base := mustCandidate(t, c, person, app("Iv1.one", appPEM(t)))
+	for name, tc := range map[string]struct {
+		issuer string
+		key    masked.Secret
+		same   bool
+	}{
+		"the same App":             {"Iv1.one", appPEM(t), true},
+		"another App with its key": {"Iv1.two", appPEM(t), false},
+		"another key of the App":   {"Iv1.one", pemOf(appKeys()[1]), false},
+	} {
+		if got := mustCandidate(t, c, person, app(tc.issuer, tc.key)); (got.cred == base.cred) != tc.same || got.from != fromPerson {
+			t.Errorf("%s: the same print = %v, want %v", name, got.cred == base.cred, tc.same)
 		}
-	})
-	t.Run("another issuer with the same key bytes", func(t *testing.T) {
-		if mustCandidate(t, c, person, app("Iv1.two", appSigner(t), org)).cred == base.cred {
-			t.Error("another App's issuer printed the same")
-		}
-	})
-	t.Run("another key under the same issuer", func(t *testing.T) {
-		if mustCandidate(t, c, person, app("Iv1.one", appKeys()[1], org)).cred == base.cred {
-			t.Error("another key printed the same")
-		}
-	})
-	t.Run("another installation keeps the print and moves the grant", func(t *testing.T) {
-		other := mustCandidate(t, c, person, app("Iv1.one", appSigner(t), creds.InstallationOfUser("acme")))
-		if other.cred != base.cred || other.target.grant == base.target.grant || base.target.grant == [32]byte{} {
-			t.Error("the installation moved the print, or left the grant digest unchanged")
-		}
-	})
-	t.Run("the kind of an App key", func(t *testing.T) {
-		if base.kind != forgeapi.CredKindAppInstallation || base.from != fromPerson {
-			t.Errorf("candidate = %v, %v; want an App installation from the person", base.kind, base.from)
-		}
-	})
+	}
 	t.Run("a token prints by its value", func(t *testing.T) {
 		one := mustCandidate(t, c, person, &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_one")}})
 		two := mustCandidate(t, c, person, &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_two")}})
-		if one.cred == two.cred || one.cred == [32]byte{} || one.kind != forgeapi.CredKindStatic {
-			t.Error("two tokens printed the same, or a token printed zero or another kind")
+		if one.cred == two.cred || one.cred == [32]byte{} {
+			t.Error("two tokens printed the same, or a token printed zero")
 		}
 	})
 	t.Run("another Connector prints another value", func(t *testing.T) {
-		if mustCandidate(t, mustConnector(t, testStore(t)), person, app("Iv1.one", appSigner(t), org)).cred == base.cred {
+		if mustCandidate(t, mustConnector(t, testStore(t)), person, app("Iv1.one", appPEM(t))).cred == base.cred {
 			t.Error("a second Connector's key printed the same")
 		}
 	})
@@ -97,8 +87,8 @@ func TestTheFingerprintNamesTheWholeCredential(t *testing.T) {
 	})
 	t.Run("a kept token prints nothing", func(t *testing.T) {
 		kept := mustCandidate(t, c, person, &Draft{Key: "k", Connection: githubConn, Keep: Keep{Credential: true}})
-		if kept.cred != [32]byte{} || kept.kind != forgeapi.CredKindUnknown || kept.from != fromStore {
-			t.Errorf("kept candidate = %v, %v; want no print, the record's kind, from the store", kept.kind, kept.from)
+		if kept.cred != [32]byte{} || kept.from != fromStore {
+			t.Errorf("kept candidate = %v; want no print, from the store", kept.from)
 		}
 	})
 }

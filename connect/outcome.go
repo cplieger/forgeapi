@@ -41,6 +41,9 @@ func consumerError(op string, family forgeapi.Family, err error) error {
 	case errors.Is(err, ErrNothingSaved):
 		return storeFailed(op, family, err, true)
 	}
+	if refused, ok := errors.AsType[*RefusedError](err); ok {
+		return refused
+	}
 	if own, ok := errors.AsType[*httpwire.Error](err); ok {
 		return own
 	}

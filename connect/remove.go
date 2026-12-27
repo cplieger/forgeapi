@@ -75,7 +75,7 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	if r.Record.Kind == forgeapi.CredKindUnknown {
 		return false, nil
 	}
-	r.Connection = handed.Connection
+	r.Connection, r.Reach = handed.Connection, handed.Reach
 	// The key stays held, so a token saved again meanwhile is not the one
 	// this ends.
 	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)

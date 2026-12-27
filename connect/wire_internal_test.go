@@ -36,7 +36,7 @@ func TestEveryWireEnumNamesTheBasesValues(t *testing.T) {
 		},
 		{
 			name: "TokenKind", members: TokenKind("").Values(),
-			base:  spellings(forgeapi.TokenAppInstallation, forgeapi.TokenKind.String),
+			base:  append(spellings(forgeapi.TokenAppInstallation, forgeapi.TokenKind.String), tokenApp),
 			stray: "a_later_member",
 			wire:  func(s string) string { return string(enumOf[TokenKind](s)) },
 		},

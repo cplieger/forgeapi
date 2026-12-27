@@ -8,9 +8,9 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-func mustTarget(t *testing.T, conn forgeapi.Connection, grant [32]byte, opts ...forgeapi.Option) target {
+func mustTarget(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) target {
 	t.Helper()
-	tg, err := targetOf(conn, opts, grant)
+	tg, err := targetOf(conn, opts)
 	if err != nil {
 		t.Fatalf("Setup: targetOf = %v", err)
 	}
@@ -24,7 +24,7 @@ var (
 
 func TestTargetOfNamesTheStoredDestination(t *testing.T) {
 	t.Run("the stored digest and the web base", func(t *testing.T) {
-		tg := mustTarget(t, githubConn, [32]byte{})
+		tg := mustTarget(t, githubConn)
 		want, err := creds.DigestDestination(githubConn)
 		if err != nil {
 			t.Fatalf("Setup: DigestDestination = %v", err)
@@ -38,14 +38,14 @@ func TestTargetOfNamesTheStoredDestination(t *testing.T) {
 		}
 	})
 	t.Run("an option widening the address policy is another destination", func(t *testing.T) {
-		if mustTarget(t, gheConn, [32]byte{}).dest == mustTarget(t, gheConn, [32]byte{}, forgeapi.WithPrivateAddresses(true)).dest {
+		if mustTarget(t, gheConn).dest == mustTarget(t, gheConn, forgeapi.WithPrivateAddresses(true)).dest {
 			t.Error("WithPrivateAddresses left the destination digest unchanged")
 		}
 	})
 	t.Run("no family", func(t *testing.T) {
 		conn := githubConn
 		conn.Family = forgeapi.FamilyUnknown
-		if _, err := targetOf(conn, nil, [32]byte{}); !errors.Is(err, ErrDraftInvalid) {
+		if _, err := targetOf(conn, nil); !errors.Is(err, ErrDraftInvalid) {
 			t.Errorf("targetOf = %v; want ErrDraftInvalid", err)
 		}
 	})
@@ -53,7 +53,7 @@ func TestTargetOfNamesTheStoredDestination(t *testing.T) {
 		conn := githubConn
 		conn.WebBaseURL = "https://github.com/?q=1"
 		var fe *forgeapi.Error
-		if _, err := targetOf(conn, nil, [32]byte{}); !errors.As(err, &fe) {
+		if _, err := targetOf(conn, nil); !errors.As(err, &fe) {
 			t.Errorf("targetOf = %v; want the base's *forgeapi.Error", err)
 		}
 	})

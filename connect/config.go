@@ -25,7 +25,8 @@ type Config struct {
 	// the key, so they use the client they are given and never the consumer's
 	// own source of that connection.
 	Checks []Check
-	// ClientOptions are passed to every client the Connector opens.
+	// ClientOptions are passed to every client the Connector opens. What only
+	// one connection may do is its draft's [Reach].
 	ClientOptions []forgeapi.Option
 	// Logger receives connect's own lines: a store failure, an unknown outcome
 	// or a failed revoke at Warn, each naming the operation, the family and a
@@ -33,7 +34,12 @@ type Config struct {
 	Logger *slog.Logger
 	// Require is the grant the consumer's job needs: a save whose check reads
 	// any of them as forgeapi.SupportNo is refused before anything is stored.
+	// It holds no GitHub App, whose grants are its installations'.
 	Require []forgeapi.GrantCap
+	// Apps admits a GitHub App as a connection's credential, for a consumer
+	// that acts through its installations. Without it a draft with one is
+	// refused as a [RefusedError] of [ReasonAppUnsupported], nothing sent.
+	Apps bool
 }
 
 // Saving is a checked connection for the consumer to save, in one transaction
@@ -61,6 +67,9 @@ type Saving struct {
 	// secret filled in: what the consumer stores of the address, its headers,
 	// certificates and proxy, the secrets among them sealed.
 	Connection forgeapi.Connection
+	// Reach is what Connection may do beyond [Config].ClientOptions, to be
+	// stored with it.
+	Reach Reach
 	// Record is the credential the row then holds, to read its account or
 	// kind from.
 	Record creds.Record
@@ -79,6 +88,8 @@ type Removing struct {
 	// connect uses the record's web base and family alone, which match a
 	// connection carrying no header, certificate or proxy.
 	Connection forgeapi.Connection
+	// Reach is the consumer's to set beside Connection.
+	Reach Reach
 	// Record is the credential the row holds, the zero Record where it has
 	// none that reads.
 	Record creds.Record

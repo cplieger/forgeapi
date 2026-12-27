@@ -42,10 +42,6 @@ func TestTheGateRefusesARetargetBeforeAnyRequest(t *testing.T) {
 		"the kept token at another host":                    {keepToken(gatewayConn(moved, "gw")), c, ErrSecretRetarget},
 		"the kept token behind another gateway value":       {keepToken(gatewayConn(saved, "gw2")), c, ErrSecretRetarget},
 		"a kept header of a key with no saved record":       {func() *Draft { d := keepHeader(gatewayConn(saved, "gw")); d.Key = "unsaved"; return d }(), c, ErrConnectionChanged},
-		"a kept App key over a saved token": {
-			&Draft{Key: "forge", Connection: gatewayConn(saved, "gw"), Keep: Keep{Credential: true}, Credential: Credential{App: &AppKey{Signer: appSigner(t), Issuer: "Iv1", Installation: creds.OnlyInstallation(), Grant: creds.FullGrant()}}},
-			c, ErrDraftInvalid,
-		},
 	}
 	for name, tc := range refusals {
 		t.Run(name, func(t *testing.T) {
@@ -82,7 +78,7 @@ func TestTheGateRefusesARetargetBeforeAnyRequest(t *testing.T) {
 func TestAMarkedKeptTokenIsNeverSent(t *testing.T) {
 	f := newForge(t, 0)
 	store := testStore(t)
-	store.seedSecret(t, "forge", f.conn(), [32]byte{}, forgeOptions, creds.Record{
+	store.seedSecret(t, "forge", f.conn(), forgeOptions, creds.Record{
 		Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved"), Usability: creds.UsabilityReconnectRequired,
 	})
 	c := forgeConnector(t, store, nil)
@@ -101,27 +97,6 @@ func TestTheGateComparesWithTheOptionsOfTheSave(t *testing.T) {
 	c := forgeConnector(t, store, nil)
 	if _, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: gheConn, Keep: Keep{Credential: true}}); !errors.Is(err, ErrSecretRetarget) {
 		t.Errorf("Check = %v; want ErrSecretRetarget for private addresses and plain HTTP allowed since the save", err)
-	}
-}
-
-func TestTheGateRefusesAKeptAppKeyForAnotherInstallation(t *testing.T) {
-	f := newForge(t, 0)
-	store := testStore(t)
-	org := creds.InstallationOfOrg("acme")
-	store.seedSecret(t, "app", f.conn(), creds.DigestGrant(org, creds.FullGrant()), forgeOptions, creds.Record{Kind: forgeapi.CredKindAppInstallation})
-	c := forgeConnector(t, store, nil)
-	d := &Draft{Key: "app", Connection: f.conn(), Keep: Keep{Credential: true}, Credential: Credential{App: &AppKey{
-		Signer: appSigner(t), Issuer: "Iv1.one", Installation: creds.InstallationOfUser("acme"), Grant: creds.FullGrant(),
-	}}}
-	if _, err := c.Check(t.Context(), person, d); !errors.Is(err, ErrSecretRetarget) {
-		t.Errorf("Check = %v; want ErrSecretRetarget", err)
-	}
-	d.Credential.App = nil
-	if _, err := c.Check(t.Context(), person, d); !errors.Is(err, ErrDraftInvalid) {
-		t.Errorf("Check of a kept token over an App record = %v; want ErrDraftInvalid", err)
-	}
-	if n := len(f.Requests()); n != 0 {
-		t.Errorf("the forge saw %d requests; want none", n)
 	}
 }
 
@@ -187,7 +162,7 @@ func TestARetargetRefusesATokenTheStoreHandsToNoOne(t *testing.T) {
 			store := testStore(t)
 			rec := creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}
 			test.mark(&rec)
-			store.seedSecret(t, "forge", saved.conn(), [32]byte{}, forgeOptions, rec)
+			store.seedSecret(t, "forge", saved.conn(), forgeOptions, rec)
 			c := forgeConnector(t, store, nil)
 			d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
 			_, err := c.Check(t.Context(), Caller{Principal: person.Principal, Session: person.Session, Retarget: true}, d)

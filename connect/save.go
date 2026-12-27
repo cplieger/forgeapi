@@ -147,7 +147,7 @@ func (s *save) check(ctx context.Context, e *creds.Entry, in *Saving) error {
 		if err != nil {
 			return err
 		}
-		s.cand.granted, s.cand.kind = &rec, rec.Kind
+		s.cand.granted = &rec
 	}
 	if in.Expected != s.ticket.expected {
 		return ErrConnectionChanged
@@ -159,13 +159,16 @@ func (s *save) check(ctx context.Context, e *creds.Entry, in *Saving) error {
 	if err != nil {
 		return err
 	}
+	if accountDigest(&account) != s.ticket.account {
+		return ErrConnectionChanged
+	}
 	if lacking := s.c.require(ck.Caps.Grant.Support); lacking != nil {
 		return lacking
 	}
-	if s.cand.from == fromStore && s.cand.target.heldBy(&e.Record) {
+	if s.ticket.next == s.ticket.expected {
 		return nil
 	}
-	if in.Record, err = s.next(&e.Record, account.Login); err != nil {
+	if in.Record, err = s.next(&e.Record, &account); err != nil {
 		return err
 	}
 	stored, err := in.Record.Stored()
@@ -192,7 +195,7 @@ func (s *save) write(ctx context.Context, in *Saving) error {
 			return cancelled
 		}
 	}
-	in.Key, in.Caller, in.Connection = s.d.Key, s.caller, s.d.Connection
+	in.Key, in.Caller, in.Connection, in.Reach = s.d.Key, s.caller, s.d.Connection, s.d.Reach
 	err := consumerError(opSave, s.cand.target.family, s.run(ctx, in))
 	if err == nil && in.Stored != nil {
 		s.c.devices.endKey(s.d.Key)
@@ -201,9 +204,10 @@ func (s *save) write(ctx context.Context, in *Saving) error {
 }
 
 // next is the record a save writes over old: the person's or the device
-// sign-in's credential, or old's own at another destination, its refresh
-// token included, each under the ticket's new Binding.
-func (s *save) next(old *creds.Record, account string) (creds.Record, error) {
+// sign-in's credential, or old's own, its refresh token included, at another
+// destination or for an account whose number or login old does not name; each
+// under the ticket's new Binding.
+func (s *save) next(old *creds.Record, account *forgeapi.Account) (creds.Record, error) {
 	var from creds.Record
 	switch {
 	case s.cand.granted != nil:
@@ -213,13 +217,18 @@ func (s *save) next(old *creds.Record, account string) (creds.Record, error) {
 	case s.cand.from == fromStore:
 		from = *old
 	case s.d.Credential.App != nil:
-		from.Kind = forgeapi.CredKindAppInstallation
+		app := s.d.Credential.App
+		rec, err := creds.NewAppRecord(s.d.Connection, creds.AppCredential{ID: account.ID, Slug: account.Login, ClientID: app.Issuer, PEM: app.PEM}, s.c.options(s.d.Reach)...)
+		if err != nil {
+			return creds.Record{}, err
+		}
+		from = rec
 	default:
 		from.Kind, from.Token = forgeapi.CredKindStatic, s.d.Credential.Token
 	}
 	t := &s.cand.target
-	from.Family, from.WebBaseURL, from.Destination, from.GrantDigest = t.family, t.web, t.dest, t.grant
-	from.Account, from.Binding, from.Scopes = account, s.ticket.next, slices.Clone(from.Scopes)
+	from.Family, from.WebBaseURL, from.Destination = t.family, t.web, t.dest
+	from.Account, from.AccountID, from.Binding, from.Scopes = account.Login, account.ID, s.ticket.next, slices.Clone(from.Scopes)
 	return from, nil
 }
 
@@ -228,17 +237,17 @@ func (s *save) next(old *creds.Record, account string) (creds.Record, error) {
 // is sent as it is, and so is a row t, the ticket of a save, was not checked
 // over, which that save refuses.
 func (c *Connector) renew(ctx context.Context, op string, d *Draft, cand *candidate, t *ticket) error {
-	if cand.from != fromStore || d.Credential.App != nil {
+	if cand.from != fromStore {
 		return nil
 	}
 	e, err := c.load(ctx, op, d.Key, cand.target.family)
 	if err != nil {
 		return err
 	}
-	if !e.Present || e.Unopenable || !cand.target.heldBy(&e.Record) || t != nil && bindingOf(&e) != t.expected {
+	if !e.Present || e.Unopenable || e.Record.Kind == forgeapi.CredKindAppJWT || !cand.target.heldBy(&e.Record) || t != nil && bindingOf(&e) != t.expected {
 		return nil
 	}
-	src, err := c.cfg.Custody.Source(d.Connection, d.Key, e.Record.Binding, c.cfg.ClientOptions...)
+	src, err := c.cfg.Custody.Source(d.Connection, d.Key, e.Record.Binding, c.options(d.Reach)...)
 	if err == nil {
 		_, err = src.Current(ctx)
 	}

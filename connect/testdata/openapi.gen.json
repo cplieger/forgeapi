@@ -1,6 +1,44 @@
 {
   "components": {
     "schemas": {
+      "AccountDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "found": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "saved",
+          "found"
+        ],
+        "type": "object"
+      },
+      "AppRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "issuer": {
+            "maxLength": 128,
+            "type": "string",
+            "x-max-bytes": 128,
+            "x-min-bytes": 1
+          },
+          "private_key": {
+            "maxLength": 16384,
+            "type": "string",
+            "x-max-bytes": 16384,
+            "x-min-bytes": 1
+          }
+        },
+        "required": [
+          "issuer",
+          "private_key"
+        ],
+        "type": "object"
+      },
       "CapsDetail": {
         "additionalProperties": true,
         "properties": {
@@ -36,6 +74,9 @@
       "CheckResult": {
         "additionalProperties": true,
         "properties": {
+          "account": {
+            "type": "string"
+          },
           "check_ticket": {
             "type": "string"
           },
@@ -90,6 +131,7 @@
         },
         "required": [
           "check_ticket",
+          "account",
           "credential",
           "owners",
           "grant",
@@ -225,6 +267,9 @@
       "DraftRequest_Conn": {
         "additionalProperties": false,
         "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppRequest"
+          },
           "connection": {
             "$ref": "#/components/schemas/Conn"
           },
@@ -256,11 +301,191 @@
         ],
         "type": "object"
       },
+      "Envelope.account_mismatch": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "account_mismatch",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.connection_account_changed": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "connection_account_changed",
+            "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/AccountDetail"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.connection_changed": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "connection_changed",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "Envelope.connection_invalid": {
         "additionalProperties": true,
         "properties": {
           "code": {
             "const": "connection_invalid",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.connection_refused": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "connection_refused",
             "type": "string"
           },
           "detail": {
@@ -346,11 +571,281 @@
         ],
         "type": "object"
       },
+      "Envelope.forge_device_denied": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "forge_device_denied",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.forge_device_pending": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "forge_device_pending",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "Envelope.forge_refused": {
         "additionalProperties": true,
         "properties": {
           "code": {
             "const": "forge_refused",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.grant_consumed": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "grant_consumed",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.name_taken": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "name_taken",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.reconnect_required": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "reconnect_required",
+            "type": "string"
+          },
+          "detail": {
+            "enum": []
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeField"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/Upstream"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "remediation",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "Envelope.wire_mismatch": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "const": "wire_mismatch",
             "type": "string"
           },
           "detail": {
@@ -586,6 +1081,9 @@
       "SaveRequest_Conn": {
         "additionalProperties": false,
         "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppRequest"
+          },
           "check_ticket": {
             "maxLength": 2048,
             "type": "string",
@@ -693,7 +1191,8 @@
           "fine_grained",
           "oauth",
           "app_user",
-          "app_installation"
+          "app_installation",
+          "app"
         ],
         "type": "string"
       },
@@ -774,7 +1273,7 @@
   "paths": {
     "/api/forges/check": {
       "post": {
-        "description": "Reads what the draft's credential can do at its destination: the account's owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+        "description": "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
         "operationId": "forge.check",
         "parameters": [
           {
@@ -904,7 +1403,7 @@
               "forge_app_key_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Fix the App key, its App id or its installation, then check it again.",
+                "remediation": "Fix the App key or its App id, then check it again.",
                 "status": 400
               },
               "forge_token_invalid": {
@@ -1236,66 +1735,60 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "connection_changed",
-                        "reconnect_required",
-                        "forge_device_pending",
-                        "grant_consumed",
-                        "forge_device_denied",
-                        "wire_mismatch",
-                        "account_mismatch"
-                      ],
-                      "type": "string"
+                  "discriminator": {
+                    "mapping": {
+                      "account_mismatch": "#/components/schemas/Envelope.account_mismatch",
+                      "connection_account_changed": "#/components/schemas/Envelope.connection_account_changed",
+                      "connection_changed": "#/components/schemas/Envelope.connection_changed",
+                      "forge_device_denied": "#/components/schemas/Envelope.forge_device_denied",
+                      "forge_device_pending": "#/components/schemas/Envelope.forge_device_pending",
+                      "grant_consumed": "#/components/schemas/Envelope.grant_consumed",
+                      "reconnect_required": "#/components/schemas/Envelope.reconnect_required",
+                      "wire_mismatch": "#/components/schemas/Envelope.wire_mismatch"
                     },
-                    "detail": {
-                      "enum": []
-                    },
-                    "fields": {
-                      "items": {
-                        "$ref": "#/components/schemas/EnvelopeField"
-                      },
-                      "type": "array"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    },
-                    "remediation": {
-                      "type": "string"
-                    },
-                    "request_id": {
-                      "type": "string"
-                    },
-                    "retry_after_ms": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "upstream": {
-                      "$ref": "#/components/schemas/Upstream"
-                    }
+                    "propertyName": "code"
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "remediation",
-                    "request_id"
-                  ],
-                  "type": "object"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.reconnect_required"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_pending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.grant_consumed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_denied"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_account_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.wire_mismatch"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.account_mismatch"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_account_changed, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
+                "status": 409
+              },
+              "connection_account_changed": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Use a credential of the account the connection acts as, or add the other account as a connection of its own.",
                 "status": 409
               },
               "connection_changed": {
@@ -1531,7 +2024,8 @@
                     "code": {
                       "enum": [
                         "forge_refused",
-                        "connection_invalid"
+                        "connection_invalid",
+                        "connection_refused"
                       ],
                       "type": "string"
                     },
@@ -1575,12 +2069,18 @@
                 }
               }
             },
-            "description": "Unprocessable Entity: forge_refused, connection_invalid",
+            "description": "Unprocessable Entity: forge_refused, connection_invalid, connection_refused",
             "x-error-codes": {
               "connection_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Fix the connection the reason names, then check it again.",
+                "status": 422
+              },
+              "connection_refused": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "This app does not take the connection, for the reason it names.",
                 "status": 422
               },
               "forge_refused": {
@@ -1891,6 +2391,10 @@
             "listed": [],
             "open": true
           },
+          "connection_refused": {
+            "listed": [],
+            "open": true
+          },
           "forge_app_key_invalid": {
             "listed": [],
             "open": true
@@ -2062,7 +2566,7 @@
               "forge_app_key_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Fix the App key, its App id or its installation, then check it again.",
+                "remediation": "Fix the App key or its App id, then check it again.",
                 "status": 400
               },
               "forge_token_invalid": {
@@ -2394,67 +2898,64 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "connection_changed",
-                        "reconnect_required",
-                        "forge_device_pending",
-                        "grant_consumed",
-                        "forge_device_denied",
-                        "name_taken",
-                        "wire_mismatch",
-                        "account_mismatch"
-                      ],
-                      "type": "string"
+                  "discriminator": {
+                    "mapping": {
+                      "account_mismatch": "#/components/schemas/Envelope.account_mismatch",
+                      "connection_account_changed": "#/components/schemas/Envelope.connection_account_changed",
+                      "connection_changed": "#/components/schemas/Envelope.connection_changed",
+                      "forge_device_denied": "#/components/schemas/Envelope.forge_device_denied",
+                      "forge_device_pending": "#/components/schemas/Envelope.forge_device_pending",
+                      "grant_consumed": "#/components/schemas/Envelope.grant_consumed",
+                      "name_taken": "#/components/schemas/Envelope.name_taken",
+                      "reconnect_required": "#/components/schemas/Envelope.reconnect_required",
+                      "wire_mismatch": "#/components/schemas/Envelope.wire_mismatch"
                     },
-                    "detail": {
-                      "enum": []
-                    },
-                    "fields": {
-                      "items": {
-                        "$ref": "#/components/schemas/EnvelopeField"
-                      },
-                      "type": "array"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    },
-                    "remediation": {
-                      "type": "string"
-                    },
-                    "request_id": {
-                      "type": "string"
-                    },
-                    "retry_after_ms": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "upstream": {
-                      "$ref": "#/components/schemas/Upstream"
-                    }
+                    "propertyName": "code"
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "remediation",
-                    "request_id"
-                  ],
-                  "type": "object"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.reconnect_required"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_pending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.grant_consumed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_denied"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_account_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.name_taken"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.wire_mismatch"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.account_mismatch"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, name_taken, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_account_changed, name_taken, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
+                "status": 409
+              },
+              "connection_account_changed": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Use a credential of the account the connection acts as, or add the other account as a connection of its own.",
                 "status": 409
               },
               "connection_changed": {
@@ -2693,6 +3194,7 @@
                   "discriminator": {
                     "mapping": {
                       "connection_invalid": "#/components/schemas/Envelope.connection_invalid",
+                      "connection_refused": "#/components/schemas/Envelope.connection_refused",
                       "forge_caps_insufficient": "#/components/schemas/Envelope.forge_caps_insufficient",
                       "forge_refused": "#/components/schemas/Envelope.forge_refused"
                     },
@@ -2706,18 +3208,27 @@
                       "$ref": "#/components/schemas/Envelope.connection_invalid"
                     },
                     {
+                      "$ref": "#/components/schemas/Envelope.connection_refused"
+                    },
+                    {
                       "$ref": "#/components/schemas/Envelope.forge_caps_insufficient"
                     }
                   ]
                 }
               }
             },
-            "description": "Unprocessable Entity: forge_refused, connection_invalid, forge_caps_insufficient",
+            "description": "Unprocessable Entity: forge_refused, connection_invalid, connection_refused, forge_caps_insufficient",
             "x-error-codes": {
               "connection_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Fix the connection the reason names, then check it again.",
+                "status": 422
+              },
+              "connection_refused": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "This app does not take the connection, for the reason it names.",
                 "status": 422
               },
               "forge_caps_insufficient": {
@@ -3037,6 +3548,10 @@
         },
         "x-reasons": {
           "connection_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "connection_refused": {
             "listed": [],
             "open": true
           },
@@ -3706,7 +4221,8 @@
                     "code": {
                       "enum": [
                         "forge_refused",
-                        "connection_invalid"
+                        "connection_invalid",
+                        "connection_refused"
                       ],
                       "type": "string"
                     },
@@ -3750,12 +4266,18 @@
                 }
               }
             },
-            "description": "Unprocessable Entity: forge_refused, connection_invalid",
+            "description": "Unprocessable Entity: forge_refused, connection_invalid, connection_refused",
             "x-error-codes": {
               "connection_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Fix the connection the reason names, then check it again.",
+                "status": 422
+              },
+              "connection_refused": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "This app does not take the connection, for the reason it names.",
                 "status": 422
               },
               "forge_refused": {
@@ -3989,6 +4511,10 @@
         "x-adapter": "connect",
         "x-reasons": {
           "connection_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "connection_refused": {
             "listed": [],
             "open": true
           },
@@ -4680,7 +5206,8 @@
                     "code": {
                       "enum": [
                         "forge_refused",
-                        "connection_invalid"
+                        "connection_invalid",
+                        "connection_refused"
                       ],
                       "type": "string"
                     },
@@ -4724,12 +5251,18 @@
                 }
               }
             },
-            "description": "Unprocessable Entity: forge_refused, connection_invalid",
+            "description": "Unprocessable Entity: forge_refused, connection_invalid, connection_refused",
             "x-error-codes": {
               "connection_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Fix the connection the reason names, then check it again.",
+                "status": 422
+              },
+              "connection_refused": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "This app does not take the connection, for the reason it names.",
                 "status": 422
               },
               "forge_refused": {
@@ -5044,6 +5577,10 @@
         },
         "x-reasons": {
           "connection_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "connection_refused": {
             "listed": [],
             "open": true
           },
@@ -6828,7 +7365,8 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "connection_invalid"
+                        "connection_invalid",
+                        "connection_refused"
                       ],
                       "type": "string"
                     },
@@ -6872,12 +7410,18 @@
                 }
               }
             },
-            "description": "Unprocessable Entity: connection_invalid",
+            "description": "Unprocessable Entity: connection_invalid, connection_refused",
             "x-error-codes": {
               "connection_invalid": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Fix the connection the reason names, then check it again.",
+                "status": 422
+              },
+              "connection_refused": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "This app does not take the connection, for the reason it names.",
                 "status": 422
               }
             }
@@ -7165,6 +7709,10 @@
         "x-adapter": "connect",
         "x-reasons": {
           "connection_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "connection_refused": {
             "listed": [],
             "open": true
           }

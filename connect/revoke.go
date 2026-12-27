@@ -13,7 +13,7 @@ import (
 // with no line; any other failure answers false with one Warn line naming
 // the family, the code and a DiagID. Nothing is kept to retry it.
 func (c *Connector) revoke(ctx context.Context, r *Removing) bool {
-	err := creds.RevokeRecord(ctx, revokeAt(r), r.Record, c.cfg.ClientOptions...)
+	err := creds.RevokeRecord(ctx, revokeAt(r), r.Record, c.options(r.Reach)...)
 	var fe *forgeapi.Error
 	isErr := errors.As(err, &fe)
 	switch {

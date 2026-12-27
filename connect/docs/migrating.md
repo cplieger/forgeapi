@@ -2,6 +2,22 @@
 
 This page lists, newest first, what each breaking change of connect asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff connect/<your tag>..connect/<new tag> -- connect/docs/migrating.md`, and do the edits it adds oldest first.
 
+## A GitHub App can be connected, and a connection keeps its account
+
+connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.117`. A person can connect a GitHub App with its key file, one connection for all its installations. The old App draft, which named a single installation and a signer of yours, is gone. No released app used it.
+
+On the wire, the bodies of `forge.check` and `forge.connect` take an `app` beside `token`. The check answers the `account`, and `credential` can be `app`. The codes `connection_account_changed` and `connection_refused` are new.
+
+### Edits, in order
+
+1. If your app can act through the installations of a GitHub App, set `Config.Apps`. Without it, connect refuses an App with `connection_refused`, reason `app_unsupported`.
+2. Handle `connection_account_changed` where you handle a refused check or save. Its detail names both accounts. Keep your own rule against a changed account for a row whose text is gone, as after a restore: connect knows no account there.
+3. Drop `AppKey.Signer`, `AppKey.Grant` and `AppKey.Installation` from a draft of your own. `AppKey` is the `Issuer` and the key file in `PEM`. For [an App in your store](https://github.com/cplieger/forgeapi/blob/dev/docs/credentials.md#a-stored-app), build a source for each installation in your app.
+4. Pass a `Reach` to `Connector.Detect`, the zero one for no change. If you built several Connectors because connections differ in private addresses or plain HTTP, keep one and set `Draft.Reach`. Take `WithPrivateAddresses` and `WithPlaintextHTTP` out of `Config.ClientOptions` then, since those hold for every connection. Pass the same two options where your app opens its own client on such a connection. Store `Saving.Reach` with the connection, and set `Removing.Reach` in your removal.
+5. Answer a `*connect.RefusedError` from `Rows.Draft` or a `Config.Checks` entry for a refusal of your own. Before, such an error of a check answered `internal_error`.
+6. Expect `Saving.Stored` in a save that keeps a token whose row has no account number yet, or whose account was renamed. The token is the same, under a new `Binding`.
+7. Regenerate your document, reference and client, and deploy the client with the server. Wire-Version moves, so a page that is still open answers `409 wire_mismatch` until it is loaded again.
+
 ## Your app saves its connections itself
 
 connect now requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.116`, where an app keeps its credentials in its own store. connect checks a connection and hands it to your save. It writes nothing itself any more. Take forgeapi's own steps for that version first.

@@ -1,6 +1,9 @@
 package connect
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // The refusals connect answers in Go.
 var (
@@ -10,8 +13,8 @@ var (
 	// ErrDraftInvalid is a draft refused before any forge request; its text
 	// names the field, never a value.
 	ErrDraftInvalid = errors.New("connect: invalid draft")
-	// ErrSecretRetarget is a draft keeping a saved secret whose destination or
-	// grant differs from the saved record's, refused before anything is sent
+	// ErrSecretRetarget is a draft keeping a saved secret whose destination
+	// differs from the saved record's, refused before anything is sent
 	// until the person authorises it ([Caller].Retarget).
 	ErrSecretRetarget = errors.New("connect: a kept secret would go to a new destination")
 	// ErrReconnectRequired is a draft keeping a secret of a saved row whose
@@ -27,9 +30,42 @@ var (
 	// ErrCapsInsufficient is a save whose credential the forge reads as
 	// lacking a grant [Config].Require names; nothing is stored.
 	ErrCapsInsufficient = errors.New("connect: the credential lacks a required grant")
+	// ErrAccountChanged is a credential of another account than the one the
+	// saved connection acts as; it arrives as an [AccountChangedError].
+	ErrAccountChanged = errors.New("connect: the credential is another account's")
 	// ErrNotAuthorized is what a [Config].Authorize refusal of the
 	// principal's save authority wraps; nothing is sent or written.
 	ErrNotAuthorized = errors.New("connect: the principal may not change connections")
 	// ErrClosed is a call on a [Connector] after its Close.
 	ErrClosed = errors.New("connect: the Connector is closed")
 )
+
+// AccountChangedError is a credential of another account than the one the
+// saved connection acts as: two accounts are two connections. Nothing is
+// saved. errors.Is reports it as [ErrAccountChanged].
+type AccountChangedError struct {
+	// Saved and Found are the two accounts' logins, a GitHub App's short name
+	// for an App.
+	Saved, Found string
+}
+
+func (e *AccountChangedError) Error() string {
+	return fmt.Sprintf("connect: the connection acts as %q and the credential as %q", e.Saved, e.Found)
+}
+
+// Is reports target as [ErrAccountChanged].
+func (*AccountChangedError) Is(target error) bool { return target == ErrAccountChanged }
+
+// ReasonAppUnsupported is the [RefusedError] reason of a GitHub App where
+// [Config].Apps does not admit one.
+const ReasonAppUnsupported = "app_unsupported"
+
+// RefusedError is a consumer's own refusal of a connection, which its
+// Rows.Draft, a [Check], or its save or removal with nothing written answers.
+// A row answers it connection_refused.
+type RefusedError struct {
+	// Reason is the consumer's code for why, in snake_case.
+	Reason string
+}
+
+func (e *RefusedError) Error() string { return "connect: the app refuses the connection: " + e.Reason }

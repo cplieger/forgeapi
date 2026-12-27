@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -90,6 +91,33 @@ func TestEndedCodeNamesWhySignInEnded(t *testing.T) {
 		if got := endedCode(test.err); got != test.want {
 			t.Errorf("endedCode(%v) = %q, want %q", test.err, got, test.want)
 		}
+	}
+}
+
+func TestTypedRefusalsAnswerTheirCode(t *testing.T) {
+	answer := func(err error) *httpwire.Error {
+		for _, oc := range ownerCodes {
+			switch {
+			case oc.Code == codeAccountChanged && errors.As(err, new(*AccountChangedError)), oc.Code == codeRefusedByApp && errors.As(err, new(*RefusedError)):
+				return oc.Answer(err, time.Now())
+			}
+		}
+		return nil
+	}
+	if e := answer(&AccountChangedError{Saved: "one", Found: "two"}); e == nil || e.Detail != (AccountDetail{Saved: "one", Found: "two"}) {
+		t.Errorf("another account = %+v, want both logins", e)
+	}
+	if e := answer(&RefusedError{Reason: "why"}); e == nil || e.Reason != "why" {
+		t.Errorf("the consumer's refusal = %+v, want its reason", e)
+	}
+	for _, err := range []error{&AccountChangedError{}, &RefusedError{}} {
+		if got := wireError(err); got != err {
+			t.Errorf("wireError(%v) = %v, want it unchanged for the owner", err, got)
+		}
+	}
+	own := &RefusedError{Reason: "why"}
+	if got := wireError(fmt.Errorf("%w: %w", own, &forgeapi.Error{Code: forgeapi.CodeRequestInvalid})); got != error(own) {
+		t.Errorf("a refusal beside a forge's error = %v, want the consumer's own", got)
 	}
 }
 

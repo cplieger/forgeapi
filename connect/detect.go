@@ -22,19 +22,20 @@ type Detected struct {
 // An anonymous connection carries no header, client certificate or proxy
 // login, so a conn holding one is refused [forgeapi.CodeConnectionInvalid]
 // with nothing sent: such a draft names its family and is checked instead.
-func (c *Connector) Detect(ctx context.Context, conn forgeapi.Connection) (Detected, error) {
+func (c *Connector) Detect(ctx context.Context, conn forgeapi.Connection, reach Reach) (Detected, error) {
 	if err := c.open(); err != nil {
 		return Detected{}, err
 	}
 	conn.Credential, conn.Anonymous = nil, true
-	cl, err := forgeapi.Open(ctx, conn, c.cfg.ClientOptions...)
+	opts := c.options(reach)
+	cl, err := forgeapi.Open(ctx, conn, opts...)
 	if err != nil {
 		return Detected{}, err
 	}
 	caps := cl.Caps()
 	cl.Close()
 	conn.Family = caps.Family
-	dest, err := forgeapi.DestinationOf(conn, c.cfg.ClientOptions...)
+	dest, err := forgeapi.DestinationOf(conn, opts...)
 	if err != nil {
 		return Detected{}, err
 	}

@@ -664,7 +664,7 @@ func TestADeviceDraftNamesNoOtherCredential(t *testing.T) {
 		name string
 	}{
 		{name: "a token", mod: func(d *Draft) { d.Credential.Token = masked.NewSecret("ghp_one") }},
-		{name: "an App key", mod: func(d *Draft) { d.Credential.App = &AppKey{Signer: appSigner(t), Issuer: "1"} }},
+		{name: "an App key", mod: func(d *Draft) { d.Credential.App = &AppKey{PEM: appPEM(t), Issuer: "1"} }},
 		{name: "a kept credential", mod: func(d *Draft) { d.Keep.Credential = true }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
