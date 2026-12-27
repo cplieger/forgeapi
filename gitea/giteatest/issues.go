@@ -33,10 +33,10 @@ type Issue struct {
 	ID       int64
 	Number   int
 	Comments int
-	// LastComment is the newest of its Comments, nil for one by nobody named.
-	LastComment *Word
-	Locked      bool
-	PullRequest bool
+	// LastComments are the newest of its Comments, the oldest first.
+	LastComments []Word
+	Locked       bool
+	PullRequest  bool
 }
 
 // Label is one repository label a [Fake] serves
@@ -390,18 +390,18 @@ type Word struct {
 // ListIssueComments).
 func (s *Issues) comments(w http.ResponseWriter, r *http.Request, repo string) {
 	index := r.PathValue("index")
-	count, last, created, found := 0, (*Word)(nil), time.Time{}, false
+	count, last, created, found := 0, []Word(nil), time.Time{}, false
 	s.mu.Lock()
 	for _, is := range s.held[repo] {
 		if strconv.Itoa(is.Number) == index {
-			count, last, created, found = is.Comments, is.LastComment, is.CreatedAt, true
+			count, last, created, found = is.Comments, is.LastComments, is.CreatedAt, true
 		}
 	}
 	s.mu.Unlock()
 	s.f.Pulls.mu.Lock()
 	for i := range s.f.Pulls.held[repo] {
 		if pr := &s.f.Pulls.held[repo][i]; strconv.Itoa(pr.Number) == index {
-			count, last, created, found = pr.Comments, pr.LastComment, pr.CreatedAt, true
+			count, last, created, found = pr.Comments, pr.LastComments, pr.CreatedAt, true
 		}
 	}
 	s.f.Pulls.mu.Unlock()
@@ -412,8 +412,8 @@ func (s *Issues) comments(w http.ResponseWriter, r *http.Request, repo string) {
 	rows := make([]map[string]any, 0, count)
 	for i := range count {
 		author, at := "", created
-		if i == count-1 && last != nil {
-			author, at = last.Author, last.At
+		if j := i - count + len(last); j >= 0 {
+			author, at = last[j].Author, last[j].At
 		}
 		rows = append(rows, map[string]any{keyID: i + 1, keyUser: s.f.person(author), keyCreatedAt: stamp(at), keyUpdatedAt: stamp(at)})
 	}

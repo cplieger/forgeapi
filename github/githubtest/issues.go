@@ -55,9 +55,9 @@ type Issue struct {
 	ID        int64
 	Number    int
 	Comments  int
-	// LastComment is the newest of its Comments, nil for one by nobody named.
-	LastComment *Word
-	Locked      bool
+	// LastComments are the newest of its Comments, the oldest first.
+	LastComments []Word
+	Locked       bool
 	// PullRequest makes the record a pull request's.
 	PullRequest bool
 }
@@ -367,7 +367,8 @@ func comments(w http.ResponseWriter, r *http.Request, is *Issue) {
 	for i := range is.Comments {
 		var user any
 		at := is.CreatedAt
-		if last := is.LastComment; i == is.Comments-1 && last != nil {
+		if j := i - is.Comments + len(is.LastComments); j >= 0 {
+			last := is.LastComments[j]
 			user, at = map[string]any{keyLogin: last.Author, keyID: 1, keyType: last.AuthorType}, last.At
 		}
 		rows = append(rows, map[string]any{keyID: i + 1, keyUser: user, keyCreatedAt: stamp(at), keyUpdatedAt: stamp(at)})
@@ -375,11 +376,12 @@ func comments(w http.ResponseWriter, r *http.Request, is *Issue) {
 	send(w, paged(w, r, rows))
 }
 
-// words is the documents' connection of w's newest member, whose time stands
+// words is the documents' connection of the last ten of all, whose time stands
 // under at.
-func words(w *Word, at string) map[string]any {
-	nodes := []map[string]any{}
-	if w != nil {
+func words(all []Word, at string) map[string]any {
+	last := all[max(0, len(all)-10):]
+	nodes := make([]map[string]any, 0, len(last))
+	for _, w := range last {
 		nodes = append(nodes, map[string]any{keyAuthor: map[string]any{typename: w.AuthorType, keyLogin: w.Author}, at: stamp(w.At)})
 	}
 	return map[string]any{keyNodes: nodes}
@@ -593,8 +595,8 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 		for i := range s.held[repo] {
 			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, assigned: is.Assignees, pr: is.PullRequest}) {
 				node := issueNode(f.web, repo, readable[repo].ID, is)
-				if v.LastWord {
-					node["lastComment"] = words(is.LastComment, keyCreatedDoc)
+				if v.LastWords {
+					node["lastComments"] = words(is.LastComments, keyCreatedDoc)
 				}
 				nodes = append(nodes, node)
 			}

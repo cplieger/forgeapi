@@ -72,7 +72,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		"q":            githubSearchQuery(memberIssue, &set),
 		githubVarFirst: min(set.PageBound, githubwire.RepoOwnedPageCeiling),
 		githubVarAfter: githubNullableString(after),
-		varLastWord:    set.LastWord,
+		varLastWords:   set.LastWords,
 	}, &payload)
 	if err != nil {
 		return Page[Issue]{}, err
@@ -149,7 +149,7 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 	if n.Comments != nil {
 		out.Comments = n.Comments.TotalCount
 	}
-	out.LastWord = c.lastWord(n.LastComment)
+	out.LastWords = c.lastWords(n.LastComments)
 	if n.IssueType != nil {
 		out.TypeName = n.IssueType.Name
 	}
@@ -225,7 +225,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		"q":            githubSearchQuery("pr", &set),
 		githubVarFirst: min(set.PageBound, githubwire.PRMinePageCeiling),
 		githubVarAfter: githubNullableString(after),
-		varMergeState:  !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWord: set.LastWord,
+		varMergeState:  !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)
 	if err != nil {
 		return Page[PullRequest]{}, err

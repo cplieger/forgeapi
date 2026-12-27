@@ -53,7 +53,7 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		if failed != nil {
 			return Page[Issue]{}, failed
 		}
-		return worded(page, set.LastWord, c.issueWord(ctx, op))
+		return worded(page, set.LastWords, c.issueWords(ctx, op))
 	}
 	query, walk, err := c.restQuery(op, RepoRef{}, &set)
 	if err != nil {
@@ -68,7 +68,7 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 	if err != nil {
 		return Page[Issue]{}, err
 	}
-	return worded(page, set.LastWord, c.issueWord(ctx, op))
+	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }
 
 // gitlabAcross is one kind of open item a cross-repository list reads: its

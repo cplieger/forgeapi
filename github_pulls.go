@@ -197,7 +197,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		githubVarOwner: owner, paramName: name,
 		githubVarFirst: min(set.PageBound, githubwire.PRListPageCeiling),
 		githubVarAfter: githubNullableString(after),
-		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWord: set.LastWord,
+		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -265,7 +265,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		return PullRequest{}, err
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews, varLastWord: set.lastWord}
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews, varLastWords: set.lastWords}
 	r, result, err := c.pullPage(ctx, op, vars)
 	if err != nil {
 		return PullRequest{}, err
@@ -442,51 +442,55 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 	out.Assignees, out.AssigneesCut = githubAssignees(n.Assignees)
 	githubReviews(&out.Action, n.Reviews, n.HeadRefOID)
 	reviewRequested(&out, n.ReviewRequests)
-	out.LastWord = c.lastWord(n.LastComment, n.LastReview)
+	out.LastWords = c.lastWords(n.LastComments, n.LastReviews)
 	return out
 }
 
-// lastWord is the newest word of connections, nil where the document left them
-// out.
-func (c *githubClient) lastWord(connections ...*githubwire.DocWords) *LastWord {
-	var last LastWord
+// lastWords is the newest words of connections, nil where the document left
+// them out.
+func (c *githubClient) lastWords(connections ...*githubwire.DocWords) []Word {
+	var words []Word
 	for _, in := range connections {
 		if in == nil {
 			return nil
 		}
 		for i := range in.Nodes {
 			n := &in.Nodes[i]
-			word := LastWord{At: timeOf(cmp.Or(n.SubmittedAt, n.CreatedAt))}
+			word := Word{At: timeOf(cmp.Or(n.SubmittedAt, n.CreatedAt))}
 			if n.Author != nil {
 				word.Author = n.Author.Login
 				word.AuthorKind = githubMapped(c, "author type (document)", n.Author.Typename, githubAccountKinds)
 			}
-			last = last.newer(word)
+			words = append(words, word)
 		}
 	}
-	return &last
+	return newest(words)
 }
 
-// issueWord reads an issue's last comment, the page of one that its count of
-// comments numbers, since the route serves the oldest first
+// issueWords reads an issue's last comments off the page its count of
+// comments names, since the route serves the oldest first
 // (https://docs.github.com/en/rest/issues/comments#list-issue-comments).
-func (c *githubClient) issueWord(ctx context.Context, op string) func(*Issue) error {
+func (c *githubClient) issueWords(ctx context.Context, op string) func(*Issue) error {
 	return func(item *Issue) error {
-		item.LastWord = &LastWord{}
+		item.LastWords = []Word{}
 		if item.Comments <= 0 {
 			return nil
 		}
+		page, size := lastPage(item.Comments, githubRestPerPageMax)
 		var rows []githubwire.RestComment
 		_, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/issues/{number}/comments",
 			githubRepoRoute(item.Repo, "/issues/"+strconv.Itoa(item.Ref.Number)+"/comments"),
-			url.Values{githubKeyPerPage: {"1"}, githubKeyPage: {strconv.Itoa(item.Comments)}}, &rows)
+			url.Values{githubKeyPerPage: {strconv.Itoa(size)}, githubKeyPage: {strconv.Itoa(page)}}, &rows)
 		if err != nil {
 			return err
 		}
+		words := make([]Word, 0, len(rows))
 		for i := range rows {
-			item.LastWord.At = rows[i].CreatedAt
-			item.LastWord.Author, item.LastWord.AuthorKind = c.restAuthor(rows[i].User)
+			word := Word{At: rows[i].CreatedAt}
+			word.Author, word.AuthorKind = c.restAuthor(rows[i].User)
+			words = append(words, word)
 		}
+		item.LastWords = newest(words)
 		return nil
 	}
 }

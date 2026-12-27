@@ -60,8 +60,8 @@ type PullRequest struct {
 	// Comments and ReviewComments are the issue's comments and the review
 	// comments on the diff.
 	Comments int
-	// LastComment is the newest of its Comments, nil for one by nobody named.
-	LastComment    *Word
+	// LastComments are the newest of its Comments, the oldest first.
+	LastComments   []Word
 	ReviewComments int
 	Draft          bool
 	Merged         bool

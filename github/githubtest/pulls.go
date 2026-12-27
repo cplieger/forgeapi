@@ -68,10 +68,10 @@ type PullRequest struct {
 	Requested []string
 	Number    int
 	Comments  int
-	// LastComment and LastReview are its newest comment and its newest
-	// submitted review, nil for none.
-	LastComment *Word
-	LastReview  *Word
+	// LastComments and LastReviews are the newest of its comments and of its
+	// submitted reviews, the oldest first.
+	LastComments []Word
+	LastReviews  []Word
 	// StackPosition is its place in stack Stack, 1 the bottom and zero for
 	// none, which only github.com's schema answers.
 	StackPosition int
@@ -199,8 +199,8 @@ func (s *Pulls) node(repo string, repoID int64, pr *PullRequest, v *docVariables
 	if v.Reviews {
 		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(pr.Reviews), keyNodes: reviews}
 	}
-	if v.LastWord {
-		node["comments"], node["reviews"] = words(pr.LastComment, keyCreatedDoc), words(pr.LastReview, "submittedAt")
+	if v.LastWords {
+		node["comments"], node["reviews"] = words(pr.LastComments, keyCreatedDoc), words(pr.LastReviews, "submittedAt")
 	}
 	return node
 }
