@@ -101,9 +101,10 @@ func formCore(conn *forgeapi.Connection, opts []forgeapi.Option, plaintext strin
 func (i *issuer) Close() { i.core.Close() }
 
 // refresh sends cur's refresh token once and answers how the exchange
-// ended. It runs on a context the caller cannot cancel, bounded by the
-// connection's operation deadline: an exchange the issuer processed has
-// spent the pair, and its answer is the only copy of the next.
+// ended. It runs on a context the caller cannot cancel, bounded by an
+// operation deadline of its own, whatever the caller's operation has left: an
+// exchange the issuer processed has spent the pair, and its answer is the only
+// copy of the next.
 // Observer calls go to ctx's batch.
 func (i *issuer) refresh(ctx context.Context, cur *Record) refreshed {
 	req := &transport.Request{
@@ -119,7 +120,7 @@ func (i *issuer) refresh(ctx context.Context, cur *Record) refreshed {
 		NoCredential: true,
 		NoRedirect:   true,
 	}
-	resp, err := i.core.Do(transport.Call(context.WithoutCancel(ctx), refreshOp), req)
+	resp, err := i.core.Do(transport.Call(transport.Nested(context.WithoutCancel(ctx)), refreshOp), req)
 	return i.judge(cur, resp, err, time.Now())
 }
 

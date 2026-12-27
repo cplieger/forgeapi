@@ -281,13 +281,20 @@ func (s *StoredSource) token(ctx context.Context) (Record, error) {
 	}
 }
 
-// good reports a token that is due and has not expired.
+// good reports a token that is due and has not expired, of a record that has
+// not ended.
 func (s *StoredSource) good(v *view) bool {
-	return v.owed == nil && s.check(opToken, &v.entry) == nil && !expired(&v.entry.Record, time.Now())
+	if v.owed != nil || s.check(opToken, &v.entry) != nil {
+		return false
+	}
+	now := time.Now()
+	state, _ := v.entry.Record.Standing(now)
+	return state != forgeapi.CredReconnectRequired && !expired(&v.entry.Record, now)
 }
 
-// meanwhile answers a caller that waited long enough for a refresh: err, or the
-// stored token where that is still good.
+// meanwhile answers a caller that waited long enough for a refresh: err at the
+// end of ctx, the stored token where that is still good, and otherwise what a
+// caller with no good token gets.
 func (s *StoredSource) meanwhile(ctx context.Context, b *observe.Batch, err error) (Record, error) {
 	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 		v, failed := s.row.custody.view(ctx, s.row.key)
@@ -297,6 +304,7 @@ func (s *StoredSource) meanwhile(ctx context.Context, b *observe.Batch, err erro
 		if s.good(&v) {
 			return v.entry.Record, nil
 		}
+		return s.token(ctx)
 	}
 	return Record{}, s.row.failed(ctx, b, opToken, err)
 }

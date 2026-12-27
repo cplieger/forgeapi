@@ -318,4 +318,8 @@ func TestAnAppKeyOver4096BitsIsRefused(t *testing.T) {
 	if k != nil || codeOf(err) != forgeapi.CodeAppKeyTooLarge {
 		t.Errorf("NewAppKey with 4097 bits = %v, %v, want %s", k, err, forgeapi.CodeAppKeyTooLarge)
 	}
+	file := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: make([]byte, 16<<10)})
+	if k, err := creds.ParseAppKeyPEM("123456", file); k != nil || codeOf(err) != forgeapi.CodeAppKeyTooLarge {
+		t.Errorf("ParseAppKeyPEM of a file over 16 KiB = %v, %v, want %s", k, err, forgeapi.CodeAppKeyTooLarge)
+	}
 }

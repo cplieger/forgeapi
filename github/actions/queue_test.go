@@ -404,6 +404,7 @@ func TestListQueuedRunsKeepsARunBesideOneThatLeaves(t *testing.T) {
 		f.Actions.AddRun(queuedAt(i+1, int(9-i)))
 	}
 	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithPageBound(2))
+	moved.Do(func() { t.Error("run 1 never left the list") })
 	if err != nil || page.Partial != nil || !slices.Equal(ids(page.Items), []int64{1, 2, 3, 4, 5}) {
 		t.Errorf("ListQueuedRuns = runs %v, partial %+v, %v; want 1 to 5, whole", ids(page.Items), page.Partial, err)
 	}
@@ -425,6 +426,7 @@ func TestListQueuedRunsKeepsARunOfASecondAnotherLeaves(t *testing.T) {
 		f.Actions.AddRun(queuedAt(int64(i+1), second))
 	}
 	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithPageBound(2))
+	moved.Do(func() { t.Error("run 1 never left the list") })
 	if err != nil || page.Partial != nil || !slices.Equal(ids(page.Items), []int64{1, 2, 3, 4}) {
 		t.Errorf("ListQueuedRuns = runs %v, partial %+v, %v; want 1 to 4, whole", ids(page.Items), page.Partial, err)
 	}
@@ -465,6 +467,7 @@ func TestListRunsByStateKeepsARunBesideOneThatLeaves(t *testing.T) {
 				got = append(got, page.Items[i].Ref.ID)
 			}
 			slices.Sort(got)
+			moved.Do(func() { t.Error("run 1 never left the list") })
 			if err != nil || page.Partial != nil || !slices.Equal(got, want) {
 				t.Errorf("ListRuns = runs %v, partial %+v, %v; want %v, whole", got, page.Partial, err, want)
 			}

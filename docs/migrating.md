@@ -6,7 +6,9 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 `creds.ParseAppKeyPEM` and `creds.NewAppKey` refuse a larger key with the new code `CodeAppKeyTooLarge`, because every signature of it costs your app more. GitHub issues keys of 2048 bits.
 
-Two waits are shorter now. While a forge takes long to renew a token that is still good, `Token` answers that token after 3 seconds, and the renewal goes on. `Client.ListRuns` for queued or waiting runs loses no run any more when another one starts between two of its pages, and reads past GitHub's 1,000 runs for one filter.
+Two waits are shorter now. While a forge takes long to renew a token that is still good, `Token` answers that token after 3 seconds, and the renewal goes on. `Client.ListRuns` for queued or waiting runs no longer skips a run because another one started between two of its pages, and it reads past GitHub's 1,000 runs for one filter. [No list is a snapshot](pagination.md#walking-a-list-whole), as before.
+
+A renewal now has its full 20 seconds, however little time the call has left that needed it. Before, such a renewal could be cut off, and the connection then needed a new sign-in.
 
 ### Edits, in order
 

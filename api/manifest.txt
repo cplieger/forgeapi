@@ -239,7 +239,7 @@ CodeAnswerAmbiguous: forgeapi.Codes
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: apps.ConvertManifest
-CodeAppKeyTooLarge: creds.validSigner
+CodeAppKeyTooLarge: creds.appKeyTooLarge
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
@@ -1139,7 +1139,7 @@ WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
-WithOperationTimeout: forgeapi.TestAGiteaFamilySendsTheWriteAfterAStalledRefresh (test)
+WithOperationTimeout: creds.TestARefreshHasATimeOfItsOwn (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
 WithPath: conformance.TestLiveAPathHistoryReadsInOrderAcrossPages (test)
@@ -1364,7 +1364,7 @@ Record.Kind: creds.AppKey.state
 Record.RefreshExpiry: creds.Record.Standing
 Record.RefreshToken: creds.Record.Equal
 Record.Scopes: creds.Record.Equal
-Record.Standing: creds.StoredSource.stateOf
+Record.Standing: creds.StoredSource.good
 Record.Stored: creds.Custody.update
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Custody.settle
