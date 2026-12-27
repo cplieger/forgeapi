@@ -12,7 +12,7 @@ forgewire requires `github.com/cplieger/forgeapi/v3` `v3.0.0-dev.118`. A key fil
 
 1. If your pin is a `connect` version older than `connect/v1.0.0-dev.63`, find the parts you still need with `git diff connect/<your tag>..connect/v1.0.0-dev.63 -- connect/docs/migrating.md`, and do them first.
 2. Replace the import path `github.com/cplieger/forgeapi/connect` with `github.com/cplieger/forgeapi/forgewire`, and the package name `connect` with `forgewire` in front of its names. Run `go get github.com/cplieger/forgeapi/forgewire@<version>` and `go mod tidy`.
-3. If you match log lines or alert on them, they begin with `forgewire` where they began with `connect`.
+3. If you match log lines or error texts, or alert on them, they begin with `forgewire` where they began with `connect`. The `message` of a `409 connection_changed` is one of them.
 4. If your app calls `creds.ParseAppKeyPEM` or `creds.NewAppKey` itself, do forgeapi's [own step](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md#a-github-apps-key-has-at-most-4096-bits) for the new code `CodeAppKeyTooLarge`.
 5. Regenerate your document, reference and client, and deploy the client with the server. In the document the rows' `adapter` is `forgewire`, so Wire-Version moves, and a page that is still open answers `409 wire_mismatch` until it is loaded again.
 

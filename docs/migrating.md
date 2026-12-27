@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Who is meant by an item, and who spoke last
+
+A pull request and an issue name who they are assigned to, and `ListMyPRs` and `ListMyIssues` can list what your account is assigned to. A pull request says whether changes are asked for its newest commit. `WithLastWords` reads who wrote the ten newest comments and reviews on an item. `ListRuns` can be held to one branch or one workflow file, and it tells a run that waits for a timer from one that waits for a person. A release file carries the digest GitHub keeps of it. [Options](connecting.md#options) describes each.
+
+### Edits, in order
+
+1. If you hold `Client.ReadIssue` behind an interface or a function type of your own, add `opts ...forgeapi.ReadOption` to its parameters. A call needs no change.
+2. Add a case for `WaitTimer` where you handle every `WaitReason`. `ListRuns` answers it only under `WithWaitReasons`.
+
 ## A GitHub App's key has at most 4096 bits
 
 `creds.ParseAppKeyPEM` and `creds.NewAppKey` refuse a larger key with the new code `CodeAppKeyTooLarge`, because every signature of it costs your app more. GitHub issues keys of 2048 bits.

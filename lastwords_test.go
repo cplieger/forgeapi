@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,6 +220,12 @@ func TestTheLastTenWordsAreAllOfThem(t *testing.T) {
 			}
 			f.Pulls.Add("example/one", &pr)
 			got, err := f.Client(t, "ghp_token").ReadPR(t.Context(), repoOne(t, "GitHub"), forgeapi.PRRef{Number: 1}, forgeapi.WithLastWords(true))
+			sent := f.Requests()
+			for _, part := range []string{"comments(last: 10)", "reviews(last: 10,"} {
+				if !strings.Contains(sent[len(sent)-1].Body, part) {
+					t.Errorf("the document asks for no %q, and the fake answers ten whatever it asks", part)
+				}
+			}
 			return got.LastWords, 39, err
 		},
 		"GitLab": func(t *testing.T) ([]forgeapi.Word, int, error) {
