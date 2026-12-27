@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,7 +12,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed/v2"
 )
 
 // gatewayConn is f's connection behind a gateway header.
@@ -83,15 +79,12 @@ func TestTheGateRefusesARetargetBeforeAnyRequest(t *testing.T) {
 	})
 }
 
-func TestAKeptTokenIsSentThroughTheStore(t *testing.T) {
+func TestAMarkedKeptTokenIsNeverSent(t *testing.T) {
 	f := newForge(t, 0)
 	store := testStore(t)
-	tg := mustTarget(t, f.conn(), [32]byte{}, forgeOptions...)
-	rec := tg.record(&creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}, "person", settingsOf(t, `{}`))
-	rec.Usability = creds.UsabilityReconnectRequired
-	if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-		t.Fatalf("Setup: Create = %v, %v", ok, err)
-	}
+	store.seedSecret(t, "forge", f.conn(), [32]byte{}, forgeOptions, creds.Record{
+		Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved"), Usability: creds.UsabilityReconnectRequired,
+	})
 	c := forgeConnector(t, store, nil)
 	var fe *forgeapi.Error
 	if _, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}); !errors.As(err, &fe) || fe.Code != forgeapi.CodeReconnectRequired {
@@ -115,10 +108,7 @@ func TestTheGateRefusesAKeptAppKeyForAnotherInstallation(t *testing.T) {
 	f := newForge(t, 0)
 	store := testStore(t)
 	org := creds.InstallationOfOrg("acme")
-	tg := mustTarget(t, f.conn(), creds.DigestGrant(org, creds.FullGrant()), forgeOptions...)
-	if _, ok, err := store.Create("app", 0, tg.record(&creds.Record{Kind: forgeapi.CredKindAppInstallation}, "", settingsOf(t, `{}`))); err != nil || !ok {
-		t.Fatalf("Setup: Create = %v, %v", ok, err)
-	}
+	store.seedSecret(t, "app", f.conn(), creds.DigestGrant(org, creds.FullGrant()), forgeOptions, creds.Record{Kind: forgeapi.CredKindAppInstallation})
 	c := forgeConnector(t, store, nil)
 	d := &Draft{Key: "app", Connection: f.conn(), Keep: Keep{Credential: true}, Credential: Credential{App: &AppKey{
 		Signer: appSigner(t), Issuer: "Iv1.one", Installation: creds.InstallationOfUser("acme"), Grant: creds.FullGrant(),
@@ -135,25 +125,18 @@ func TestTheGateRefusesAKeptAppKeyForAnotherInstallation(t *testing.T) {
 	}
 }
 
-func TestTheGateRefusesARecordThatNoLongerOpens(t *testing.T) {
+func TestARowThatDoesNotOpenAsksForANewCredential(t *testing.T) {
 	f := newForge(t, 0)
-	dir := filepath.Join(t.TempDir(), "credentials")
-	first := openAt(t, dir)
-	saveToken(t, first, "forge", f.conn(), forgeOptions, "ghp_saved")
-	if err := first.Close(); err != nil {
-		t.Fatalf("Setup: Close = %v", err)
-	}
-	store, err := creds.OpenFileStore(dir, creds.WithSealer(sealed.New([32]byte{1, 2, 3})))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := testStore(t)
+	store.Put("forge", creds.Stored{Binding: 7})
 	c := forgeConnector(t, store, nil)
-	if _, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}); !errors.Is(err, ErrReconnectRequired) {
-		t.Errorf("Check = %v; want ErrReconnectRequired", err)
+	if _, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}); !errors.Is(err, ErrReconnectRequired) || len(f.Requests()) != 0 {
+		t.Errorf("Check = %v after %d requests; want ErrReconnectRequired and none", err, len(f.Requests()))
 	}
-	if n := len(f.Requests()); n != 0 {
-		t.Errorf("the forge saw %d requests; want none", n)
+	d := patDraft(f, "ghp_new")
+	mustSave(t, c, store, d, mustCheck(t, c, person, d).Ticket, "x")
+	if r := mustLoad(t, store, "forge").Record; r.Token.Reveal() != "ghp_new" || store.last.Expected != 7 {
+		t.Errorf("the row holds %q over binding %d; want the new token over 7", r.Token.Reveal(), store.last.Expected)
 	}
 }
 
@@ -202,12 +185,9 @@ func TestARetargetRefusesATokenTheStoreHandsToNoOne(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			saved, moved := newForge(t, 0), newForge(t, 0)
 			store := testStore(t)
-			tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
-			rec := tg.record(&creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}, "person", settingsOf(t, `{}`))
+			rec := creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}
 			test.mark(&rec)
-			if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-				t.Fatalf("Setup: Create = %v, %v", ok, err)
-			}
+			store.seedSecret(t, "forge", saved.conn(), [32]byte{}, forgeOptions, rec)
 			c := forgeConnector(t, store, nil)
 			d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
 			_, err := c.Check(t.Context(), Caller{Principal: person.Principal, Session: person.Session, Retarget: true}, d)
@@ -221,290 +201,6 @@ func TestARetargetRefusesATokenTheStoreHandsToNoOne(t *testing.T) {
 	}
 }
 
-// claimStore is a store whose loads read the key's record marked refreshing
-// while mark holds, as a record under the store's refresh claim reads, and
-// whose AwaitRefresh clears the mark unless keep is set. It signals awaiting
-// as each wait starts, runs onAwait, then answers awaitErr or the store's
-// wait; after runs on every load once a wait ran.
-type claimStore struct {
-	creds.Store
-	awaiting chan struct{}
-	onAwait  func()
-	awaitErr error
-	after    func(*creds.Entry) error
-	awaits   int
-	mu       sync.Mutex
-	mark     bool
-	keep     bool
-	awaited  bool
-}
-
-func (s *claimStore) LoadSettled(key string) (creds.Entry, error) {
-	e, err := s.Store.LoadSettled(key)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err == nil && e.Present && s.mark {
-		e.Record.Usability = creds.UsabilityRefreshing
-	}
-	if err == nil && s.awaited && s.after != nil {
-		err = s.after(&e)
-	}
-	return e, err
-}
-
-func (s *claimStore) AwaitRefresh(ctx context.Context, key string) error {
-	s.mu.Lock()
-	s.awaits++
-	s.awaited, s.mark = true, s.mark && s.keep
-	awaiting, onAwait, err := s.awaiting, s.onAwait, s.awaitErr
-	s.mu.Unlock()
-	if awaiting != nil {
-		awaiting <- struct{}{}
-	}
-	if onAwait != nil {
-		onAwait()
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return ctxErr
-	}
-	if err != nil {
-		return err
-	}
-	return s.Store.AwaitRefresh(ctx, key)
-}
-
-// stallRefresh saves a rotating token due for a refresh at saved and starts
-// a check there whose refresh of it stalls until release, answering the
-// check's error on the channel.
-func stallRefresh(t *testing.T, saved *refreshingForge, store creds.Store) (release func(), done <-chan error) {
-	t.Helper()
-	saved.mu.Lock()
-	saved.reached, saved.stall = make(chan struct{}), make(chan struct{})
-	saved.mu.Unlock()
-	release = sync.OnceFunc(func() { close(saved.stall) })
-	t.Cleanup(release)
-	tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
-	now := time.Now()
-	rec := tg.record(&creds.Record{
-		Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("ghu_1"), RefreshToken: masked.NewSecret("ghr_1"),
-		ClientID: "Iv1.client", Issued: now.Add(-8 * time.Hour), Expiry: now.Add(time.Minute), RefreshExpiry: now.Add(time.Hour),
-	}, "person", settingsOf(t, `{}`))
-	if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-		t.Fatalf("Setup: Create = %v, %v", ok, err)
-	}
-	c := forgeConnector(t, store, nil)
-	ch := make(chan error, 1)
-	go func() {
-		_, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: saved.conn(), Keep: Keep{Credential: true}})
-		ch <- err
-	}()
-	<-saved.reached
-	return release, ch
-}
-
-var retargeter = Caller{Principal: person.Principal, Session: person.Session, Retarget: true}
-
-// TestARetargetWaitsOutARefresh stalls the store's own refresh of a saved
-// rotating token and retargets the token meanwhile: the retarget waits for
-// the refresh, sending nothing, then sends the refreshed token.
-func TestARetargetWaitsOutARefresh(t *testing.T) {
-	saved, moved := newRefreshingForge(t), newForge(t, 0)
-	store := &claimStore{Store: testStore(t), awaiting: make(chan struct{}, 1)}
-	release, done := stallRefresh(t, saved, store)
-	if e := mustLoad(t, store, "forge"); e.Record.Usability != creds.UsabilityRefreshing {
-		t.Fatalf("Setup: the stored record is %s; want refreshing", e.Record.Usability)
-	}
-	c := forgeConnector(t, store, nil)
-	retargeted := make(chan error, 1)
-	go func() {
-		_, err := c.Check(t.Context(), retargeter, &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}})
-		retargeted <- err
-	}()
-	select {
-	case <-store.awaiting:
-	case err := <-retargeted:
-		release()
-		t.Fatalf("the retarget = %v without waiting for the refresh; want it waiting", err)
-	}
-	if n := len(moved.Requests()); n != 0 {
-		t.Errorf("the moved forge saw %d requests while the refresh held the token; want none", n)
-	}
-	release()
-	if err := <-retargeted; err != nil {
-		t.Errorf("the retarget = %v; want it sent once the refresh landed", err)
-	}
-	if err := <-done; err != nil {
-		t.Errorf("the refreshing Check = %v; want it answered", err)
-	}
-	if n := len(moved.Requests()); n == 0 {
-		t.Error("the moved forge saw no request; want the refreshed token's check")
-	}
-	saved.mu.Lock()
-	refreshes := saved.refreshes
-	saved.mu.Unlock()
-	if e := mustLoad(t, store, "forge"); refreshes != 1 || e.Record.Token.Reveal() != "ghu_2" {
-		t.Errorf("%d refreshes, saved token %q; want the one refresh's ghu_2", refreshes, e.Record.Token.Reveal())
-	}
-}
-
-// TestARetargetReleasesAClaimAStoppedWriterLeft reopens, as a restarted
-// process would, a copy of a store taken while its refresh held the claim:
-// the retarget's wait releases the claim, so the token, still valid, is sent.
-func TestARetargetReleasesAClaimAStoppedWriterLeft(t *testing.T) {
-	saved, moved := newRefreshingForge(t), newForge(t, 0)
-	root := t.TempDir()
-	opts := []creds.Option{creds.WithSealer(sealed.New([32]byte{9, 9, 9})), creds.WithLogger(slog.New(slog.DiscardHandler))}
-	store, err := creds.OpenFileStore(filepath.Join(root, "a"), opts...)
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	release, done := stallRefresh(t, saved, store)
-	copied := filepath.Join(root, "b")
-	if err := os.CopyFS(copied, os.DirFS(filepath.Join(root, "a"))); err != nil {
-		t.Fatalf("Setup: copy = %v", err)
-	}
-	err = filepath.WalkDir(copied, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.Chmod(p, 0o700)
-		}
-		return os.Chmod(p, 0o600)
-	})
-	if err != nil {
-		t.Fatalf("Setup: chmod = %v", err)
-	}
-	release()
-	if err := <-done; err != nil {
-		t.Fatalf("Setup: the refreshing Check = %v", err)
-	}
-	restarted, err := creds.OpenFileStore(copied, opts...)
-	if err != nil {
-		t.Fatalf("Setup: reopen = %v", err)
-	}
-	t.Cleanup(func() { _ = restarted.Close() })
-	if e := mustLoad(t, restarted, "forge"); e.Record.Usability != creds.UsabilityRefreshing {
-		t.Fatalf("Setup: the copied record is %s; want refreshing", e.Record.Usability)
-	}
-	var logs strings.Builder
-	c := forgeConnector(t, restarted, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
-	_, err = c.Check(t.Context(), retargeter, &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}})
-	if err != nil || logs.String() != "" {
-		t.Errorf("Check = %v, logs %q; want the saved token checked and nothing logged", err, logs.String())
-	}
-	if n := len(moved.Requests()); n == 0 {
-		t.Error("the moved forge saw no request; want the saved token's check")
-	}
-	if e := mustLoad(t, restarted, "forge"); e.Record.Usability != creds.UsabilityUnmarked || e.Record.Token.Reveal() != "ghu_1" {
-		t.Errorf("the record is %s; want the claim released over the saved token", e.Record.Usability)
-	}
-}
-
-// TestARetargetsWaitAnswersWhatTheStoreAnswers retargets a saved token the
-// store reads as under its refresh claim and answers each outcome of the
-// retarget's one wait.
-func TestARetargetsWaitAnswersWhatTheStoreAnswers(t *testing.T) {
-	type answer struct {
-		err   error
-		logs  string
-		moved int
-	}
-	cases := []struct {
-		name  string
-		set   func(s *claimStore, cancel func())
-		check func(t *testing.T, got answer)
-	}{
-		{"a refresh that lands", func(*claimStore, func()) {}, func(t *testing.T, got answer) {
-			if got.err != nil || got.moved == 0 {
-				t.Errorf("Check = %v with %d requests sent; want the token sent", got.err, got.moved)
-			}
-		}},
-		{"a refresh still claimed", func(s *claimStore, _ func()) { s.keep = true }, func(t *testing.T, got answer) {
-			if !errors.Is(got.err, ErrConnectionBusy) || got.moved != 0 {
-				t.Errorf("Check = %v with %d requests sent; want ErrConnectionBusy and none", got.err, got.moved)
-			}
-		}},
-		{"an entry that moved", func(s *claimStore, _ func()) {
-			s.after = func(e *creds.Entry) error { e.Record.Binding++; return nil }
-		}, func(t *testing.T, got answer) {
-			if !errors.Is(got.err, ErrConnectionChanged) || got.moved != 0 {
-				t.Errorf("Check = %v with %d requests sent; want ErrConnectionChanged and none", got.err, got.moved)
-			}
-		}},
-		{"a wait the store fails", func(s *claimStore, _ func()) { s.awaitErr = creds.ErrStorageFailed }, func(t *testing.T, got answer) {
-			fe, ok := errors.AsType[*forgeapi.Error](got.err)
-			if !ok || fe.Code != forgeapi.CodeStoreFailed || !fe.Retryable || fe.Op != opCheck || got.moved != 0 {
-				t.Errorf("Check = %v with %d requests sent; want a retryable store failure of Check and none", got.err, got.moved)
-			}
-			if !strings.Contains(got.logs, "connect credential store failed") || strings.Count(got.logs, "\n") != 1 {
-				t.Errorf("logs = %q; want one store failure line", got.logs)
-			}
-		}},
-		{"a reload the store fails", func(s *claimStore, _ func()) {
-			s.after = func(*creds.Entry) error { return creds.ErrClosed }
-		}, func(t *testing.T, got answer) {
-			fe, ok := errors.AsType[*forgeapi.Error](got.err)
-			if !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Retryable || got.moved != 0 {
-				t.Errorf("Check = %v with %d requests sent; want a store failure, not retryable, and none", got.err, got.moved)
-			}
-		}},
-		{"a request that ends", func(s *claimStore, cancel func()) { s.onAwait = cancel }, func(t *testing.T, got answer) {
-			if !errors.Is(got.err, context.Canceled) || got.moved != 0 {
-				t.Errorf("Check = %v with %d requests sent; want context.Canceled and none", got.err, got.moved)
-			}
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			saved, moved := newForge(t, 0), newForge(t, 0)
-			store := &claimStore{Store: testStore(t), mark: true}
-			tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
-			now := time.Now()
-			rec := tg.record(&creds.Record{
-				Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("ghu_1"), RefreshToken: masked.NewSecret("ghr_1"),
-				ClientID: "Iv1.client", Issued: now, Expiry: now.Add(time.Hour), RefreshExpiry: now.Add(24 * time.Hour),
-			}, "person", settingsOf(t, `{}`))
-			if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-				t.Fatalf("Setup: Create = %v, %v", ok, err)
-			}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			tc.set(store, cancel)
-			var logs strings.Builder
-			c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
-			_, err := c.Check(ctx, retargeter, &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}})
-			if store.awaits != 1 {
-				t.Errorf("the retarget waited %d times; want once", store.awaits)
-			}
-			tc.check(t, answer{err: err, logs: logs.String(), moved: len(moved.Requests())})
-		})
-	}
-	t.Run("a save", func(t *testing.T) {
-		saved, moved := newForge(t, 0), newForge(t, 0)
-		store := &claimStore{Store: testStore(t)}
-		tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
-		rec := tg.record(&creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}, "person", settingsOf(t, `{}`))
-		if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-			t.Fatalf("Setup: Create = %v, %v", ok, err)
-		}
-		c := forgeConnector(t, store, nil)
-		d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
-		ck, err := c.Check(t.Context(), retargeter, d)
-		if err != nil {
-			t.Fatalf("Setup: Check = %v", err)
-		}
-		store.mark = true
-		if _, err := c.Save(t.Context(), retargeter, d, ck.Ticket, []byte(`{}`)); err != nil || store.awaits != 1 {
-			t.Errorf("Save = %v after %d waits; want it saved after one", err, store.awaits)
-		}
-		if e, want := mustLoad(t, store, "forge"), mustTarget(t, moved.conn(), [32]byte{}, forgeOptions...); !want.heldBy(&e.Record) {
-			t.Errorf("the key holds a record for %s; want the moved destination's", e.Record.WebBaseURL)
-		}
-	})
-}
-
 func TestCheckAnswersTheStoresRefusal(t *testing.T) {
 	f := newForge(t, 0)
 	t.Run("a key the store refuses", func(t *testing.T) {
@@ -514,19 +210,28 @@ func TestCheckAnswersTheStoresRefusal(t *testing.T) {
 			t.Errorf("Check = %v; want ErrDraftInvalid", err)
 		}
 	})
-	t.Run("a closed store", func(t *testing.T) {
+	t.Run("a store that does not read", func(t *testing.T) {
 		store := testStore(t)
 		var logs strings.Builder
 		c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
-		if err := store.Close(); err != nil {
-			t.Fatalf("Setup: Close = %v", err)
-		}
+		store.setLoadErr(errStoreFault)
 		_, err := c.Check(t.Context(), person, patDraft(f, "ghp_one"))
-		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opCheck || fe.Retryable {
-			t.Errorf("Check = %v; want a store failure of Check, not retryable", err)
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opCheck || !fe.Retryable {
+			t.Errorf("Check = %v; want a retryable store failure of Check", err)
 		}
 		if !strings.Contains(logs.String(), "op=Check") || strings.Count(logs.String(), "\n") != 1 {
 			t.Errorf("logs = %q; want one line for the Check", logs.String())
+		}
+	})
+	t.Run("a custody that was shut down", func(t *testing.T) {
+		store := testStore(t)
+		saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
+		if err := store.custody.Shutdown(t.Context()); err != nil {
+			t.Fatalf("Setup: Shutdown = %v", err)
+		}
+		_, err := forgeConnector(t, store, nil).Check(t.Context(), person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}})
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || !errors.Is(err, creds.ErrClosed) {
+			t.Errorf("Check of a kept token = %v; want a store failure reaching ErrClosed", err)
 		}
 	})
 	if n := len(f.Requests()); n != 0 {
@@ -538,54 +243,46 @@ func TestCheckAnswersTheStoresRefusal(t *testing.T) {
 // save's preflight and a device start read before writing anything: each
 // answers a retryable store failure, never an unknown outcome.
 func TestAReadBeforeAnyWriteAnswersAStoreFailure(t *testing.T) {
-	foreign := errors.New("wrapper said secret-text")
-	for name, fault := range map[string]error{
-		"a storage failure":           creds.ErrStorageFailed,
-		"an unsettled write":          creds.ErrNotAcknowledged,
-		"an error naming no sentinel": foreign,
+	f := newForge(t, 0)
+	store := testStore(t)
+	c := forgeConnector(t, store, nil)
+	d := patDraft(f, "ghp_one")
+	ticket := mustCheck(t, c, person, d).Ticket
+	sent := len(f.Requests())
+	store.setLoadErr(errStoreFault)
+	w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 900))
+	dc := deviceConnector(t, store, w, nil)
+	for op, run := range map[string]func() error{
+		opCheck:  func() error { _, err := c.Check(t.Context(), person, d); return err },
+		opSave:   func() error { _, err := c.Save(t.Context(), person, d, ticket, store.save("x")); return err },
+		opRemove: func() error { _, err := c.Remove(t.Context(), person, "forge", VersionOf(1), store.remove); return err },
+		opStartDevice: func() error {
+			_, err := dc.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
+			return err
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			f := newForge(t, 0)
-			store := newScriptedStore(testStore(t), nil)
-			c := forgeConnector(t, store, nil)
-			d := patDraft(f, "ghp_one")
-			ticket := mustCheck(t, c, person, d).Ticket
-			sent := len(f.Requests())
-			store.setLoadErr(fault)
-			w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 900))
-			dc := deviceConnector(t, store, w, nil)
-			for op, run := range map[string]func() error{
-				opCheck: func() error { _, err := c.Check(t.Context(), person, d); return err },
-				opSave:  func() error { _, err := c.Save(t.Context(), person, d, ticket, []byte(`{}`)); return err },
-				opStartDevice: func() error {
-					_, err := dc.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
-					return err
-				},
-			} {
-				err := run()
-				fe, ok := errors.AsType[*forgeapi.Error](err)
-				if !ok || fe.Code != forgeapi.CodeStoreFailed || !fe.Retryable || fe.Op != op || errors.Is(err, ErrOutcomeUnknown) {
-					t.Errorf("%s = %v; want a retryable store failure of %s, never an unknown outcome", op, err, op)
-				}
-				if errors.Is(err, foreign) || strings.Contains(err.Error(), "secret-text") {
-					t.Errorf("%s = %v; carries the wrapper's error", op, err)
-				}
-				if e, ok := errors.AsType[*httpwire.Error](wireError(err)); !ok || e.Code != httpwire.CodeStoreUnavailable {
-					t.Errorf("%s on the wire = %v; want %s", op, wireError(err), httpwire.CodeStoreUnavailable)
-				}
-			}
-			if store.writes() != 0 || len(f.Requests()) != sent || w.count("start") != 0 {
-				t.Errorf("%d write(s), %d forge request(s), %d start(s); want none", store.writes(), len(f.Requests())-sent, w.count("start"))
-			}
-		})
+		err := run()
+		fe, ok := errors.AsType[*forgeapi.Error](err)
+		if !ok || fe.Code != forgeapi.CodeStoreFailed || !fe.Retryable || fe.Op != op || errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("%s = %v; want a retryable store failure of %s, never an unknown outcome", op, err, op)
+		}
+		if strings.Contains(err.Error(), "secret-text") {
+			t.Errorf("%s = %v; carries the store's own text", op, err)
+		}
+		if e, ok := errors.AsType[*httpwire.Error](wireError(err)); !ok || e.Code != httpwire.CodeStoreUnavailable {
+			t.Errorf("%s on the wire = %v; want %s", op, wireError(err), httpwire.CodeStoreUnavailable)
+		}
+	}
+	if saves, _ := store.counts(); saves != 0 || len(f.Requests()) != sent || w.count("start") != 0 {
+		t.Errorf("%d save(s), %d forge request(s), %d start(s); want none", saves, len(f.Requests())-sent, w.count("start"))
 	}
 }
 
-// TestUsableRefusesWhatARetargetCannotSend holds, by a fixed clock, each
-// saved token a retarget may or may not send as saved: every end reason
-// Standing answers for a token record, a token past its expiry the store
-// would refresh, one a refresh holds, and the due or lapsed ones that go.
-func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
+// TestUsableRefusesATokenThatIsOver holds, by a fixed clock, each saved token
+// that may or may not be sent as it is saved: every end reason Standing
+// answers for a token record, a token past its expiry a refresh could renew,
+// and the due or lapsed ones that go.
+func TestUsableRefusesATokenThatIsOver(t *testing.T) {
 	now := time.Unix(1_900_000_000, 0)
 	rotating := creds.Record{
 		Kind: forgeapi.CredKindRotatingOAuth, Family: forgeapi.FamilyGitLab,
@@ -597,7 +294,6 @@ func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
 		edit   func(*creds.Record)
 		name   string
 		reason string
-		busy   bool
 		from   creds.Record
 	}{
 		{name: "a live rotating token", from: rotating, edit: func(*creds.Record) {}},
@@ -616,10 +312,6 @@ func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
 		{name: "a spent token", from: rotating, edit: func(r *creds.Record) { r.Usability = creds.UsabilitySpent }, reason: "spent"},
 		{name: "a token marked for reconnection", from: static, edit: func(r *creds.Record) { r.Usability = creds.UsabilityReconnectRequired }, reason: "refused"},
 		{name: "a token past its expiry the store would refresh", from: rotating, edit: func(r *creds.Record) { r.Expiry = now }, reason: "expired_unrefreshed"},
-		{name: "a token a refresh holds", from: rotating, edit: func(r *creds.Record) { r.Usability = creds.UsabilityRefreshing }, busy: true},
-		{name: "an expired token a refresh holds", from: rotating, edit: func(r *creds.Record) {
-			r.Usability, r.Expiry = creds.UsabilityRefreshing, now
-		}, busy: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var logs strings.Builder
@@ -633,12 +325,8 @@ func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
 			rec := test.from
 			test.edit(&rec)
 			err := c.usable(opSave, &rec)
-			switch {
-			case test.busy:
-				if !errors.Is(err, ErrConnectionBusy) {
-					t.Errorf("usable = %v; want ErrConnectionBusy", err)
-				}
-			case test.reason == "":
+			switch test.reason {
+			case "":
 				if err != nil {
 					t.Errorf("usable = %v; want nil", err)
 				}
@@ -649,7 +337,7 @@ func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
 			}
 			want := ""
 			if test.reason != "" {
-				want = "level=WARN msg=\"connect retarget refused the saved token\" op=Save family=gitlab reason=" + test.reason + "\n"
+				want = "level=WARN msg=\"connect refused the saved token\" op=Save family=gitlab reason=" + test.reason + "\n"
 			}
 			if logs.String() != want {
 				t.Errorf("logs = %q; want %q", logs.String(), want)

@@ -16,7 +16,6 @@ import (
 // The codes connect's rows answer beside httpwire's built-in ones.
 const (
 	codeChanged           errcode.Code = "connection_changed"
-	codeBusy              errcode.Code = "connection_busy"
 	codeInvalid           errcode.Code = "connection_invalid"
 	codeReconnect         errcode.Code = "reconnect_required"
 	codeStoreFailed       errcode.Code = "store_failed"
@@ -37,7 +36,6 @@ const (
 
 	actionRetarget = "secret_retarget"
 	reasonDraft    = "draft"
-	busyRetry      = time.Second
 	// deviceBusyRetry is forge_device_busy's wait: a place frees when a
 	// sign-in is cancelled or a minute after its code expires, and the first
 	// is no time an answer can name.
@@ -54,10 +52,9 @@ type CapsDetail struct {
 func specs() map[errcode.Code]httpwire.Spec {
 	return map[errcode.Code]httpwire.Spec{
 		codeChanged:           {Status: http.StatusConflict, Remediation: "Read the connection again, check it, then save or remove it.", NoEffect: true},
-		codeBusy:              {Status: http.StatusConflict, Remediation: "The connection's token is being refreshed; send the request again after the Retry-After delay.", NoEffect: true},
 		codeInvalid:           {Status: http.StatusUnprocessableEntity, Remediation: "Fix the connection the reason names, then check it again.", NoEffect: true},
 		codeReconnect:         {Status: http.StatusConflict, Remediation: "Connect the forge account again: its saved credential can no longer be used.", NoEffect: true},
-		codeStoreFailed:       {Status: http.StatusServiceUnavailable, Remediation: "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.", NoEffect: true},
+		codeStoreFailed:       {Status: http.StatusServiceUnavailable, Remediation: "Nothing was written: the app is stopping or its store failed; send the request again once it runs.", NoEffect: true},
 		codeConsumed:          {Status: http.StatusConflict, Remediation: "Read the connection: an earlier request saved this sign-in.", NoEffect: true},
 		codeDevicePending:     {Status: http.StatusConflict, Remediation: "Approve the sign-in on the forge, then send the request again.", NoEffect: true},
 		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Cancel a sign-in you no longer need, or start again after the Retry-After delay.", NoEffect: true, RetryAfter: deviceBusyRetry},
@@ -102,8 +99,7 @@ func owner() *httpwire.Owner {
 		Sentinels: map[string]error{
 			"ErrConnectionChanged": ErrConnectionChanged, "ErrDraftInvalid": ErrDraftInvalid,
 			"ErrSecretRetarget": ErrSecretRetarget, "ErrReconnectRequired": ErrReconnectRequired,
-			"ErrOutcomeUnknown": ErrOutcomeUnknown, "ErrConnectionBusy": ErrConnectionBusy,
-			"ErrCommitMisuse": ErrCommitMisuse, "ErrCapsInsufficient": ErrCapsInsufficient,
+			"ErrOutcomeUnknown": ErrOutcomeUnknown, "ErrNothingSaved": ErrNothingSaved, "ErrCapsInsufficient": ErrCapsInsufficient,
 			"ErrConfigInvalid": ErrConfigInvalid, "ErrVersionInvalid": ErrVersionInvalid,
 			"ErrDeviceNotFound": ErrDeviceNotFound, "ErrDeviceBusy": ErrDeviceBusy,
 			"ErrDevicePending": ErrDevicePending, "ErrGrantConsumed": ErrGrantConsumed,
@@ -112,7 +108,7 @@ func owner() *httpwire.Owner {
 		Types: map[string]reflect.Type{"MissingGrantsError": reflect.TypeFor[*MissingGrantsError]()},
 		Outside: map[string]string{
 			"ErrSecretRetarget":   "a row answers it as the person action secret_retarget, through RequirePerson",
-			"ErrCommitMisuse":     "it reaches only the consumer's own Commit, never a row's answer",
+			"ErrNothingSaved":     "a save or removal answers it as a store failure",
 			"ErrConfigInvalid":    "New answers it at start, before any row is built",
 			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.delete's handler",
 			"ErrCapsInsufficient": "a save answers it as a MissingGrantsError, which carries the grants",
@@ -140,9 +136,6 @@ var ownerCodes = []httpwire.OwnerCode{
 	}},
 	{Err: ErrReconnectRequired, Code: codeReconnect},
 	{Err: ErrOutcomeUnknown, Code: httpwire.CodeOutcomeUnknown},
-	{Err: ErrConnectionBusy, Code: codeBusy, Answer: func(error, time.Time) *httpwire.Error {
-		return &httpwire.Error{Code: codeBusy, RetryAfter: busyRetry}
-	}},
 	{Err: ErrDeviceNotFound, Code: httpwire.CodeNotFound},
 	{Err: ErrDeviceBusy, Code: codeDeviceBusy},
 	{Err: ErrDevicePending, Code: codeDevicePending},
@@ -167,7 +160,8 @@ var (
 // wireError answers err as a row returns it: an Authorize error as
 // [ErrNotAuthorized] where it wraps it, else as one that answers
 // internal_error; a connect sentinel as itself, for the owner to map; a
-// base error as connect's code for it, with the base's code as its reason;
+// base error as connect's code for it, with the base's code as its reason and
+// the wait it states;
 // any other error as itself, which answers internal_error unless it is an
 // *httpwire.Error the row lists.
 func wireError(err error) error {
@@ -188,8 +182,11 @@ func wireError(err error) error {
 		}
 		e.Reason = ""
 	}
-	if e.Code == codeRateLimited {
+	switch e.Code {
+	case codeRateLimited:
 		e.RetryAfter = max(fe.RetryAfter, time.Second)
+	case codeUnreachable:
+		e.RetryAfter = fe.RetryAfter
 	}
 	return e
 }

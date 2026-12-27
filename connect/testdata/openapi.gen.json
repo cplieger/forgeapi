@@ -197,10 +197,10 @@
             "type": "string"
           },
           "version": {
-            "maxLength": 43,
+            "maxLength": 19,
             "type": "string",
-            "x-max-bytes": 43,
-            "x-min-bytes": 43
+            "x-max-bytes": 19,
+            "x-min-bytes": 1
           }
         },
         "required": [
@@ -628,10 +628,10 @@
         "additionalProperties": true,
         "properties": {
           "version": {
-            "maxLength": 43,
+            "maxLength": 19,
             "type": "string",
-            "x-max-bytes": 43,
-            "x-min-bytes": 43
+            "x-max-bytes": 19,
+            "x-min-bytes": 1
           }
         },
         "required": [
@@ -1245,7 +1245,6 @@
                         "forge_device_pending",
                         "grant_consumed",
                         "forge_device_denied",
-                        "connection_busy",
                         "wire_mismatch",
                         "account_mismatch"
                       ],
@@ -1291,18 +1290,12 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_busy, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
-                "status": 409
-              },
-              "connection_busy": {
-                "adapter": "connect",
-                "no_effect": true,
-                "remediation": "The connection's token is being refreshed; send the request again after the Retry-After delay.",
                 "status": 409
               },
               "connection_changed": {
@@ -1855,7 +1848,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
+                "remediation": "Nothing was written: the app is stopping or its store failed; send the request again once it runs.",
                 "status": 503
               },
               "store_unavailable": {
@@ -1939,7 +1932,7 @@
     },
     "/api/forges/connect": {
       "post": {
-        "description": "Checks the draft again and saves it with its settings where the key still holds what forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a connection changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
+        "description": "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a credential changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
         "operationId": "forge.connect",
         "parameters": [
           {
@@ -2410,7 +2403,7 @@
                         "forge_device_pending",
                         "grant_consumed",
                         "forge_device_denied",
-                        "connection_busy",
+                        "name_taken",
                         "wire_mismatch",
                         "account_mismatch"
                       ],
@@ -2456,18 +2449,12 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_busy, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, name_taken, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
-                "status": 409
-              },
-              "connection_busy": {
-                "adapter": "connect",
-                "no_effect": true,
-                "remediation": "The connection's token is being refreshed; send the request again after the Retry-After delay.",
                 "status": 409
               },
               "connection_changed": {
@@ -2492,6 +2479,11 @@
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Read the connection: an earlier request saved this sign-in.",
+                "status": 409
+              },
+              "name_taken": {
+                "no_effect": true,
+                "remediation": "Choose another name, then save again.",
                 "status": 409
               },
               "reconnect_required": {
@@ -3005,7 +2997,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
+                "remediation": "Nothing was written: the app is stopping or its store failed; send the request again once it runs.",
                 "status": 503
               },
               "store_unavailable": {
@@ -5012,7 +5004,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
+                "remediation": "Nothing was written: the app is stopping or its store failed; send the request again once it runs.",
                 "status": 503
               },
               "store_unavailable": {
@@ -6337,10 +6329,10 @@
             "name": "version",
             "required": true,
             "schema": {
-              "maxLength": 43,
+              "maxLength": 19,
               "type": "string",
-              "x-max-bytes": 43,
-              "x-min-bytes": 43
+              "x-max-bytes": 19,
+              "x-min-bytes": 1
             }
           },
           {
@@ -7139,7 +7131,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
+                "remediation": "Nothing was written: the app is stopping or its store failed; send the request again once it runs.",
                 "status": 503
               },
               "store_unavailable": {

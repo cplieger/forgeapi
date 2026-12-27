@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,12 +20,12 @@ import (
 	"github.com/cplieger/forgeapi/connect/internal/wirefixture"
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/forgeapi/v3/creds/credstest"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed/v2"
 )
 
 // hint is the fixture session's account hint, and expect the Account-Expect
@@ -85,7 +84,7 @@ func rowsFor() connect.Rows[wirefixture.Conn] {
 			p := httpwire.PrincipalOf(ctx)
 			return connect.Caller{Principal: "owner", Session: p.Credential()}, nil
 		},
-		Draft: func(_ context.Context, _ string, c *wirefixture.Conn) (*connect.Draft, []byte, error) {
+		Draft: func(_ context.Context, _ string, c *wirefixture.Conn) (*connect.Draft, error) {
 			fam := forgeapi.FamilyUnknown
 			switch c.Family {
 			case "github":
@@ -95,15 +94,17 @@ func rowsFor() connect.Rows[wirefixture.Conn] {
 			case "gitea":
 				fam = forgeapi.FamilyGitea
 			}
-			settings, err := json.Marshal(map[string]string{"note": string(c.Note)})
 			return &connect.Draft{
 				Connection: forgeapi.Connection{WebBaseURL: string(c.WebBaseURL), Family: fam},
 				Keep:       connect.Keep{Credential: c.KeepToken},
-			}, settings, err
+			}, nil
 		},
 		Grant: func(context.Context, *connect.Draft) (creds.GrantRequest, error) {
 			return creds.GrantRequest{ClientID: "client-1", Scopes: []string{"repo"}}, nil
 		},
+		SaveCodes: []errcode.Code{wirefixture.CodeNameTaken},
+		Save:      func(context.Context, *connect.Saving, *wirefixture.Conn) error { return nil },
+		Remove:    func(context.Context, *connect.Removing) error { return nil },
 	}
 }
 
@@ -113,19 +114,20 @@ var forgeOptions = []forgeapi.Option{
 	forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
 }
 
-// rowsCase is the fixture API over a Connector reaching a GHES fake, with
-// the Connector's Commit counted.
+// rowsCase is the fixture API over a Connector reaching a GHES fake, with the
+// consumer's saves and removals counted.
 type rowsCase struct {
 	api   *httpwire.API
 	c     *connect.Connector
-	store *creds.FileStore
+	store credstest.Memory
+	notes map[string]string
 	fake  *githubtest.Fake
 	// deny, where set, is what Config.Authorize answers.
 	deny    error
 	web     string
 	commits atomic.Int32
 	step    atomic.Bool
-	// locked, where set, has Commit refuse before it runs fn.
+	// locked, where set, has the consumer's save refuse before it writes.
 	locked atomic.Bool
 }
 
@@ -144,29 +146,18 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, log
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	rc := &rowsCase{fake: f}
+	rc := &rowsCase{fake: f, notes: map[string]string{}}
 	rc.web = strings.TrimSuffix(rc.fake.APIURL(), "/api/v3")
-	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"), creds.WithSealer(sealed.New([32]byte{9})), creds.WithLogger(slog.New(slog.DiscardHandler)))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	rc.store = s
+	var err error
 	rc.c, err = connect.New(connect.Config{
-		Store: s, ClientOptions: opts, Logger: logger,
+		Custody: creds.NewCustody(&rc.store, creds.WithLogger(slog.New(slog.DiscardHandler))), ClientOptions: opts, Logger: logger,
 		Authorize: func(context.Context, string) error { return rc.deny },
-		Commit: func(ctx context.Context, fn func(context.Context) error) error {
-			rc.commits.Add(1)
-			if rc.locked.Load() {
-				return errors.New("the app's locks are unavailable")
-			}
-			return fn(ctx)
-		},
 	})
 	if err != nil {
 		t.Fatalf("Setup: New = %v", err)
 	}
 	rows := rowsFor()
+	rows.Save, rows.Remove = rc.save, rc.remove
 	if mod != nil {
 		mod(&rows)
 	}
@@ -190,6 +181,27 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, log
 		t.Fatalf("Setup: httpwire.New = %v", err)
 	}
 	return rc
+}
+
+func (rc *rowsCase) save(_ context.Context, s *connect.Saving, c *wirefixture.Conn) error {
+	rc.commits.Add(1)
+	if rc.locked.Load() {
+		return fmt.Errorf("%w: the app's locks are unavailable", connect.ErrNothingSaved)
+	}
+	if c.Note == "taken" {
+		return &httpwire.Error{Code: wirefixture.CodeNameTaken}
+	}
+	if s.Stored != nil {
+		rc.store.Put(s.Key, *s.Stored)
+	}
+	rc.notes[s.Key] = string(c.Note)
+	return nil
+}
+
+func (rc *rowsCase) remove(_ context.Context, r *connect.Removing) error {
+	rc.commits.Add(1)
+	rc.store.Remove(r.Key)
+	return nil
 }
 
 // answer is one row's answer: its status, header and decoded body and, for
@@ -289,7 +301,7 @@ func TestTheAdapterCarriesItsCodes(t *testing.T) {
 	rc := newRowsCase(t, nil)
 	cat := rc.api.Table().Catalog
 	for _, code := range []errcode.Code{
-		"connection_changed", "connection_busy", "connection_invalid", "reconnect_required", "store_failed",
+		"connection_changed", "connection_invalid", "reconnect_required", "store_failed",
 		"grant_consumed", "forge_device_pending", "forge_device_busy", "forge_device_unsupported", "forge_device_expired",
 		"forge_device_denied", "forge_caps_insufficient", "forge_token_invalid", "forge_app_key_invalid",
 		"forge_unknown_product", "forge_unreachable", "forge_rate_limited", "forge_refused", "connection_forbidden",
@@ -317,6 +329,9 @@ func TestAdapterRefusesAMissingPart(t *testing.T) {
 		{name: "no_connector", edit: func(*connect.Rows[wirefixture.Conn]) {}},
 		{name: "no_caller", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Caller = nil }},
 		{name: "no_draft", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Draft = nil }},
+		{name: "no_save", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Save = nil }},
+		{name: "no_remove", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Remove = nil }},
+		{name: "an_access_of_its_own_without_Authorize", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Access.Scope = "viewer" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows := rowsFor()
@@ -343,7 +358,7 @@ func TestRemoveTakesItsVersionFromTheQuery(t *testing.T) {
 			t.Errorf("forge.delete = %d %s, want bad_query at %s, %s", a.status, a.body, path, code)
 		}
 		if rc.commits.Load() != commits {
-			t.Errorf("Commit ran %d time(s), want none", rc.commits.Load()-commits)
+			t.Errorf("the consumer's removal ran %d time(s), want none", rc.commits.Load()-commits)
 		}
 	}
 	t.Run("no_query", func(t *testing.T) {
@@ -352,8 +367,8 @@ func TestRemoveTakesItsVersionFromTheQuery(t *testing.T) {
 	t.Run("in_a_body_only", func(t *testing.T) {
 		refused(t, rc.send(t, http.MethodDelete, "/api/forges/forge", `{"version":"`+v+`"}`, "s1", ""), "version", errcode.FieldRequired)
 	})
-	t.Run("too_short", func(t *testing.T) {
-		refused(t, rc.send(t, http.MethodDelete, "/api/forges/forge?version=%25%25%25", "", "s1", ""), "version", errcode.FieldRange)
+	t.Run("too_long", func(t *testing.T) {
+		refused(t, rc.send(t, http.MethodDelete, "/api/forges/forge?version="+strings.Repeat("1", 20), "", "s1", ""), "version", errcode.FieldRange)
 	})
 	t.Run("malformed", func(t *testing.T) {
 		bad := strings.Repeat("~", len(v))
@@ -395,9 +410,8 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 	if err != nil || !ok || got.String() != v {
 		t.Fatalf("Version = %v, %v, %v, want the answered %s", got, ok, err, v)
 	}
-	e, err := rc.store.LoadSettled("forge")
-	if err != nil || string(e.Record.Settings.Reveal()) != `{"note":"n"}` {
-		t.Errorf("saved settings = %s, %v, want the draft's", e.Record.Settings.Reveal(), err)
+	if note := rc.notes["forge"]; note != "n" {
+		t.Errorf("the consumer saved the note %q, want the request's", note)
 	}
 	t.Run("a_ticket_for_another_token", func(t *testing.T) {
 		draft := `"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"`
@@ -413,9 +427,26 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 			t.Errorf("forge.connect = %d %s, want connection_changed", a.status, a.body)
 		}
 		if len(rc.fake.Requests()) != before || rc.commits.Load() != commits {
-			t.Errorf("forge.connect sent %d request(s) and %d commit(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
+			t.Errorf("forge.connect sent %d request(s) and ran %d save(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
 		}
 	})
+}
+
+// The consumer's own refusal of a save reaches the page as itself.
+func TestAConsumersOwnRefusalReachesThePage(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	draft := `"key":"forge","connection":` + rc.conn(`,"note":"taken"`) + `,"token":"ghp_one"`
+	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	var res struct {
+		Ticket string `json:"check_ticket"`
+	}
+	if err := json.Unmarshal(ck.body, &res); ck.status != http.StatusOK || err != nil {
+		t.Fatalf("Setup: forge.check = %d %s", ck.status, ck.body)
+	}
+	a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+	if a.status != http.StatusConflict || a.env.Code != wirefixture.CodeNameTaken {
+		t.Errorf("forge.connect = %d %s, want the consumer's name_taken", a.status, a.body)
+	}
 }
 
 // TestARetargetIsThePersonsAction keeps the saved token at another web
@@ -473,36 +504,19 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 	})
 }
 
-// TestTheRowsSendingASavedTokenAnswerBusy holds connection_busy on the rows
-// that send a kept token, which a retarget meets while a refresh holds it,
-// and off forge.device.begin, whose draft keeps no token.
-func TestTheRowsSendingASavedTokenAnswerBusy(t *testing.T) {
-	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
-	if err != nil {
-		t.Fatalf("Adapter = %v", err)
-	}
-	busy := map[string]bool{connect.RowCheck: true, connect.RowConnect: true, connect.RowDeviceBegin: false}
-	for _, ep := range a.Endpoints {
-		want, ok := busy[ep.Name]
-		if ok && slices.Contains(ep.Codes, "connection_busy") != want {
-			t.Errorf("%s lists connection_busy = %t; want %t", ep.Name, !want, want)
-		}
-	}
-}
-
 // TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
 // header for another web base: a session whose Authorize refuses is
 // answered connection_forbidden, with nothing sent.
 func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
 	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
 		draft := r.Draft
-		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, []byte, error) {
-			d, settings, err := draft(ctx, key, c)
+		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, error) {
+			d, err := draft(ctx, key, c)
 			if err == nil && c.Note == "gw" {
 				d.Connection.Headers = []forgeapi.Header{{Name: "X-Gateway", Value: masked.NewSecret("gw")}}
 				d.Keep.Headers = []string{"X-Gateway"}
 			}
-			return d, settings, err
+			return d, err
 		}
 	})
 	rc.checkAndSave(t, "ghp_saved")
@@ -547,7 +561,7 @@ func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 		})
 	}
 	if len(rc.fake.Requests()) != before || rc.commits.Load() != commits {
-		t.Errorf("the rows sent %d request(s) and ran %d commit(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
+		t.Errorf("the rows sent %d request(s) and ran %d save(s) and removal(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
 	}
 	if got, ok, err := rc.c.Version(t.Context(), "forge"); err != nil || !ok || got.String() != v {
 		t.Errorf("Version = %v, %v, %v, want the saved %s kept", got, ok, err, v)
@@ -604,7 +618,7 @@ func TestTheDeviceRows(t *testing.T) {
 
 func TestEveryDraftRowRefusesANilDraft(t *testing.T) {
 	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
-		r.Draft = func(context.Context, string, *wirefixture.Conn) (*connect.Draft, []byte, error) { return nil, nil, nil }
+		r.Draft = func(context.Context, string, *wirefixture.Conn) (*connect.Draft, error) { return nil, nil }
 	})
 	for row, body := range map[string]string{
 		"/api/forges/detect":        `{"connection":` + rc.conn("") + `}`,
@@ -705,7 +719,13 @@ func TestCancelOverTheRowFreesAPlace(t *testing.T) {
 func TestCancelHasTheStartsAccess(t *testing.T) {
 	rows := rowsFor()
 	rows.Change = httpwire.Access{Class: httpwire.Scoped, Scope: "owner", Schemes: wirefixture.Access.Schemes}
-	a, err := connect.Adapter(&connect.Connector{}, rows)
+	c, err := connect.New(connect.Config{
+		Custody: creds.NewCustody(&credstest.Memory{}), Authorize: func(context.Context, string) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("Setup: New = %v", err)
+	}
+	a, err := connect.Adapter(c, rows)
 	if err != nil {
 		t.Fatalf("Adapter = %v", err)
 	}

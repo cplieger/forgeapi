@@ -34,10 +34,10 @@ type Draft struct {
 	// Probe asks whether the credential reaches an owner and holds
 	// permissions there; nil asks nothing.
 	Probe *Probe
-	// Key is the connection's key in [Config].Store.
+	// Key is the connection's key in the consumer's store.
 	Key string
 	// Connection is where the credential goes, every secret Keep names filled
-	// in from the saved connection's settings. Its Credential and Anonymous
+	// in from the saved connection. Its Credential and Anonymous
 	// stay unset: connect sets the credential it checks.
 	Connection forgeapi.Connection
 	Credential Credential
@@ -54,7 +54,7 @@ type Credential struct {
 	// Token is a token the person supplies.
 	Token masked.Secret
 	// App is a GitHub App's private key and the one installation it acts
-	// through. Its key lives in the consumer's settings, so a draft keeping a
+	// through. Its key is the consumer's to store, so a draft keeping a
 	// saved App key sets Keep.Credential and carries the key here too.
 	App *AppKey
 	// Device is the handle [Connector.StartDevice] answered, standing for
@@ -221,7 +221,7 @@ func (c *Connector) candidateOf(caller *Caller, d *Draft) (candidate, error) {
 		return candidate{}, err
 	}
 	cand := candidate{target: t, from: from, probe: d.Probe.digest(), kept: d.Keep.digest()}
-	cand.who = whoDigest(caller, c.cfg.Owner, d.Key)
+	cand.who = whoDigest(caller, d.Key)
 	switch {
 	case d.Credential.App != nil:
 		cand.kind = forgeapi.CredKindAppInstallation
@@ -237,11 +237,11 @@ func (c *Connector) candidateOf(caller *Caller, d *Draft) (candidate, error) {
 	return cand, err
 }
 
-// whoDigest is SHA-256 of the principal, the session, the consumer's owner
-// and the key, each length-prefixed.
-func whoDigest(caller *Caller, owner, key string) [32]byte {
+// whoDigest is SHA-256 of the principal, the session and the key, each
+// length-prefixed.
+func whoDigest(caller *Caller, key string) [32]byte {
 	h := sha256.New()
-	for _, s := range []string{caller.Principal, caller.Session, owner, key} {
+	for _, s := range []string{caller.Principal, caller.Session, key} {
 		writeField(h, s)
 	}
 	return [32]byte(h.Sum(nil))

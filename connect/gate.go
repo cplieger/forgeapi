@@ -8,7 +8,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-// gate refuses, where d keeps a saved secret of e, key's settled entry,
+// gate refuses, where d keeps a saved secret of e, key's row,
 // before a transport is built: no saved record [ErrConnectionChanged], one
 // whose secret does not open [ErrReconnectRequired], a kept credential of
 // another form [ErrDraftInvalid], and one saved for another family,

@@ -193,9 +193,9 @@ func TestTheRowsWriteNoSecretToTheirLog(t *testing.T) {
 	f.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo"}})
 	rc := newRowsCaseOn(t, f, opts, logger, func(r *connect.Rows[wirefixture.Conn]) {
 		draft := r.Draft
-		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, []byte, error) {
+		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, error) {
 			if c.Note == "unreadable" {
-				return nil, nil, errors.New("the saved settings do not read")
+				return nil, errors.New("the saved settings do not read")
 			}
 			return draft(ctx, key, c)
 		}

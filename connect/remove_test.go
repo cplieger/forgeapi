@@ -3,231 +3,136 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"testing"
-	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/masked"
 )
 
-// unacknowledgedStore publishes every removal and answers it as a write the
-// store could not acknowledge, as a removal whose floor failed to settle
-// answers.
-type unacknowledgedStore struct{ creds.Store }
-
-func (s *unacknowledgedStore) Remove(key string, prev creds.Record) (bool, error) {
-	ok, err := s.Store.Remove(key, prev)
-	if err != nil || !ok {
-		return ok, err
-	}
-	return true, creds.ErrNotAcknowledged
-}
-
-func (s *unacknowledgedStore) Deferred(e *creds.Events) creds.Store {
-	return &unacknowledgedStore{Store: s.Store.Deferred(e)}
-}
-
-// unsettledStore answers every LoadSettled with err.
-type unsettledStore struct {
-	creds.Store
-	err error
-}
-
-func (s *unsettledStore) LoadSettled(string) (creds.Entry, error) { return creds.Entry{}, s.err }
-
-func (s *unsettledStore) Deferred(e *creds.Events) creds.Store {
-	return &unsettledStore{Store: s.Store.Deferred(e), err: s.err}
-}
-
 func TestRemoveRemovesTheConfirmedVersion(t *testing.T) {
-	f := newForge(t, 0)
-	store := newFaultStore(testStore(t))
-	c := forgeConnector(t, store, nil)
-	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	v := mustVersion(t, c, "forge")
-	if _, err := c.Remove(t.Context(), person, "forge", v); err != nil {
+	a := testStore(t)
+	c := mustConnector(t, a)
+	made := saveToken(t, a, "forge", githubConn, nil, "ghp_saved")
+	stale := VersionOf(made.Binding)
+	made = saveToken(t, a, "forge", githubConn, nil, "ghp_later")
+	if _, err := c.Remove(t.Context(), person, "forge", stale, a.remove); !errors.Is(err, ErrConnectionChanged) {
+		t.Errorf("Remove at a stale version = %v; want ErrConnectionChanged", err)
+	}
+	if _, err := c.Remove(t.Context(), person, "forge", Version{}, a.remove); !errors.Is(err, ErrConnectionChanged) {
+		t.Errorf("Remove of a saved credential at no version = %v; want ErrConnectionChanged", err)
+	}
+	if saves, _ := a.counts(); saves != 0 || !mustLoad(t, a, "forge").Present {
+		t.Errorf("a refused removal ran the consumer's %d time(s); want none", saves)
+	}
+	var got Removing
+	run := func(ctx context.Context, r *Removing) error { got = *r; return a.remove(ctx, r) }
+	if _, err := c.Remove(t.Context(), person, "forge", VersionOf(made.Binding), run); err != nil {
 		t.Fatalf("Remove = %v", err)
 	}
-	if _, ok, err := c.Version(t.Context(), "forge"); ok || err != nil || len(f.Requests()) != 0 {
-		t.Errorf("Version = %v, %v after %d forge requests; want an absence and none", ok, err, len(f.Requests()))
+	if got.Key != "forge" || got.Caller != person || got.Expected != made.Binding || !got.Record.Equal(&made) || mustLoad(t, a, "forge").Present {
+		t.Errorf("Removing = %+v; want the key, the caller and the saved record", got)
 	}
-	t.Run("sent again after it landed", func(t *testing.T) {
-		writes := store.writes()
-		if _, err := c.Remove(t.Context(), person, "forge", v); err != nil || store.writes() != writes {
-			t.Errorf("Remove = %v with %d writes; want nil and none", err, store.writes()-writes)
-		}
-	})
-	t.Run("a version older than the absence's", func(t *testing.T) {
-		d := patDraft(f, "ghp_again")
-		later := mustSave(t, c, d, mustCheck(t, c, person, d).Ticket, `{}`)
-		if _, err := c.Remove(t.Context(), person, "forge", later); err != nil {
-			t.Fatalf("Remove = %v", err)
-		}
-		if _, err := c.Remove(t.Context(), person, "forge", v); err != nil {
-			t.Errorf("Remove of the earlier version = %v; want nil, a later removal took it too", err)
+	t.Run("sent again", func(t *testing.T) {
+		if removed, err := c.Remove(t.Context(), person, "forge", VersionOf(made.Binding), a.remove); err != nil || removed.Revoked {
+			t.Errorf("Remove again = %+v, %v; want success", removed, err)
 		}
 	})
 }
 
-func TestRemoveRefusesAVersionTheKeyDoesNotHold(t *testing.T) {
-	f := newForge(t, 0)
-	store := testStore(t)
-	c := forgeConnector(t, store, nil)
-	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	stale := mustVersion(t, c, "forge")
-	d := patDraft(f, "ghp_new")
-	replaced := mustSave(t, c, d, mustCheck(t, c, person, d).Ticket, `{}`)
-	t.Run("a replaced record", func(t *testing.T) {
-		if _, err := c.Remove(t.Context(), person, "forge", stale); !errors.Is(err, ErrConnectionChanged) {
-			t.Errorf("Remove = %v; want ErrConnectionChanged", err)
-		}
-		if mustVersion(t, c, "forge") != replaced {
-			t.Errorf("the replacement moved")
+// A connection whose credential is gone or does not open can go too.
+func TestRemoveTakesAConnectionWithoutACredential(t *testing.T) {
+	a := testStore(t)
+	c := mustConnector(t, a)
+	t.Run("no row", func(t *testing.T) {
+		a.names["forge"] = "restored"
+		if _, err := c.Remove(t.Context(), person, "forge", Version{}, a.remove); err != nil || a.name("forge") != "" {
+			t.Errorf("Remove = %v, the name %q left; want it gone", err, a.name("forge"))
 		}
 	})
-	t.Run("a key that never held it", func(t *testing.T) {
-		if _, err := c.Remove(t.Context(), person, "never", replaced); !errors.Is(err, ErrConnectionChanged) {
-			t.Errorf("Remove = %v; want ErrConnectionChanged", err)
-		}
-	})
-	t.Run("an absence in another store's scope", func(t *testing.T) {
-		other := testStore(t)
-		oc := forgeConnector(t, other, nil)
-		saveToken(t, other, "forge", f.conn(), forgeOptions, "ghp_other")
-		ov := mustVersion(t, oc, "forge")
-		saveToken(t, other, "gone", f.conn(), forgeOptions, "ghp_gone")
-		if _, err := oc.Remove(t.Context(), person, "gone", mustVersion(t, oc, "gone")); err != nil {
-			t.Fatalf("Setup: Remove = %v", err)
-		}
-		v := Version{scope: c.cfg.Store.Scope(), binding: ov.binding, settingsRevision: ov.settingsRevision}
-		if _, err := oc.Remove(t.Context(), person, "gone", v); !errors.Is(err, ErrConnectionChanged) {
-			t.Errorf("Remove = %v; want ErrConnectionChanged", err)
-		}
-	})
-	t.Run("a version naming no state", func(t *testing.T) {
-		if _, err := c.Remove(t.Context(), person, "forge", Version{}); !errors.Is(err, ErrVersionInvalid) {
-			t.Errorf("Remove = %v; want ErrVersionInvalid", err)
+	t.Run("a row that does not open", func(t *testing.T) {
+		a.Put("forge", creds.Stored{Binding: 7})
+		if removed, err := c.Remove(t.Context(), person, "forge", VersionOf(7), a.remove); err != nil || removed.Revoked || mustLoad(t, a, "forge").Present {
+			t.Errorf("Remove = %+v, %v; want it gone and nothing revoked", removed, err)
 		}
 	})
 }
 
-func TestRemoveWritesAgainOverARefreshedRecord(t *testing.T) {
-	f := newForge(t, 0)
-	inner := testStore(t)
-	saveToken(t, inner, "forge", f.conn(), forgeOptions, "ghp_saved")
-	store := newFaultStore(inner, errLost)
-	c := forgeConnector(t, store, nil)
-	if _, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge")); err != nil || store.writes() != 2 {
-		t.Errorf("Remove = %v with %d writes; want the second to land", err, store.writes())
-	}
-	if mustLoad(t, store, "forge").Present {
-		t.Errorf("the record is still stored")
-	}
-}
-
-func TestRemoveChecksTheAuthorityInsideTheCommit(t *testing.T) {
-	f := newForge(t, 0)
-	store := testStore(t)
-	revoked := errors.New("not an owner any more")
-	calls := 0
-	c := forgeConnector(t, store, func(cfg *Config) {
-		cfg.Authorize = func(context.Context, string) error {
-			if calls++; calls == 2 {
-				return revoked
+func TestRemoveAsksTheAuthorityAgainBeforeItsWrite(t *testing.T) {
+	for _, call := range []int{1, 2} {
+		t.Run(fmt.Sprintf("refused at call %d", call), func(t *testing.T) {
+			a := testStore(t)
+			calls := 0
+			c := forgeConnector(t, a, func(cfg *Config) {
+				cfg.Authorize = func(context.Context, string) error {
+					if calls++; calls == call {
+						return errNoSaveAuthority
+					}
+					return nil
+				}
+			})
+			made := saveToken(t, a, "forge", githubConn, nil, "ghp_saved")
+			if _, err := c.Remove(t.Context(), person, "forge", VersionOf(made.Binding), a.remove); !errors.Is(err, errNoSaveAuthority) {
+				t.Errorf("Remove = %v; want the hook's error", err)
 			}
-			return nil
-		}
-	})
-	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	if _, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge")); !errors.Is(err, revoked) || calls != 2 {
-		t.Errorf("Remove = %v after %d authority reads; want the hook's error from the second", err, calls)
-	}
-	if !mustLoad(t, store, "forge").Present {
-		t.Errorf("a refused removal removed the record")
+			if saves, _ := a.counts(); saves != 0 || !mustLoad(t, a, "forge").Present {
+				t.Errorf("a refused removal ran the consumer's %d time(s); want none", saves)
+			}
+		})
 	}
 }
 
-func TestRemoveAnswersAnUnknownOutcome(t *testing.T) {
-	f := newForge(t, 0)
-	inner := testStore(t)
-	c := forgeConnector(t, &unacknowledgedStore{Store: inner}, nil)
-	saveToken(t, inner, "forge", f.conn(), forgeOptions, "ghp_saved")
-	v := mustVersion(t, c, "forge")
-	_, err := c.Remove(t.Context(), person, "forge", v)
-	var fe *forgeapi.Error
-	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeOutcomeUnknown || fe.Op != opRemove || fe.Family != forgeapi.FamilyGitHub || !errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatalf("Remove = %v; want %s for github", err, forgeapi.CodeOutcomeUnknown)
-	}
-	if _, err := c.Remove(t.Context(), person, "forge", v); err != nil {
-		t.Errorf("Remove sent again = %v; want nil for the removal that landed", err)
-	}
-	t.Run("a store that cannot settle", func(t *testing.T) {
-		unsettled := forgeConnector(t, &unsettledStore{Store: inner, err: creds.ErrNotAcknowledged}, nil)
-		if _, err := unsettled.Remove(t.Context(), person, "forge", v); !errors.Is(err, ErrOutcomeUnknown) {
-			t.Errorf("Remove = %v; want ErrOutcomeUnknown, never nil", err)
-		}
-		if _, ok, err := unsettled.Version(t.Context(), "forge"); ok || !errors.Is(err, creds.ErrNotAcknowledged) {
-			t.Errorf("Version = %v, %v; want the store's error, never an absence", ok, err)
+// A removal whose answer was lost landed where its row is gone, and its token
+// is ended then too.
+func TestARemovalOfUnknownOutcomeIsLookedUp(t *testing.T) {
+	t.Run("landed", func(t *testing.T) {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
+		rc.app.failSave, rc.app.landed = errStoreFault, true
+		if removed := rc.remove(t); !removed.Revoked {
+			t.Errorf("Remove = %+v; want the token of a removal that landed revoked", removed)
 		}
 	})
-	t.Run("a lost store", func(t *testing.T) {
-		lost := forgeConnector(t, &unsettledStore{Store: inner, err: creds.ErrWriterLost}, nil)
-		_, err := lost.Remove(t.Context(), person, "forge", v)
-		if !errors.As(err, &fe) || fe.Code != forgeapi.CodeStoreFailed || fe.Retryable {
-			t.Errorf("Remove = %v; want a %s that is not retryable", err, forgeapi.CodeStoreFailed)
+	t.Run("not landed", func(t *testing.T) {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
+		rc.app.failSave = errStoreFault
+		_, err := rc.c.Remove(t.Context(), person, "forge", VersionOf(rc.rec.Binding), rc.run)
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !errors.Is(err, ErrOutcomeUnknown) || fe.Op != opRemove || fe.Family != forgeapi.FamilyGitLab || len(rc.wire.sent()) != 0 {
+			t.Fatalf("Remove = %v after %d request(s); want ErrOutcomeUnknown of Remove for gitlab and none", err, len(rc.wire.sent()))
+		}
+		if removed := rc.remove(t); !removed.Revoked {
+			t.Errorf("Remove again = %+v; want it removed and revoked", removed)
 		}
 	})
 }
 
-func TestRemoveRefusesAChangeBetweenItsReadAndItsCommit(t *testing.T) {
-	f := newForge(t, 0)
-	store := testStore(t)
-	commit := &countedCommit{}
-	c := forgeConnector(t, store, func(cfg *Config) { cfg.Commit = commit.commit })
-	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	v := mustVersion(t, c, "forge")
-	var winner creds.Record
-	commit.before = func() {
-		e := mustLoad(t, store, "forge")
-		next := e.Record
-		next.Settings = settingsOf(t, `{"winner":1}`)
-		var ok bool
-		var err error
-		if winner, ok, err = store.Replace("forge", e.Record, next); err != nil || !ok {
-			t.Fatalf("Setup: Replace = %v, %v", ok, err)
-		}
-	}
-	if _, err := c.Remove(t.Context(), person, "forge", v); !errors.Is(err, ErrConnectionChanged) {
-		t.Errorf("Remove = %v; want ErrConnectionChanged", err)
-	}
-	if e := mustLoad(t, store, "forge"); !e.Present || !e.Record.Equal(&winner) {
-		t.Errorf("the winner's record changed")
-	}
-}
-
-func TestRemoveAfterARefreshRemovesTheRecord(t *testing.T) {
+// A refresh in flight ends before the removal, so the credential handed on to
+// be revoked is the last one the forge gave.
+func TestRemoveWaitsForTheRefresh(t *testing.T) {
 	f := newRefreshingForge(t)
-	store := testStore(t)
-	tg := mustTarget(t, f.conn(), [32]byte{}, forgeOptions...)
-	now := time.Now()
-	rec := tg.record(&creds.Record{
-		Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("ghu_1"), RefreshToken: masked.NewSecret("ghr_1"),
-		ClientID: "Iv1.client", Issued: now.Add(-8 * time.Hour), Expiry: now.Add(time.Minute), RefreshExpiry: now.Add(time.Hour),
-	}, "person", settingsOf(t, `{}`))
-	if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
-		t.Fatalf("Setup: Create = %v, %v", ok, err)
+	a := testStore(t)
+	made := dueToken(t, a, f)
+	c := forgeConnector(t, a, nil)
+	f.reached, f.stall = make(chan struct{}, 1), make(chan struct{})
+	src, err := a.custody.Source(f.conn(), "forge", made.Binding, forgeOptions...)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
 	}
-	c := forgeConnector(t, store, nil)
-	v := mustVersion(t, c, "forge")
-	mustCheck(t, c, person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}})
-	if e := mustLoad(t, store, "forge"); e.Record.Token.Reveal() != "ghu_2" {
-		t.Fatalf("Setup: the check did not refresh the record")
-	}
-	if _, err := c.Remove(t.Context(), person, "forge", v); err != nil {
-		t.Errorf("Remove = %v; want the refreshed record removed", err)
-	}
-	if mustLoad(t, store, "forge").Present {
-		t.Errorf("the record is still stored")
+	refresh := make(chan struct{})
+	go func() { defer close(refresh); _, _ = src.Token(context.Background()) }()
+	<-f.reached
+	var token string
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Remove(context.Background(), person, "forge", VersionOf(made.Binding), func(ctx context.Context, r *Removing) error {
+			token = r.Record.Token.Reveal()
+			return a.remove(ctx, r)
+		})
+		done <- err
+	}()
+	close(f.stall)
+	<-refresh
+	if err := <-done; err != nil || token != "ghu_2" || mustLoad(t, a, "forge").Present {
+		t.Errorf("Remove = %v with %q; want the refreshed token's row gone", err, token)
 	}
 }

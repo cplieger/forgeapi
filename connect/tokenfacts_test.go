@@ -127,7 +127,7 @@ func gitlabCheckConnector(t *testing.T, w *gitlabWire, rec *recorder) *Connector
 	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(w), forgeapi.WithRetries(0), forgeapi.WithLogger(rec.logger()), forgeapi.WithAttemptHook(hook),
 	}
-	c, err := New(Config{Store: testStore(t), ClientOptions: opts, Logger: rec.logger()})
+	c, err := New(Config{Custody: testStore(t).custody, ClientOptions: opts, Logger: rec.logger()})
 	if err != nil {
 		t.Fatalf("Setup: New = %v", err)
 	}
