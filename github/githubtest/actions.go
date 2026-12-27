@@ -321,9 +321,9 @@ func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // sendRuns answers the run list of the route's repository, the runs of
-// which holds that its status filter names.
+// which holds that its status and branch filters name.
 func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*WorkflowRun) bool) {
-	repo, status := repoOf(r), r.URL.Query().Get(keyStatus)
+	repo, status, branch := repoOf(r), r.URL.Query().Get(keyStatus), r.URL.Query().Get("branch")
 	filter := r.URL.Query().Get("created")
 	from, to := createdRange(filter)
 	a.mu.Lock()
@@ -331,17 +331,23 @@ func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*W
 	for i := range a.runs {
 		run := &a.runs[i]
 		created := run.CreatedAt.Truncate(time.Second) // as the record states it
-		if run.Repo == repo && holds(run) && (status == "" || run.Status == status || run.Conclusion == status) &&
+		if run.Repo == repo && holds(run) && run.is(status, branch) &&
 			!created.Before(from) && (to.IsZero() || !created.After(to)) {
 			rows = append(rows, runRecord(run))
 		}
 	}
 	window := a.window
 	a.mu.Unlock()
-	if (status != "" || filter != "") && window > 0 && pageStart(r) >= window {
+	if (status != "" || filter != "" || branch != "") && window > 0 && pageStart(r) >= window {
 		rows = nil
 	}
 	send(w, map[string]any{keyTotal: len(rows), "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})
+}
+
+// is reports whether run holds the status filter's value, a status or a
+// conclusion, and ran on the branch filter's, each empty for any.
+func (run *WorkflowRun) is(status, branch string) bool {
+	return (status == "" || run.Status == status || run.Conclusion == status) && (branch == "" || run.HeadBranch == branch)
 }
 
 // createdRange reads the created filter in the three forms the client sends,

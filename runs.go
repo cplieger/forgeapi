@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"path"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -92,7 +93,8 @@ const (
 	// holds.
 	WaitUnknown WaitReason = iota
 	// WaitApproval is a deployment waiting on its environment's protection
-	// rules, a required reviewer or a wait timer among them.
+	// rules, a required reviewer or a wait timer among them; under
+	// [WithWaitReasons] one a timer alone holds is WaitTimer.
 	WaitApproval
 	// WaitForkApproval is a run from a fork waiting for a maintainer to
 	// approve it.
@@ -100,12 +102,15 @@ const (
 	// WaitManualJob is a GitLab pipeline held on a manual job someone must
 	// play.
 	WaitManualJob
+	// WaitTimer is a deployment that waits for its environment's timer to run
+	// out and for nobody. A list reads it only under [WithWaitReasons].
+	WaitTimer
 )
 
 // String returns the member's spelling: "unknown", "approval",
-// "fork_approval" or "manual_job".
+// "fork_approval", "manual_job" or "timer".
 func (w WaitReason) String() string {
-	return nameOf([]string{nameUnknown, "approval", "fork_approval", "manual_job"}, w)
+	return nameOf([]string{nameUnknown, "approval", "fork_approval", "manual_job", "timer"}, w)
 }
 
 var _ fmt.Stringer = WaitReason(0)
@@ -228,14 +233,55 @@ func WithSince(t time.Time) ListOption {
 	})
 }
 
-// checkRunFilters refuses a run state outside [WithRunState]'s and a since
-// bound of the zero time.
+// WithBranch holds [Client.ListRuns] to the runs whose [Run.Branch] is name. On
+// GitHub that includes a run for a pull request from a fork whose branch has
+// the same name, which [Run.Trigger] tells apart. A name [ValidateRef] refuses
+// is refused with its code; every other list refuses the option with
+// [CodeRequestInvalid].
+//
+// Default: every branch.
+func WithBranch(name string) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Branch, ls.BranchSet = name, true
+	})
+}
+
+// WithWorkflow holds [Client.ListRuns] to the runs of the workflow file, named
+// as [Run.WorkflowPath] names it or by its file name alone. A name that ends
+// in neither .yml nor .yaml is refused with [CodeRequestInvalid], as the option
+// is on GitLab, which has no workflows, and on every other list.
+//
+// Default: every workflow.
+func WithWorkflow(file string) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Workflow, ls.WorkflowSet = path.Base(file), true
+	})
+}
+
+// WithWaitReasons sets whether [Client.ListRuns] asks what each run held on an
+// environment's protection rules waits for, one more request for each such run
+// on GitHub, so [WaitTimer] is told from [WaitApproval]. No other forge needs
+// it, and every other list refuses it with [CodeRequestInvalid].
+//
+// Default: false.
+func WithWaitReasons(read bool) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.WaitReasons, ls.WaitReasonsSet = read, true
+	})
+}
+
+// checkRunFilters refuses a run state outside [WithRunState]'s, a since bound
+// of the zero time, and a branch or workflow no request may carry.
 func checkRunFilters(s *transport.ListSettings) error {
 	switch {
 	case s.RunStateSet && (s.RunState < transport.RunQueued || s.RunState > transport.RunCompleted):
 		return localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
 	case s.SinceSet && s.Since.IsZero():
 		return localError(CodeListSinceInvalid, "since bound is the zero time")
+	case s.WorkflowSet && (!githubWorkflowFile(s.Workflow) || ValidateRef(s.Workflow) != nil):
+		return localError(CodeRequestInvalid, "the workflow names no .yml or .yaml file")
+	case s.BranchSet:
+		return ValidateRef(s.Branch)
 	}
 	return nil
 }
@@ -248,6 +294,20 @@ func takesNoRunFilter(set *transport.ListSettings, list string) error {
 		return localError(CodeRequestInvalid, list+" lists no runs and takes no WithRunState")
 	case set.SinceSet:
 		return localError(CodeListSinceInvalid, list+" lists no runs and takes no WithSince")
+	}
+	return takesNoRunPlace(set, list)
+}
+
+// takesNoRunPlace refuses a branch, a workflow and the wait reasons on list,
+// which only [Client.ListRuns] takes.
+func takesNoRunPlace(set *transport.ListSettings, list string) error {
+	switch {
+	case set.BranchSet:
+		return localError(CodeRequestInvalid, list+" takes no WithBranch")
+	case set.WorkflowSet:
+		return localError(CodeRequestInvalid, list+" takes no WithWorkflow")
+	case set.WaitReasonsSet:
+		return localError(CodeRequestInvalid, list+" takes no WithWaitReasons")
 	}
 	return nil
 }
@@ -272,14 +332,18 @@ func checkRunRef(run RunRef) error {
 	return nil
 }
 
-// runAnswers reports whether a decoded run answers a list held to set's
-// state and since bound.
+// runAnswers reports whether a decoded run answers a list held to set's state,
+// branch, workflow and since bound.
 func runAnswers(set *transport.ListSettings, run *Run) bool {
-	return runInState(set, run) && (!set.SinceSet || !run.CreatedAt.Before(set.Since))
+	return runSelected(set, run) && (!set.SinceSet || !run.CreatedAt.Before(set.Since))
 }
 
-func runInState(set *transport.ListSettings, run *Run) bool {
-	return !set.RunStateSet || run.State == RunState(set.RunState)
+// runSelected is runAnswers without the since bound. A forge that does not know
+// one of the filters answers every run, so each row is held to them here too.
+func runSelected(set *transport.ListSettings, run *Run) bool {
+	return (!set.RunStateSet || run.State == RunState(set.RunState)) &&
+		(!set.BranchSet || run.Branch == set.Branch) &&
+		(!set.WorkflowSet || path.Base(run.WorkflowPath) == set.Workflow)
 }
 
 // runCursorPrefix opens the continuation of a run list that walks its
@@ -378,10 +442,10 @@ func (w *runWalk) after(rows int) Cursor {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (requested, pending and queued; action_required and waiting) one walk per value, each page after its first asking for created up to the oldest second served, or for the next page number inside a second that fills a page, so each walk goes to its end past the 1,000 runs GitHub serves for one filter, but for a second that holds more, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page keeping the first marker a walk's page carried other than pagination_cap, else marked budget where the list page budget cut one of its walks, else result_window where a walk ended with total_count unserved, Fetched the rows the walks read and OmittedAtLeast the unserved sum; under one status value and no WithSince, a last page carrying no other marker that leaves total_count unserved marked result_window, Fetched the walk's rows counted from the page number and size and OmittedAtLeast the rest, the walk ending at the 1,000-run window whatever page GitHub links past it; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
-//	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped, and RunWaiting refused request_invalid before any request where the client holds the product as Gitea, whose run record names no run waiting; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (requested, pending and queued; action_required and waiting) one walk per value, each page after its first asking for created up to the oldest second served, or for the next page number inside a second that fills a page, so each walk goes to its end past the 1,000 runs GitHub serves for one filter, but for a second that holds more, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page keeping the first marker a walk's page carried other than pagination_cap, else marked budget where the list page budget cut one of its walks, else result_window where a walk ended with total_count unserved, Fetched the rows the walks read and OmittedAtLeast the unserved sum; under one status value and no WithSince, a last page carrying no other marker that leaves total_count unserved marked result_window, Fetched the walk's rows counted from the page number and size and OmittedAtLeast the rest, the walk ending at the 1,000-run window whatever page GitHub links past it; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; under WithBranch branch, which a run for a pull request from a fork whose branch has the same name also answers, and the total left out, as GitHub serves at most 1,000 of such a filter; under WithWorkflow GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs by the file name in its place; under WithWaitReasons GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments for each run of the page held on an environment, WaitTimer where every environment it waits for has a timer and no reviewer; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page plus up to one per row
+//	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, the next page while the answer names the page after it, in x-next-page or the link field's next relation, an answer naming another page, naming one twice, naming two pages in its two fields or stating neither a next page nor the end refused answer_mismatch, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; under WithBranch ref, which names no merge request's pipeline; WithWorkflow refused request_invalid before any request; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped, and RunWaiting refused request_invalid before any request where the client holds the product as Gitea, whose run record names no run waiting; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; under WithBranch and WithWorkflow branch, and no filter for the workflow, so a page can hold fewer rows than its bound, every row held to them here too and the total left out; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; under WithBranch and WithWorkflow ref and workflow_id, served from 15, every row held to them here too and the total left out; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //

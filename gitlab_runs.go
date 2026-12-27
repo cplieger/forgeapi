@@ -70,7 +70,7 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	}
 	set, err := gitlabListing(opts)
 	if err == nil {
-		err = runListing(&set, op)
+		err = gitlabRunListing(&set, op)
 	}
 	if err != nil {
 		return Page[Run]{}, err
@@ -120,6 +120,13 @@ func (c *gitlabClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	return page, nil
 }
 
+func gitlabRunListing(set *transport.ListSettings, list string) error {
+	if set.WorkflowSet {
+		return localError(CodeRequestInvalid, "GitLab has pipelines and no workflows, so "+list+" takes no WithWorkflow there")
+	}
+	return runListing(set, list)
+}
+
 // gitlabRunQuery is the pipeline list's query for the page walk stands at.
 func gitlabRunQuery(walk *runWalk, set *transport.ListSettings) url.Values {
 	query := url.Values{
@@ -130,6 +137,9 @@ func gitlabRunQuery(walk *runWalk, set *transport.ListSettings) url.Values {
 		// The one state GitLab spells with one status, the most its status
 		// filter takes (lib/api/ci/pipelines.rb:44-46).
 		query.Set(keyStatus, memberManual)
+	}
+	if set.BranchSet {
+		query.Set("ref", set.Branch)
 	}
 	if set.SinceSet {
 		// created_after is strictly after (app/finders/concerns/created_at_filter.rb:6).

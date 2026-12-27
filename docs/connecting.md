@@ -92,6 +92,7 @@ A `RepoRef` comes from what the forge answered, or from `RepoAt` for a repositor
 - `WithReviewRequested(true)` lists, on `ListMyPRs`, the open pull requests that ask for the account's review instead of the ones it opened.
 - `WithAssigned(true)` lists, on `ListMyPRs` and `ListMyIssues`, the open items the account is assigned to instead of the ones it opened.
 - `WithRunState` holds `ListRuns` to queued, in-progress, waiting or completed runs, and `WithSince` to the runs created at or after a time. `ListRuns` names how each forge applies them.
+- `WithBranch` holds `ListRuns` to the runs of one branch, and `WithWorkflow` to those of one workflow file, which GitLab has none of. `WithWaitReasons(true)` has it ask, for each GitHub run held on an environment, whether a person has to approve it or only a timer has to run out, which costs one more request for each such run.
 - `WithTagPrefix` holds `ListTags` to the tags whose name starts with a prefix.
 - Every list refuses a filter it cannot take with `CodeRequestInvalid` before any request, `WithSince` with `CodeListSinceInvalid`.
 - `WithAfter` continues a list from a `Next` cursor, and `WithPageBound` sets how many rows a page asks for. [Pages and continuations](pagination.md) covers both.
