@@ -147,18 +147,25 @@ const (
 // AddRun adds a copy of r, which the repository's run list answers where its
 // filters take it: status names r's status or conclusion, and created holds
 // r's creation.
+// A run of the same repository and id is replaced where it stands, as a run
+// that moves on is.
 func (a *Actions) AddRun(r *WorkflowRun) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	held := *r
 	held.ReferencedWorkflows = slices.Clone(r.ReferencedWorkflows)
+	if at := slices.IndexFunc(a.runs, func(w WorkflowRun) bool { return w.Repo == r.Repo && w.ID == r.ID }); at >= 0 {
+		a.runs[at] = held
+		return
+	}
 	a.runs = append(a.runs, held)
 }
 
-// SetRunWindow makes the run list serve at most n rows under a status or
-// created filter while its total_count states every match, as GitHub's
-// 1,000-result window does; a list with neither filter serves every row, and 0
-// serves every row under any filter.
+// SetRunWindow makes the run list serve a status or created filter through the
+// first page reaching its nth row while total_count states every match, and
+// answer the next page it still links with no row and a total_count of 0, as
+// GitHub's 1,000-result window does; a list with neither filter serves every
+// row, and 0 serves every row under any filter.
 func (a *Actions) SetRunWindow(n int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -331,20 +338,22 @@ func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*W
 	}
 	window := a.window
 	a.mu.Unlock()
-	total := len(rows)
-	if (status != "" || filter != "") && window > 0 && len(rows) > window {
-		rows = rows[:window]
+	if (status != "" || filter != "") && window > 0 && pageStart(r) >= window {
+		rows = nil
 	}
-	send(w, map[string]any{keyTotal: total, "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})
+	send(w, map[string]any{keyTotal: len(rows), "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})
 }
 
-// createdRange reads the created filter in the two forms the client sends,
-// ">=time" and "time..time"
+// createdRange reads the created filter in the three forms the client sends,
+// ">=time", "<=time" and "time..time"
 // (https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates).
 // A bound it does not hold is the zero time.
 func createdRange(filter string) (from, to time.Time) {
 	if at, err := time.Parse(">="+time.RFC3339, filter); err == nil {
 		return at, time.Time{}
+	}
+	if at, err := time.Parse("<="+time.RFC3339, filter); err == nil {
+		return time.Time{}, at
 	}
 	if half := (len(filter) - len("..")) / 2; half > 0 {
 		from, _ = time.Parse(time.RFC3339, filter[:half])

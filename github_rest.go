@@ -266,6 +266,12 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	if err != nil {
 		return "", nil, err
 	}
+	// A stated count ends the walk where it is served, whatever a revalidated
+	// full page implies, and at GitHub's result window, past which it links a
+	// page with no row and a count of 0.
+	if rows.Window != nil && (walk.page >= githubWindowPages(walk.size) || *rows.Window-rows.Answered <= (walk.page-1)*walk.size) {
+		next = ""
+	}
 	return next, c.restPartial(resp, walk, rows, next), nil
 }
 

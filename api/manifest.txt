@@ -409,7 +409,7 @@ CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
-Cursor: actions.runsPage
+Cursor: actions.place
 DecodeRepoRef: conformance.checkMove (test)
 DefaultBudget: forgeapi.resolveOptions
 DefaultListPages: forgeapi.DefaultBudget
@@ -810,16 +810,16 @@ Page: actions.ListJobs
 Page.Indexed: forgeapi.giteaClient.listIssues
 Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
-Page.Next: actions.union.walk
+Page.Next: actions.place.follow
 Page.Partial: actions.ListQueuedRuns
 Page.RepoForgeID: forgeapi.giteaClient.listPRs
-Page.Total: forgeapi.acrossPage
+Page.Total: actions.place.follow
 ParseRemote: forgeapi.ExampleParseRemote (test)
 Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
-Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
+Partial.OmittedAtLeast: actions.place.follow
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: actions.union.walk
+Partial.Reason: actions.place.follow
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubPlace
 PartialGraphQLPartial: forgeapi.githubClient.applyChecks
@@ -830,7 +830,7 @@ PartialRateLimited: forgeapi.giteaClient.foldRows
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
 PartialReserveHeld: forgeapi.giteaClient.foldRows
-PartialResultWindow: actions.union.partial
+PartialResultWindow: actions.place.follow
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
 PartialUnknown: forgeapi.githubClient.addHead
@@ -1007,7 +1007,7 @@ Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
 Run.CommittedAt: forgeapi.githubClient.normalizeRun
 Run.Conclusion: forgeapi.giteaClient.normalizeRun
-Run.CreatedAt: forgeapi.giteaClient.listedRuns
+Run.CreatedAt: actions.oldestSecond
 Run.Duration: forgeapi.giteaClient.normalizeRun
 Run.FinishedAt: forgeapi.giteaClient.normalizeRun
 Run.HeadSHA: forgeapi.giteaClient.normalizeRun
@@ -1130,7 +1130,7 @@ WithAfter: actions.runsPage
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
+WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
 WithMergeState: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
@@ -1157,7 +1157,7 @@ WithState: conformance.resolvePR (test)
 WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
-WithTagPrefix: forgeapi.TestAContinuationNamesItsTagPrefix (test)
+WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: giteatest.Fake.Connection
 adapt: forgeapi.giteaOpen
@@ -1646,7 +1646,7 @@ PendingDeployments: actions.TestPendingDeploymentsCountsAReviewerKindOutsideTheT
 QueuedRun: actions.ListQueuedRuns
 QueuedRun.ReferencedOwners: actions.queuedRun
 QueuedRun.RepoID: actions.queuedRun
-QueuedRun.Run: actions.queuedRun
+QueuedRun.Run: actions.oldestSecond
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
 ReadVariable: actions.TestAScopesRefusalIsEachCallsOwn (test)

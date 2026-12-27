@@ -190,7 +190,7 @@ func TestGitLabListRunsHeldToASinceBound(t *testing.T) {
 
 // GitHub's run list states no order and its status filter takes one value
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository),
-// so a state spelled queued, requested and pending walks each, and a run two
+// so a state spelled requested, pending and queued walks each, and a run two
 // walks meet is answered once, as the later walk read it.
 func TestGitHubARunTwoStatusWalksMeetIsAnsweredOnceAsTheLaterRead(t *testing.T) {
 	var statuses []string
@@ -198,8 +198,8 @@ func TestGitHubARunTwoStatusWalksMeetIsAnsweredOnceAsTheLaterRead(t *testing.T) 
 		status := r.URL.Query().Get("status")
 		statuses = append(statuses, status)
 		switch status {
-		case "queued":
-			githubWrite(t, w, `{"total_count":1,"workflow_runs":[{"id":5,"status":"queued","display_title":"first read"}]}`)
+		case "requested":
+			githubWrite(t, w, `{"total_count":1,"workflow_runs":[{"id":5,"status":"requested","display_title":"first read"}]}`)
 		case "pending":
 			githubWrite(t, w, `{"total_count":2,"workflow_runs":[{"id":5,"status":"pending","display_title":"later read"},{"id":6,"status":"pending"}]}`)
 		default:
@@ -210,8 +210,8 @@ func TestGitHubARunTwoStatusWalksMeetIsAnsweredOnceAsTheLaterRead(t *testing.T) 
 	if err != nil {
 		t.Fatalf("ListRuns = %v", err)
 	}
-	if !slices.Equal(statuses, []string{"queued", "requested", "pending"}) {
-		t.Errorf("ListRuns walked %v, want queued, requested, pending", statuses)
+	if !slices.Equal(statuses, []string{"requested", "pending", "queued"}) {
+		t.Errorf("ListRuns walked %v, want requested, pending, queued", statuses)
 	}
 	if !slices.Equal(runIDs(page.Items), []int64{5, 6}) || page.Items[0].Title != "later read" || page.Next != "" || page.Partial != nil {
 		t.Errorf("ListRuns = %+v, want runs 5 (its later read) and 6 on one complete page", page)

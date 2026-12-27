@@ -103,6 +103,8 @@ func (s seamConn) Wire() *transport.Conn { return s.c.d.wire() }
 
 func (s seamConn) ErrOf(err error) error { return s.c.errOf(err) }
 
+func (s seamConn) ListPages() int { return s.c.d.wire().Budget().ListPages }
+
 func (s seamConn) StatesNext(ctx context.Context, req *transport.Request, resp *transport.Response, page int) (bool, error) {
 	gl, ok := s.c.d.(*gitlabClient)
 	if !ok {

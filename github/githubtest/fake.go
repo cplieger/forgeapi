@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -1052,14 +1053,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 // pagedUpTo is [paged] on a route serving at most most rows a page.
 func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int) []T {
 	q := r.URL.Query()
-	page, err := strconv.Atoi(q.Get("page"))
-	if err != nil || page < 1 {
-		page = 1
-	}
-	size, err := strconv.Atoi(q.Get("per_page"))
-	if err != nil || size < 1 {
-		size = defaultPerPage
-	}
+	page, size := pageOf(q)
 	size = min(size, most)
 	start, end := seam.Page{Number: page, Size: size}.In(len(rows))
 	if end < len(rows) {
@@ -1067,6 +1061,26 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 		w.Header().Set("Link", seam.NextLink(r, q))
 	}
 	return rows[start:end]
+}
+
+// pageOf is the page and page size q asks for, GitHub's defaults where it names
+// none.
+func pageOf(q url.Values) (page, size int) {
+	page, err := strconv.Atoi(q.Get("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	size, err = strconv.Atoi(q.Get("per_page"))
+	if err != nil || size < 1 {
+		size = defaultPerPage
+	}
+	return page, size
+}
+
+// pageStart is how many rows stand before the page r asks for.
+func pageStart(r *http.Request) int {
+	page, size := pageOf(r.URL.Query())
+	return (page - 1) * min(size, maxPerPage)
 }
 
 // userRepos answers the repositories the caller may read ([Fake.reads]),

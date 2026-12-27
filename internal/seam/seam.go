@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -39,6 +40,10 @@ func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)
 // Answer is err as the client answers its own methods' errors, carrying its
 // posture.
 func (x *Conn) Answer(err error) error { return x.base.ErrOf(err) }
+
+// ListPages is the client's page bound of one list ([forgeapi.WithListPages]),
+// for a list that counts its pages itself.
+func (x *Conn) ListPages() int { return x.base.ListPages() }
 
 // Refusal is e, a refusal an operation answers inside its result, as
 // [Conn.Answer] answers an error; nil stays nil.
@@ -566,25 +571,33 @@ type Listing struct {
 	// State is the run state [forgeapi.WithRunState] names, where StateSet.
 	State    forgeapi.RunState
 	StateSet bool
+	// Since is the bound [forgeapi.WithSince] names, the zero time where none.
+	Since time.Time
 }
 
 // Resolve is opts resolved as every list resolves them, or the refusal a
-// list answers them with, with nothing sent; no extension list takes
+// list answers them with, with nothing sent; it takes no
 // [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
 func Resolve(opts []forgeapi.ListOption) (Listing, error) {
+	l, err := ResolveSince(opts)
+	if err == nil && !l.Since.IsZero() {
+		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "this extension list takes no WithSince"))
+	}
+	return l, err
+}
+
+// ResolveSince is [Resolve] for a list that takes [forgeapi.WithSince].
+func ResolveSince(opts []forgeapi.ListOption) (Listing, error) {
 	set, err := link.ListSettings(opts)
 	if err != nil {
 		return Listing{}, errorOf(err)
-	}
-	if set.SinceSet {
-		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
 	}
 	if set.TagPrefixSet {
 		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
 	}
 	return Listing{
 		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
-		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet,
+		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet, Since: set.Since,
 	}, nil
 }
 
