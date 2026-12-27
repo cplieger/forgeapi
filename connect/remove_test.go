@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -82,18 +83,27 @@ func TestRemoveAsksTheAuthorityAgainBeforeItsWrite(t *testing.T) {
 	}
 }
 
-func TestRemoveAnswersAnUnknownOutcome(t *testing.T) {
-	a := testStore(t)
-	c := mustConnector(t, a)
-	made := saveToken(t, a, "forge", githubConn, nil, "ghp_saved")
-	a.failSave, a.landed = errStoreFault, true
-	_, err := c.Remove(t.Context(), person, "forge", VersionOf(made.Binding), a.remove)
-	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !errors.Is(err, ErrOutcomeUnknown) || fe.Op != opRemove || fe.Family != forgeapi.FamilyGitHub {
-		t.Fatalf("Remove = %v; want ErrOutcomeUnknown of Remove for github", err)
-	}
-	if removed, err := c.Remove(t.Context(), person, "forge", VersionOf(made.Binding), a.remove); err != nil || removed.Revoked {
-		t.Errorf("Remove again = %+v, %v; want success", removed, err)
-	}
+// A removal whose answer was lost landed where its row is gone, and its token
+// is ended then too.
+func TestARemovalOfUnknownOutcomeIsLookedUp(t *testing.T) {
+	t.Run("landed", func(t *testing.T) {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
+		rc.app.failSave, rc.app.landed = errStoreFault, true
+		if removed := rc.remove(t); !removed.Revoked {
+			t.Errorf("Remove = %+v; want the token of a removal that landed revoked", removed)
+		}
+	})
+	t.Run("not landed", func(t *testing.T) {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
+		rc.app.failSave = errStoreFault
+		_, err := rc.c.Remove(t.Context(), person, "forge", VersionOf(rc.rec.Binding), rc.run)
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !errors.Is(err, ErrOutcomeUnknown) || fe.Op != opRemove || fe.Family != forgeapi.FamilyGitLab || len(rc.wire.sent()) != 0 {
+			t.Fatalf("Remove = %v after %d request(s); want ErrOutcomeUnknown of Remove for gitlab and none", err, len(rc.wire.sent()))
+		}
+		if removed := rc.remove(t); !removed.Revoked {
+			t.Errorf("Remove again = %+v; want it removed and revoked", removed)
+		}
+	})
 }
 
 // A refresh in flight ends before the removal, so the credential handed on to

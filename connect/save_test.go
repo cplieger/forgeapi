@@ -237,6 +237,112 @@ func TestSaveAsksTheAuthorityAndTheTicketAgainBeforeItsWrite(t *testing.T) {
 	})
 }
 
+// A consumer with a version of its own data, written as docs/connect.md says:
+// a save sent again is answered, and one that would undo another tab's rename
+// is refused.
+func TestAConsumerWithAVersionOfItsOwn(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	c := forgeConnector(t, a, nil)
+	version := 0
+	save := func(name string, loaded int) func(context.Context, *Saving) error {
+		return func(ctx context.Context, s *Saving) error {
+			if s.Stored == nil && a.name(s.Key) == name {
+				return nil
+			}
+			if version != loaded {
+				return ErrConnectionChanged
+			}
+			err := a.save(name)(ctx, s)
+			if err == nil || a.name(s.Key) == name {
+				version++
+			}
+			return err
+		}
+	}
+	kept := &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}
+	for name, d := range map[string]*Draft{"a new token": patDraft(f, "ghp_one"), "the kept token": kept} {
+		t.Run(name, func(t *testing.T) {
+			if d == kept {
+				saveToken(t, a, "forge", f.conn(), forgeOptions, "ghp_saved")
+			}
+			ticket, loaded := mustCheck(t, c, person, d).Ticket, version
+			a.failSave, a.landed = errStoreFault, true
+			if _, err := c.Save(t.Context(), person, d, ticket, save("work "+name, loaded)); !errors.Is(err, ErrOutcomeUnknown) {
+				t.Fatalf("Save = %v; want ErrOutcomeUnknown", err)
+			}
+			if v, err := c.Save(t.Context(), person, d, ticket, save("work "+name, loaded)); err != nil || v != mustVersion(t, c, "forge") {
+				t.Errorf("Save again = %v, %v; want it answered as saved", v, err)
+			}
+			rename := mustCheck(t, c, person, kept).Ticket
+			if _, err := c.Save(t.Context(), person, kept, rename, save("home "+name, version)); err != nil {
+				t.Fatalf("the other tab's rename = %v", err)
+			}
+			if _, err := c.Save(t.Context(), person, d, ticket, save("work "+name, loaded)); !errors.Is(err, ErrConnectionChanged) || a.name("forge") != "home "+name {
+				t.Errorf("Save again after the rename = %v, the name %q; want ErrConnectionChanged and the rename kept", err, a.name("forge"))
+			}
+		})
+	}
+}
+
+// An attempt that finds its credential saved never says that nothing was.
+func TestALandedSaveNeverReadsAsNothingSaved(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	c := forgeConnector(t, a, nil)
+	d := patDraft(f, "ghp_one")
+	ticket := mustCheck(t, c, person, d).Ticket
+	mustSave(t, c, a, d, ticket, "x")
+	a.failSave = ErrNothingSaved
+	if v, err := c.Save(t.Context(), person, d, ticket, a.save("x")); !errors.Is(err, ErrOutcomeUnknown) || v != (Version{}) || wireCode(err) != "outcome_unknown" {
+		t.Errorf("Save again = %v, %v; want ErrOutcomeUnknown", v, err)
+	}
+	mustSave(t, c, a, d, ticket, "x")
+}
+
+// The authority is asked again after the wait for a refresh, before the kept
+// token goes to a new address.
+func TestAMoveAsksTheAuthorityAgainBeforeItSends(t *testing.T) {
+	saved, moved := newForge(t, 0), newForge(t, 0)
+	a := testStore(t)
+	saveToken(t, a, "forge", saved.conn(), forgeOptions, "ghp_saved")
+	calls, refuseAt := 0, 0
+	c := forgeConnector(t, a, func(cfg *Config) {
+		cfg.Authorize = func(context.Context, string) error {
+			if calls++; calls == refuseAt {
+				return errNoSaveAuthority
+			}
+			return nil
+		}
+	})
+	retarget := person
+	retarget.Retarget = true
+	d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
+	ck, err := c.Check(t.Context(), retarget, d)
+	if err != nil {
+		t.Fatalf("Check = %v", err)
+	}
+	sent := len(moved.Requests())
+	calls, refuseAt = 0, 2
+	if _, err := c.Save(t.Context(), retarget, d, ck.Ticket, a.save("x")); !errors.Is(err, errNoSaveAuthority) || len(moved.Requests()) != sent {
+		t.Errorf("Save = %v after %d requests to the new address; want the refusal and none", err, len(moved.Requests())-sent)
+	}
+}
+
+func TestAStaleSaveRefreshesNobodysToken(t *testing.T) {
+	f := newRefreshingForge(t)
+	a := testStore(t)
+	saveToken(t, a, "forge", f.conn(), forgeOptions, "ghp_saved")
+	c := forgeConnector(t, a, nil)
+	d := &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}
+	ticket := mustCheck(t, c, person, d).Ticket
+	dueToken(t, a, f) // another tab's sign-in, due for a refresh
+	sent := len(f.Requests())
+	if _, err := c.Save(t.Context(), person, d, ticket, a.save("x")); !errors.Is(err, ErrConnectionChanged) || f.refreshed() != 0 || len(f.Requests()) != sent {
+		t.Errorf("Save = %v with %d refreshes; want ErrConnectionChanged and nothing sent", err, f.refreshed())
+	}
+}
+
 func TestTheConsumersErrorIsAnsweredAsItsClass(t *testing.T) {
 	own := &httpwire.Error{Code: "name_taken"}
 	for name, tc := range map[string]struct {

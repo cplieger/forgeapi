@@ -102,8 +102,9 @@ func rowsFor() connect.Rows[wirefixture.Conn] {
 		Grant: func(context.Context, *connect.Draft) (creds.GrantRequest, error) {
 			return creds.GrantRequest{ClientID: "client-1", Scopes: []string{"repo"}}, nil
 		},
-		Save:   func(context.Context, *connect.Saving, *wirefixture.Conn) error { return nil },
-		Remove: func(context.Context, *connect.Removing) error { return nil },
+		SaveCodes: []errcode.Code{wirefixture.CodeNameTaken},
+		Save:      func(context.Context, *connect.Saving, *wirefixture.Conn) error { return nil },
+		Remove:    func(context.Context, *connect.Removing) error { return nil },
 	}
 }
 
@@ -186,6 +187,9 @@ func (rc *rowsCase) save(_ context.Context, s *connect.Saving, c *wirefixture.Co
 	rc.commits.Add(1)
 	if rc.locked.Load() {
 		return fmt.Errorf("%w: the app's locks are unavailable", connect.ErrNothingSaved)
+	}
+	if c.Note == "taken" {
+		return &httpwire.Error{Code: wirefixture.CodeNameTaken}
 	}
 	if s.Stored != nil {
 		rc.store.Put(s.Key, *s.Stored)
@@ -327,6 +331,7 @@ func TestAdapterRefusesAMissingPart(t *testing.T) {
 		{name: "no_draft", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Draft = nil }},
 		{name: "no_save", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Save = nil }},
 		{name: "no_remove", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Remove = nil }},
+		{name: "an_access_of_its_own_without_Authorize", c: &connect.Connector{}, edit: func(r *connect.Rows[wirefixture.Conn]) { r.Access.Scope = "viewer" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows := rowsFor()
@@ -425,6 +430,23 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 			t.Errorf("forge.connect sent %d request(s) and ran %d save(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
 		}
 	})
+}
+
+// The consumer's own refusal of a save reaches the page as itself.
+func TestAConsumersOwnRefusalReachesThePage(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	draft := `"key":"forge","connection":` + rc.conn(`,"note":"taken"`) + `,"token":"ghp_one"`
+	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	var res struct {
+		Ticket string `json:"check_ticket"`
+	}
+	if err := json.Unmarshal(ck.body, &res); ck.status != http.StatusOK || err != nil {
+		t.Fatalf("Setup: forge.check = %d %s", ck.status, ck.body)
+	}
+	a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+	if a.status != http.StatusConflict || a.env.Code != wirefixture.CodeNameTaken {
+		t.Errorf("forge.connect = %d %s, want the consumer's name_taken", a.status, a.body)
+	}
 }
 
 // TestARetargetIsThePersonsAction keeps the saved token at another web
@@ -697,7 +719,13 @@ func TestCancelOverTheRowFreesAPlace(t *testing.T) {
 func TestCancelHasTheStartsAccess(t *testing.T) {
 	rows := rowsFor()
 	rows.Change = httpwire.Access{Class: httpwire.Scoped, Scope: "owner", Schemes: wirefixture.Access.Schemes}
-	a, err := connect.Adapter(&connect.Connector{}, rows)
+	c, err := connect.New(connect.Config{
+		Custody: creds.NewCustody(&credstest.Memory{}), Authorize: func(context.Context, string) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("Setup: New = %v", err)
+	}
+	a, err := connect.Adapter(c, rows)
 	if err != nil {
 		t.Fatalf("Adapter = %v", err)
 	}

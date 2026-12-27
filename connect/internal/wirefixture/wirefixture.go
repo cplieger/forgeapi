@@ -49,13 +49,16 @@ var Access = httpwire.Access{Class: httpwire.Scoped, Scope: "admin", Schemes: []
 const (
 	CodeSignIn errcode.Code = "auth_required"
 	CodeStepUp errcode.Code = "auth_recent_auth_required"
+	// CodeNameTaken is the fixture consumer's own refusal of a save.
+	CodeNameTaken errcode.Code = "name_taken"
 )
 
 // Table answers the fixture table, mounting every row of a.
 func Table(a *httpwire.Adapter) (*httpwire.Table, error) {
 	c, err := httpwire.NewCatalog(map[errcode.Code]httpwire.Spec{
-		CodeSignIn: {Status: http.StatusUnauthorized, Remediation: "Sign in, then resend the request.", NoEffect: true, PreLookup: true},
-		CodeStepUp: {Status: http.StatusForbidden, Remediation: "Sign in again, then resend the request.", NoEffect: true, PreLookup: true},
+		CodeSignIn:    {Status: http.StatusUnauthorized, Remediation: "Sign in, then resend the request.", NoEffect: true, PreLookup: true},
+		CodeNameTaken: {Status: http.StatusConflict, Remediation: "Choose another name, then save again.", NoEffect: true},
+		CodeStepUp:    {Status: http.StatusForbidden, Remediation: "Sign in again, then resend the request.", NoEffect: true, PreLookup: true},
 	})
 	if err != nil {
 		return nil, err

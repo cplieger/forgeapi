@@ -2403,6 +2403,7 @@
                         "forge_device_pending",
                         "grant_consumed",
                         "forge_device_denied",
+                        "name_taken",
                         "wire_mismatch",
                         "account_mismatch"
                       ],
@@ -2448,7 +2449,7 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, name_taken, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
@@ -2478,6 +2479,11 @@
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Read the connection: an earlier request saved this sign-in.",
+                "status": 409
+              },
+              "name_taken": {
+                "no_effect": true,
+                "remediation": "Choose another name, then save again.",
                 "status": 409
               },
               "reconnect_required": {

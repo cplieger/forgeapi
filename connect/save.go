@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -25,9 +26,12 @@ type save struct {
 	d      *Draft
 	run    func(ctx context.Context, s *Saving) error
 	device *handle
-	cand   candidate
-	caller Caller
-	ticket ticket
+	// refused is why the draft's device sign-in cannot be saved now, which an
+	// earlier attempt that landed outlives.
+	refused error
+	cand    candidate
+	caller  Caller
+	ticket  ticket
 }
 
 // Save checks d again and hands it to run, the consumer's own save, where
@@ -42,9 +46,6 @@ func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket st
 	s := &save{c: c, d: d, run: run, caller: caller}
 	v, err := s.save(ctx, ticket)
 	c.report(err)
-	if err == nil {
-		c.devices.endKey(d.Key)
-	}
 	return v, err
 }
 
@@ -65,31 +66,44 @@ func (s *save) save(ctx context.Context, value string) (Version, error) {
 		return Version{}, refused
 	}
 	if cand.from == fromDevice {
-		h, unknown := c.devices.lookup(&s.caller, s.d.Credential.Device, c.now())
-		if unknown != nil {
-			return Version{}, unknown
+		leave, ended := s.enterDevice(ctx)
+		if ended != nil {
+			return Version{}, ended
 		}
-		h.saving.Lock()
-		defer h.saving.Unlock()
-		if refused := h.refusal(); refused != nil {
-			return Version{}, refused
-		}
-		s.device = h
+		defer leave()
 	}
 	if s.ticket, err = c.openTicket(value, &s.cand); err != nil {
-		return Version{}, err
+		return Version{}, cmp.Or(s.refused, err)
 	}
-	if failed := c.renew(ctx, opSave, s.d, &s.cand); failed != nil {
+	if failed := c.renew(ctx, opSave, s.d, &s.cand, &s.ticket); failed != nil {
 		return Version{}, failed
 	}
 	release, err := c.cfg.Custody.Hold(ctx, s.d.Key)
 	if err != nil {
-		return Version{}, readError(opSave, cand.target.family, err)
+		return Version{}, readError(ctx, opSave, cand.target.family, err)
 	}
 	defer release()
 	v, err := s.held(ctx)
 	s.device.settle(v, err)
 	return v, err
+}
+
+// enterDevice finds the draft's device sign-in and waits for another save of
+// it, no longer than ctx allows. One that is gone, ended or not approved yet
+// leaves its refusal for a save that finds no earlier attempt.
+func (s *save) enterDevice(ctx context.Context) (leave func(), err error) {
+	h, gone := s.c.devices.lookup(&s.caller, s.d.Credential.Device, s.c.now())
+	if gone != nil {
+		s.refused = gone
+		return func() {}, nil
+	}
+	select {
+	case h.saving <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.device, s.refused = h, h.refusal()
+	return func() { <-h.saving }, nil
 }
 
 // held is the save while no refresh of its key runs. A row the save's own
@@ -100,12 +114,29 @@ func (s *save) held(ctx context.Context) (Version, error) {
 		return Version{}, err
 	}
 	in := &Saving{Expected: bindingOf(&e), Record: e.Record}
-	if s.ticket.next == s.ticket.expected || in.Expected != s.ticket.next {
-		if err := s.check(ctx, &e, in); err != nil {
-			return Version{}, err
+	if s.ticket.next != s.ticket.expected && in.Expected == s.ticket.next {
+		err := s.write(ctx, in)
+		if errors.Is(err, ErrNothingSaved) {
+			// The credential stands already, whatever this attempt left.
+			err = outcomeUnknown(opSave, s.cand.target.family, err)
 		}
+		return versionIf(err, in)
 	}
-	return s.write(ctx, in)
+	if s.refused != nil {
+		return Version{}, s.refused
+	}
+	if err := s.check(ctx, &e, in); err != nil {
+		return Version{}, err
+	}
+	return versionIf(s.write(ctx, in), in)
+}
+
+// versionIf answers the version in leaves, and none beside an error.
+func versionIf(err error, in *Saving) (Version, error) {
+	if err != nil {
+		return Version{}, err
+	}
+	return VersionOf(in.Record.Binding), nil
 }
 
 // check reads at the forge what the credential can do, over e, the row the
@@ -121,7 +152,7 @@ func (s *save) check(ctx context.Context, e *creds.Entry, in *Saving) error {
 	if in.Expected != s.ticket.expected {
 		return ErrConnectionChanged
 	}
-	if err := gate(&s.caller, s.d, &s.cand.target, e); err != nil {
+	if err := s.c.retargetGate(ctx, &s.caller, s.d, &s.cand.target, e); err != nil {
 		return err
 	}
 	ck, account, err := s.c.read(ctx, opSave, s.d, &s.cand, e)
@@ -145,20 +176,28 @@ func (s *save) check(ctx context.Context, e *creds.Entry, in *Saving) error {
 	return nil
 }
 
-// write asks the caller's authority and the ticket's expiry once more, since
-// the check took its time, and runs the consumer's save.
-func (s *save) write(ctx context.Context, in *Saving) (Version, error) {
+// write asks the caller's authority, the ticket's expiry and the device
+// sign-in once more, since the check took its time, and runs the consumer's
+// save. A new credential ends the key's other sign-ins, which started from
+// the row it replaced.
+func (s *save) write(ctx context.Context, in *Saving) error {
 	if err := s.c.authorize(ctx, &s.caller); err != nil {
-		return Version{}, err
+		return err
 	}
 	if s.ticket.expired(s.c.now()) {
-		return Version{}, ErrConnectionChanged
+		return ErrConnectionChanged
+	}
+	if in.Stored != nil && s.device != nil {
+		if cancelled := s.device.refusal(); cancelled != nil {
+			return cancelled
+		}
 	}
 	in.Key, in.Caller, in.Connection = s.d.Key, s.caller, s.d.Connection
-	if err := consumerError(opSave, s.cand.target.family, s.run(ctx, in)); err != nil {
-		return Version{}, err
+	err := consumerError(opSave, s.cand.target.family, s.run(ctx, in))
+	if err == nil && in.Stored != nil {
+		s.c.devices.endKey(s.d.Key)
 	}
-	return VersionOf(in.Record.Binding), nil
+	return err
 }
 
 // next is the record a save writes over old: the person's or the device
@@ -186,8 +225,9 @@ func (s *save) next(old *creds.Record, account string) (creds.Record, error) {
 
 // renew brings a kept token that stays at its destination up to date before
 // its key is held, since a refresh waits for a hold. Every other credential
-// is sent as it is.
-func (c *Connector) renew(ctx context.Context, op string, d *Draft, cand *candidate) error {
+// is sent as it is, and so is a row t, the ticket of a save, was not checked
+// over, which that save refuses.
+func (c *Connector) renew(ctx context.Context, op string, d *Draft, cand *candidate, t *ticket) error {
 	if cand.from != fromStore || d.Credential.App != nil {
 		return nil
 	}
@@ -195,7 +235,7 @@ func (c *Connector) renew(ctx context.Context, op string, d *Draft, cand *candid
 	if err != nil {
 		return err
 	}
-	if !e.Present || e.Unopenable || !cand.target.heldBy(&e.Record) {
+	if !e.Present || e.Unopenable || !cand.target.heldBy(&e.Record) || t != nil && bindingOf(&e) != t.expected {
 		return nil
 	}
 	src, err := c.cfg.Custody.Source(d.Connection, d.Key, e.Record.Binding, c.cfg.ClientOptions...)
@@ -209,7 +249,7 @@ func (c *Connector) renew(ctx context.Context, op string, d *Draft, cand *candid
 func (c *Connector) load(ctx context.Context, op, key string, family forgeapi.Family) (creds.Entry, error) {
 	e, err := c.cfg.Custody.Load(ctx, key)
 	if err != nil {
-		return creds.Entry{}, readError(op, family, err)
+		return creds.Entry{}, readError(ctx, op, family, err)
 	}
 	return e, nil
 }

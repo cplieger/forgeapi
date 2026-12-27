@@ -60,6 +60,12 @@ table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mo
 ```go
 func save(ctx context.Context, s *connect.Saving, c *ConnectionWire) error {
     return db.Save(ctx, func(ctx context.Context, tx *Tx) error {
+        // A save sent again after it landed has nothing left to do.
+        if s.Stored == nil {
+            if same, err := connectionEquals(ctx, tx, s.Key, c); same || err != nil {
+                return err
+            }
+        }
         // The row's binding must still be s.Expected, 0 for no row.
         if err := expectBinding(ctx, tx, s.Key, s.Expected); err != nil {
             return err // wraps connect.ErrConnectionChanged
@@ -69,12 +75,13 @@ func save(ctx context.Context, s *connect.Saving, c *ConnectionWire) error {
                 return err
             }
         }
-        return writeConnection(ctx, tx, s.Key, c)
+        // s.Connection has every kept secret filled in; seal what is secret.
+        return writeConnection(ctx, tx, s.Key, s.Connection, c.Name)
     })
 }
 ```
 
-Answer an error that wraps `connect.ErrNothingSaved` where you know that nothing was saved, and an `*httpwire.Error` for a refusal of your own, such as a name that is taken. Any other error answers `outcome_unknown`, and the same request sent again finds out. [The rows](docs/connect.md#your-save-and-your-removal) covers both functions.
+Answer an error that wraps `connect.ErrNothingSaved` where you know that nothing was saved, and an `*httpwire.Error` for a refusal of your own, such as a name that is taken. List its code in `Rows.SaveCodes`. Any other error answers `outcome_unknown`, and the same request sent again finds out. [The rows](docs/connect.md#your-save-and-your-removal) covers both functions.
 
 `Authorize` answers whether a principal may save or remove connections. Return an error wrapping `connect.ErrNotAuthorized` to refuse one: the rows answer it `connection_forbidden` (403), and any other error `internal_error`.
 

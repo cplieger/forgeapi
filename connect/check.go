@@ -150,7 +150,15 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	if err != nil {
 		return Checked{}, err
 	}
-	e, err := c.current(ctx, d, &cand)
+	if cand.from == fromStore {
+		release, failed := c.keep(ctx, d, &cand)
+		if failed != nil {
+			c.report(failed)
+			return Checked{}, failed
+		}
+		defer release()
+	}
+	e, err := c.load(ctx, opCheck, d.Key, cand.target.family)
 	if err != nil {
 		c.report(err)
 		return Checked{}, err
@@ -183,20 +191,16 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	return ck, nil
 }
 
-// current reads the row a check of d is made over. A kept token is brought up
-// to date first, and read while no refresh of it runs.
-func (c *Connector) current(ctx context.Context, d *Draft, cand *candidate) (creds.Entry, error) {
-	if cand.from == fromStore {
-		if err := c.renew(ctx, opCheck, d, cand); err != nil {
-			return creds.Entry{}, err
-		}
-		release, err := c.cfg.Custody.Hold(ctx, d.Key)
-		if err != nil {
-			return creds.Entry{}, readError(opCheck, cand.target.family, err)
-		}
-		defer release()
+// keep brings the kept credential of a check up to date and holds its key, so
+// no refresh ends the token the check sends.
+func (c *Connector) keep(ctx context.Context, d *Draft, cand *candidate) (release func(), err error) {
+	if failed := c.renew(ctx, opCheck, d, cand, nil); failed != nil {
+		return nil, failed
 	}
-	return c.load(ctx, opCheck, d.Key, cand.target.family)
+	if release, err = c.cfg.Custody.Hold(ctx, d.Key); err != nil {
+		return nil, readError(ctx, opCheck, cand.target.family, err)
+	}
+	return release, nil
 }
 
 // read opens a client for d's candidate and reads its caps, then runs the

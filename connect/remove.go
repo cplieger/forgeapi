@@ -1,10 +1,16 @@
 package connect
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 )
+
+// revokeTimeout bounds the revoke after a removal, while the key is held.
+const revokeTimeout = 15 * time.Second
 
 // Removed is what a removal did beyond the store.
 type Removed struct {
@@ -21,50 +27,72 @@ type Removed struct {
 // [ErrDraftInvalid]; else the authority hook's error, or what [Saving] says of
 // run's error.
 func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Version, run func(ctx context.Context, r *Removing) error) (Removed, error) {
-	r := &Removing{Key: key, Caller: caller}
-	err := c.remove(ctx, r, v, run)
+	r := &removal{c: c, run: run}
+	r.Key, r.Caller = key, caller
+	revoked, err := r.remove(ctx, v)
 	c.report(err)
-	if err != nil {
-		return Removed{}, err
-	}
-	c.devices.endKey(key)
-	if r.Record.Kind == forgeapi.CredKindUnknown {
-		return Removed{}, nil
-	}
-	return Removed{Revoked: c.revoke(context.WithoutCancel(ctx), r)}, nil
+	return Removed{Revoked: revoked}, err
 }
 
-func (c *Connector) remove(ctx context.Context, r *Removing, v Version, run func(ctx context.Context, r *Removing) error) error {
-	if err := c.open(); err != nil {
-		return err
+// removal is one Remove request.
+type removal struct {
+	c   *Connector
+	run func(ctx context.Context, r *Removing) error
+	Removing
+}
+
+func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err error) {
+	c := r.c
+	if stopped := cmp.Or(c.open(), ctx.Err()); stopped != nil {
+		return false, stopped
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := c.authorize(ctx, &r.Caller); err != nil {
-		return err
+	if refused := c.authorize(ctx, &r.Caller); refused != nil {
+		return false, refused
 	}
 	release, err := c.cfg.Custody.Hold(ctx, r.Key)
 	if err != nil {
-		return readError(opRemove, forgeapi.FamilyUnknown, err)
+		return false, readError(ctx, opRemove, forgeapi.FamilyUnknown, err)
 	}
 	defer release()
 	e, err := c.load(ctx, opRemove, r.Key, forgeapi.FamilyUnknown)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if r.Expected = bindingOf(&e); e.Present && r.Expected != v.binding {
-		return ErrConnectionChanged
+		return false, ErrConnectionChanged
 	}
 	if e.Present && !e.Unopenable {
 		r.Record = e.Record
 	}
 	if refused := c.authorize(ctx, &r.Caller); refused != nil {
-		return refused
+		return false, refused
 	}
-	rec := r.Record
-	err = consumerError(opRemove, rec.Family, run(ctx, r))
-	r.Record = rec
+	handed := r.Removing
+	if err := r.settled(ctx, e.Present, r.run(ctx, &handed)); err != nil {
+		return false, err
+	}
+	c.devices.endKey(r.Key)
+	if r.Record.Kind == forgeapi.CredKindUnknown {
+		return false, nil
+	}
+	r.Connection = handed.Connection
+	// The key stays held, so a token saved again meanwhile is not the one
+	// this ends.
+	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+	defer cancel()
+	return c.revoke(ending, &r.Removing), nil
+}
+
+// settled answers err, the consumer's, as its class. A removal of unknown
+// outcome whose row is gone did land.
+func (r *removal) settled(ctx context.Context, present bool, err error) error {
+	err = consumerError(opRemove, r.Record.Family, err)
+	if !present || !errors.Is(err, ErrOutcomeUnknown) {
+		return err
+	}
+	if e, unread := r.c.cfg.Custody.Load(ctx, r.Key); unread == nil && !e.Present {
+		return nil
+	}
 	return err
 }
 

@@ -109,7 +109,7 @@ type handle struct {
 	state    handleState
 	// saving is held for a whole save, so two saves of one handle run one
 	// after the other and the second reads the first's outcome.
-	saving sync.Mutex
+	saving chan struct{}
 	mu     sync.Mutex
 }
 
@@ -170,7 +170,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	h := &handle{
 		id: handleID(), principal: caller.Principal, session: caller.Session, key: d.Key,
 		live: t.live, expected: bindingOf(&e), expires: g.Expires(), family: t.family,
-		grant: g, halt: halt, state: handlePolling,
+		grant: g, halt: halt, state: handlePolling, saving: make(chan struct{}, 1),
 	}
 	if !c.devices.admit(caller.Principal, h) {
 		halt()
@@ -442,8 +442,8 @@ func (ds *devices) drop(h *handle) {
 	delete(ds.held, h.id)
 }
 
-// endKey ends every pending or granted handle for key, since a save or
-// removal moved the row they started from.
+// endKey ends every pending or granted handle for key, since a new credential
+// or a removal moved the row they started from.
 func (ds *devices) endKey(key string) {
 	ds.mu.Lock()
 	var hs []*handle

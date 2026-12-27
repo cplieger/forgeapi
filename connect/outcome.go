@@ -47,14 +47,14 @@ func consumerError(op string, family forgeapi.Family, err error) error {
 	return outcomeUnknown(op, family, err)
 }
 
-// readError answers err, which the custody answered ahead of any write of the
-// request, as its class: the caller's own end, a key it refuses as the
-// draft's, and anything else a store failure, which the next request meets
-// again only where the custody was shut down.
-func readError(op string, family forgeapi.Family, err error) error {
+// readError answers err, which the custody answered under ctx ahead of any
+// write of the request, as its class: the caller's own end, a key it refuses
+// as the draft's, and anything else a store failure, which the next request
+// meets again only where the custody was shut down.
+func readError(ctx context.Context, op string, family forgeapi.Family, err error) error {
 	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return err
+	case ctx.Err() != nil:
+		return ctx.Err()
 	case errors.Is(err, creds.ErrRecordInvalid):
 		return fmt.Errorf("%w: the key must be 1 to 256 bytes of UTF-8 with no control character", ErrDraftInvalid)
 	}

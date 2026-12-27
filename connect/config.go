@@ -17,10 +17,13 @@ type Config struct {
 	// save or removal runs, and before a check or device start sends a kept
 	// secret to a new destination. A refusal wraps [ErrNotAuthorized], which a
 	// row answers connection_forbidden; a row answers any other error
-	// internal_error. nil admits every authenticated principal.
+	// internal_error. nil admits every principal the rows admit, so [Adapter]
+	// takes it only where Rows.Access and Rows.Change are the same.
 	Authorize func(ctx context.Context, principal string) error
 	// Checks are the consumer's forge-specific facts, run after connect's own
-	// reads in this order; each Name is unique.
+	// reads in this order; each Name is unique. They run while connect holds
+	// the key, so they use the client they are given and never the consumer's
+	// own source of that connection.
 	Checks []Check
 	// ClientOptions are passed to every client the Connector opens.
 	ClientOptions []forgeapi.Option
@@ -39,12 +42,14 @@ type Config struct {
 //
 // It answers [ErrConnectionChanged] where the row's Binding is not Expected,
 // and an error wrapping [ErrNothingSaved] where it knows that nothing was
-// saved. An *httpwire.Error answers itself. Any other error is an unknown
-// outcome: the same request sent again decides it.
+// saved. An *httpwire.Error of a code [Rows].SaveCodes lists answers itself.
+// Any other error is an unknown outcome: the same request sent again decides
+// it.
 //
-// The same request may arrive again after it landed. Then Stored is nil and
-// Expected the Binding the first one wrote, so the consumer's own data decides
-// whether anything is left to do.
+// The same request may arrive again after it landed, with Stored nil. So
+// where Stored is nil and the consumer's own data already equals the
+// request's, the consumer answers nil, before it compares a version of its
+// own.
 type Saving struct {
 	// Stored is the row's new content, its Text to be sealed, and nil where
 	// the credential stays as it is stored and only the consumer's own data
@@ -52,7 +57,9 @@ type Saving struct {
 	Stored *creds.Stored
 	Key    string
 	Caller Caller
-	// Connection is where the credential goes, as it was checked.
+	// Connection is where the credential goes, as it was checked, every kept
+	// secret filled in: what the consumer stores of the address, its headers,
+	// certificates and proxy, the secrets among them sealed.
 	Connection forgeapi.Connection
 	// Record is the credential the row then holds, to read its account or
 	// kind from.

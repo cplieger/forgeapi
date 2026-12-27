@@ -50,6 +50,10 @@ type Rows[D any] struct {
 	// one transaction, and Remove removes both; see [Saving] and [Removing].
 	Save   func(ctx context.Context, s *Saving, d *D) error
 	Remove func(ctx context.Context, r *Removing) error
+	// SaveCodes and RemoveCodes are the codes of the consumer's own catalog
+	// that Save and Remove answer in an *httpwire.Error, such as a name that
+	// is taken. A code not listed answers internal_error.
+	SaveCodes, RemoveCodes []errcode.Code
 	// Grant answers the OAuth application a device sign-in of draft asks
 	// for; nil answers forge.device.begin forge_device_unsupported.
 	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
@@ -63,10 +67,15 @@ type Rows[D any] struct {
 // Adapter answers connect's rows over c as one httpwire adapter, with their
 // bindings, codes and connect's owner; a table lists it in one AdapterUse
 // naming each row in Mount or Skip. It refuses a nil Connector, Caller,
-// Draft, Save or Remove with [ErrConfigInvalid].
+// Draft, Save or Remove with [ErrConfigInvalid], and an Access that differs
+// from Change without a [Config].Authorize, since a check may send a kept
+// secret to a new destination.
 func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
 	if c == nil || rows.Caller == nil || rows.Draft == nil || rows.Save == nil || rows.Remove == nil {
 		return nil, errors.Join(ErrConfigInvalid, errors.New("connect: Adapter needs a Connector, Caller, Draft, Save and Remove"))
+	}
+	if c.cfg.Authorize == nil && !reflect.DeepEqual(rows.Access, rows.Change) {
+		return nil, errors.Join(ErrConfigInvalid, errors.New("connect: rows with an Access of their own need Config.Authorize"))
 	}
 	h := &handlers[D]{c: c, rows: rows}
 	return &httpwire.Adapter{
@@ -139,14 +148,14 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 			Summary:     "Save a checked connection",
 			Description: "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a credential changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
 			Request:     reflect.TypeFor[SaveRequest[D]](), Response: reflect.TypeFor[SaveResult](),
-			Codes: saveCodes, Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
+			Codes: slices.Concat(saveCodes, rows.SaveCodes), Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
 			Name: RowDelete, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
 			Summary:     "Remove a connection",
 			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end its token; revoked says whether it did. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
 			Params:      reflect.TypeFor[KeyParams](), Query: reflect.TypeFor[RemoveQuery](), Response: reflect.TypeFor[RemoveResult](),
-			Codes: removeCodes, Reasons: reasons(removeCodes),
+			Codes: slices.Concat(removeCodes, rows.RemoveCodes), Reasons: reasons(removeCodes),
 		},
 		{
 			Name: RowDeviceBegin, Method: http.MethodPost, Path: "/forges/devices/begin", Access: rows.Access, Adapter: adapterName,

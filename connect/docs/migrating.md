@@ -11,7 +11,7 @@ On the wire, `connection_busy` is gone, `forge_unreachable` can carry a `Retry-A
 ### Edits, in order
 
 1. Replace `Config.Store` with `Config.Custody`, your app's one `creds.Custody`. Remove `Config.Commit`, `Config.Owner` and `Config.Connection`.
-2. Set `Rows.Save` and `Rows.Remove`. [Your save and your removal](connect.md#your-save-and-your-removal) says what each does in its transaction. What you did inside `Config.Commit`, and what `Config.Connection` answered, moves there.
+2. Set `Rows.Save` and `Rows.Remove`. [Your save and your removal](connect.md#your-save-and-your-removal) says what each does in its transaction. What you did inside `Config.Commit`, and what `Config.Connection` answered, moves there. List the codes of your own refusals in `Rows.SaveCodes` and `Rows.RemoveCodes`. If `Rows.Access` and `Rows.Change` differ, set `Config.Authorize`.
 3. Drop the settings from what `Rows.Draft` answers: it is `(*Draft, error)` now. Your `Save` gets your connection type from the request and stores it.
 4. In Go, pass your save and your removal to `Connector.Save` and `Connector.Remove` as the last argument.
 5. Build a version with `connect.VersionOf(binding)` from the row's `Binding`. If a page also has to notice a change of your own data, compare a version of your own in your save.

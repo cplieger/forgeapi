@@ -32,15 +32,18 @@ A kept token that stays at its address and is due for a refresh is refreshed bef
 
 `Rows.Save` gets a `Saving` and your own connection type from the request. Do all of it in one transaction:
 
-1. Compare the row's `Binding` with `Expected`, which is 0 for no row. Where it differs, answer an error that wraps `connect.ErrConnectionChanged`.
-2. Write `Stored` where it is not nil: its `Binding`, and its `Text` sealed. It is nil where the credential stays as it is and only your own data changes.
-3. Write your own data. If your page sends the version of that data, compare it here too, since connect knows only the credential. Your own refusal is an `*httpwire.Error` of a code the row lists.
+1. If `Stored` is nil and your own data already equals the request's, answer nil. The same request may arrive again after it landed, because its answer was lost, and then nothing is left to do.
+2. Compare the row's `Binding` with `Expected`, which is 0 for no row. Where it differs, answer an error that wraps `connect.ErrConnectionChanged`.
+3. If your page sends the version of your own data, compare it here, since connect knows only the credential. Without one, the last of two tabs wins.
+4. Write `Stored` where it is not nil: its `Binding`, and its `Text` sealed. It is nil where the credential stays as it is and only your own data changes.
+5. Write the connection from `Saving.Connection`, never from the request. A request that keeps a gateway header or a client key does not carry it, and `Saving.Connection` does. Seal its secrets (header values, the client key, the proxy password, an App's key) and leave them out of your backups.
+6. Write your own data from the request.
 
-The same request may arrive again after it landed. Then `Stored` is nil and `Expected` is the binding the first one wrote. Your own data decides whether anything is left to do.
+A refusal of your own is an `*httpwire.Error` whose code stands in your table's catalog and in `Rows.SaveCodes`, or `Rows.RemoveCodes` for a removal.
 
 `Rows.Remove` gets a `Removing`. Compare `Expected` in the same way, remove the row and your own data, and set `Connection` to where the credential was used. connect ends the credential there after your removal returned. A connection that is gone already is no error.
 
-Answer an error that wraps `connect.ErrNothingSaved` where you know that nothing was written. Every other error answers `outcome_unknown`. Never call the custody, or connect itself, inside either function: connect holds the key.
+Answer an error that wraps `connect.ErrNothingSaved` where you know that nothing was written. Every other error answers `outcome_unknown`. Never call the custody, or connect itself, inside either function, and never your own source of the connection inside a `Config.Checks` entry: connect holds the key.
 
 ## Remove and its version
 
@@ -62,13 +65,17 @@ Set `Removing.Connection` in your removal, so that a revoke reaches a forge behi
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.connect` and `forge.device.begin` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.begin` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A move takes the whole credential along, its refresh token included, so later refreshes go to the new address. The check itself sends the access token alone, as it is saved. connect reads the record's standing through `creds.Record.Standing` before anything is sent:
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.connect` and `forge.device.begin` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.begin` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. If `Rows.Access` and `Rows.Change` differ, connect asks for a `Config.Authorize`.
+
+A move takes the whole credential along, its refresh token included, so later refreshes go to the new address. The check itself sends the access token alone, as it is saved. connect reads the record's standing through `creds.Record.Standing` before anything is sent:
 
 - a record that has ended answers `reconnect_required`, and connect logs one Warn line with the end reason and no token;
 - a token past its expiry answers `reconnect_required` too, logged as `expired_unrefreshed`, even where it could be refreshed at the saved destination;
 - a token a refresh is replacing is read once that refresh ended;
 - a rotating token that states no expiry answers `reconnect_required`, as every source refuses it;
 - a token not yet due for a refresh is sent, even where its refresh token lapsed, since the token itself is still valid.
+
+A connection whose credential is missing or does not open, as after a restore, has no saved destination that a kept header, client key or proxy password could be held to. Let the person enter those again together with the new token.
 
 ## A device sign-in
 

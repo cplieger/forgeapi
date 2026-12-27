@@ -80,6 +80,73 @@ func TestADeviceSaveWhoseAnswerWasLostFindsItself(t *testing.T) {
 	}
 }
 
+// A check between a lost answer and its retry ends the sign-in, and the retry
+// still finds what the first attempt saved; so does one after a cancel.
+func TestALandedDeviceSaveOutlivesItsSignIn(t *testing.T) {
+	for name, between := range map[string]func(*testing.T, *approved){
+		"a check": func(t *testing.T, a *approved) {
+			if _, err := a.c.Check(t.Context(), person, a.d); !errors.Is(err, ErrConnectionChanged) {
+				t.Errorf("Check = %v; want ErrConnectionChanged", err)
+			}
+		},
+		"a cancel": func(t *testing.T, a *approved) {
+			if err := a.c.CancelDevice(person, a.d.Credential.Device); err != nil {
+				t.Errorf("CancelDevice = %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := testStore(t)
+			a := newApproved(t, store, nil)
+			store.failSave, store.landed = errStoreFault, true
+			if _, err := a.c.Save(t.Context(), person, a.d, a.ticket, store.save("x")); !errors.Is(err, ErrOutcomeUnknown) {
+				t.Fatalf("Save = %v; want ErrOutcomeUnknown", err)
+			}
+			between(t, a)
+			v := mustSave(t, a.c, store, a.d, a.ticket, "x")
+			if _, stores := store.counts(); stores != 1 || v != mustVersion(t, a.c, "forge") {
+				t.Errorf("the retry = %v with %d credentials written; want the landed version and one", v, stores)
+			}
+		})
+	}
+}
+
+func TestACancelDuringTheCheckSavesNothing(t *testing.T) {
+	store := testStore(t)
+	var a *approved
+	var armed atomic.Bool
+	a = newApproved(t, store, func(cfg *Config) {
+		cfg.Checks = []Check{{Name: "cancels", Run: func(context.Context, *forgeapi.Client, Caps) (any, error) {
+			if armed.Load() {
+				if err := a.c.CancelDevice(person, a.d.Credential.Device); err != nil {
+					t.Errorf("CancelDevice = %v", err)
+				}
+			}
+			return nil, nil
+		}}}
+	})
+	armed.Store(true)
+	_, err := a.c.Save(t.Context(), person, a.d, a.ticket, store.save("x"))
+	if saves, _ := store.counts(); !errors.Is(err, ErrDeviceNotFound) || saves != 0 || mustLoad(t, store, "forge").Present {
+		t.Errorf("Save of a sign-in cancelled meanwhile = %v with %d saves; want ErrDeviceNotFound and none", err, saves)
+	}
+}
+
+// A save of the consumer's own data leaves another tab's sign-in alone.
+func TestARenameKeepsAnotherTabsSignIn(t *testing.T) {
+	store := testStore(t)
+	conn := deviceDraft("forge").Connection
+	w := newDeviceWire("")
+	saveToken(t, store, "forge", conn, w.options(), "ghp_saved")
+	a := newApproved(t, store, nil)
+	kept := &Draft{Key: "forge", Connection: conn, Keep: Keep{Credential: true}}
+	mustSave(t, a.c, store, kept, mustCheck(t, a.c, person, kept).Ticket, "renamed")
+	if dev := readState(t, a); dev.State != DeviceGranted {
+		t.Errorf("the other tab's sign-in reads %v (%v); want granted", dev.State, dev.Err)
+	}
+	mustSave(t, a.c, store, a.d, a.ticket, "renamed")
+}
+
 func TestADeviceRetryIsNotAnotherWritersRow(t *testing.T) {
 	store := testStore(t)
 	a := newApproved(t, store, nil)
