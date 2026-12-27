@@ -248,8 +248,11 @@ func WithBranch(name string) ListOption {
 
 // WithWorkflow holds [Client.ListRuns] to the runs of the workflow file, named
 // as [Run.WorkflowPath] names it or by its file name alone. A name that ends
-// in neither .yml nor .yaml is refused with [CodeRequestInvalid], as the option
-// is on GitLab, which has no workflows, and on every other list.
+// in neither .yml nor .yaml is refused with [CodeRequestInvalid], the
+// dynamic/ path of a run GitHub makes itself among them, as the option is on
+// GitLab, which has no workflows, and on every other list. For a file it has
+// no workflow of, GitHub answers [CodeRepoOrPRNotVisible], as for a repository
+// the credential cannot see, and Gitea and Forgejo answer no run.
 //
 // Default: every workflow.
 func WithWorkflow(file string) ListOption {

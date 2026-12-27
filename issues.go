@@ -225,7 +225,8 @@ type Issue struct {
 type Word struct {
 	// At is when it was written.
 	At time.Time
-	// Author is the account's login, empty where the forge names none.
+	// Author is the account's login, empty where the forge names none. A
+	// GitHub App's carries "[bot]" on the reads GitHub answers over REST.
 	Author string
 	// AuthorKind is the kind of account Author is, which tells a bot that
 	// writes after every person from the person before it, on the terms of the

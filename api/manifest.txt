@@ -159,7 +159,7 @@ CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
-Client.AddComment: conformance.workItemOperations (test)
+Client.AddComment: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
@@ -191,10 +191,10 @@ Client.ListCommits: conformance.TestLiveAHistoryResumedAfterAPushReadsOnFromItsF
 Client.ListDir: conformance.TestListDirOfTheEmptyPathListsTheRoot (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
-Client.ListMyIssues: conformance.workItemOperations (test)
-Client.ListMyPRs: conformance.pullOperations (test)
+Client.ListMyIssues: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
+Client.ListMyPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 Client.ListOwners: conformance.operations (test)
-Client.ListPRs: conformance.pullOperations (test)
+Client.ListPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: actions.TestListRunsByStateKeepsARunBesideOneThatLeaves (test)
@@ -205,7 +205,7 @@ Client.MergeResult: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNev
 Client.MergeStatus: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadFile: conformance.repoReadOperations (test)
-Client.ReadIssue: conformance.workItemOperations (test)
+Client.ReadIssue: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.ReadPR: conformance.awaitHead (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReadRun: conformance.workItemOperations (test)
@@ -1139,12 +1139,12 @@ Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: actions.runsPage
-WithAssigned: forgeapi.TestAContinuationHoldsItsAssignmentFilter (test)
+WithAssigned: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
-WithBranch: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
+WithBranch: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-WithLastWords: forgeapi.TestTheLastTenWordsAreAllOfThem (test)
+WithLastWords: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
@@ -1174,9 +1174,9 @@ WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsInter
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
-WithWaitReasons: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
+WithWaitReasons: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithWireTransport: giteatest.Fake.Connection
-WithWorkflow: forgeapi.TestABranchOrWorkflowNoRequestCarriesIsRefused (test)
+WithWorkflow: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 Word: forgeapi.Issue
 Word.At: forgeapi.giteaClient.word
 Word.Author: forgeapi.giteaClient.word
