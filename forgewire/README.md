@@ -1,6 +1,6 @@
 # forgewire
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/forgewire.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/forgewire) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi?filename=forgewire%2Fgo.mod)](https://github.com/cplieger/forgeapi/blob/main/forgewire/go.mod)
+[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/forgewire.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/forgewire) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi?filename=forgewire%2Fgo.mod)](https://github.com/cplieger/forgeapi/blob/dev/forgewire/go.mod)
 
 forgewire is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as seven [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi. Your app keeps the connections in its own store.
 

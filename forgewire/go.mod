@@ -31,6 +31,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.54.0 // indirect
 )
-
-// Withdrawn: test versions of a rewrite that was taken back on 25 December 2026. Use v1.0.0-dev.56 or newer.
-retract [v1.0.0-dev.53, v1.0.0-dev.55]

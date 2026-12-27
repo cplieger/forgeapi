@@ -28,7 +28,7 @@ An App's private key can be a row in your store now, and one row serves every in
 
 1. Drop `Record.GrantDigest` and `creds.DigestGrant`. A record of kind `CredKindAppInstallation` can no longer be saved or read.
 2. If you keep an App's key in your settings, save it as `creds.NewAppRecord` builds it, and take the key from `custody.AppKey` in place of `creds.ParseAppKeyPEM`.
-3. If you use `connect`, stay on this module's version that your `connect` names until `connect` has a version for the new record.
+3. If you use `connect`, take it with `connect/v1.0.0-dev.63` or later. It is called [forgewire](../forgewire/docs/migrating.md) since then.
 4. Add a case for `AccountKindApp` where you handle every `AccountKind`.
 
 ## Your app keeps its credentials itself
