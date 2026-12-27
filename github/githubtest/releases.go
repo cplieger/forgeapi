@@ -39,11 +39,13 @@ type Release struct {
 // Asset is one file a [Release] carries
 // (https://docs.github.com/en/rest/releases/assets).
 type Asset struct {
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Name          string
-	Label         string
-	ContentType   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Name        string
+	Label       string
+	ContentType string
+	// Digest is "sha256:" and its hex, empty answered as null.
+	Digest        string
 	ID            int64
 	Size          int64
 	DownloadCount int
@@ -515,7 +517,7 @@ func (s *Releases) deleteRef(w http.ResponseWriter, r *http.Request) {
 
 func (f *Fake) assetRecord(repo, tag string, a *Asset) map[string]any {
 	return map[string]any{
-		keyID: a.ID, keyName: a.Name, "label": a.Label, "content_type": a.ContentType, "size": a.Size, "download_count": a.DownloadCount,
+		keyID: a.ID, keyName: a.Name, "label": a.Label, "content_type": a.ContentType, "digest": nullable(a.Digest), "size": a.Size, "download_count": a.DownloadCount,
 		keyCreatedAt: stamp(a.CreatedAt), keyUpdatedAt: stamp(a.UpdatedAt), keyState: "uploaded",
 		"browser_download_url": f.web + "/" + repo + "/releases/download/" + tag + "/" + a.Name,
 	}

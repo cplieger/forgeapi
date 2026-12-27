@@ -95,6 +95,11 @@ type Asset struct {
 	DownloadURL string
 	// ContentType is its media type. Only GitHub sends it.
 	ContentType string
+	// Digest is what the forge computed over its bytes when it was uploaded, as
+	// "sha256:" and lower-case hex, empty for a file GitHub holds without one.
+	// It tells a damaged file, not a forged release: whoever can replace the
+	// file gets a new digest with it. Only GitHub sends it.
+	Digest string
 	// Size is its size in bytes. GitLab sends none.
 	Size int64
 	// Downloads is how often it was downloaded, [CountUnknown] where the
@@ -500,6 +505,7 @@ func prefixed(tags []Tag, prefix string) []Tag {
 //	Items[].UpdatedAt                           cannot supply        zero: only GitHub's release record carries updated_at
 //	Items[].Immutable                           cannot supply        false: only GitHub makes a release immutable
 //	Items[].Assets[].ContentType                cannot supply        empty: only GitHub's asset record carries content_type
+//	Items[].Assets[].Digest                     cannot supply        empty: only GitHub's asset record carries digest
 //	Items[].Assets[].UpdatedAt                  cannot supply        zero: only GitHub's asset record carries updated_at
 //	Items[].HideArchiveLinks                    cannot supply        false: only Forgejo hides a release's source archives
 //	Items[].ZipDownloads, Items[].TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
@@ -518,6 +524,7 @@ func prefixed(tags []Tag, prefix string) []Tag {
 //	Items[].UpdatedAt                           cannot supply     zero: only GitHub's release record carries updated_at
 //	Items[].Immutable                           cannot supply     false: only GitHub makes a release immutable
 //	Items[].Assets[].ContentType                cannot supply     empty: only GitHub's asset record carries content_type
+//	Items[].Assets[].Digest                     cannot supply     empty: only GitHub's asset record carries digest
 //	Items[].Assets[].UpdatedAt                  cannot supply     zero: only GitHub's asset record carries updated_at
 //	Items[].Kind                                cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Items[].Assets[].LinkType                   cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -532,6 +539,7 @@ func prefixed(tags []Tag, prefix string) []Tag {
 //	Items[].UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
 //	Items[].Immutable             cannot supply     false: only GitHub makes a release immutable
 //	Items[].Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Items[].Assets[].Digest       cannot supply     empty: only GitHub's asset record carries digest
 //	Items[].Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
 //	Items[].Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Items[].Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -571,6 +579,7 @@ func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOpt
 //	UpdatedAt                   cannot supply        zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply        false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply        empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply        empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply        zero: only GitHub's asset record carries updated_at
 //	HideArchiveLinks            cannot supply        false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
@@ -589,6 +598,7 @@ func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOpt
 //	UpdatedAt                   cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                        cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType           cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -603,6 +613,7 @@ func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOpt
 //	UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable             cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest       cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -641,6 +652,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 //	UpdatedAt                   cannot supply        zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply        false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply        empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply        empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply        zero: only GitHub's asset record carries updated_at
 //	HideArchiveLinks            cannot supply        false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
@@ -659,6 +671,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 //	UpdatedAt                   cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                        cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType           cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -673,6 +686,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 //	UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable             cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest       cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -709,6 +723,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	UpdatedAt                   cannot supply        zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply        false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply        empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply        empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply        zero: only GitHub's asset record carries updated_at
 //	HideArchiveLinks            cannot supply        false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
@@ -727,6 +742,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	UpdatedAt                   cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                        cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType           cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -741,6 +757,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable             cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest       cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -817,6 +834,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	UpdatedAt                   cannot supply        zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply        false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply        empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply        empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply        zero: only GitHub's asset record carries updated_at
 //	HideArchiveLinks            cannot supply        false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
@@ -835,6 +853,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	UpdatedAt                   cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable                   cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType        cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest             cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt          cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                        cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType           cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -849,6 +868,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
 //	Immutable             cannot supply     false: only GitHub makes a release immutable
 //	Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].Digest       cannot supply     empty: only GitHub's asset record carries digest
 //	Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
 //	Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
@@ -1071,6 +1091,7 @@ func assetNamed(ctx context.Context, core *transport.Conn, op string, names []st
 // GitLab departs from the normalized contract:
 //
 //	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	Digest       cannot supply  empty: only GitHub's asset record carries digest
 //	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
 //	External     cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
 //	Size         cannot supply  zero: a release link carries no size (lib/api/entities/releases/link.rb)
@@ -1080,6 +1101,7 @@ func assetNamed(ctx context.Context, core *transport.Conn, op string, names []st
 // Gitea departs from the normalized contract:
 //
 //	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	Digest       cannot supply  empty: only GitHub's asset record carries digest
 //	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
 //	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
 //	External     cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
@@ -1087,6 +1109,7 @@ func assetNamed(ctx context.Context, core *transport.Conn, op string, names []st
 // Forgejo departs from the normalized contract:
 //
 //	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	Digest       cannot supply  empty: only GitHub's asset record carries digest
 //	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
 //	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
 func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error) {

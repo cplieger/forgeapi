@@ -79,6 +79,7 @@ func releaseFields(p Product, prefix string) []Departure {
 		none("UpdatedAt", "zero: only GitHub's release record carries updated_at")
 		none("Immutable", "false: only GitHub makes a release immutable")
 		none("Assets[].ContentType", "empty: only GitHub's asset record carries content_type")
+		none("Assets[].Digest", "empty: only GitHub's asset record carries digest")
 		none("Assets[].UpdatedAt", "zero: only GitHub's asset record carries updated_at")
 	}
 	if p != GitLab {

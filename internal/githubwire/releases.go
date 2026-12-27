@@ -31,6 +31,7 @@ type (
 		UpdatedAt     time.Time `json:"updated_at"`
 		Name          string    `json:"name"`
 		ContentType   string    `json:"content_type"`
+		Digest        string    `json:"digest"`
 		DownloadURL   string    `json:"browser_download_url"`
 		ID            int64     `json:"id"`
 		Size          int64     `json:"size"`

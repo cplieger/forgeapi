@@ -67,6 +67,7 @@ type Asset struct {
 	Name string
 	DownloadURL string
 	ContentType string
+	Digest string
 	Size int64
 	Downloads int
 	CreatedAt time.Time
@@ -2154,6 +2155,7 @@ type Asset struct {
 	Name string
 	Label string
 	ContentType string
+	Digest string
 	ID int64
 	Size int64
 	DownloadCount int

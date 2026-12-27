@@ -49,7 +49,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.Releases.Add("example/example", &githubtest.Release{
 		ID: 41, TagName: "v1.0.0", Target: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Name: "Example release", Body: "Example release notes.",
 		Author: "example-user", Immutable: true, CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
-		Assets: []githubtest.Asset{{ID: 51, Name: "example.tar.gz", ContentType: "application/gzip", Size: 1024, DownloadCount: 5, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)}},
+		Assets: []githubtest.Asset{{ID: 51, Name: "example.tar.gz", ContentType: "application/gzip", Digest: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", Size: 1024, DownloadCount: 5, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)}},
 	})
 	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v1.0.0", Commit: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"})
 	f.Pulls.Add("example/example", &githubtest.PullRequest{
