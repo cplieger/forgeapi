@@ -68,7 +68,7 @@ func TestTheFingerprintNamesTheWholeCredential(t *testing.T) {
 		one := mustCandidate(t, c, person, &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_one")}})
 		two := mustCandidate(t, c, person, &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_two")}})
 		if one.cred == two.cred || one.cred == [32]byte{} {
-			t.Error("two tokens printed the same, or a token printed zero or another kind")
+			t.Error("two tokens printed the same, or a token printed zero")
 		}
 	})
 	t.Run("another Connector prints another value", func(t *testing.T) {
