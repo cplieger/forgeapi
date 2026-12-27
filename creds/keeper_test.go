@@ -2,6 +2,7 @@ package creds_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/creds/credstest"
+	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -30,6 +32,17 @@ func TestTheExampleOverAFileIsAKeeper(t *testing.T) {
 				rows[key] = fileRow{Binding: rows[key].Binding}
 				return k.write(ctx, rows)
 			},
+			FailSaves: func(fail bool) error {
+				k.mu.Lock()
+				defer k.mu.Unlock()
+				k.save = filesafe.WriteFile
+				if fail {
+					k.save = func(context.Context, string, []byte, ...filesafe.WriteOption) (filesafe.Result, error) {
+						return filesafe.Result{}, errors.New("no space left on device")
+					}
+				}
+				return nil
+			},
 			Reopen: func() (creds.Keeper, error) {
 				if err := k.Close(); err != nil {
 					return nil, err
@@ -47,23 +60,26 @@ func TestTheExampleOverAFileIsAKeeper(t *testing.T) {
 
 // A damaged file answers an error to every call and is never written over.
 func TestTheExampleKeepsAFileItCannotRead(t *testing.T) {
-	k, err := openFileKeeper(t.Context(), filepath.Join(t.TempDir(), "credentials"), sealed.NewEphemeral())
-	if err != nil {
-		t.Fatalf("Setup: openFileKeeper = %v", err)
-	}
-	t.Cleanup(func() { _ = k.Close() })
-	const damaged = `{"k":{"text":"`
-	if err := os.WriteFile(k.path, []byte(damaged), 0o600); err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	if _, _, err := k.Load(t.Context(), "k"); err == nil {
-		t.Error("Load of a damaged file = nil, want an error")
-	}
-	if err := k.Put(t.Context(), "other", creds.Stored{Binding: 1}); err == nil {
-		t.Error("Put into a damaged file = nil, want an error")
-	}
-	if got, err := os.ReadFile(k.path); err != nil || string(got) != damaged {
-		t.Errorf("the file = %q, %v, want it left as it was", got, err)
+	for name, damaged := range map[string]string{"cut short": `{"k":{"text":"`, "null": "null", "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			k, err := openFileKeeper(t.Context(), filepath.Join(t.TempDir(), "credentials"), sealed.NewEphemeral())
+			if err != nil {
+				t.Fatalf("Setup: openFileKeeper = %v", err)
+			}
+			t.Cleanup(func() { _ = k.Close() })
+			if err := os.WriteFile(k.path, []byte(damaged), 0o600); err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			if _, _, err := k.Load(t.Context(), "k"); err == nil {
+				t.Error("Load of a damaged file = nil, want an error")
+			}
+			if err := k.Put(t.Context(), "other", creds.Stored{Binding: 1}); err == nil {
+				t.Error("Put into a damaged file = nil, want an error")
+			}
+			if got, err := os.ReadFile(k.path); err != nil || string(got) != damaged {
+				t.Errorf("the file = %q, %v, want it left as it was", got, err)
+			}
+		})
 	}
 }
 

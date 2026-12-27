@@ -12,13 +12,13 @@ The `connect` module before its next dev tag still needs the old store. If your 
 
 1. Give your store a row for each connection with a key, a `Binding` and a sealed text, and write the two functions of `creds.Keeper` over it. Run `credstest.TestKeeper` over them.
 2. Build one `creds.NewCustody(keeper, opts...)` for your app in place of `creds.OpenFileStore`. `WithLogger` and `WithCounters` stay. Call its `Shutdown` before you close your store.
-3. Save a new connection in your own transaction: set `Record.Binding` from `creds.NewBinding()`, take the text from `rec.Stored()`, seal it and write the row. A record from a device sign-in already carries a new `Binding`. Do this, and every removal, between `custody.Hold` and its `release`, where you called `Create`, `Replace`, `Remove` and `AwaitRefresh` before.
+3. Save a new connection in your own transaction: take the text from `rec.Stored()`, seal it and write the row. A record from a device sign-in is ready as it is. [What you store](credentials.md#what-you-store) shows one built from a pasted token. Do this, and every removal, between `custody.Hold` and its `release`, where you called `Create`, `Replace`, `Remove` and `AwaitRefresh` before.
 4. Keep what you stored in `Record.Settings` in your own tables. Seal the secrets in it, such as header values, a client key or a proxy password.
 5. Replace `creds.NewStoredSource(conn, store, key, binding, opts...)` with `custody.Source(conn, key, binding, opts...)`. `Binding` is an `int64` now. `Record.Revision` and `Record.SettingsRevision` are gone.
 6. Pass a context to `StoredToken`.
 7. Drop `UsabilityRefreshing` and `Counters.NonDurableCredentialWrite`.
 8. Build git's helper inside your running app with `gitcred.New(sources, opts...)`, and let the program git starts pass its input there. In `Counters.HelperDecline`, `unavailable` takes the place of `expired` and `refreshing`, and `reconnect_required` that of `spent`.
-9. Have every person sign in again, or paste their token again. Remove the old folder afterwards: end its tokens at the forge first, since removing a file ends no token.
+9. Have every person sign in again, or paste their token again. Remove the old folder afterwards. Removing a file ends no token, so end at the forge the tokens that nobody uses any more, never one a person pasted again.
 
 ## Waiting runs can be read by state and time, past 1,000
 

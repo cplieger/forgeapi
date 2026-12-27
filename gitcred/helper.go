@@ -50,8 +50,9 @@ type Helper struct {
 }
 
 // New builds the helper over sources, which answers the source of every
-// connection of the app at each call, one whose credential is unusable
-// included. It reads the logger and the counters from opts; every other option
+// connection of the app at each call, one with no usable credential included:
+// where it leaves one out, a wider connection's token goes to that one's
+// address, so it answers an error for one it cannot build. New reads the logger and the counters from opts; every other option
 // is ignored. sources must not be nil.
 func New(sources func(ctx context.Context) ([]*creds.StoredSource, error), opts ...forgeapi.Option) *Helper {
 	logger, counters := link.Observers(opts)
@@ -61,7 +62,8 @@ func New(sources func(ctx context.Context) ([]*creds.StoredSource, error), opts 
 // Serve answers one git invocation: action is git's operation argument, in its
 // attribute block, out what git reads back, diag one line for a person. A get
 // answers username, password and, where the token expires, password_expiry_utc;
-// a token that is due is refreshed first, within ctx.
+// a token that is due is refreshed first. Where ctx ends meanwhile, the get is
+// declined.
 // A decline writes no password, is counted through
 // [forgeapi.Counters.HelperDecline] and writes quit=1 unless the input was
 // refused or no connection owns the remote. An erase is
@@ -117,8 +119,8 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 		return h.decline(reasonAmbiguousOwner, ambiguousLine(o.base.instance+o.base.basePath()), out, diag)
 	}
 	rec, err := o.source.Current(ctx)
-	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
 	}
 	username, reason := "", unusable(err)
 	if reason == "" {

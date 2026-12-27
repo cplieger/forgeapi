@@ -1443,6 +1443,7 @@ type Memory struct {
 	// contains unexported members
 }
 func (m *Memory) Close()
+func (m *Memory) FailSaves(fail bool)
 func (m *Memory) Load(ctx context.Context, key string) (creds.Stored, bool, error)
 func (m *Memory) Put(key string, s creds.Stored)
 func (m *Memory) Remove(key string)
@@ -1452,6 +1453,7 @@ type Subject struct {
 	Put func(ctx context.Context, key string, s creds.Stored) error
 	Remove func(ctx context.Context, key string) error
 	Spoil func(ctx context.Context, key string) error
+	FailSaves func(fail bool) error
 	Reopen func() (creds.Keeper, error)
 	Bytes func() ([]byte, error)
 	Close func() error

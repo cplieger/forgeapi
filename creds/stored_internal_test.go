@@ -118,16 +118,6 @@ func (o *outcomes) states() []forgeapi.CredState {
 	return append([]forgeapi.CredState(nil), o.got...)
 }
 
-// refusing refuses every refresh attempt before it is sent.
-func refusing() forgeapi.Option {
-	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
-		if a.Op == refreshOp {
-			return errHook
-		}
-		return nil
-	}})
-}
-
 // endWait ends the wait before k's next refresh.
 func (s *saved) endWait(t *testing.T) {
 	t.Helper()
@@ -588,10 +578,12 @@ func TestStoredTokenWhileARefreshIsInFlight(t *testing.T) {
 	}
 }
 
-// The caller may leave: the answer of a refresh that was sent is saved.
+// A caller that leaves gets its context's error at once, and the answer of the
+// refresh it started is saved.
 func TestALeavingCallerLosesNoPair(t *testing.T) {
 	f, arrived, release := blocking(t, answerJSON(http.StatusOK, rotation("bearer")))
-	s := saveDue(t, f, nil, nil)
+	var o outcomes
+	s := saveDue(t, f, nil, []Option{WithCounters(o.counters())})
 	s.Script(func(ctx context.Context, _ Stored, write func() bool) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -600,13 +592,44 @@ func TestALeavingCallerLosesNoPair(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); _, _ = s.src.Token(ctx) }()
+	var tok string
+	var err error
+	go func() { defer close(done); tok, err = s.src.Token(ctx) }()
 	<-arrived
 	cancel()
+	within(t, "a Token whose caller left", done)
+	if tok != "" || !errors.Is(err, context.Canceled) {
+		t.Errorf("Token = %q, %v, want its context's error", tok, err)
+	}
 	release()
-	within(t, "Token", done)
+	free, err := s.custody.Hold(t.Context(), "k")
+	if err != nil {
+		t.Fatalf("Hold = %v", err)
+	}
+	free()
 	if r := s.Saved(t, "k"); r.Token.Reveal() != "access-2" {
 		t.Errorf("the record holds %q, want the new pair", r.Token.Reveal())
+	}
+	for end := time.Now().Add(5 * time.Second); len(o.states()) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	if got := o.states(); !slices.Equal(got, []forgeapi.CredState{forgeapi.CredValid}) {
+		t.Errorf("RefreshOutcome ran with %v, want the refresh counted though its caller left", got)
+	}
+}
+
+// A read that a whole refresh overtakes is read again: the token it found is
+// dead by then.
+func TestAReadOvertakenByARefreshIsReadAgain(t *testing.T) {
+	f, _ := rotating(t)
+	s := saveDue(t, f, nil, nil)
+	s.AfterLoad(func() {
+		if tok, err := s.src.Token(t.Context()); err != nil || tok != "access-n" {
+			t.Errorf("Setup: the overtaking Token = %q, %v", tok, err)
+		}
+	})
+	if tok, state, err := s.src.StoredToken(t.Context()); err != nil || state != forgeapi.CredValid || tok.Reveal() != "access-n" {
+		t.Errorf("StoredToken = %q, %v, %v, want the new pair's token", tok.Reveal(), state, err)
 	}
 }
 
@@ -655,6 +678,20 @@ func TestARowThatDoesNotOpenIsReconnectRequired(t *testing.T) {
 	}
 	if n := len(f.requests()) + s.Updates(); n != 0 {
 		t.Errorf("%d request(s) and saves, want none", n)
+	}
+}
+
+func TestASourceWithoutACredentialAsksForASignIn(t *testing.T) {
+	f, _ := rotating(t)
+	s := saveDue(t, f, nil, nil)
+	for _, key := range []string{"none", "k"} { // no row, and a row saved since
+		src := mustSource(t, s.conn, s.custody, key, 0, s.opts)
+		if tok, err := src.Token(t.Context()); tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
+			t.Errorf("Token at %q = %q, %v, want CodeReconnectRequired", key, tok, err)
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Errorf("the issuer saw %d request(s), want none", n)
 	}
 }
 

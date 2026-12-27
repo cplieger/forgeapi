@@ -498,6 +498,14 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 			s.save(t, "k", "https://forge.example", "token-1")
 			s.rows.Remove("k")
 		}},
+		{name: "a connection with no credential below another", reason: "reconnect_required", path: "gitlab/group/repo.git", setup: func(t *testing.T, s *store) {
+			s.save(t, "root", "https://forge.example", "token-1")
+			src, err := s.custody.Source(forgeapi.Connection{WebBaseURL: "https://forge.example/gitlab", Family: forgeapi.FamilyGitLab}, "lab", 0)
+			if err != nil {
+				t.Fatalf("Setup: Source = %v", err)
+			}
+			s.sources["lab"] = src
+		}},
 		{name: "a store that does not read", reason: "unavailable", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1")
 			s.rows.Close()
@@ -753,8 +761,9 @@ func TestAGrantThatCannotBeRenewedNowIsUnavailable(t *testing.T) {
 	}
 }
 
-// Serve gives up with its context while another caller's renewal runs.
-func TestServeEndsWithItsContextDuringARenewal(t *testing.T) {
+// Serve declines at its context's end during a renewal, its own or another
+// caller's, and hands git nothing that comes later.
+func TestServeDeclinesAtItsContextsEndDuringARenewal(t *testing.T) {
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	g := newGrantIssuer(t, func(w http.ResponseWriter, _ *http.Request) {
 		entered <- struct{}{}
@@ -764,16 +773,18 @@ func TestServeEndsWithItsContextDuringARenewal(t *testing.T) {
 	s := newStore(t)
 	host := s.saveGrant(t, g, time.Now().Add(-time.Hour))
 	h := s.helper(t, &tally{}, nil)
-	first := make(chan struct{})
-	go func() { defer close(first); get(t, h, host, "group/repo.git") }()
-	<-entered
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	var out bytes.Buffer
-	err := h.Serve(ctx, "get", strings.NewReader(block("protocol=https", "host="+host, "path=group/repo.git")), &out, &out)
-	if !errors.Is(err, context.DeadlineExceeded) || out.Len() != 0 {
-		t.Errorf("Serve = %v, %q, want its deadline and nothing written", err, out.String())
+	for _, who := range []string{"the first caller", "a second caller"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		var out bytes.Buffer
+		err := h.Serve(ctx, "get", strings.NewReader(block("protocol=https", "host="+host, "path=group/repo.git")), &out, &out)
+		cancel()
+		if err != nil || strings.Contains(out.String(), "password=") || !strings.HasSuffix(out.String(), "quit=1\n") {
+			t.Errorf("Serve for %s = %v, %q, want a decline and no password", who, err, out.String())
+		}
 	}
+	<-entered
 	close(release)
-	<-first
+	if err := s.custody.Shutdown(t.Context()); err != nil {
+		t.Errorf("Shutdown = %v, want the renewal finished", err)
+	}
 }

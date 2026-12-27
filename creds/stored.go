@@ -67,15 +67,17 @@ var (
 // conn under opts, reading and sending nothing. Its Destination is
 // [forgeapi.DestinationOf](conn, opts...), whose refusal it answers; a conn
 // setting Credential, Anonymous or no Family answers
-// [forgeapi.CodeConnectionInvalid], an invalid key or binding
-// [ErrRecordInvalid]. A wrapper forwards Destination, or Open skips its check.
+// [forgeapi.CodeConnectionInvalid], an invalid key or a binding below 0
+// [ErrRecordInvalid]. Binding 0 is a connection with no credential yet: its
+// source answers [forgeapi.CodeReconnectRequired]. A wrapper forwards
+// Destination, or Open skips its check.
 func (c *Custody) Source(conn forgeapi.Connection, key string, binding int64, opts ...forgeapi.Option) (*StoredSource, error) {
 	switch {
 	case conn.Credential != nil || conn.Anonymous:
 		return nil, link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, "a credential's own connection sets neither Credential nor Anonymous"))
 	case conn.Family != forgeapi.FamilyGitHub && conn.Family != forgeapi.FamilyGitLab && conn.Family != forgeapi.FamilyGitea:
 		return nil, link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, "a credential's own connection names its family"))
-	case !validKey(key) || binding <= 0:
+	case !validKey(key) || binding < 0:
 		return nil, ErrRecordInvalid
 	}
 	want, err := forgeapi.DestinationOf(conn, opts...)
@@ -124,8 +126,8 @@ func (s *StoredSource) openIssuer(conn *forgeapi.Connection, opts []forgeapi.Opt
 // record marked, gone or for another connection is
 // [forgeapi.CodeReconnectRequired]; a store failure [forgeapi.CodeStoreFailed]
 // with a fresh DiagID, and a refreshed pair it did not take is saved by the
-// next call before anything is sent. A call waiting on another's refresh of
-// the key answers its context's error.
+// next call before anything is sent. A call whose context ends while a refresh
+// of the key runs answers its error, and the refresh goes on.
 func (s *StoredSource) Token(ctx context.Context) (string, error) {
 	rec, err := s.token(ctx)
 	return rec.Token.Reveal(), err
@@ -250,8 +252,8 @@ func (c *CommittedSource) State() forgeapi.CredState { return c.src.State() }
 func (c *CommittedSource) Destination() forgeapi.Destination { return c.src.want }
 
 // token answers the record whose token Token reveals. A good one is read
-// alone; any other waits for the key's lane. Observer calls run once the lane
-// is left.
+// alone; any other waits for the key's lane, no longer than ctx allows.
+// Observer calls run once the lane is left.
 func (s *StoredSource) token(ctx context.Context) (Record, error) {
 	var b observe.Batch
 	defer b.Deliver()
@@ -272,13 +274,42 @@ func (s *StoredSource) token(ctx context.Context) (Record, error) {
 	if err = c.take(ctx, l); err != nil {
 		return Record{}, s.failed(&b, opToken, err)
 	}
-	defer l.leave()
-	ctx = observe.With(ctx, &b)
-	rec, again, err := s.turn(ctx, &b, l, false)
-	if again {
-		rec, _, err = s.turn(ctx, &b, l, true)
+	done := make(chan answered)
+	go s.inLane(ctx, l, done)
+	select {
+	case a := <-done:
+		defer a.calls.Deliver()
+		return a.rec, a.err
+	case <-ctx.Done():
+		return Record{}, ctx.Err()
 	}
-	return rec, err
+}
+
+// answered is what a source's turn in its key's lane ended with, and the
+// observer calls it made.
+type answered struct {
+	calls *observe.Batch
+	err   error
+	rec   Record
+}
+
+// inLane is a caller's turn in the lane it took, which it leaves. It runs on
+// a goroutine of its own, since a refresh that was sent goes on after its
+// caller left; then it makes the observer calls itself.
+func (s *StoredSource) inLane(ctx context.Context, l *lane, done chan<- answered) {
+	a := answered{calls: &observe.Batch{}}
+	under := observe.With(ctx, a.calls)
+	var again bool
+	a.rec, again, a.err = s.turn(under, a.calls, l, false)
+	if again {
+		a.rec, _, a.err = s.turn(under, a.calls, l, true)
+	}
+	l.leave()
+	select {
+	case done <- a:
+	case <-ctx.Done():
+		a.calls.Deliver()
+	}
 }
 
 // turn reads the row in the key's lane and answers its token, refreshing it
@@ -324,15 +355,15 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, l *lane, c
 	case !ok:
 		return Record{}, true, nil
 	}
-	c.setSending(l, true, nil)
+	c.progressed(l, true, nil)
 	r := s.issuer.refresh(ctx, cur)
 	switch r.verdict {
 	case verdictUnsent, verdictDeclined, verdictUnanswered:
-		c.setSending(l, false, nil)
+		c.progressed(l, false, nil)
 		return s.unsettled(b, l, cur, &r)
 	case verdictRotated, verdictRefused, verdictSpent:
 	}
-	c.setSending(l, false, &r.owed)
+	c.progressed(l, false, &r.owed)
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
 	ok, err = c.settle(saving, b, l)

@@ -8,14 +8,18 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-var errClosed = errors.New("credstest: memory closed")
+var (
+	errClosed = errors.New("credstest: memory closed")
+	errFull   = errors.New("credstest: memory full")
+)
 
 // Memory is a [creds.Keeper] that lives as long as the test. The zero value is
 // empty and ready.
 type Memory struct {
-	rows   map[string]creds.Stored
-	mu     sync.Mutex
-	closed bool
+	rows    map[string]creds.Stored
+	mu      sync.Mutex
+	closed  bool
+	failing bool
 }
 
 var _ creds.Keeper = (*Memory)(nil)
@@ -41,6 +45,9 @@ func (m *Memory) Update(ctx context.Context, key string, next creds.Stored) (boo
 	if now, ok := m.rows[key]; !ok || now.Binding != next.Binding {
 		return false, nil
 	}
+	if m.failing {
+		return false, errFull
+	}
 	m.rows[key] = next
 	return true, nil
 }
@@ -61,6 +68,14 @@ func (m *Memory) Remove(key string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.rows, key)
+}
+
+// FailSaves makes every later Update of a row that is there answer an error,
+// as a store on a full disk does, and ends that with false.
+func (m *Memory) FailSaves(fail bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.failing = fail
 }
 
 // Close makes every later Load and Update answer an error.

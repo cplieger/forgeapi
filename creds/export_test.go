@@ -104,15 +104,31 @@ type MemStore struct {
 	mu       sync.Mutex
 	updates  int
 	failLoad error
+	// afterLoad, where set, runs once after the next Load read its row and
+	// before it answers.
+	afterLoad func()
 }
 
 var _ Keeper = (*MemStore)(nil)
 
 func (m *MemStore) Load(_ context.Context, key string) (Stored, bool, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	s, ok := m.rows[key]
-	return s, ok, m.failLoad
+	err, after := m.failLoad, m.afterLoad
+	m.afterLoad = nil
+	m.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return s, ok, err
+}
+
+// AfterLoad runs fn once, after the next Load read its row and before it
+// answers.
+func (m *MemStore) AfterLoad(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.afterLoad = fn
 }
 
 func (m *MemStore) Update(ctx context.Context, key string, next Stored) (bool, error) {

@@ -3,6 +3,7 @@ package creds
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"testing"
 	"time"
@@ -137,5 +138,84 @@ func TestShutdownSavesWhatARefreshLeftUnsaved(t *testing.T) {
 	}
 	if r := s.Saved(t, "k"); r.Token.Reveal() != "access-n" {
 		t.Errorf("the record holds %q, want the new pair", r.Token.Reveal())
+	}
+}
+
+// One held key keeps no other from being saved within Shutdown's time.
+func TestShutdownSavesEachKeyOnItsOwn(t *testing.T) {
+	f, _ := rotating(t)
+	s := saveDue(t, f, nil, nil)
+	for i := range 20 {
+		free, err := s.custody.Hold(t.Context(), string(rune('a'+i))+"-held")
+		if err != nil {
+			t.Fatalf("Setup: Hold = %v", err)
+		}
+		defer free()
+	}
+	s.failSecond(func(func() bool) (bool, error) { return false, errDisk })
+	if _, err := s.src.Token(t.Context()); codeOf(err) != forgeapi.CodeStoreFailed {
+		t.Fatalf("Setup: Token = %v, want the pair unsaved", err)
+	}
+	s.Script(nil)
+	short, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := s.custody.Shutdown(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Shutdown with keys held = %v, want its deadline", err)
+	}
+	if r := s.Saved(t, "k"); r.Token.Reveal() != "access-n" {
+		t.Errorf("the record holds %q, want the new pair saved beside the held keys", r.Token.Reveal())
+	}
+}
+
+// holdingHandler holds a key of its custody for each line it receives.
+type holdingHandler struct {
+	slog.Handler
+	hold func()
+}
+
+func (holdingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h holdingHandler) Handle(context.Context, slog.Record) error { h.hold(); return nil }
+
+func TestALogHandlerMayHoldTheKey(t *testing.T) {
+	f, _ := rotating(t)
+	var s *saved
+	held := make(chan error, 4)
+	h := holdingHandler{Handler: slog.DiscardHandler, hold: func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		free, err := s.custody.Hold(ctx, "k")
+		if err == nil {
+			free()
+		}
+		held <- err
+	}}
+	s = saveDue(t, f, nil, []Option{WithLogger(slog.New(h))})
+	saves := 0
+	s.Script(func(_ context.Context, _ Stored, write func() bool) (bool, error) {
+		if saves++; saves > 1 { // every save after the one before the refresh
+			return false, errDisk
+		}
+		return write(), nil
+	})
+	_, _ = s.src.Token(t.Context())
+	for len(held) > 0 {
+		<-held
+	}
+	s.Script(nil)
+	s.Remove("k")
+	free, err := s.custody.Hold(t.Context(), "k")
+	if err != nil {
+		t.Fatalf("Hold = %v", err)
+	}
+	if len(held) != 0 {
+		t.Error("the dropped pair's line was handed out while the key was held")
+	}
+	free()
+	if len(held) != 1 {
+		t.Fatalf("%d line(s) at the release, want the dropped pair's", len(held))
+	}
+	if err := <-held; err != nil {
+		t.Errorf("the handler's own Hold = %v, want the key free", err)
 	}
 }

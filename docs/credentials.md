@@ -61,6 +61,25 @@ Each connection has one row under a key of yours, with two values:
 - `Binding`, a random number in clear. It names one secret at one address. Draw a new one with `creds.NewBinding()` for each new secret and each new address, and never otherwise. It fits a signed 64-bit integer column.
 - `Text`, the credential as a `masked.Secret`. `rec.Stored()` writes it and `stored.Record()` reads it back. **It holds the tokens in clear, so seal it before you save it, and leave it out of your backups.**
 
+A device sign-in answers a record that is ready to store. For a pasted token, build one from the connection and options its source is opened with:
+
+```go
+dest, err := forgeapi.DestinationOf(conn, opts...)
+if err != nil {
+    return err
+}
+digest, err := creds.DigestDestination(conn, opts...)
+if err != nil {
+    return err
+}
+rec := creds.Record{
+    Family: conn.Family, WebBaseURL: dest.Web(), Destination: digest,
+    Kind: forgeapi.CredKindStatic, Token: token, Binding: creds.NewBinding(),
+    Account: account, // the login Whoami answered; git needs it on Gitea and Forgejo
+}
+stored, err := rec.Stored()
+```
+
 Seal the text for its own row, for example with [`github.com/cplieger/go/sealed/v2`](https://pkg.go.dev/github.com/cplieger/go/sealed/v2) under a purpose that names the key and the binding. A connection's other secrets, such as header values, a client key or a proxy password, are yours to seal too.
 
 ### The two functions
@@ -77,7 +96,7 @@ UPDATE credentials SET text = ? WHERE key = ? AND binding = ?;
 
 An app with no database can keep the rows in one private file. [example_keeper_test.go](../creds/example_keeper_test.go) shows such a keeper, which holds a lock on its folder and never writes over a file it cannot read.
 
-Test your keeper with `credstest.TestKeeper(t, open)` from `creds/credstest`. It runs every case the library relies on against the store you ship, a look for tokens in clear included. `credstest.Memory` is a keeper in memory for your other tests.
+Test your keeper with `credstest.TestKeeper(t, open)` from `creds/credstest`. It runs every case a test can see against the store you ship, a look for tokens in clear included. That `Update` returns only once the save survives a power cut is yours to make sure. `credstest.Memory` is a keeper in memory for your other tests.
 
 ### The custody
 
@@ -86,17 +105,17 @@ Test your keeper with `credstest.TestKeeper(t, open)` from `creds/credstest`. It
 - `Source(conn, key, binding, opts...)` answers the source of one connection, described [below](#stored-sources).
 - `Load(ctx, key)` answers the row as an `Entry`. Its `Unopenable` is true for a row whose text does not read as a credential.
 - `Hold(ctx, key)` waits for a renewal in flight and keeps the next one from beginning until you call `release`. Hold a key from your read of its row until your save or removal returned. Then the credential you read is the last one the forge gave. A good token is handed out during a hold. A token that is due waits, so never ask for it while you hold its key.
-- `Shutdown(ctx)` refuses new renewals, waits for those in flight, and saves what is still unsaved. Call it before you close your store. It answers an error where a new pair is still unsaved, and you can call it again.
+- `Shutdown(ctx)` refuses new renewals, waits for those in flight, and saves what is still unsaved. Call it when your app ends, before you close your store. It answers an error where a new pair is still unsaved, and calling it again tries again. The custody stays shut.
 
-Never call the custody or a source inside a transaction of your own store: a renewal in flight waits for that store. If your store closes and opens again while your app runs, keep the custody and let your two functions use the open store.
+Never call the custody or a source inside a transaction of your own store: a renewal in flight waits for that store. If your store closes and opens again while your app runs, do not shut the custody down. Keep it and let your two functions use the open store.
 
 `creds.WithLogger` and `creds.WithCounters` receive the custody's events. `Counters.RefreshOutcome` counts each renewal's end. Every counter and log line runs once the call that reported it released its locks.
 
 ## Stored sources
 
-`custody.Source(conn, key, binding, opts...)` builds the source of the credential saved at `key` under `binding`, for the connection and options the client is opened with. Before any token, it refuses a row whose `Binding`, destination, `WebBaseURL` or `Family` is not its own with `CodeReconnectRequired`. So a connection whose API base, CA, client certificate, proxy or options changed is checked and saved again before its source hands out a token.
+`custody.Source(conn, key, binding, opts...)` builds the source of the credential saved at `key` under `binding`, for the connection and options the client is opened with. Before any token, it refuses a row whose `Binding`, destination, `WebBaseURL` or `Family` is not its own with `CodeReconnectRequired`. So a new `Binding` needs a new source. A connection with no credential yet has a source under binding 0, which asks for a sign-in. A connection whose API base, CA, client certificate, proxy or options changed is checked and saved again before its source hands out a token.
 
-A rotating credential is renewed once it is due, 5 minutes before its expiry. The source first saves the row as it stands. That proves your store can save, so a full disk costs no sign-in. Then it sends the renewal and saves the new pair. The caller may leave meanwhile: the save goes on. Where your store cannot take the new pair, the custody keeps it in memory and saves it before anything else happens with that connection.
+A rotating credential is renewed once it is due, 5 minutes before its expiry. The source first saves the row as it stands. Where that fails, nothing is sent, so a disk that is full already costs no sign-in. Then it sends the renewal and saves the new pair. A caller whose context ends leaves at once, and the renewal goes on without it. Where your store cannot take the new pair, the custody keeps it in memory and saves it before anything else happens with that connection.
 
 Only the issuer ends a sign-in. An outage, a throttle or an unreadable answer keeps the stored pair. `Token` then answers the old token while it has not expired, and after that the renewal's own error. A call at least 30 seconds later asks the issuer again. A longer wait the issuer stated is kept. If a process stopped after the issuer replaced the pair and before the save, the new pair is lost. The issuer then refuses the next renewal, and the connection asks for a new sign-in.
 
@@ -148,9 +167,9 @@ A credential that no longer authenticates answers nil. It refuses every other re
 
 ## The git credential helper
 
-`gitcred.New(sources, opts...)` answers git's [credential helper protocol](https://git-scm.com/docs/gitcredentials) from your app's connections, so a git operation against a connected forge authenticates with that connection's token. `sources` is a function of yours that answers the `*creds.StoredSource` of every connection, one whose credential is unusable included.
+`gitcred.New(sources, opts...)` answers git's [credential helper protocol](https://git-scm.com/docs/gitcredentials) from your app's connections, so a git operation against a connected forge authenticates with that connection's token. `sources` is a function of yours that answers the `*creds.StoredSource` of every connection, one with no usable credential included. **Never leave a connection out:** a wider connection's token would go to its address. Answer an error if you cannot build one.
 
-The helper runs inside your app, because only your app may renew a token. Git starts a program for each request. Let that program pass git's operation argument and its input to your running app, for example over a socket that only the same user can open, and hand the answer back to git. Your app calls `Serve(ctx, action, in, out, diag)` for it. Give `ctx` a short time limit, since git waits. Registering the program in git's configuration is yours too.
+The helper runs inside your app, because only your app may renew a token. Git starts a program for each request. Let that program pass git's operation argument and its input to your running app, for example over a socket that only the same user can open, and hand the answer back to git. Your app calls `Serve(ctx, action, in, out, diag)` for it. Give `ctx` a short time limit, since git waits. At its end the request is declined, and a renewal that was sent goes on. Registering the program in git's configuration is yours too.
 
 - A `get` answers the access token of the connection that owns the remote's scheme, host, port and path, never its refresh token, with `password_expiry_utc` where the token expires. A token that is due is renewed first. The longest base path owns a remote, and two connections with equal bases decline it as ambiguous. The owner is found before any credential is read, so another connection's token never stands in for one that cannot be used.
 - A connection saved under a path (`https://host/gitlab`) needs git to send the path, which it does under `credential.useHttpPath` for that origin. Save an internationalized host in its punycode form, such as `https://xn--bcher-kva.example`.

@@ -1389,12 +1389,12 @@ UsabilityReconnectRequired: creds.Usability.String
 UsabilitySpent: creds.Record.Standing
 UsabilityUnmarked: creds.Custody.settle
 WithCounters: creds.TestABeforeRefusalLeavesThePair (test)
-WithLogger: creds.TestARowChangedDuringItsRefreshKeepsTheChange (test)
+WithLogger: creds.TestALogHandlerMayHoldTheKey (test)
 appIdentity: creds.AppSource.facts
 issuer.Close: creds.StoredSource.openIssuer
 issuer.refresh: creds.StoredSource.refresh
 jwtIdentity: creds.NewAppJWTSource
-lane.enter: creds.Custody.Shutdown
+lane.enter: creds.Custody.drain
 lane.leave: creds.Custody.Hold
 newAcquisition: creds.AppJWTSource.Acquire
 newIssuer: creds.StoredSource.openIssuer

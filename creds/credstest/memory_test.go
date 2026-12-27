@@ -20,6 +20,7 @@ func TestMemoryIsAKeeper(t *testing.T) {
 				m.Put(key, creds.Stored{Binding: s.Binding})
 				return err
 			},
+			FailSaves: func(fail bool) error { m.FailSaves(fail); return nil },
 			Reopen: func() (creds.Keeper, error) { return m, nil },
 			Bytes:  func() ([]byte, error) { return nil, nil },
 			Close:  func() error { m.Close(); return nil },

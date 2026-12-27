@@ -38,12 +38,18 @@ type Custody struct {
 // refresh or change the key's row.
 type lane struct {
 	slot chan struct{}
-	// owed is a refresh's answer the keeper has not saved yet, nil for none,
-	// and sending a refresh in flight. Both are guarded by Custody.mu.
-	owed *Record
 	key  string
-	// hold is guarded by slot.
-	hold    unsettled
+	// now is guarded by Custody.mu, and hold by slot.
+	now  progress
+	hold unsettled
+}
+
+// progress is how far a key's refreshes got: the answer the keeper has not
+// saved yet, nil for none, whether one is in flight, and a count of the
+// changes of either.
+type progress struct {
+	owed    *Record
+	changes uint64
 	sending bool
 }
 
@@ -108,12 +114,12 @@ func (c *Custody) Hold(ctx context.Context, key string) (release func(), err err
 		return nil, err
 	}
 	var b observe.Batch
-	defer b.Deliver()
+	release = sync.OnceFunc(func() { l.leave(); b.Deliver() })
 	if _, err := c.settle(ctx, &b, l); err != nil {
-		l.leave()
+		release()
 		return nil, err
 	}
-	return sync.OnceFunc(l.leave), nil
+	return release, nil
 }
 
 // Shutdown refuses every later refresh and hold with [ErrClosed], waits for
@@ -128,18 +134,25 @@ func (c *Custody) Shutdown(ctx context.Context) error {
 	c.mu.Unlock()
 	var b observe.Batch
 	defer b.Deliver()
-	var errs []error
-	for _, l := range lanes {
-		if err := l.enter(ctx); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if _, err := c.settle(ctx, &b, l); err != nil {
-			errs = append(errs, fmt.Errorf("creds: a renewed credential is not saved: %w", err))
-		}
-		l.leave()
+	errs := make([]error, len(lanes))
+	var drained sync.WaitGroup
+	for i, l := range lanes {
+		drained.Go(func() { errs[i] = c.drain(ctx, &b, l) })
 	}
+	drained.Wait()
 	return errors.Join(errs...)
+}
+
+// drain waits for l's holder and saves what a refresh left unsaved.
+func (c *Custody) drain(ctx context.Context, b *observe.Batch, l *lane) error {
+	if err := l.enter(ctx); err != nil {
+		return err
+	}
+	defer l.leave()
+	if _, err := c.settle(ctx, b, l); err != nil {
+		return fmt.Errorf("creds: a renewed credential is not saved: %w", err)
+	}
+	return nil
 }
 
 // lane answers key's lane, made at its first use.
@@ -189,31 +202,37 @@ func (l *lane) enter(ctx context.Context) error {
 
 func (l *lane) leave() { <-l.slot }
 
-// view is a key's entry with what its lane holds.
+// view is a key's entry with how far its refreshes got.
 type view struct {
-	owed    *Record
-	entry   Entry
-	sending bool
+	entry Entry
+	progress
 }
 
-// view answers key's entry without waiting for its lane. The lane is read
-// first, so a pair a refresh rotates meanwhile is never read as settled.
+// view answers key's entry without waiting for its lane. A read a refresh
+// moved past is read again, so a pair being replaced is never read as settled.
 func (c *Custody) view(ctx context.Context, key string) (view, error) {
-	var v view
-	c.mu.Lock()
-	if l := c.lanes[key]; l != nil {
-		v.owed, v.sending = l.owed, l.sending
+	for {
+		before := c.progressOf(key)
+		e, err := c.Load(ctx, key)
+		if err != nil || c.progressOf(key) == before {
+			return view{entry: e, progress: before}, err
+		}
 	}
-	c.mu.Unlock()
-	var err error
-	v.entry, err = c.Load(ctx, key)
-	return v, err
 }
 
-func (c *Custody) setSending(l *lane, sending bool, owed *Record) {
+func (c *Custody) progressOf(key string) progress {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	l.sending, l.owed = sending, owed
+	if l := c.lanes[key]; l != nil {
+		return l.now
+	}
+	return progress{}
+}
+
+func (c *Custody) progressed(l *lane, sending bool, owed *Record) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	l.now = progress{owed: owed, sending: sending, changes: l.now.changes + 1}
 }
 
 // update saves rec at key. False is a row that was replaced or removed, which
@@ -241,9 +260,7 @@ func (c *Custody) update(ctx context.Context, key string, rec *Record) (bool, er
 // slot. It answers false where the row was replaced or removed, and then
 // nothing is owed; an error leaves it owed.
 func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, error) {
-	c.mu.Lock()
-	owed := l.owed
-	c.mu.Unlock()
+	owed := c.progressOf(l.key).owed
 	if owed == nil {
 		return true, nil
 	}
@@ -251,7 +268,7 @@ func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, 
 	if err != nil {
 		return false, err
 	}
-	c.setSending(l, false, nil)
+	c.progressed(l, false, nil)
 	if !ok && owed.Usability == UsabilityUnmarked {
 		family, instance := owed.Family.String(), owed.WebBaseURL
 		c.log(b, func(log *slog.Logger) {

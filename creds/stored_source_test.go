@@ -350,7 +350,7 @@ func TestSourceRefuses(t *testing.T) {
 		{name: "a connection naming no family", conn: unpinned, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "a GitLab API base not under /api/v4", conn: invalid, key: "k", binding: 1, code: forgeapi.CodeConnectionInvalid},
 		{name: "an empty key", conn: f.conn(), key: "", binding: 1, sent: creds.ErrRecordInvalid},
-		{name: "a zero binding", conn: f.conn(), key: "k", binding: 0, sent: creds.ErrRecordInvalid},
+		{name: "a binding below 0", conn: f.conn(), key: "k", binding: -1, sent: creds.ErrRecordInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

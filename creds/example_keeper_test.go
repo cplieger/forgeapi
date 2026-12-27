@@ -24,8 +24,10 @@ import (
 type fileKeeper struct {
 	sealer *sealed.Sealer
 	lease  *filesafe.Lease
-	path   string
-	mu     sync.Mutex
+	// save is filesafe.WriteFile, which a test makes fail.
+	save func(ctx context.Context, path string, data []byte, opts ...filesafe.WriteOption) (filesafe.Result, error)
+	path string
+	mu   sync.Mutex
 }
 
 // fileRow is one connection's row, its text sealed.
@@ -34,7 +36,10 @@ type fileRow struct {
 	Binding int64  `json:"binding"`
 }
 
-var errNotDurable = errors.New("the file is not proved durable")
+var (
+	errNotDurable = errors.New("the file is not proved durable")
+	errDamaged    = errors.New("the file holds no rows")
+)
 
 // openFileKeeper opens dir's file as its only writer, until ctx ends.
 func openFileKeeper(ctx context.Context, dir string, s *sealed.Sealer) (*fileKeeper, error) {
@@ -45,7 +50,7 @@ func openFileKeeper(ctx context.Context, dir string, s *sealed.Sealer) (*fileKee
 	if err != nil {
 		return nil, err
 	}
-	return &fileKeeper{sealer: s, lease: lease, path: filepath.Join(dir, "credentials.json")}, nil
+	return &fileKeeper{sealer: s, lease: lease, save: filesafe.WriteFile, path: filepath.Join(dir, "credentials.json")}, nil
 }
 
 func (k *fileKeeper) Close() error {
@@ -73,7 +78,13 @@ func (k *fileKeeper) read(ctx context.Context) (map[string]fileRow, error) {
 	case err != nil:
 		return nil, err
 	}
-	return rows, json.Unmarshal(data, &rows)
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, err
+	}
+	if rows == nil { // a file holding null
+		return nil, errDamaged
+	}
+	return rows, nil
 }
 
 func (k *fileKeeper) write(ctx context.Context, rows map[string]fileRow) error {
@@ -81,7 +92,7 @@ func (k *fileKeeper) write(ctx context.Context, rows map[string]fileRow) error {
 	if err != nil {
 		return err
 	}
-	res, err := filesafe.WriteFile(ctx, k.path, data, filesafe.WithMode(0o600))
+	res, err := k.save(ctx, k.path, data, filesafe.WithMode(0o600))
 	if err == nil && !res.Durable {
 		return errNotDurable
 	}
@@ -115,7 +126,7 @@ func (k *fileKeeper) Update(ctx context.Context, key string, next creds.Stored) 
 	if err != nil || rows[key].Binding != next.Binding {
 		return false, err
 	}
-	return true, k.save(ctx, rows, key, next)
+	return true, k.saveRow(ctx, rows, key, next)
 }
 
 // Put saves a new connection's credential, or a new one for a saved
@@ -127,10 +138,10 @@ func (k *fileKeeper) Put(ctx context.Context, key string, s creds.Stored) error 
 	if err != nil {
 		return err
 	}
-	return k.save(ctx, rows, key, s)
+	return k.saveRow(ctx, rows, key, s)
 }
 
-func (k *fileKeeper) save(ctx context.Context, rows map[string]fileRow, key string, s creds.Stored) error {
+func (k *fileKeeper) saveRow(ctx context.Context, rows map[string]fileRow, key string, s creds.Stored) error {
 	text, err := k.sealer.SealAtRest(purpose(key, s.Binding), []byte(s.Text.Reveal()))
 	if err != nil {
 		return err
