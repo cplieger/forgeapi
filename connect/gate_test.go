@@ -347,10 +347,10 @@ func TestARetargetWaitsOutARefresh(t *testing.T) {
 	}
 }
 
-// TestARetargetSpendsAClaimAStoppedWriterLeft reopens, as a restarted
+// TestARetargetReleasesAClaimAStoppedWriterLeft reopens, as a restarted
 // process would, a copy of a store taken while its refresh held the claim:
-// the retarget's wait spends the claim, so it answers reconnect_required.
-func TestARetargetSpendsAClaimAStoppedWriterLeft(t *testing.T) {
+// the retarget's wait releases the claim, so the token, still valid, is sent.
+func TestARetargetReleasesAClaimAStoppedWriterLeft(t *testing.T) {
 	saved, moved := newRefreshingForge(t), newForge(t, 0)
 	root := t.TempDir()
 	opts := []creds.Option{creds.WithSealer(sealed.New([32]byte{9, 9, 9})), creds.WithLogger(slog.New(slog.DiscardHandler))}
@@ -391,14 +391,14 @@ func TestARetargetSpendsAClaimAStoppedWriterLeft(t *testing.T) {
 	var logs strings.Builder
 	c := forgeConnector(t, restarted, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
 	_, err = c.Check(t.Context(), retargeter, &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}})
-	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReconnectRequired || strings.Contains(err.Error(), "ghu_1") {
-		t.Errorf("Check = %v; want %s naming no token", err, forgeapi.CodeReconnectRequired)
+	if err != nil || logs.String() != "" {
+		t.Errorf("Check = %v, logs %q; want the saved token checked and nothing logged", err, logs.String())
 	}
-	if !strings.Contains(logs.String(), "reason=spent") {
-		t.Errorf("logs = %q; want the spent claim's reason", logs.String())
+	if n := len(moved.Requests()); n == 0 {
+		t.Error("the moved forge saw no request; want the saved token's check")
 	}
-	if n := len(moved.Requests()); n != 0 {
-		t.Errorf("the moved forge saw %d requests; want none", n)
+	if e := mustLoad(t, restarted, "forge"); e.Record.Usability != creds.UsabilityUnmarked || e.Record.Token.Reveal() != "ghu_1" {
+		t.Errorf("the record is %s; want the claim released over the saved token", e.Record.Usability)
 	}
 }
 
