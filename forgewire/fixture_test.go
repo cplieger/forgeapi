@@ -92,6 +92,7 @@ type document struct {
 	Components struct {
 		Schemas map[string]struct {
 			Enum     []string `json:"enum"`
+			Open     []string `json:"x-extensible-enum"`
 			Required []string `json:"required"`
 		} `json:"schemas"`
 	} `json:"components"`
@@ -175,19 +176,29 @@ func TestTheDocumentCancelsByHandle(t *testing.T) {
 	}
 }
 
-func TestTheDocumentClosesConnectsEnums(t *testing.T) {
+// The document closes the lists a page decides by, and leaves open those that
+// only name something.
+func TestTheDocumentStatesEachListOfWords(t *testing.T) {
 	d := readFixture(t)
-	for name, values := range map[string][]string{
-		"Support":        forgewire.Support("").Values(),
+	closed := map[string][]string{
+		"Support":      forgewire.Support("").Values(),
+		"OwnerKind":    forgewire.OwnerKind("").Values(),
+		"Family":       forgewire.Family("").Values(),
+		"DeviceStatus": forgewire.DeviceStatus("").Values(),
+	}
+	open := map[string][]string{
 		"TokenKind":      forgewire.TokenKind("").Values(),
 		"EvidenceSource": forgewire.EvidenceSource("").Values(),
-		"OwnerKind":      forgewire.OwnerKind("").Values(),
-		"Family":         forgewire.Family("").Values(),
 		"Product":        forgewire.Product("").Values(),
-		"DeviceStatus":   forgewire.DeviceStatus("").Values(),
-	} {
-		if got := d.Components.Schemas[name].Enum; !slices.Equal(got, values) {
-			t.Errorf("components.schemas.%s.enum = %q, want %q", name, got, values)
+	}
+	for name, values := range closed {
+		if got := d.Components.Schemas[name]; !slices.Equal(got.Enum, values) || got.Open != nil {
+			t.Errorf("components.schemas.%s = %q and open %q, want %q and nothing open", name, got.Enum, got.Open, values)
+		}
+	}
+	for name, values := range open {
+		if got := d.Components.Schemas[name]; !slices.Equal(got.Open, values) || got.Enum != nil {
+			t.Errorf("components.schemas.%s = closed %q and open %q, want %q and nothing closed", name, got.Enum, got.Open, values)
 		}
 	}
 }

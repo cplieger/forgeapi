@@ -99,6 +99,6 @@ func Registry(d *httpwire.Table) wiregen.Registry {
 			wiregen.StringEnum[forgewire.Family](), wiregen.StringEnum[forgewire.Product](),
 			wiregen.StringEnum[forgewire.DeviceStatus](),
 		},
-		OpenAPI: wiregen.OpenAPIInfo{Title: "forgewire fixture", Version: "1"},
+		OpenAPI: wiregen.OpenAPIInfo{Title: "forgewire fixture"},
 	}
 }

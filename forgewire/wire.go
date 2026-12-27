@@ -46,6 +46,12 @@ func (TokenKind) Values() []string {
 	return []string{unknown, "classic", "fine_grained", "oauth", "app_user", "app_installation", tokenApp}
 }
 
+// Open says that the list grows, since a forge can issue a new kind of token.
+func (TokenKind) Open() bool { return true }
+
+// Bytes bounds a TokenKind a page does not know yet.
+func (TokenKind) Bytes() (lo, hi int) { return 1, 32 }
+
 // EvidenceSource is where a verdict's evidence came from, on the wire.
 type EvidenceSource string
 
@@ -53,6 +59,12 @@ type EvidenceSource string
 func (EvidenceSource) Values() []string {
 	return []string{unknown, "default", "metadata", "probe", "response-body", "response-header", "swagger", "version"}
 }
+
+// Open says that the list grows, since a later forgeapi can read a verdict elsewhere.
+func (EvidenceSource) Open() bool { return true }
+
+// Bytes bounds a EvidenceSource a page does not know yet.
+func (EvidenceSource) Bytes() (lo, hi int) { return 1, 32 }
 
 // OwnerKind is what an owner is on its forge, on the wire.
 type OwnerKind string
@@ -73,6 +85,12 @@ type Product string
 func (Product) Values() []string {
 	return []string{unknown, "github.com", "ghes", "gitlab", "gitea", "forgejo"}
 }
+
+// Open says that the list grows, since a later forgeapi can know another product.
+func (Product) Open() bool { return true }
+
+// Bytes bounds a Product a page does not know yet.
+func (Product) Bytes() (lo, hi int) { return 1, 32 }
 
 // DeviceStatus is how far a device sign-in got, on the wire.
 type DeviceStatus string
