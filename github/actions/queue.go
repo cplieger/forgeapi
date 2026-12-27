@@ -148,41 +148,63 @@ func (u *union) walkEach(ctx context.Context, x *seam.Conn, src *runSource, stat
 	return nil
 }
 
-// walk adds every run of one status to the union. GitHub lists the newest run
-// first, and a run that leaves the status moves the later ones up a page, so
-// each page asks for the runs created up to the oldest second served, and only
-// a second that fills a page goes on by page number. That also reads past the
-// 1,000 runs GitHub serves for one filter, but for a second that holds more.
+// walk adds every run of one status to the union, page by page.
 func (u *union) walk(ctx context.Context, x *seam.Conn, src *runSource, status string) error {
-	var until time.Time
-	var after forgeapi.Cursor
-	for pages := x.ListPages(); ; pages-- {
-		if pages == 0 {
-			u.cut = true
-			return nil
-		}
-		page, err := runsPage(ctx, x, src, status, src.created(until), after)
+	var at place
+	for range x.ListPages() {
+		page, err := runsPage(ctx, x, src, status, src.created(at.until), at.after)
 		if err != nil {
 			return err
 		}
 		u.served += len(page.Items)
 		u.add(page.Items)
-		switch {
-		case page.Partial == nil || page.Partial.Reason == forgeapi.PartialPaginationCap:
-		case page.Partial.Reason == forgeapi.PartialResultWindow:
-			u.omitted += page.Partial.OmittedAtLeast
-		case u.held == nil:
-			u.held = page.Partial
+		if p := page.Partial; p != nil && p.Reason != forgeapi.PartialResultWindow && p.Reason != forgeapi.PartialPaginationCap && u.held == nil {
+			u.held = p
 		}
-		if page.Next == "" {
+		more, omitted := at.follow(&page)
+		u.omitted += omitted
+		if !more {
 			return nil
 		}
-		if oldest := oldestSecond(page.Items); !oldest.IsZero() && (until.IsZero() || oldest.Before(until)) {
-			until, after = oldest, ""
-		} else {
-			after = page.Next
-		}
 	}
+	u.cut = true
+	return nil
+}
+
+// place is where a status's walk stands. GitHub lists the newest run first,
+// and a run that leaves the status moves the later ones up a page, so each
+// page asks for the runs created up to until, the oldest second served, and
+// only a second that fills a page goes on by page number, at after. That also
+// reads past the 1,000 runs GitHub serves for one filter, but for a second that
+// holds more.
+type place struct {
+	until time.Time
+	after forgeapi.Cursor
+	// stated is the count GitHub stated for the runs up to until.
+	stated int
+}
+
+// follow moves p past page, and reports whether a page follows it and how many
+// runs GitHub's result window kept from the walk.
+func (p *place) follow(page *forgeapi.Page[QueuedRun]) (more bool, omitted int) {
+	full := page.Partial != nil && page.Partial.Reason == forgeapi.PartialResultWindow
+	left := p.after != "" && *page.Total < p.stated
+	p.stated = *page.Total
+	oldest := oldestSecond(page.Items)
+	switch {
+	case left:
+		// A run of the second left, which moved the others up a page.
+		p.after = ""
+	case page.Next == "" && !full:
+		return false, 0
+	case !oldest.IsZero() && (p.until.IsZero() || oldest.Before(p.until)):
+		p.until, p.after = oldest, ""
+	case full:
+		return false, page.Partial.OmittedAtLeast
+	default:
+		p.after = page.Next
+	}
+	return true, 0
 }
 
 // oldestSecond is the second the oldest of runs was created in, the zero time
@@ -213,7 +235,7 @@ func runsPage(ctx context.Context, x *seam.Conn, src *runSource, status, created
 		for i := range w.WorkflowRuns {
 			rows = append(rows, queuedRun(x, &w.WorkflowRuns[i]))
 		}
-		return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Window: &w.TotalCount}, nil
+		return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Total: &w.TotalCount, Window: &w.TotalCount}, nil
 	}
 	if src.workflow {
 		return seam.List(ctx, x, opListWorkflowRuns, call, opts, decode)

@@ -409,7 +409,7 @@ CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
-Cursor: actions.runsPage
+Cursor: actions.place
 DecodeRepoRef: conformance.checkMove (test)
 DefaultBudget: forgeapi.resolveOptions
 DefaultListPages: forgeapi.DefaultBudget
@@ -810,16 +810,16 @@ Page: actions.ListJobs
 Page.Indexed: forgeapi.giteaClient.listIssues
 Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
-Page.Next: actions.union.walk
+Page.Next: actions.place.follow
 Page.Partial: actions.ListQueuedRuns
 Page.RepoForgeID: forgeapi.giteaClient.listPRs
-Page.Total: forgeapi.acrossPage
+Page.Total: actions.place.follow
 ParseRemote: forgeapi.ExampleParseRemote (test)
 Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
-Partial.OmittedAtLeast: actions.union.walk
+Partial.OmittedAtLeast: actions.place.follow
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: actions.union.walk
+Partial.Reason: actions.place.follow
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubPlace
 PartialGraphQLPartial: forgeapi.githubClient.applyChecks
@@ -830,7 +830,7 @@ PartialRateLimited: forgeapi.giteaClient.foldRows
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
 PartialReserveHeld: forgeapi.giteaClient.foldRows
-PartialResultWindow: actions.union.partial
+PartialResultWindow: actions.place.follow
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
 PartialUnknown: forgeapi.githubClient.addHead

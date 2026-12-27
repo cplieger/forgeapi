@@ -360,6 +360,7 @@ func TestListQueuedRunsReadsPastTheResultWindow(t *testing.T) {
 		{name: "a second split by a page", ages: slices.Concat(apart(98), together(98, 5), together(99, 1)), want: 104, requests: 2},
 		{name: "a second fuller than a page", ages: slices.Concat(apart(1), together(1, 250), together(2, 5)), want: 256, requests: 4},
 		{name: "a second fuller than the window", ages: slices.Concat(together(1, 1001), together(2, 5)), want: 1000, omitted: 6, requests: 11},
+		{name: "a second that ends on the window's last page", ages: slices.Concat(together(1, 950), together(2, 100)), want: 1050, requests: 12},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, f := dotCom(t, forgeapi.WithListPages(50))
@@ -408,6 +409,44 @@ func TestListQueuedRunsKeepsARunBesideOneThatLeaves(t *testing.T) {
 	}
 }
 
+// Runs of one second are told apart by page number alone, so one that leaves
+// between two pages of it moves the next one up.
+func TestListQueuedRunsKeepsARunOfASecondAnotherLeaves(t *testing.T) {
+	var f *githubtest.Fake
+	var moved sync.Once
+	hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+		if sent := filters(f); len(sent) > 0 && strings.HasPrefix(sent[len(sent)-1], "queued <=") {
+			moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
+		}
+	}}
+	c, fake := dotCom(t, forgeapi.WithAttemptHook(hook), forgeapi.WithListPages(9))
+	f = fake
+	for i, second := range []int{8, 8, 8, 7} {
+		f.Actions.AddRun(queuedAt(int64(i+1), second))
+	}
+	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued), forgeapi.WithPageBound(2))
+	if err != nil || page.Partial != nil || !slices.Equal(ids(page.Items), []int64{1, 2, 3, 4}) {
+		t.Errorf("ListQueuedRuns = runs %v, partial %+v, %v; want 1 to 4, whole", ids(page.Items), page.Partial, err)
+	}
+}
+
+// GitHub answers an unchanged full page 304 with no next link, so whether a
+// page follows it is read from the count.
+func TestListQueuedRunsReadAgainFromTheCacheStaysWhole(t *testing.T) {
+	c, f := dotCom(t, forgeapi.WithListPages(1))
+	for i := range int64(100) {
+		r := queuedAt(i+1, 0)
+		r.CreatedAt = r.CreatedAt.Add(-time.Duration(i) * time.Second)
+		f.Actions.AddRun(r)
+	}
+	for read := range 2 {
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued))
+		if err != nil || len(page.Items) != 100 || page.Partial != nil {
+			t.Errorf("read %d = %d runs, partial %+v, %v; want 100, whole", read+1, len(page.Items), page.Partial, err)
+		}
+	}
+}
+
 func TestListQueuedRunsMeetsARunThatMovesOnWithinItsState(t *testing.T) {
 	for _, test := range []struct {
 		from, fromConclusion, to string
@@ -438,7 +477,7 @@ func TestListQueuedRunsMeetsARunThatMovesOnWithinItsState(t *testing.T) {
 
 func TestListQueuedRunsCountsThePageBoundForEachStatus(t *testing.T) {
 	c, f := dotCom(t, forgeapi.WithListPages(2))
-	for i := range int64(350) {
+	for i := range int64(400) {
 		r := queuedAt(i+1, 0)
 		r.CreatedAt = r.CreatedAt.Add(-time.Duration(i) * time.Second)
 		if i < 250 {
@@ -448,8 +487,8 @@ func TestListQueuedRunsCountsThePageBoundForEachStatus(t *testing.T) {
 	}
 	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld, forgeapi.WithRunState(forgeapi.RunQueued))
 	// Each page after the first serves the second before it once more.
-	if err != nil || len(page.Items) != 199+100 || page.Partial == nil || page.Partial.Reason != forgeapi.PartialBudget {
-		t.Errorf("ListQueuedRuns = %d runs, partial %+v, %v; want 299, marked the budget", len(page.Items), page.Partial, err)
+	if err != nil || len(page.Items) != 199+150 || page.Partial == nil || page.Partial.Reason != forgeapi.PartialBudget {
+		t.Errorf("ListQueuedRuns = %d runs, partial %+v, %v; want 349, marked the budget", len(page.Items), page.Partial, err)
 	}
 }
 
