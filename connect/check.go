@@ -293,7 +293,7 @@ func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry)
 	return src, nil
 }
 
-// awaitRefresh waits for the store's refresh of key to land, which spends a
+// awaitRefresh waits for the store's refresh of key to land, which releases a
 // claim a writer that has ended left, and reloads e, answering
 // [ErrConnectionChanged] where the entry moved meanwhile. Nothing of the
 // request is written yet, so a store error is a read's.
