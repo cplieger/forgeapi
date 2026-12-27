@@ -210,18 +210,13 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
 		},
 		{
-			name: "ghes_versions_read_repeating_a_member_case_folded", witness: githubWitnessHeader,
-			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: `[{"a":1,"A":2}]`},
-			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
-		},
-		{
 			name: "ghes_versions_read_with_trailing_data", witness: githubWitnessHeader,
 			routes: map[string]string{ghesMetaRoute: ghesMeta, ghesVersionsPath: ghesServedPin + ` []`},
 			want:   []string{gitlabMetadata, ghesMetaRoute, ghesVersionsPath},
 		},
 		{
 			name:   "the_gitea_familys_version_read_repeating_a_member",
-			routes: map[string]string{versionRoute: `{"version":"1.22.0","Version":"1.22.0"}`},
+			routes: map[string]string{versionRoute: `{"version":"1.22.0","version":"1.22.0"}`},
 			want:   walk,
 		},
 		{
@@ -245,13 +240,13 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			want:   append(slices.Clone(walk), documentRoute),
 		},
 		{
-			name:   "a_walked_gitea_document_repeating_a_path_case_folded",
-			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API"},"paths":{"/a":{},"/A":{}}}`},
+			name:   "a_walked_gitea_document_repeating_a_path",
+			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API"},"paths":{"/a":{},"/a":{}}}`},
 			want:   append(slices.Clone(walk), documentRoute),
 		},
 		{
 			name: "a_pinned_forgejo_route_repeating_a_member", family: forgeapi.FamilyGitea,
-			routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"17.0.3","Version":"17.0.3"}`},
+			routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"17.0.3","version":"17.0.3"}`},
 			want:   []string{versionRoute, forgejoVersionRoute},
 		},
 		{
@@ -406,7 +401,7 @@ func TestReadRepoRefusesABodyTheValidationRefusesOnEveryFamily(t *testing.T) {
 			{name: "one_hundred_thousand_elements", body: filled(t, p.template, 100_000)},
 			{name: "one_hundred_thousand_and_one_elements", body: filled(t, p.template, 100_001), refused: true},
 			{name: "a_repeated_member", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"id":3,`, 1), refused: true},
-			{name: "a_member_repeated_case_folded", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"ID":3,`, 1), refused: true},
+			{name: "a_member_beside_its_name_in_another_case", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"ID":4,`, 1)},
 			{name: "trailing_data", body: plain + ` {}`, refused: true},
 			{name: "invalid_utf8", body: strings.Replace(plain, `{"id":3,`, "{\"id\":3,\"x\":\"\xff\",", 1), refused: true},
 			{name: "a_lone_surrogate", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"x":"\udc00",`, 1), refused: true},

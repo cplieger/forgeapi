@@ -3,6 +3,7 @@ package gitlabwire
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"time"
 )
 
@@ -99,7 +100,7 @@ func (l *IssueLabels) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	var rows []RestLabel
-	if err := json.Unmarshal(b, &rows); err != nil {
+	if err := jsonv2.Unmarshal(b, &rows); err != nil {
 		return err
 	}
 	*l = rows

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"reflect"
@@ -442,7 +443,7 @@ func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *lin
 		// (lib/gitlab/graphql/loaders/full_path_model_loader.rb at v19.6.3-ee).
 		return nil, 0, x.fail(ctx, op, env, codes.ScopeNotVisible, codes.KindNotFound, "no project at this path is visible to the credential")
 	}
-	if !ok || json.Unmarshal(raw, &r) != nil {
+	if !ok || jsonv2.Unmarshal(raw, &r) != nil {
 		return nil, 0, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered no repository")
 	}
 	name, id := r.identity(gitlab)
@@ -503,7 +504,7 @@ func decodeInto(row *spec.Row, env *link.Envelope, d *Doc, into any) error {
 			continue
 		}
 		v := reflect.New(elem.Elem())
-		if err := json.Unmarshal(raw, v.Interface()); err != nil {
+		if err := jsonv2.Unmarshal(raw, v.Interface()); err != nil {
 			return err
 		}
 		out.Index(i).Set(v)

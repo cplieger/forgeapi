@@ -484,12 +484,13 @@ func resultOf(decl *declared, status int, limited, unread bool, body []byte) Res
 
 // mutationResult reads a document write answered success by its envelope:
 // errors with no data entry mean the document never executed, and errors
-// beside a data entry, null included, mean it may have
+// beside a data entry, null included, or an envelope that does not decode, mean
+// it may have
 // (https://spec.graphql.org/October2021/#sec-Data).
 func mutationResult(body []byte) Result {
 	var envelope map[string]json.RawMessage
 	if jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil {
-		return ResultOK
+		return ResultUnknown
 	}
 	errs, data := envelope["errors"], envelope["data"]
 	switch {
