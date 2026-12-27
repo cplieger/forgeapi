@@ -34,9 +34,6 @@ type QueuedRun struct {
 // goes through them, so the later walk meets one that moves on between two.
 var unfinished = []string{requested, actionRequired, pending, queued, inProgress, waiting}
 
-// runsPerPage is the page size every walk asks for, GitHub's largest.
-const runsPerPage = 100
-
 // ListQueuedRuns is every run of repo that has not finished, as one page with
 // no continuation, which refuses a nonempty cursor: one walk of the runs route
 // per status such a run holds, each to its end, a run two walks meet answered
