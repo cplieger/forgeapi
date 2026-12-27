@@ -24,7 +24,7 @@ func adapt(conn *Connection, opts []Option, p transport.Product) (transport.Cred
 	if src == nil {
 		return nil, nil
 	}
-	a := &sourceAdapter{src: src, product: limits.Product(p)}
+	a := &sourceAdapter{src: src, product: limits.Product(p), appJWT: src.Kind() == CredKindAppJWT}
 	if acq, ok := src.(Acquirer); ok {
 		d, err := DestinationOf(*conn, opts...)
 		if err != nil {
@@ -53,7 +53,10 @@ const (
 // admitted acquisition vouching an identity, every token vouching the same.
 // Any other ends the client's use of src.
 type sourceAdapter struct {
-	src     CredentialSource
+	src CredentialSource
+	// appJWT is whether src signs as a GitHub App itself, asked once: a stored
+	// source reads its row to answer.
+	appJWT  bool
 	acquire func(context.Context) (Acquisition, error)
 	// end is the refusal every attempt answers once the client's use of src
 	// ended, nil before.
@@ -209,7 +212,7 @@ func tokenKindOf(cred transport.Credential, classify func(token string) TokenKin
 // isAppJWT reports whether cred signs as a GitHub App itself.
 func isAppJWT(cred transport.Credential) bool {
 	a := adapterOf(cred)
-	return a != nil && a.src.Kind() == CredKindAppJWT
+	return a != nil && a.appJWT
 }
 
 // appWireOf is the App JWT transport and the installation of the last

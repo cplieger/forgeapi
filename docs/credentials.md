@@ -149,7 +149,7 @@ The reason is `EndNone` for the other two states. A stored GitHub App's key is v
 - A static GitLab token, by `DELETE /personal_access_tokens/self`, which any token may send.
 - A static Gitea token, by `DELETE /api/v1/token`, which any token may send from Gitea 1.27.0.
 
-A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings) and an App installation. Forgejo, which deletes a token only under the account's password, and a Gitea release before 1.27.0 answer that they have no such route, and the revoke answers `CodeGrantUnsupported` with that answer's status. Every revoke is sent only to the destination the record was saved for. A revoke that was sent and whose answer was lost answers `CodeUnreachable`, retryable, because revoking again is safe; where the call's context ended it, `errors.Is` finds the context's error. A failure of a request `RevokeRecord` sent has `Source` true, the status of the forge's answer to that request and that answer's rate-limit figures, and `Status` 0 where no answer came. Removing the record from the store is yours.
+A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings) and a GitHub App's key. Forgejo, which deletes a token only under the account's password, and a Gitea release before 1.27.0 answer that they have no such route, and the revoke answers `CodeGrantUnsupported` with that answer's status. Every revoke is sent only to the destination the record was saved for. A revoke that was sent and whose answer was lost answers `CodeUnreachable`, retryable, because revoking again is safe; where the call's context ended it, `errors.Is` finds the context's error. A failure of a request `RevokeRecord` sent has `Source` true, the status of the forge's answer to that request and that answer's rate-limit figures, and `Status` 0 where no answer came. Removing the record from the store is yours.
 
 ## GitHub App sources
 
@@ -163,14 +163,14 @@ A credential that no longer authenticates answers nil. It refuses every other re
 - `Revoke(ctx)` ends the cached token at GitHub and drops it, so the next call mints afresh.
 - `Resolve(ctx)` answers the installation's id. After a 404, a source that looked its installation up and finds another one there, a reinstall, ends with `CodeCredentialChanged` on every call: build a new source.
 
-`creds.NewAppJWTSource(conn, key, opts...)` is the App's own JWT as a source, signed afresh for each request, for the routes an App calls as itself. A client on it answers the App from `Whoami`: its id, its short name as `Login`, and `AccountKindApp`.
+`creds.NewAppJWTSource(conn, key, opts...)` is the App's own JWT as a source, signed afresh for each request, for the routes an App calls as itself. A client on it answers the App from `Whoami`: its id, its short name as `Login`, and `AccountKindApp`. The other calls such a client serves are those of `github/apps`: an App has no user record, so GitHub refuses it `GrantCaps` and `ListOwners`.
 
 ### A stored App
 
 An App can be a row in your own store, like any other credential. Then one saved key serves every installation of the App, and it never leaves your store for longer than one signature.
 
-1. Build the record with `creds.NewAppRecord(conn, app, opts...)`. `app` holds the private key file, the App's id, its short name and its client id. Save `rec.Stored()` as [What you store](#what-you-store) says, and go on only once your store confirms the save. **If GitHub just made the App from your form, save the record before you do anything else:** GitHub shows that key only once.
-2. Call `custody.AppKey(ctx, conn, key, binding, opts...)` with the key and binding you saved. It answers an `AppKey` for `NewAppJWTSource` and `NewAppSource`.
+1. Build the record with `creds.NewAppRecord(conn, app, opts...)`. `app` holds the private key file, the App's id, its short name and its client id. `conn` pins `Family: forgeapi.FamilyGitHub` and sets neither `Credential` nor `Anonymous`. Save `rec.Stored()` as [What you store](#what-you-store) says, and go on only once your store confirms the save. **If GitHub just made the App from your form, save the record before you do anything else:** `apps.ConvertManifest` answers the four values, and GitHub shows that key only once. So check the connection with `forgeapi.DestinationOf(conn, opts...)` before you exchange the code. That call is anonymous, but the record needs a connection of its own without `Anonymous`. GitHub also answers a client secret and a webhook secret, which forgeapi drops. Set a new webhook secret on the App's page if you need one.
+2. Call `custody.AppKey(ctx, conn, key, binding, opts...)` with the key you saved the row under and its binding, `rec.Binding`. It answers an `AppKey` for `NewAppJWTSource` and `NewAppSource`.
 3. Open a client as the App itself and list its installations.
 4. Build one `NewAppSource` for each installation you use, and open a client on it.
 

@@ -282,12 +282,123 @@ func TestAStoresOwnErrorStaysItsOwn(t *testing.T) {
 	} {
 		g.arm(failing)
 		err := call()
-		if codeOf(err) != forgeapi.CodeStoreFailed || errors.Is(err, context.Canceled) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), planted) {
+		if codeOf(err) != forgeapi.CodeStoreFailed || errors.Is(err, context.Canceled) || shows(err, planted) {
 			t.Errorf("%s = %v, want a store failure that shows nothing of the store's text", name, err)
 		}
 	}
 	if strings.Contains(a.log.String(), planted) {
 		t.Errorf("the log shows the store's text: %s", a.log.String())
+	}
+}
+
+// failingAt is a Keeper whose nth Load fails, counted from arm.
+type failingAt struct {
+	creds.Keeper
+	left atomic.Int32
+}
+
+func (k *failingAt) Load(ctx context.Context, key string) (creds.Stored, bool, error) {
+	if k.left.Add(-1) == 0 {
+		return creds.Stored{}, false, errors.New("disk")
+	}
+	return k.Keeper.Load(ctx, key)
+}
+
+// TestAStoreFailingAnywhereInAMintIsTheStores fails each read of the row a
+// mint makes in turn. None may hand a token out, hold the source, or be told
+// as anything but the store's failure.
+func TestAStoreFailingAnywhereInAMintIsTheStores(t *testing.T) {
+	a := newStoredApp(t)
+	k := &failingAt{Keeper: a.store}
+	custody := creds.NewCustody(k, creds.WithLogger(slog.New(slog.DiscardHandler)))
+	key, err := custody.AppKey(t.Context(), a.conn(), "app", a.rec.Binding, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: AppKey = %v", err)
+	}
+	failed := int32(0)
+	for n := int32(1); ; n++ {
+		src, err := creds.NewAppSource(a.conn(), key, creds.AppSourceConfig{Installation: creds.InstallationByID(42), Grant: creds.FullGrant()}, quiet()...)
+		if err != nil {
+			t.Fatalf("Setup: NewAppSource = %v", err)
+		}
+		k.left.Store(n)
+		tok, err := src.Token(t.Context())
+		if k.left.Load() > 0 {
+			break
+		}
+		failed++
+		if tok != "" || codeOf(err) != forgeapi.CodeStoreFailed {
+			t.Errorf("Token whose read %d of the row fails = %q, %v, want nothing and %s", n, tok, err, forgeapi.CodeStoreFailed)
+		}
+		if tok, err := src.Token(t.Context()); err != nil || tok != "ghs_minted" {
+			t.Errorf("Token after read %d failed = %q, %v, want a token at once", n, tok, err)
+		}
+	}
+	if failed < 3 {
+		t.Errorf("a mint read the row %d time(s), want one before it, one to sign and one after it", failed)
+	}
+}
+
+// TestAStoredAppNamesItself holds what an App's record says about the App to
+// what the source vouches for it.
+func TestAStoredAppNamesItself(t *testing.T) {
+	a := newStoredApp(t)
+	if a.rec.Account != "an-app" || a.rec.AccountID != 123456 || a.rec.ClientID != "Iv1.example" {
+		t.Errorf("the record names %q, %d, %q, want what GitHub handed over", a.rec.Account, a.rec.AccountID, a.rec.ClientID)
+	}
+	acq, err := jwtSource(t, a.conn(), a.key(t), quiet()...).Acquire(t.Context())
+	if err != nil || acq.Facts().App != 123456 {
+		t.Errorf("Acquire = %v, %v, want the App's own quota account although it signs under its client ID", acq, err)
+	}
+}
+
+// TestWhoamiAsksNoStoreForItsKind reads the account over a stored token whose
+// store answers no more than the token's own read.
+func TestWhoamiAsksNoStoreForItsKind(t *testing.T) {
+	f := &githubFake{}
+	f.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v3/user" {
+			w.Header().Set("X-GitHub-Request-Id", "1")
+			answer(w, http.StatusOK, `{"id":7,"login":"person","type":"User"}`)
+			return
+		}
+		f.serve(w, r)
+	}))
+	dest, err := creds.DigestDestination(f.conn(), quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: DigestDestination = %v", err)
+	}
+	rec := creds.Record{
+		Family: forgeapi.FamilyGitHub, WebBaseURL: f.conn().WebBaseURL, Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_one"),
+		Destination: dest, Binding: 5,
+	}
+	st, err := rec.Stored()
+	if err != nil {
+		t.Fatalf("Setup: Stored = %v", err)
+	}
+	store := &credstest.Memory{}
+	store.Put("k", st)
+	k := &failingAt{Keeper: store}
+	src, err := creds.NewCustody(k).Source(f.conn(), "k", 5, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
+	}
+	conn := f.conn()
+	conn.Credential = src
+	c, err := forgeapi.Open(t.Context(), conn, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: Open = %v", err)
+	}
+	t.Cleanup(c.Close)
+	if _, err := c.Whoami(t.Context()); err != nil {
+		t.Fatalf("Setup: Whoami = %v", err)
+	}
+	k.left.Store(1 << 20)
+	if got, err := c.Whoami(t.Context()); err != nil || got.Login != "person" {
+		t.Fatalf("Whoami = %+v, %v", got, err)
+	}
+	if n := 1<<20 - k.left.Load(); n != 1 {
+		t.Errorf("Whoami read the row %d times, want once, for the token it sends", n)
 	}
 }
 
@@ -445,6 +556,12 @@ func TestAStoredAppPrintsNoKey(t *testing.T) {
 	for name, v := range map[string]any{"record": a.rec, "stored": stored, "key": a.key(t), "source": a.installation(t, 42), "credential": app} {
 		checkPrintsNone(t, name, v, secrets...)
 	}
+}
+
+// shows reports whether err, or what it keeps of its cause, prints text.
+func shows(err error, text string) bool {
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	return strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), text) || ok && strings.Contains(fmt.Sprintf("%v %+v %#v", fe.Refusal, *fe, fe.Refusal), text)
 }
 
 // TestAnAppIsWhoItSaysItIs reads the App under its own JWT, as GitHub documents

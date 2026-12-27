@@ -406,7 +406,7 @@ CredState.String: creds.AppSource.outcome
 CredUnknown: creds.AppKey.state
 CredValid: creds.AppKey.state
 CredentialSource: creds._
-CredentialSource.Kind: forgeapi.checkAppSource
+CredentialSource.Kind: forgeapi.adapt
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
 Cursor: actions.place
@@ -1280,7 +1280,7 @@ CommittedSource.Kind: an interface's Kind
 CommittedSource.State: an interface's State
 CommittedSource.Token: an interface's Token
 Custody: creds.NewCustody
-Custody.AppKey: creds.TestAStoresOwnErrorStaysItsOwn (test)
+Custody.AppKey: creds.TestAStoreFailingAnywhereInAMintIsTheStores (test)
 Custody.Hold: creds.Example (test)
 Custody.Load: creds.AppKey.state
 Custody.Shutdown: creds.Example (test)
