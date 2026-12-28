@@ -1,7 +1,7 @@
 // Package attestations reads the signed statements GitHub holds about a
 // file, each a Sigstore bundle: which workflow of which repository built it,
 // what is in it, or that its release cannot change any more. Only github.com
-// serves them: on any other product, GHES included, every function answers
+// serves them: on any other product, GHES included, [List] answers
 // [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported] before
 // any request.
 //
@@ -49,9 +49,10 @@ type Attestation struct {
 	RepositoryID int64
 }
 
-// maxBundle bounds one bundle, packed and unpacked. A predicate holds at most
-// 16 MiB (https://github.com/actions/attest#usage), which base64 grows by a third.
-const maxBundle = 32 << 20
+// maxStored bounds what one page takes from the store, unpacked. A predicate
+// holds at most 16 MiB (https://github.com/actions/attest#usage), which base64
+// grows by a third, so two of the largest fit.
+const maxStored = 64 << 20
 
 // rowRepo is the read that tells a repository with no attestation from one
 // GitHub does not show, both of which the list answers 404.
@@ -72,17 +73,18 @@ type wireAttestation struct {
 }
 
 // bundle is w's bundle, from listed, the answer that names it, or from the
-// store it points to.
-func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.Answer) (json.RawMessage, error) {
+// store it points to, where it takes at most room bytes and lessens it.
+func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.Answer, room *int) (json.RawMessage, error) {
 	b := w.Bundle
 	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
-		packed, err := x.ReadStored(ctx, opList, w.BundleURL, maxBundle)
+		packed, err := x.ReadStored(ctx, opList, w.BundleURL, int64(*room))
 		if err != nil {
 			return nil, err
 		}
-		if b, err = unsnappy(packed, maxBundle); err != nil {
-			return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack"))
+		if b, err = unsnappy(packed, *room); err != nil {
+			return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack, or the page's bundles pass 64 MiB together: ask for fewer a page"))
 		}
+		*room -= len(b)
 	}
 	if !json.Valid(b) || !bytes.HasPrefix(bytes.TrimLeft(b, " \t\r\n"), []byte("{")) {
 		return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a bundle is not a JSON object"))
@@ -102,14 +104,17 @@ func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.
 //
 // GitHub answers many bundles as an address on its file store. Each costs one
 // more request, to that store alone, sent without the connection's credential
-// and headers and counted against no rate limit. An address on any other host
-// is refused [forgeapi.CodeAnswerMismatch] with nothing sent to it, and a
-// bundle that is no JSON object [forgeapi.CodeValidation]. The store's own
-// refusal is [forgeapi.KindUpstream] whatever its status.
+// and headers, counted against no rate limit and beside the requests below.
+// Each request has the client's operation time for itself, so bound a whole
+// call by ctx. An address on any other host is refused
+// [forgeapi.CodeAnswerMismatch] with nothing sent to it. A bundle that is no
+// JSON object is refused [forgeapi.CodeValidation], as is a page whose stored
+// bundles pass 64 MiB together. The store's own refusal is
+// [forgeapi.KindUpstream] whatever its status.
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/attestations/{subject_digest}, with the predicate type where the call names one; on its 404, then GET /repos/{owner}/{repo}, which tells a repository with no attestation from a missing one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/attestations/{subject_digest}, with the predicate type where the call names one; on its 404, then GET /repos/{owner}/{repo}, which tells a repository with no attestation from a missing one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential and not counted here; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -128,12 +133,21 @@ func List(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, sum [s
 	if predicate != "" {
 		call.Query.Set("predicate_type", predicate)
 	}
-	call.Answers = []int{http.StatusNotFound}
+	listing, err := seam.Resolve(opts)
+	if err != nil {
+		return forgeapi.Page[Attestation]{}, err
+	}
+	if listing.After == "" {
+		call.Answers = []int{http.StatusNotFound}
+	}
 	var answer seam.Answer
 	listed, err := seam.List(ctx, x, opList, call, opts, func(a seam.Answer, w *wireList) (seam.Rows[wireAttestation], error) {
 		answer = a
 		if a.Status == http.StatusNotFound {
 			return seam.Rows[wireAttestation]{}, errAnswered
+		}
+		if w.Attestations == nil {
+			return seam.Rows[wireAttestation]{}, a.Refuse(forgeapi.CodeValidation, seam.Say("the answer holds no list of attestations"))
 		}
 		return seam.Rows[wireAttestation]{Items: w.Attestations, Answered: len(w.Attestations)}, nil
 	})
@@ -144,9 +158,10 @@ func List(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, sum [s
 		return forgeapi.Page[Attestation]{}, err
 	}
 	page := forgeapi.Page[Attestation]{Items: make([]Attestation, 0, len(listed.Items)), Next: listed.Next, Total: listed.Total, Partial: listed.Partial}
+	room := maxStored
 	for i := range listed.Items {
 		w := &listed.Items[i]
-		bundle, err := w.bundle(ctx, x, answer)
+		bundle, err := w.bundle(ctx, x, answer, &room)
 		if err != nil {
 			return forgeapi.Page[Attestation]{}, err
 		}

@@ -22,7 +22,7 @@ func TestUnsnappyReadsAStoredBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := unsnappy(packed, maxBundle)
+	got, err := unsnappy(packed, maxStored)
 	if sum := sha256.Sum256(got); err != nil || hex.EncodeToString(sum[:]) != unpackedSum {
 		t.Errorf("unsnappy = %d bytes with SHA-256 %x, %v, want %s", len(got), sum, err, unpackedSum)
 	}

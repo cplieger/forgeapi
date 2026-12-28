@@ -9,9 +9,9 @@ var errSnappy = errors.New("not a whole Snappy block within the bound")
 
 // unsnappy is the content of src, one Snappy block, of at most limit bytes
 // (https://github.com/google/snappy/blob/main/format_description.txt).
-func unsnappy(src []byte, limit uint64) ([]byte, error) {
+func unsnappy(src []byte, limit int) ([]byte, error) {
 	size, used := binary.Uvarint(src)
-	if used <= 0 || size > limit {
+	if used <= 0 || size > uint64(max(limit, 0)) {
 		return nil, errSnappy
 	}
 	src = src[used:]

@@ -1,6 +1,7 @@
 package attestations_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -158,6 +159,51 @@ func TestAFileWithNoStatementIsAnEmptyPage(t *testing.T) {
 // answered is GitHub's list of one bundle whose members are members.
 func answered(members string) string {
 	return `{"attestations":[{"repository_id":7,"initiator":"user",` + members + `}]}`
+}
+
+// TestAnAnswerThatEndsNoListIsAnError: neither an answer without its list nor
+// a later page gone says that no statement is left.
+func TestAnAnswerThatEndsNoListIsAnError(t *testing.T) {
+	t.Run("no_list", func(t *testing.T) {
+		for _, body := range []string{`{}`, `{"attestations":null}`} {
+			c, f := dotCom(t, token)
+			f.Answer(route, http.StatusOK, nil, body)
+			if got, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Code != forgeapi.CodeValidation {
+				t.Errorf("List of %s = (%v, %v), want %s", body, got, err, forgeapi.CodeValidation)
+			}
+		}
+	})
+	t.Run("a_later_page_gone", func(t *testing.T) {
+		c, f := dotCom(t, token)
+		for range 2 {
+			f.Attestations.Add("acme/tool", digest, "provenance", []byte(`{}`))
+		}
+		first, err := attestations.List(t.Context(), c, tool, sum, "", forgeapi.WithPageBound(1))
+		if err != nil || first.Next == "" {
+			t.Fatalf("the first page = (%v, %v), want one that goes on", first, err)
+		}
+		f.Answer(route, http.StatusNotFound, nil, `{"message":"Not Found"}`)
+		if _, err := attestations.List(t.Context(), c, tool, sum, "", forgeapi.WithPageBound(1), forgeapi.WithAfter(first.Next)); asError(t, err).Kind != forgeapi.KindNotFound {
+			t.Errorf("the second page = %v, want KindNotFound", err)
+		}
+	})
+}
+
+// TestAPagesBundlesAreBoundedTogether: a publisher may file many statements of
+// the largest size for one file, so the bound holds for all of a page.
+func TestAPagesBundlesAreBoundedTogether(t *testing.T) {
+	c, f := dotCom(t, token)
+	big := append(append([]byte(`{"b":"`), bytes.Repeat([]byte("x"), 22<<20)...), `"}`...)
+	for range 3 {
+		f.Attestations.Add("acme/tool", digest, "provenance", big)
+	}
+	if got, err := attestations.List(t.Context(), c, tool, sum, ""); err == nil {
+		t.Errorf("List of three bundles of 22 MiB = %d items, want an error", len(got.Items))
+	}
+	got, err := attestations.List(t.Context(), c, tool, sum, "", forgeapi.WithPageBound(2))
+	if err != nil || len(got.Items) != 2 || got.Next == "" {
+		t.Errorf("List of two of them = (%d items, next %q, %v), want both and a page after them", len(got.Items), got.Next, err)
+	}
 }
 
 func TestABundleInTheAnswerIsTakenFromIt(t *testing.T) {

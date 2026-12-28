@@ -317,7 +317,7 @@ CodeTicketExpired: forgeapi.Codes
 CodeTicketNotVisible: forgeapi.Codes
 CodeTierRequired: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: attestations.wireAttestation.bundle
+CodeValidation: attestations.List
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Comment: forgeapi.Client.AddComment

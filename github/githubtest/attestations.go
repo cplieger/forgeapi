@@ -83,8 +83,14 @@ func (a *Attestations) list(w http.ResponseWriter, r *http.Request, repo *Repo) 
 	send(w, map[string]any{"attestations": rows})
 }
 
-// file answers a stored bundle to a request naming the store.
+// file answers a stored bundle to a request naming the store by a signed
+// address, with none of GitHub's own headers.
 func (a *Attestations) file(w http.ResponseWriter, r *http.Request) {
+	clear(w.Header())
+	if r.URL.Query().Get("sig") != "signed" {
+		raw(w, http.StatusForbidden, "")
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for i, s := range a.held {
