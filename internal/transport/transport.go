@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -2653,7 +2654,7 @@ func IsUnsent(err error) bool {
 // UnsentWatch watches each exchange sent on its context ([WatchUnsent]): it
 // records that one ended on that context before any of it was written, which
 // the context sentinel it answers cannot carry, and runs its written callback
-// as each attempt writes its first header.
+// as each attempt writes its first header, or as it ends where it may have.
 type UnsentWatch struct {
 	written func()
 	ended   atomic.Bool
@@ -2664,15 +2665,31 @@ type unsentWatchKey struct{}
 // WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch. It
 // watches each exchange sent on ctx itself, never a request an exchange's
 // attempt hook or credential source sends on that exchange's context. A
-// non-nil written runs as each watched attempt writes its first header.
+// non-nil written runs once for each watched attempt that writes a header or
+// may have, and never after the attempt has ended.
 func WatchUnsent(ctx context.Context, written func()) (context.Context, *UnsentWatch) {
 	w := &UnsentWatch{written: written}
 	return context.WithValue(ctx, unsentWatchKey{}, w), w
 }
 
-func (w *UnsentWatch) wrote() {
-	if w != nil && w.written != nil {
-		w.written()
+// over is r telling the watch of its first header, and what the attempt's end
+// calls with whether r may have been written. After a cancel Go may write that
+// header later still, when the watch can be the next attempt's concern, so it
+// is told by then or never.
+func (w *UnsentWatch) over(r *http.Request) (told *http.Request, ended func(wrote bool)) {
+	if w == nil || w.written == nil {
+		return r, func(bool) {}
+	}
+	var first sync.Once
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+		WroteHeaderField: func(string, []string) { first.Do(w.written) },
+	}))
+	return r, func(wrote bool) {
+		first.Do(func() {
+			if wrote {
+				w.written()
+			}
+		})
 	}
 }
 

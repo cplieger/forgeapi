@@ -6,11 +6,11 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 forgeapi says of a failed write that it never left only when `httpclient` can prove it. Over HTTP/2 a call cancelled at the wrong moment could be called unsent although the forge ran it. That is `CodeOutcomeUnknown` and `DispatchPossible` now.
 
-A wire of your own under `WithWireTransport` has no such proof by itself. A write or a sign-in that fails there answers `CodeOutcomeUnknown` where it answered `CodeUnreachable` before.
+A wire of your own under `WithWireTransport` has no such proof unless it is an `*http.Transport`. A write, or the renewal of a sign-in, that fails there without an answer is `CodeOutcomeUnknown` where it was `CodeUnreachable` before.
 
 ### Edits, in order
 
-1. If you pass a wire that ends in an `*http.Transport`, wrap that transport in `httpclient.WitnessSend` of `github.com/cplieger/go/httpclient/v2`, `v2.0.0-dev.39` or later.
+1. If you pass a wire with layers of its own over an `*http.Transport`, wrap that transport in `httpclient.WitnessSend` of `github.com/cplieger/go/httpclient/v2`, `v2.0.0-dev.39` or later. Send every request through it, with the request's own context.
 2. If a test of yours answers with a dial error of its own making, let it come from such a transport whose `DialContext` returns that error.
 
 ## Who is meant by an item, and who spoke last

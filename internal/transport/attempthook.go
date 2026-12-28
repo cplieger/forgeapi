@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -371,18 +369,14 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, h.unsent(ctx, &a, res, err)
 	}
 	ctx = r.Context()
-	if watch := triesOf(ctx).watched(); watch != nil {
-		var once sync.Once
-		r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-			WroteHeaderField: func(string, []string) { once.Do(watch.wrote) },
-		}))
-	}
+	r, ended := triesOf(ctx).watched().over(r)
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
 	// A refused third dial follows a stream a connection dropped, which the
 	// forge may have processed.
 	out := settlement{wrote: err == nil || !httpclient.Unsent(err) || errors.Is(err, errThirdDial), answered: err == nil}
 	ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
+	ended(out.wrote)
 	if out.wrote {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
 	}
