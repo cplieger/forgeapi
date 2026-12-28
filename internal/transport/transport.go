@@ -146,7 +146,7 @@ type Conn struct {
 	apiBase         *url.URL
 	web             *url.URL
 	wire            *wires
-	store           *store
+	store           *Conn
 	read            *http.Client
 	mutate          *http.Client
 	gov             *governor
@@ -271,6 +271,11 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
+	store, err := openStore(conn, set, opts)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	wire := newWires(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
@@ -298,7 +303,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
-		store:      newStore(conn, set, opts),
+		store:      store,
 		counters:   set.Counters,
 		// The header list is COPIED, as the CA and key material is, so the
 		// validated set cannot change under a live connection: the caller keeps
@@ -1239,7 +1244,9 @@ func (c *Conn) Price(cost int) { c.gov.price(cost) }
 // wire is its author's, so Close never reaches it.
 func (c *Conn) Close() {
 	c.wire.CloseIdleConnections()
-	c.store.close()
+	if c.store != nil {
+		c.store.Close()
+	}
 	c.cache.Clear()
 }
 

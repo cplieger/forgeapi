@@ -26,7 +26,7 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 | `gitea/actions` | Gitea, Forgejo | a whole run started again (Gitea from 1.26, Forgejo from 17), a run held for approval let go (Gitea from 28; Forgejo's API has none, so it answers `SupportNo` there before any request) | GitLab has no whole-run rerun, and only GitHub and Gitea serve an approval | this tag |
 | `github/apps` | GitHub | the App, its installations and their repositories, a user's installations, the manifest conversion | only GitHub has Apps | this tag |
 | `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts, their places, and their state, assignee and validity writes | Gitea and Forgejo serve no findings | this tag |
-| `github/attestations` | GitHub | the signed statements GitHub holds about a file, each as its Sigstore bundle. github.com alone serves them | only GitHub signs and keeps them for a repository's files | this tag |
+| `github/attestations` | GitHub | the signed statements GitHub holds about a file, each as its Sigstore bundle. github.com alone serves them | GitLab's counterpart is an experiment that is off by default | this tag |
 | `gitlab/security` | GitLab | a project's, group's or instance dashboard's vulnerability findings and their state writes | the same | this tag |
 | `github/merge` | GitHub | merge queues and stacked pull requests: a pull request's place on its queue, the stack a merge takes with it, the queue's configuration, and the merge, enqueue, auto-merge, cancel and dequeue through them | Gitea and Forgejo have neither | this tag |
 | `gitlab/merge` | GitLab | merge trains: where a merge request stands on its train, the train's finished cars, and the add to the train | the same | this tag |

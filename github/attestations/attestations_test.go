@@ -197,9 +197,14 @@ func TestAPagesBundlesAreBoundedTogether(t *testing.T) {
 	for range 3 {
 		f.Attestations.Add("acme/tool", digest, "provenance", big)
 	}
-	if got, err := attestations.List(t.Context(), c, tool, sum, ""); err == nil {
-		t.Errorf("List of three bundles of 22 MiB = %d items, want an error", len(got.Items))
+	if got, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Code != forgeapi.CodeResponseTooLarge {
+		t.Errorf("List of three bundles of 22 MiB = (%d items, %v), want %s", len(got.Items), err, forgeapi.CodeResponseTooLarge)
 	}
+	f.Answer("GET /attestations/3.json.sn", http.StatusOK, nil, "\x80\x80\x80\x40")
+	if _, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Code != forgeapi.CodeResponseTooLarge {
+		t.Errorf("List of a small file that unpacks to 128 MiB = %v, want %s", err, forgeapi.CodeResponseTooLarge)
+	}
+	f.Answer("GET /attestations/3.json.sn", http.StatusOK, nil, "\x02\x04{}")
 	got, err := attestations.List(t.Context(), c, tool, sum, "", forgeapi.WithPageBound(2))
 	if err != nil || len(got.Items) != 2 || got.Next == "" {
 		t.Errorf("List of two of them = (%d items, next %q, %v), want both and a page after them", len(got.Items), got.Next, err)

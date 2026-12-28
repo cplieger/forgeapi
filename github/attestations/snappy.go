@@ -5,14 +5,20 @@ import (
 	"errors"
 )
 
-var errSnappy = errors.New("not a whole Snappy block within the bound")
+var (
+	errSnappy   = errors.New("not a whole Snappy block")
+	errTooLarge = errors.New("the Snappy block passes the bound")
+)
 
 // unsnappy is the content of src, one Snappy block, of at most limit bytes
 // (https://github.com/google/snappy/blob/main/format_description.txt).
 func unsnappy(src []byte, limit int) ([]byte, error) {
 	size, used := binary.Uvarint(src)
-	if used <= 0 || size > uint64(max(limit, 0)) {
+	switch {
+	case used <= 0:
 		return nil, errSnappy
+	case size > uint64(max(limit, 0)):
+		return nil, errTooLarge
 	}
 	src = src[used:]
 	out := make([]byte, 0, size)

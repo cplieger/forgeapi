@@ -296,7 +296,7 @@ CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.MergeStatus
 CodeReserveHeld: forgeapi.Codes
-CodeResponseTooLarge: creds.heldCode
+CodeResponseTooLarge: attestations.wireAttestation.bundle
 CodeRoleRequired: forgeapi.Codes
 CodeRunNotFailed: forgeapi.Codes
 CodeRunPageTruncated: forgeapi.Codes

@@ -82,7 +82,10 @@ func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.
 			return nil, err
 		}
 		if b, err = unsnappy(packed, *room); err != nil {
-			return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack, or the page's bundles pass 64 MiB together: ask for fewer a page"))
+			if errors.Is(err, errTooLarge) {
+				return nil, listed.Refuse(forgeapi.CodeResponseTooLarge, seam.Say("the page's bundles pass 64 MiB together: ask for fewer a page"))
+			}
+			return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack"))
 		}
 		*room -= len(b)
 	}
@@ -108,8 +111,9 @@ func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.
 // Each request has the client's operation time for itself, so bound a whole
 // call by ctx. An address on any other host is refused
 // [forgeapi.CodeAnswerMismatch] with nothing sent to it. A bundle that is no
-// JSON object is refused [forgeapi.CodeValidation], as is a page whose stored
-// bundles pass 64 MiB together. The store's own refusal is
+// JSON object is refused [forgeapi.CodeValidation], and a page whose stored
+// bundles pass 64 MiB together [forgeapi.CodeResponseTooLarge], where a
+// smaller [forgeapi.WithPageBound] helps. The store's own refusal is
 // [forgeapi.KindUpstream] whatever its status.
 //
 // Per forge:

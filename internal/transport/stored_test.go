@@ -1,11 +1,14 @@
 package transport
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/masked"
@@ -96,12 +99,32 @@ func TestAStoredFileTakesTheConnectionsProxyByName(t *testing.T) {
 	proxy := startProxy(t, proxySpec{scheme: schemeHTTP, forge: at})
 	opts := resolvedBy(testDNS())
 	opts.StoreHost = host
-	c := openConnWith(t, Config{WebBaseURL: forgeURL, CABytes: ca.pem, Proxy: proxy.url()}, opts, withWireTransport(nil))
+	c := openConnWith(t, Config{WebBaseURL: forgeURL, CABytes: ca.pem, Proxy: proxy.url(), ProxyUsername: "ada", ProxyPassword: masked.NewSecret("proxy-login")}, opts, withWireTransport(nil))
 	got, err := c.ReadStored(t.Context(), "op", "https://"+host+"/a?sig=s", 1<<10)
 	if err != nil || string(got) != "file" {
 		t.Fatalf("ReadStored through the proxy = (%q, %v), want the file", got, err)
 	}
-	if asks := proxy.observed(); len(asks) != 1 || asks[0].target != host+":443" {
-		t.Errorf("the proxy was asked %+v, want one tunnel to %s:443", asks, host)
+	if asks := proxy.observed(); len(asks) != 1 || asks[0].target != host+":443" || asks[0].auth == "" {
+		t.Errorf("the proxy was asked %+v, want one tunnel to %s:443 with the login", asks, host)
+	}
+}
+
+// TestAStoredFileKeepsTheConnectionsBounds: its address policy and its
+// operation time hold for the store as for the forge.
+func TestAStoredFileKeepsTheConnectionsBounds(t *testing.T) {
+	ca := newTestCA(t)
+	host := storeOn(t, ca, "127.0.0.1", func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	opts := testOptions()
+	opts.StoreHost = host
+	c := openConnWith(t, Config{WebBaseURL: forgeURL, CABytes: ca.pem}, opts, withWireTransport(nil), withOperationTimeout(50*time.Millisecond))
+	if _, err := c.ReadStored(t.Context(), "op", "https://"+host+"/a", 1<<10); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a store that never answers = %v, want the operation's own end", err)
+	}
+
+	public := resolvedBy(testDNS())
+	public.StoreHost = proxyName
+	c = openConnWith(t, Config{WebBaseURL: forgeURL, CABytes: ca.pem}, public, withWireTransport(nil), withPrivateAddresses(false))
+	if _, err := c.ReadStored(t.Context(), "op", "https://"+proxyName+"/a", 1<<10); failureOfErr(t, err).Code != codes.PrivateAddressRefused {
+		t.Errorf("a store at a loopback address = %v, want %s", err, codes.PrivateAddressRefused)
 	}
 }

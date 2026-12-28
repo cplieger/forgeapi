@@ -528,6 +528,7 @@ var Answered = map[string]Kind{
 	OwnerUnresolved:    KindNotFound,
 	RepoOrPRNotVisible: KindNotFound,
 	AnswerMismatch:     KindUpstream,
+	ResponseTooLarge:   KindUpstream,
 	ScopeInsufficient:  KindForbidden,
 	AppKeyInvalid:      KindUnknown,
 	AppKeyTooLarge:     KindUnknown,
