@@ -171,6 +171,9 @@ type findingRow struct {
 	class, severity, state         string
 	validity, leaked               string
 	startLine, endLine             int
+	// rated is a severity that says how bad the weakness is, and not how a
+	// tool rates its rule.
+	rated bool
 }
 
 // mergeRow is the merge row, and outcome a write's or a status read's
@@ -192,7 +195,7 @@ type mergeRow struct {
 func githubFinding(f ghsec.Finding) findingRow {
 	return findingRow{
 		repo: f.Repo.Selector, class: ghClasses[f.Class].row, id: f.ID, tool: f.Tool.Name,
-		ruleID: f.Rule.ID, ruleSummary: f.Rule.Summary, severity: ghSeverities[f.Severity].row, state: ghStates[f.State].row,
+		ruleID: f.Rule.ID, ruleSummary: f.Rule.Summary, severity: ghSeverities[f.Severity].row, rated: f.SecurityRated, state: ghStates[f.State].row,
 		path: f.Location.Path, startLine: f.Location.StartLine, endLine: f.Location.EndLine,
 		ecosystem: f.Package.Ecosystem, pkg: f.Package.Name, manifest: f.Package.Manifest,
 		kind: f.Secret.Kind, validity: ghValidities[f.Secret.Validity].row, leaked: ghFlags[f.Secret.PubliclyLeaked].row,
@@ -205,7 +208,7 @@ func githubFinding(f ghsec.Finding) findingRow {
 func gitlabFinding(f glsec.Finding) findingRow {
 	return findingRow{
 		repo: f.Repo.Selector, class: glClasses[f.Class].row, id: f.ID, tool: f.Scanner,
-		ruleID: f.Identifier, ruleSummary: f.Title, severity: glSeverities[f.Severity].row, state: glStates[f.State].row,
+		ruleID: f.Identifier, ruleSummary: f.Title, severity: glSeverities[f.Severity].row, rated: true, state: glStates[f.State].row,
 		path: f.File, startLine: f.StartLine, endLine: f.EndLine, pkg: f.Package, manifest: f.Manifest,
 		kind: f.SecretKind, validity: glValidities[f.Validity].row, leaked: "unknown",
 		detectedAt: f.DetectedAt, link: f.WebURL,
@@ -409,7 +412,7 @@ func ghExpected(t *testing.T, class ghsec.Class, rec map[string]any) findingRow 
 	case ghsec.ClassCode:
 		w.tool, w.ruleID, w.ruleSummary = str(dig(rec, "tool.name")), str(dig(rec, "rule.id")), str(dig(rec, "rule.description"))
 		if s := str(dig(rec, "rule.security_severity_level")); s != "" {
-			w.severity = ghNativeSeverity[s]
+			w.severity, w.rated = ghNativeSeverity[s], true
 		} else {
 			w.severity = ghRuleSeverity[str(dig(rec, "rule.severity"))]
 		}
@@ -417,7 +420,7 @@ func ghExpected(t *testing.T, class ghsec.Class, rec map[string]any) findingRow 
 		w.startLine, w.endLine = num(dig(rec, "most_recent_instance.location.start_line")), num(dig(rec, "most_recent_instance.location.end_line"))
 	case ghsec.ClassDependency:
 		w.tool, w.ruleID, w.ruleSummary = "Dependabot", str(dig(rec, "security_advisory.ghsa_id")), str(dig(rec, "security_advisory.summary"))
-		w.severity = ghNativeSeverity[str(dig(rec, "security_advisory.severity"))]
+		w.severity, w.rated = ghNativeSeverity[str(dig(rec, "security_advisory.severity"))], true
 		w.ecosystem, w.pkg, w.manifest = str(dig(rec, "dependency.package.ecosystem")), str(dig(rec, "dependency.package.name")), str(dig(rec, "dependency.manifest_path"))
 	case ghsec.ClassSecret:
 		w.tool, w.ruleID, w.ruleSummary = "Secret scanning", str(rec["secret_type"]), str(rec["secret_type_display_name"])
@@ -527,7 +530,7 @@ func holdGitLabFinding(t *testing.T, s glsec.Scope, v gitlabtest.Vulnerability) 
 	row := gitlabFinding(got.Items[0])
 	w := findingRow{
 		repo: v.Project, class: glClasses[class].row, id: "gid://gitlab/Vulnerability/" + strconv.FormatInt(v.ID, 10),
-		tool: v.Scanner, ruleID: v.PrimaryID, ruleSummary: v.Title, severity: glNativeSeverity[v.Severity], state: glNativeStates[v.State],
+		tool: v.Scanner, ruleID: v.PrimaryID, ruleSummary: v.Title, severity: glNativeSeverity[v.Severity], rated: true, state: glNativeStates[v.State],
 		pkg: v.Package, validity: "unknown", leaked: "unknown", detectedAt: v.DetectedAt, link: row.link,
 	}
 	switch {
