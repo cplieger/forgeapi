@@ -47,7 +47,7 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
-	req.Unconditional, req.WholeGrant = row.Spans == spec.SpansOwners, row.WholeGrant
+	req.Unconditional, req.WholeGrant = req.Unconditional || row.Spans == spec.SpansOwners, row.WholeGrant
 	stated(p, &row, req)
 	return req
 }

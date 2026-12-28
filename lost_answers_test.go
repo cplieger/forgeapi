@@ -29,6 +29,7 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 		name, answer, code string
 		call               func(*Client) error
 		errs               []string
+		unread             bool
 	}{
 		{name: "a_commit", answer: lostCommit, call: commit, errs: []string{githubDocErr("INTERNAL", `["repository","object","oid"]`)}},
 		{name: "a_commit_with_no_path", answer: lostCommit, call: commit, errs: []string{githubDocErr("INTERNAL", "")}},
@@ -43,6 +44,7 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 		{name: "no_pull_request_beside_a_failed_rate_limit", answer: lostPull, call: read, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest"]`), githubDocErr("INTERNAL", `["rateLimit"]`)}, code: CodePRNotFound},
 		{name: "a_merge_status", answer: lostPull, call: status, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest"]`)}, code: CodePRNotFound},
 		{name: "a_merge_status_of_no_repository", answer: lostRepository, call: status, errs: []string{githubDocErr("NOT_FOUND", `["repository"]`)}, code: CodeRepoOrPRNotVisible},
+		{name: "no_data_at_all", answer: `{"data":null}`, call: read, unread: true},
 		{name: "no_repository", answer: lostRepository, call: list, errs: []string{githubDocErr("NOT_FOUND", `["repository"]`)}, code: CodeRepoOrPRNotVisible},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,7 +56,10 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 			err := tc.call(h.client)
 			e, ok := errors.AsType[*Error](err)
 			want := KindUpstream
-			if tc.code != "" {
+			switch {
+			case tc.unread:
+				tc.code = CodeValidation
+			case tc.code != "":
 				want = KindNotFound
 			}
 			if !ok || e.Code != tc.code || e.Kind != want {
@@ -67,21 +72,49 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 // TestGitHubALaterPageOfChecksItCouldNotReadKeepsTheEarlierOnes: the error
 // names a field of the commit, whose failure nulled the commit.
 func TestGitHubALaterPageOfChecksItCouldNotReadKeepsTheEarlierOnes(t *testing.T) {
-	for _, walk := range githubCheckWalks(t) {
-		t.Run(walk.name, func(t *testing.T) {
+	for _, lost := range []string{githubDocErr("INTERNAL", `["repository","object","oid"]`), githubDocErr("NOT_FOUND", `["repository","object"]`)} {
+		for _, walk := range githubCheckWalks(t) {
 			first := withPageInfo(t, walk.first, pageInfoAfterC1)
 			h := githubNewHarness(t, nil)
 			sent := githubChecksPager(t, h, func(n int) string {
 				if n == 1 {
 					return first
 				}
-				return githubWithErrors(lostCommit, githubDocErr("INTERNAL", `["repository","object","oid"]`))
+				return githubWithErrors(lostCommit, lost)
 			})
 			got, err := walk.read(h.client)
 			if err != nil || len(sent()) != 2 || got.partial == nil || got.partial.Reason != PartialGraphQLPartial || got.state != CheckUnknown {
-				t.Errorf("the read = (%+v, %v) after %d pages, want no verdict and the mark after 2", got, err, len(sent()))
+				t.Errorf("%s beside %s = (%+v, %v) after %d pages, want no verdict and the mark after 2", walk.name, lost, got, err, len(sent()))
 			}
-		})
+		}
+	}
+}
+
+func TestGitHubARowWhoseChecksItCouldNotReadIsMarked(t *testing.T) {
+	const commits = `"commits":{"nodes":[`
+	node := githubPullNode(githubNinePassing, "")
+	i := strings.Index(node, commits)
+	if i < 0 {
+		t.Fatal("Setup: the row holds no commits")
+	}
+	end := i + strings.Index(node[i:], `]}`)
+	for depth, j := 0, i+len(commits); j < len(node); j++ {
+		switch node[j] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth == 0 {
+				end, j = j, len(node)
+			}
+			depth--
+		}
+	}
+	lost := node[:i+len(commits)] + "null" + node[end:]
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubWithErrors(githubPullsAnswer("example/example", lost),
+		githubDocErr("INTERNAL", `["repository","pullRequests","nodes",0,"commits","nodes",0,"commit","oid"]`))})
+	page, err := h.client.ListPRs(t.Context(), githubTestRef())
+	if err != nil || len(page.Items) != 1 || page.Items[0].Partial == nil || page.Items[0].Action.Checks != CheckUnknown {
+		t.Errorf("ListPRs = (%+v, %v), want the row marked with no verdict", page.Items, err)
 	}
 }
 

@@ -89,10 +89,11 @@ func githubStopOf(a, b PartialReason) PartialReason {
 }
 
 // githubPlace sorts errs against the node at prefix, a row index following
-// it where rows is set: an error at or under a row's statusCheckRollup, or
-// on the way to it ([githubOnTheWay]), stops that row's fold; one naming no
-// path, the node, its rows' list or an ancestor stops every fold. A fold
-// stops forbidden where each such error is a FORBIDDEN, else graphql partial.
+// it where rows is set: an error at the node, at its id or anywhere under what
+// leads to its checks stops that row's fold, since a field that fails nulls
+// what holds it; one naming no path, the node, its rows' list or an ancestor
+// stops every fold. A fold stops forbidden where each such error is a
+// FORBIDDEN, else graphql partial.
 func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubPlacement {
 	var out githubPlacement
 	for i := range errs {
@@ -141,29 +142,10 @@ func githubReach(path []any, prefix []string, rows bool) (row, reach int) {
 		}
 		row, rest = int(index), rest[1:]
 	}
-	if slices.Contains(rest, any("statusCheckRollup")) || githubOnTheWay(rest) {
+	if len(rest) == 0 || slices.Contains([]any{"id", "oid", "commits", "statusCheckRollup"}, rest[0]) {
 		return row, githubReachesRow
 	}
 	return 0, githubReachesNone
-}
-
-// githubOnTheWay reports a path inside a pull request node that ends on
-// the way to its head commit's rollup: at the node, its commits, a commit
-// row or that row's commit.
-func githubOnTheWay(rest []any) bool {
-	if len(rest) > 4 {
-		return false
-	}
-	for i, step := range rest {
-		if i == 2 {
-			if _, isNumber := step.(float64); !isNumber {
-				return false
-			}
-		} else if got, isString := step.(string); !isString || got != [...]string{"commits", githubNodes, "", "commit"}[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {

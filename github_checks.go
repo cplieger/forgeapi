@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"strings"
@@ -167,10 +166,10 @@ func (c *githubClient) rollupPage(ctx context.Context, op string, vars map[strin
 	if result.Partial {
 		at = githubPlace(result.Errors, githubRollupRoot, false)
 	}
-	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head, forgeID)
+	r, lost, err := c.rollupCommit(ctx, op, &result, payload.Repository, head, forgeID, at.stop(0) != PartialUnknown)
 	switch {
 	case lost:
-		return r, result.Answer, cmp.Or(at.every, PartialGraphQLPartial), nil
+		return r, result.Answer, at.stop(0), nil
 	case err != nil:
 		return r, result.Answer, PartialUnknown, err
 	}
@@ -207,22 +206,22 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 }
 
 // rollupCommit is the commit the rollup document answered, and on a later
-// page whether GitHub could not read it (lost); or the refusal of an answer
+// page whether it is null beside an error that stops the fold; or the refusal of an answer
 // whose repository [githubClient.rollupRepo] refuses, on a later page another
 // commit than head or a null one no error explains, or no commit at the ref:
 // an upstream failure where it could not be read.
-func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, forgeID int64) (*githubwire.DocCommitRepo, bool, error) {
+func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, forgeID int64, stopped bool) (*githubwire.DocCommitRepo, bool, error) {
 	if err := c.rollupRepo(ctx, op, result, r, head != nil, forgeID); err != nil {
 		return nil, false, err
 	}
-	ex, lost := transport.Document(http.MethodPost), result.failedAt(githubRollupRoot...)
+	ex := transport.Document(http.MethodPost)
 	switch {
-	case head != nil && r.Object == nil && lost:
+	case head != nil && r.Object == nil && stopped:
 		return r, true, nil
 	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered no commit, or another than the first")
-	case r.Object == nil && lost:
+	case r.Object == nil && result.failedAt(githubRollupRoot...):
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
 	case r.Object == nil:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,

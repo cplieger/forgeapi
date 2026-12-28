@@ -68,6 +68,9 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 		}
 		return gitlabDocResult{}, c.refuseDocument(ctx, op, doc, resp, env.Errors)
 	}
+	if !env.CarriesData() {
+		return gitlabDocResult{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), resp, errDocumentNoData)
+	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return gitlabDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
 	}

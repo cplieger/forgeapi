@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -35,6 +36,10 @@ type githubDocResult struct {
 	Cost    int
 	Partial bool
 }
+
+// errDocumentNoData is an answer with neither data nor an error, which GraphQL
+// forbids (https://spec.graphql.org/October2021/#sec-Response-Format).
+var errDocumentNoData = errors.New("the document answered no data and no error to say why")
 
 // failedAt is [githubwire.FailedAt] of the answer's errors.
 func (r *githubDocResult) failedAt(path ...string) bool {
@@ -82,6 +87,9 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	if len(env.Errors) > 0 && !env.CarriesData() {
 		ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
 		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: doc.Absence != "" && githubwire.OnlyAbsent(env.Errors, doc.Absence), ran: ran})
+	}
+	if !env.CarriesData() {
+		return githubDocResult{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), resp, errDocumentNoData)
 	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
