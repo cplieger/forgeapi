@@ -3,11 +3,14 @@ package transport
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
+
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // costs installs an After that keeps every answer it is told of.
@@ -85,11 +88,10 @@ func TestEachAnswerStatesWhatItCost(t *testing.T) {
 	})
 	t.Run("an_attempt_no_answer_arrived_for", func(t *testing.T) {
 		var seen []Answered
-		srv := httptest.NewServer(http.NotFoundHandler())
-		srv.Close()
-		c := openConnWith(t, Config{WebBaseURL: srv.URL}, pooledOptions(), withRetries(0), costs(&seen))
+		// Port 1 is given to nobody.
+		c := openConnWith(t, Config{WebBaseURL: "http://127.0.0.1:1"}, pooledOptions(), withRetries(0), costs(&seen))
 		if _, _, err := read(t, c, nil); err == nil {
-			t.Fatal("Setup: a read of a closed instance succeeded")
+			t.Fatal("Setup: a read of a port nobody listens on succeeded")
 		}
 		if len(seen) != 1 {
 			t.Fatalf("After ran %d time(s), want 1", len(seen))
@@ -149,13 +151,52 @@ func TestAnUnreadable304ServesTheHeldAnswerAtOnce(t *testing.T) {
 	}
 }
 
-func TestACallThatNeverLeftCostsNothing(t *testing.T) {
-	// Port 1 is given to nobody.
-	c := openTestConn(t, Config{WebBaseURL: "http://127.0.0.1:1"}, withRetries(0))
-	if _, _, err := read(t, c, nil); err == nil {
-		t.Fatal("Setup: a read of a port nobody listens on succeeded")
+// TestA304AfterACutAnswerIsTheAnswer: what the attempt before it met says
+// nothing about a 304.
+func TestA304AfterACutAnswerIsTheAnswer(t *testing.T) {
+	srv, seen := scriptedServer(t,
+		answerWith(http.StatusOK, http.Header{"Etag": {`"v1"`}}, `{"login":"octo"}`),
+		cutShort,
+		func(w http.ResponseWriter) {
+			w.Header().Set("Etag", `"v1"`)
+			w.WriteHeader(http.StatusNotModified)
+		},
+	)
+	var told []Answered
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3), costs(&told))
+	for i := range 2 {
+		if got, _, err := read(t, c, nil); err != nil || got.Login != "octo" {
+			t.Fatalf("read %d = %+v, %v, want the answer", i+1, got, err)
+		}
 	}
-	if got := c.BudgetState().LastCost; got != 0 {
-		t.Errorf("LastCost = %d, want 0", got)
+	if n := seen.Load(); n != 3 {
+		t.Errorf("the instance saw %d requests, want 3: the 304 ends the second read", n)
+	}
+	if last := told[len(told)-1]; !last.NotModified || last.Result != ResultOK {
+		t.Errorf("After was told %+v of the 304, want it read as success", last)
+	}
+}
+
+func TestACallThatNeverLeftCostsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		opts []option
+		cost int
+	}{
+		"a_port_nobody_listens_on": {},
+		// Two connections took this attempt's request before.
+		"a_third_connection_not_opened": {cost: 1, opts: []option{withWireTransport(httpclient.WitnessSend(&http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errThirdDial },
+		}))}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Port 1 is given to nobody.
+			c := openTestConn(t, Config{WebBaseURL: "http://127.0.0.1:1"}, append(tc.opts, withRetries(0))...)
+			if _, _, err := read(t, c, nil); err == nil {
+				t.Fatal("Setup: a read without a connection succeeded")
+			}
+			if got := c.BudgetState().LastCost; got != tc.cost {
+				t.Errorf("LastCost = %d, want %d", got, tc.cost)
+			}
+		})
 	}
 }

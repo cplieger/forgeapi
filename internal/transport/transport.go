@@ -2365,6 +2365,9 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		// nothing about the answer.
 		_ = resp.Body.Close()
 		resp.Body = http.NoBody
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.refused, b.failed = nil, nil
 		return nil
 	}
 	var refused error
