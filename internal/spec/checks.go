@@ -73,9 +73,9 @@ func checksEntries() []Entry {
 			"POST /repos/{owner}/{repo}/statuses/{sha} with state error, failure, pending or success, context, description and target_url"+githubWriteMoved+githubVersionsNote,
 			Requests{Min: 1, Max: 2}, checkTimes(GitHub, "", true)),
 		entry(methodCommitStatus, GitLab, gitlabCommit, []Row{
-			baseRead(GitLab, gitlabCommit, "stats"), baseRead(GitLab, gitlabStatuses, "page", "per_page"), baseRead(GitLab, gitlabRepoID),
+			baseRead(GitLab, gitlabCommit, "stats"), baseRead(GitLab, gitlabStatuses, "all", "page", "per_page"), baseRead(GitLab, gitlabRepoID),
 		},
-			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, sent only where ref is not a full commit id, since the statuses route matches pipelines on their sha and answers a branch, a tag or a short id no row (lib/api/commit_statuses.rb:64), an answer naming no full commit id refused answer_mismatch; then GET /api/v4/projects/{id}/repository/commits/{sha}/statuses, 100 a page, "+gitlabNextPage+", the latest status of each job per pipeline, kept once per name at its greatest id; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home",
+			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, sent only where ref is not a full commit id, since the statuses route matches pipelines on their sha and answers a branch, a tag or a short id no row (lib/api/commit_statuses.rb:64), an answer naming no full commit id refused answer_mismatch; then GET /api/v4/projects/{id}/repository/commits/{sha}/statuses, 100 a page, "+gitlabNextPage+", every attempt of each pipeline's jobs by all=true, since the route without it leaves out a job run again and moves the later ones up a place between two pages, kept once per name at its greatest id; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home",
 			Requests{Min: 0, Max: 5}, checkTimes(GitLab, "Contexts[].", false)),
 		entry(methodSetCommitStatus, GitLab, gitlabCreate, []Row{baseWrite(GitLab, gitlabCreate)},
 			"POST /api/v4/projects/{id}/statuses/{sha} with state pending, running, success, failed, canceled or skipped (lib/api/commit_statuses.rb:98-100), name, description and target_url"+gitlabWriteMoved,

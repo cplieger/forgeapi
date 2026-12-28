@@ -87,7 +87,10 @@ func (c *gitlabClient) commitStatus(ctx context.Context, repo RepoRef, ref strin
 }
 
 // statusRows reads sha's statuses up to bound pages, with the first page's
-// answer, capped where a further page remained.
+// answer, capped where a further page remained. It asks for the older attempts
+// too, by all: the list goes up by id and leaves them out otherwise, so a job
+// run again between two pages would move every later status up, one of them
+// past the page read (lib/api/commit_statuses.rb at v19.6.3-ee).
 func (c *gitlabClient) statusRows(ctx context.Context, op string, repo RepoRef, sha string, bound int) ([]gitlabwire.RestStatus, *transport.Response, bool, error) {
 	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/repository/commits/"), transport.Ref(sha), transport.Literal("/statuses"))...)
 	if err != nil {
@@ -99,7 +102,7 @@ func (c *gitlabClient) statusRows(ctx context.Context, op string, repo RepoRef, 
 		var answered []gitlabwire.RestStatus
 		resp, err := c.do(ctx, declare(c.core, "GET /projects/{id}/repository/commits/{sha}/statuses", &transport.Request{
 			Op: op, Method: http.MethodGet, Built: path, Page: page, Into: &answered,
-			Query: url.Values{gitlabKeyPage: {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(gitlabStatusPageMax)}},
+			Query: url.Values{"all": {"true"}, gitlabKeyPage: {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(gitlabStatusPageMax)}},
 		}))
 		if err != nil {
 			return nil, nil, false, err
@@ -141,8 +144,8 @@ func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, re
 }
 
 // gitlabLatestPerName keeps one status per name, the one of greatest id, in
-// the order the names first appear: the route answers each pipeline's
-// statuses for the sha, so a name run by two pipelines appears twice.
+// the order the names first appear: the route answers every attempt of each
+// pipeline's jobs for the sha, so a name can appear several times.
 func gitlabLatestPerName(rows []gitlabwire.RestStatus) []gitlabwire.RestStatus {
 	order := make([]string, 0, len(rows))
 	latest := make(map[string]gitlabwire.RestStatus, len(rows))
