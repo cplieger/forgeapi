@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A write is called unsent only with proof
+
+forgeapi says of a failed write that it never left only when `httpclient` can prove it. Over HTTP/2 a call cancelled at the wrong moment could be called unsent although the forge ran it. That is `CodeOutcomeUnknown` and `DispatchPossible` now.
+
+A wire of your own under `WithWireTransport` has no such proof unless it is an `*http.Transport`. A write, or the renewal of a sign-in, that fails there without an answer is `CodeOutcomeUnknown` where it was `CodeUnreachable` before.
+
+### Edits, in order
+
+1. If you pass a wire with layers of its own over an `*http.Transport`, wrap that transport in `httpclient.WitnessSend` of `github.com/cplieger/go/httpclient/v2`, `v2.0.0-dev.39` or later. Send every request through it, with the request's own context.
+2. If a test of yours answers with a dial error of its own making, let it come from such a transport whose `DialContext` returns that error.
+
 ## Tags, branches and files with other characters
 
 Every call takes a tag, a branch or a commit by its name in git, such as `@biomejs/biome@2.6.10` or `fix/#12`. `ReadFile`, `ListDir`, `WithPath` and `WithWorkflow` take file names with spaces and letters outside ASCII. Before, forgeapi refused them without asking the forge. A name with an encoded character such as `%2F` is still refused, and so is one over 512 bytes. A range of commits such as `v1..v2` is refused now, with `CodeRefInvalid`.

@@ -423,8 +423,9 @@ func (c *Client) PoolOf(v string) (pool string, ok bool) {
 // Close releases the client's pool, the idle connections of the transport the
 // library built for its connection: a caller that disconnects or re-addresses a
 // connection calls it to release them at once, and otherwise they close after
-// that transport's idle timeout. It adds no closed state, so a call after it
-// dials afresh.
+// that transport's idle timeout. It ends nothing else: a call after it works, and
+// opens new connections that stay until they are idle for long, so stop your own
+// calls first.
 //
 // A transport supplied through [WithWireTransport] stays its author's to release,
 // and a call in flight keeps its connection until it returns.

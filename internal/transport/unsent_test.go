@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"syscall"
@@ -81,5 +82,30 @@ func TestTransportErrorReadsTheLatestAttemptsWrite(t *testing.T) {
 				t.Errorf("transportError(wrote %t) Unsent = %t, want %t", test.wrote, fe.Unsent, test.unsent)
 			}
 		})
+	}
+}
+
+// Go can write the first header of a cancelled HTTP/2 request after RoundTrip
+// has returned. The watch hears of such an attempt as it ends, and never
+// later, when the next attempt may be the one it is asked about.
+func TestAWatchHearsOfAnAttemptBeforeItEndsAndNeverLater(t *testing.T) {
+	var late func()
+	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		trace := httptrace.ContextClientTrace(r.Context())
+		late = func() { trace.WroteHeaderField("Host", []string{r.Host}) }
+		return nil, errors.New("cancelled while the header was being written")
+	})
+	c := openTestConn(t, Config{WebBaseURL: "http://127.0.0.1:1"}, withMutations(true), withWireTransport(wire))
+	told := 0
+	ctx, _ := WatchUnsent(Call(t.Context(), "Write"), func() { told++ })
+	if _, err := c.Do(ctx, writeRequest()); err == nil {
+		t.Fatal("Do = nil, want the failure")
+	}
+	if told != 1 {
+		t.Errorf("the watch was told %d times by the end of the attempt, want once", told)
+	}
+	late()
+	if told != 1 {
+		t.Errorf("a header written after the end told the watch again, %d times in all", told)
 	}
 }

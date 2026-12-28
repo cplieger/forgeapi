@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // framing is what an HTTP/1.1 request says about its body on the wire.
@@ -491,7 +493,11 @@ func TestAReadOnAReusedConnectionTheServerClosedIsResentOnlyAsANewAttempt(t *tes
 
 func TestARefusedThirdDialKeepsTheEstimateWhateverWasWritten(t *testing.T) {
 	var afters []Answered
-	wire := roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errThirdDial })
+	// The transport itself proves that nothing of the last try left, which says
+	// nothing of the two before.
+	wire := httpclient.WitnessSend(&http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errThirdDial },
+	})
 	c := openTestConn(t, Config{WebBaseURL: "http://127.0.0.1:1"}, withMutations(true), withWireTransport(wire), withAttemptHook(AttemptHook{
 		After: func(_ context.Context, _ Attempt, ans Answered) { afters = append(afters, ans) },
 	}))
