@@ -37,6 +37,9 @@ type Conn interface {
 	// source's installation id. A client holding none refuses req as an
 	// invalid request with nothing sent.
 	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
+	// ReadStored is the file at address, on the host the forge keeps files
+	// on, read whole up to limit bytes for op ([transport.Conn.ReadStored]).
+	ReadStored(ctx context.Context, op, address string, limit int64) ([]byte, error)
 	// List opens req.Op's call as variant and sends req as one page of a
 	// GitHub or GitLab REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the

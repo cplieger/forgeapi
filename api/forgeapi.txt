@@ -2104,6 +2104,19 @@ func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r Insta
 func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) (err error)
 
+## package attestations (./github/attestations)
+
+type Attestation struct {
+	Initiator string
+	Bundle json.RawMessage
+	RepositoryID int64
+}
+func List(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, sum [sha256.Size]byte, predicate string, opts ...forgeapi.ListOption) (_ forgeapi.Page[Attestation], err error)
+func Offered(c *forgeapi.Client) (forgeapi.Support, forgeapi.Evidence)
+const PredicateProvenance = "provenance"
+const PredicateRelease = "release"
+const PredicateSBOM = "sbom"
+
 ## package githubtest (./github/githubtest)
 
 type Actions struct {
@@ -2163,6 +2176,10 @@ type Asset struct {
 	Size int64
 	DownloadCount int
 }
+type Attestations struct {
+	// contains unexported members
+}
+func (a *Attestations) Add(repo, digest, predicate string, bundle []byte)
 type CheckRun struct {
 	StartedAt time.Time
 	CompletedAt time.Time
@@ -2220,6 +2237,7 @@ type Fake struct {
 	Pulls *Pulls
 	Merge *Merge
 	Security *Security
+	Attestations *Attestations
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
