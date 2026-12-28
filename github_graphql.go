@@ -31,12 +31,14 @@ type githubDocResult struct {
 	// Answer is the answer the document came on.
 	Answer *transport.Response
 	// Errors are the envelope errors beside the data of a partial answer.
-	Errors []githubwire.DocError
-	Cost   int
-	// Failed says a null node of the data may be one GitHub could not read
-	// ([githubwire.Failed]), so it is never answered as absent.
-	Failed  bool
+	Errors  []githubwire.DocError
+	Cost    int
 	Partial bool
+}
+
+// failedAt is [githubwire.FailedAt] of the answer's errors.
+func (r *githubDocResult) failedAt(path ...string) bool {
+	return githubwire.FailedAt(r.Errors, path...)
 }
 
 // execute sends one document and decodes its data into out.
@@ -79,12 +81,12 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	}
 	if len(env.Errors) > 0 && !env.CarriesData() {
 		ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
-		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: doc.OnlyAbsent(env.Errors), ran: ran})
+		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: doc.Absence != "" && githubwire.OnlyAbsent(env.Errors, doc.Absence), ran: ran})
 	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
 	}
-	result := githubDocResult{Answer: resp, Cost: out.Cost(), Partial: len(env.Errors) > 0, Failed: githubwire.Failed(env.Errors)}
+	result := githubDocResult{Answer: resp, Cost: out.Cost(), Partial: len(env.Errors) > 0}
 	if result.Cost > 0 {
 		c.core.Price(result.Cost)
 	}
@@ -137,7 +139,7 @@ func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Doc
 	}
 	if a.ran {
 		c.countEnvelope(resp, a.errs)
-		return githubDocResult{Answer: resp, Errors: a.errs, Partial: true, Failed: githubwire.Failed(a.errs)}, nil
+		return githubDocResult{Answer: resp, Errors: a.errs, Partial: true}, nil
 	}
 	return githubDocResult{}, c.refuseDocument(ctx, op, doc, resp, a.errs)
 }

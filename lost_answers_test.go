@@ -20,6 +20,10 @@ const (
 func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 	commit := func(c *Client) error { _, err := c.CommitStatus(t.Context(), githubTestRef(), "main"); return err }
 	read := func(c *Client) error { _, err := c.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}); return err }
+	status := func(c *Client) error {
+		_, err := c.MergeStatus(t.Context(), githubTestRef(), PRRef{Number: 1}, 7)
+		return err
+	}
 	list := func(c *Client) error { _, err := c.ListPRs(t.Context(), githubTestRef()); return err }
 	for _, tc := range []struct {
 		name, answer, code string
@@ -35,6 +39,10 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 		{name: "no_pull_request", answer: lostPull, call: read, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest"]`)}, code: CodePRNotFound},
 		{name: "a_repository_read", answer: lostRepository, call: read, errs: []string{githubDocErr("INTERNAL", "")}},
 		{name: "a_repository_listed", answer: lostRepository, call: list, errs: []string{githubDocErr("INTERNAL", `["repository"]`)}},
+		{name: "a_pull_request_nulled_by_a_missing_part", answer: lostPull, call: read, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest","author"]`)}},
+		{name: "no_pull_request_beside_a_failed_rate_limit", answer: lostPull, call: read, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest"]`), githubDocErr("INTERNAL", `["rateLimit"]`)}, code: CodePRNotFound},
+		{name: "a_merge_status", answer: lostPull, call: status, errs: []string{githubDocErr("NOT_FOUND", `["repository","pullRequest"]`)}, code: CodePRNotFound},
+		{name: "a_merge_status_of_no_repository", answer: lostRepository, call: status, errs: []string{githubDocErr("NOT_FOUND", `["repository"]`)}, code: CodeRepoOrPRNotVisible},
 		{name: "no_repository", answer: lostRepository, call: list, errs: []string{githubDocErr("NOT_FOUND", `["repository"]`)}, code: CodeRepoOrPRNotVisible},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,6 +59,27 @@ func TestGitHubAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 			}
 			if !ok || e.Code != tc.code || e.Kind != want {
 				t.Errorf("the call = %v, want %v with code %q", err, want, tc.code)
+			}
+		})
+	}
+}
+
+// TestGitHubALaterPageOfChecksItCouldNotReadKeepsTheEarlierOnes: the error
+// names a field of the commit, whose failure nulled the commit.
+func TestGitHubALaterPageOfChecksItCouldNotReadKeepsTheEarlierOnes(t *testing.T) {
+	for _, walk := range githubCheckWalks(t) {
+		t.Run(walk.name, func(t *testing.T) {
+			first := withPageInfo(t, walk.first, pageInfoAfterC1)
+			h := githubNewHarness(t, nil)
+			sent := githubChecksPager(t, h, func(n int) string {
+				if n == 1 {
+					return first
+				}
+				return githubWithErrors(lostCommit, githubDocErr("INTERNAL", `["repository","object","oid"]`))
+			})
+			got, err := walk.read(h.client)
+			if err != nil || len(sent()) != 2 || got.partial == nil || got.partial.Reason != PartialGraphQLPartial || got.state != CheckUnknown {
+				t.Errorf("the read = (%+v, %v) after %d pages, want no verdict and the mark after 2", got, err, len(sent()))
 			}
 		})
 	}
@@ -103,11 +132,19 @@ func TestGitHubReviewsAreUnknownWhereOneCouldNotBeRead(t *testing.T) {
 	if !strings.Contains(node, whole) {
 		t.Fatalf("Setup: the row holds no %s", whole)
 	}
-	answer := strings.Replace(lostPull, `"pullRequest":null`, `"pullRequest":`+strings.Replace(node, whole, `"nodes":[{"state":"APPROVED"},null]`, 1), 1)
-	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubWithErrors(answer, githubDocErr("INTERNAL", `["repository","pullRequest","latestOpinionatedReviews","nodes",1,"state"]`))})
-	got, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
-	if a := got.Action; err != nil || a.Approvals != CountUnknown || a.ChangesRequested != CountUnknown || a.ChangesAtHead != SupportUnknown {
-		t.Errorf("ReadPR = (approvals %d, changes %d, at the head %v, %v), want all unknown", a.Approvals, a.ChangesRequested, a.ChangesAtHead, err)
+	for name, tc := range map[string]struct {
+		nodes              string
+		approvals, changes int
+	}{
+		"whole":    {whole, 1, 1},
+		"one_lost": {`"nodes":[{"state":"APPROVED"},null]`, CountUnknown, CountUnknown},
+	} {
+		answer := strings.Replace(lostPull, `"pullRequest":null`, `"pullRequest":`+strings.Replace(node, whole, tc.nodes, 1), 1)
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubWithErrors(answer, githubDocErr("INTERNAL", `["repository","pullRequest","latestOpinionatedReviews","nodes",1,"state"]`))})
+		got, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1})
+		if a := got.Action; err != nil || a.Approvals != tc.approvals || a.ChangesRequested != tc.changes {
+			t.Errorf("%s: ReadPR = (approvals %d, changes %d, %v), want %d and %d", name, a.Approvals, a.ChangesRequested, err, tc.approvals, tc.changes)
+		}
 	}
 }
 
@@ -145,13 +182,44 @@ func TestGitLabAValueItCouldNotReadIsNeverAnsweredAsAbsent(t *testing.T) {
 }
 
 func TestGitLabChangesRequestedIsUnknownWhereAReviewerCouldNotBeRead(t *testing.T) {
-	const whole = `"nodes":[{"mergeRequestInteraction":{"reviewState":"REQUESTED_CHANGES"}}]`
-	for _, lost := range []string{"null", `{"mergeRequestInteraction":null}`} {
-		row := strings.Replace(gitlabPullNode("5", 42), whole, `"nodes":[{"mergeRequestInteraction":{"reviewState":"REQUESTED_CHANGES"}},`+lost+`]`, 1)
+	const asked = `{"mergeRequestInteraction":{"reviewState":"REQUESTED_CHANGES"}}`
+	for name, tc := range map[string]struct {
+		nodes string
+		want  int
+	}{
+		"two":              {`[` + asked + `,` + asked + `]`, 2},
+		"none":             {`[]`, 0},
+		"a_lost_reviewer":  {`[` + asked + `,null]`, CountUnknown},
+		"a_lost_state":     {`[` + asked + `,{"mergeRequestInteraction":{"reviewState":null}}]`, CountUnknown},
+		"a_lost_list":      {`null`, CountUnknown},
+		"a_lost_interplay": {`[` + asked + `,{"mergeRequestInteraction":null}]`, CountUnknown},
+	} {
+		whole := gitlabPullNode("5", 42)
+		row := strings.Replace(whole, `"nodes":[`+asked+`]`, `"nodes":`+tc.nodes, 1)
+		if row == whole {
+			t.Fatal("Setup: the row holds no such reviewers")
+		}
 		h := gitlabNewHarness(t, map[string]string{gitlabDocumentRoute + " PRList": gitlabPullsAnswer("gid://gitlab/Project/42", row)})
 		page, err := h.client.ListPRs(t.Context(), gitlabRepoRef(gitlabTestSelector))
-		if err != nil || len(page.Items) != 1 || page.Items[0].Action.ChangesRequested != CountUnknown {
-			t.Errorf("ListPRs beside the reviewer %s = (%+v, %v), want the changes asked for unknown", lost, page.Items, err)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Action.ChangesRequested != tc.want {
+			t.Errorf("%s: ListPRs = (%+v, %v), want %d", name, page.Items, err, tc.want)
 		}
+	}
+}
+
+func TestGitLabListPRsLeavesOutARowItCouldNotReadAndSaysSo(t *testing.T) {
+	answer := gitlabPullsAnswer("gid://gitlab/Project/42", "null", gitlabPullNode("5", 42))
+	h := gitlabNewHarness(t, map[string]string{gitlabDocumentRoute + " PRList": strings.TrimSuffix(answer, "}") + `,"errors":[{"message":"boom","path":["project","mergeRequests","nodes",0,"title"]}]}`})
+	page, err := h.client.ListPRs(t.Context(), gitlabRepoRef(gitlabTestSelector))
+	if err != nil || len(page.Items) != 1 || page.Items[0].Ref.Number != 5 || page.Partial == nil {
+		t.Errorf("ListPRs = (%+v, %v), want the one row and a page marked", page, err)
+	}
+}
+
+func TestGitLabAProjectItCouldNotReadIsNotGoneForARerun(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{gitlabDocumentRoute + " RerunHead": `{"data":{"project":null},"errors":[{"message":"boom","path":["project"]}]}`}, WithMutations(true))
+	err := h.client.RerunFailedChecks(t.Context(), gitlabRepoRef(gitlabTestSelector), PRRef{Number: 5}, "")
+	if e, ok := errors.AsType[*Error](err); !ok || e.Kind != KindUpstream {
+		t.Errorf("RerunFailedChecks = %v, want %v", err, KindUpstream)
 	}
 }

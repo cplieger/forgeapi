@@ -92,15 +92,11 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[PullRequest]{}, err
 	}
 	home := gitlabRepoRef(p.FullPath)
-	page := Page[PullRequest]{RepoForgeID: forgeID, Items: make([]PullRequest, 0, len(p.Pulls.Nodes))}
-	for i := range p.Pulls.Nodes {
-		item, err := c.normalizePull(ctx, op, &result, &p.Pulls.Nodes[i], home, forgeID, payload.CurrentUser)
-		if err != nil {
-			return Page[PullRequest]{}, err
-		}
-		unread(&item, &set)
-		page.Items = append(page.Items, item)
+	items, err := c.listedPulls(ctx, op, &result, p.Pulls.Nodes, home, forgeID, payload.CurrentUser, &set)
+	if err != nil {
+		return Page[PullRequest]{}, err
 	}
+	page := Page[PullRequest]{RepoForgeID: forgeID, Items: items}
 	next, refused := c.documentNext(ctx, op, pc, result.Answer, p.Pulls.PageInfo, after)
 	if refused != nil {
 		return Page[PullRequest]{}, refused
@@ -236,6 +232,24 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	one := []PullRequest{item}
 	c.directOn(ctx, op, forgeID, one)
 	return wordedOne(one[0], set.lastWords, c.pullWords(ctx, op))
+}
+
+// listedPulls is nodes as merge requests of home. One GitLab could not read is
+// left out, which the page's marker says.
+func (c *gitlabClient) listedPulls(ctx context.Context, op string, result *gitlabDocResult, nodes []gitlabwire.DocPull, home RepoRef, forgeID int64, viewer *gitlabwire.DocID, set *transport.ListSettings) ([]PullRequest, error) {
+	items := make([]PullRequest, 0, len(nodes))
+	for i := range nodes {
+		if nodes[i].IID == "" && result.Partial {
+			continue
+		}
+		item, err := c.normalizePull(ctx, op, result, &nodes[i], home, forgeID, viewer)
+		if err != nil {
+			return nil, err
+		}
+		unread(&item, set)
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 // absent is the refusal of a document that answered null where its project or
@@ -378,12 +392,12 @@ func (c *gitlabClient) pullTimes(ctx context.Context, op string, item *PullReque
 // changes, [CountUnknown] where the row carries no reviewers or they do not
 // end at the page read.
 func gitlabChangesRequested(in *gitlabwire.DocReviewers) int {
-	if in == nil || !in.PageInfo.Ends() {
+	if in == nil || in.Nodes == nil || !in.PageInfo.Ends() {
 		return CountUnknown
 	}
 	n := 0
 	for _, r := range in.Nodes {
-		if r.Interaction == nil {
+		if r.Interaction == nil || r.Interaction.ReviewState == "" {
 			return CountUnknown
 		}
 		if r.Interaction.ReviewState == "REQUESTED_CHANGES" {

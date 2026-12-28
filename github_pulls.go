@@ -235,7 +235,7 @@ func (c *githubClient) listedPulls(ctx context.Context, op string, result *githu
 	for i := range r.Pulls.Nodes {
 		n := &r.Pulls.Nodes[i]
 		if n.Number <= 0 {
-			if !result.Failed {
+			if !result.Partial {
 				return nil, false, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
 					"the PRList document answered a row that is no pull request with no error beside it to say why")
 			}
@@ -258,7 +258,7 @@ func (c *githubClient) listedPulls(ctx context.Context, op string, result *githu
 func (c *githubClient) pullsRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocPullsRepo) (*githubwire.DocPullsRepo, error) {
 	ex := transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.Failed:
+	case r == nil && result.failedAt(githubwire.RepositoryRoot):
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRList document could not resolve the repository")
 	case r == nil:
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
@@ -323,7 +323,7 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	}
 	r, ex := payload.Repository, transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.Failed:
+	case r == nil && result.failedAt(githubwire.RepositoryRoot):
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRRead document could not resolve the repository")
 	case r == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
@@ -331,7 +331,7 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the PRRead document answered a repository without its name or its id")
-	case r.Pull == nil && result.Failed:
+	case r.Pull == nil && result.failedAt(githubPullPath...):
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRRead document could not resolve the pull request")
 	case r.Pull == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,

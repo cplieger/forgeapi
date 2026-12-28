@@ -168,7 +168,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		return Page[Repository]{}, err
 	}
 	if payload.Owner == nil {
-		if result.Failed {
+		if result.failedAt(githubwire.RepoOwned.Absence) {
 			return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
 				"", codes.KindUpstream, "the RepoOwned document could not resolve the owner")
 		}
@@ -202,7 +202,7 @@ func (c *githubClient) ownedRows(ctx context.Context, op string, result *githubD
 	items := make([]Repository, 0, len(nodes))
 	for i := range nodes {
 		if nodes[i].NameWithOwner == "" {
-			if result.Failed {
+			if result.Partial {
 				continue
 			}
 			return nil, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubNameWithOwnerEmpty)

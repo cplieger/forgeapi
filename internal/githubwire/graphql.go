@@ -89,26 +89,41 @@ const notFoundType = "NOT_FOUND"
 // may not read.
 const ForbiddenType = "FORBIDDEN"
 
-// on reports whether the error's path starts at the root field named.
-func (e *DocError) on(field string) bool {
-	var path []json.RawMessage
-	var first string
-	return json.Unmarshal(e.Path, &path) == nil && len(path) > 0 &&
-		json.Unmarshal(path[0], &first) == nil && first == field
+// OnlyAbsent reports errors that each are a NOT_FOUND at path or on the way
+// to it, and at least one: what stands there does not exist.
+func OnlyAbsent(errs []DocError, path ...string) bool {
+	return len(errs) > 0 && !slices.ContainsFunc(errs, func(e DocError) bool { return !e.absent(path) })
 }
 
-// OnlyAbsent reports an envelope whose every error is a NOT_FOUND on the
-// document's nullable root.
-func (d *Document) OnlyAbsent(errs []DocError) bool {
-	return d.Absence != "" && len(errs) > 0 && !slices.ContainsFunc(errs, func(e DocError) bool { return e.Type != notFoundType || !e.on(d.Absence) })
+// FailedAt reports an error that says a null at path is a value GitHub could
+// not read rather than one that does not exist: one on the way there, or one
+// below, since a field that fails nulls its nearest nullable parent
+// (https://spec.graphql.org/October2021/#sec-Handling-Field-Errors), or one
+// that names no path.
+func FailedAt(errs []DocError, path ...string) bool {
+	return slices.ContainsFunc(errs, func(e DocError) bool {
+		at := e.ErrorPath()
+		for i := range min(len(at), len(path)) {
+			if at[i] != path[i] {
+				return false
+			}
+		}
+		return !e.absent(path)
+	})
 }
 
-// Failed reports an error that is no NOT_FOUND: a null beside it may be a
-// value GitHub could not read rather than one that does not exist, since a
-// field that fails nulls its nearest nullable parent
-// (https://spec.graphql.org/October2021/#sec-Handling-Field-Errors).
-func Failed(errs []DocError) bool {
-	return slices.ContainsFunc(errs, func(e DocError) bool { return e.Type != notFoundType })
+// absent reports a NOT_FOUND at path or on the way to it.
+func (e *DocError) absent(path []string) bool {
+	at := e.ErrorPath()
+	if e.Type != notFoundType || len(at) == 0 || len(at) > len(path) {
+		return false
+	}
+	for i := range at {
+		if at[i] != path[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // SaidSecondary reports whether an envelope error carries the secondary-limit

@@ -120,7 +120,7 @@ func (c *githubClient) mergeTarget(ctx context.Context, op string, repo RepoRef,
 	}
 	ex, r := transport.Document(http.MethodPost), payload.Repository
 	switch {
-	case result.Partial:
+	case result.Partial && !githubwire.OnlyAbsent(result.Errors, githubPullPath...):
 		return githubTarget{}, c.refuseDocument(ctx, op, doc, result.Answer, result.Errors)
 	case r == nil:
 		return githubTarget{}, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
