@@ -341,18 +341,32 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	if err != nil {
 		return "", nil, err
 	}
-	var next Cursor
-	if linked != nil {
-		cursor := linkToken(linked, githubKeyAfter)
-		if cursor == "" || cursor == after {
-			return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
-				transport.Own("the next page's link names no after cursor past this page's"))
-		}
-		if next, err = githubKeysetMint(ctx, call, resp, page+1, cursor); err != nil {
-			return "", nil, err
-		}
+	// A revalidated page holds the link of its first answer ([githubMore]),
+	// and only a link names the cursor, so a full page without one is read
+	// again unconditionally before it ends the list.
+	if linked == nil && resp.Revalidated && rows.Answered >= min(set.PageBound, githubRestPerPageMax) {
+		req.Unconditional = true
+		return c.keysetList(ctx, row, scope, set, req, decode)
+	}
+	next, err := c.keysetNext(ctx, call, req.Op, resp, linked, page, after)
+	if err != nil {
+		return "", nil, err
 	}
 	return next, c.listPartial(resp, rows.Answered, next, page), nil
+}
+
+// keysetNext is the continuation of page, read after the cursor after, that
+// linked, its next link, names, empty where it has none.
+func (c *githubClient) keysetNext(ctx context.Context, call transport.PageCall, op string, resp *transport.Response, linked *url.URL, page int, after string) (Cursor, error) {
+	if linked == nil {
+		return "", nil
+	}
+	cursor := linkToken(linked, githubKeyAfter)
+	if cursor == "" || cursor == after {
+		return "", c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			transport.Own("the next page's link names no after cursor past this page's"))
+	}
+	return githubKeysetMint(ctx, call, resp, page+1, cursor)
 }
 
 // githubKeysetMint is the continuation reading page at cursor after, which

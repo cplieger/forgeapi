@@ -26,10 +26,35 @@ func pathSafeProblem(value string) string {
 	return ""
 }
 
-func FuzzValidateRef_accepts_only_values_that_interpolate_unchanged(f *testing.F) {
+// refProblem describes why an accepted ref, once escaped, would not reach a
+// request path as itself or is no name git takes, or returns "".
+func refProblem(ref string) string {
+	if ref == "" || len(ref) > 512 {
+		return "its length is outside 1 to 512 bytes"
+	}
+	for segment := range strings.SplitSeq(ref, "/") {
+		once := url.PathEscape(segment)
+		back, err := url.PathUnescape(once)
+		twice, nested := url.PathUnescape(back)
+		switch {
+		case segment == "", segment == ".", segment == "..":
+			return "it carries an empty, dot or dot-dot segment"
+		case err != nil || back != segment:
+			return "a segment does not survive escaping"
+		case nested == nil && twice != segment:
+			return "a second decode reads another segment"
+		}
+	}
+	if strings.ContainsAny(ref, " \\^:?*[\x00\n\x7f") || strings.Contains(ref, "..") || strings.Contains(ref, "@{") {
+		return "git takes no such name"
+	}
+	return ""
+}
+
+func FuzzValidateRef_accepts_only_names_that_arrive_as_themselves(f *testing.F) {
 	for _, seed := range []string{
-		"main", "feature/x-1.2", "AZ/az/09", "-_.+~", "../../../user", "a//b", "/main", "main/",
-		"a:b", "a b", "a%2Fb", "a?b", "a#b", `a\b`, "a\x00b", "a\xffb", "Ünï", strings.Repeat("a", 513),
+		"main", "feature/x-1.2", "AZ/az/09", "-_.+~", "../../../user", "a//b", "/main", "main/", "@biomejs/biome@2.6.10", "fix/#12",
+		"a:b", "a b", "a%2Fb", "50%", "a?b", `a\b`, "a\x00b", "a\xffb", "Ünï", "a@{1}", strings.Repeat("a", 513),
 	} {
 		f.Add(seed)
 	}
@@ -41,7 +66,7 @@ func FuzzValidateRef_accepts_only_values_that_interpolate_unchanged(f *testing.F
 			}
 			return
 		}
-		if problem := pathSafeProblem(ref); problem != "" {
+		if problem := refProblem(ref); problem != "" {
 			t.Fatalf("ValidateRef(%q) = nil, yet %s", ref, problem)
 		}
 	})

@@ -1115,7 +1115,7 @@ TriggerSchedule: forgeapi.giteaRunEvents
 TriggerUnknown: forgeapi.giteaClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
-ValidateRef: creds.segment
+ValidateRef: forgeapi.Client.RerunFailedChecks
 ValidateSelector: creds.Installation.check
 VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held
@@ -1149,7 +1149,7 @@ WithLastWords: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
-WithMergeState: forgeapi.TestGitHubAsksForMoreRowsWithoutTheSlowParts (test)
+WithMergeState: forgeapi.TestAPageOfTheLongestTextsIsRead (test)
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
@@ -1165,7 +1165,7 @@ WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
 WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
-WithReviews: forgeapi.TestARequestForChangesSaysWhetherItIsOfTheHead (test)
+WithReviews: forgeapi.TestAPageOfTheLongestTextsIsRead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
@@ -1245,7 +1245,7 @@ gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
 lastPage: forgeapi.githubClient.issueWords
 linkFakeInstance: forgeapi.init
-linkToken: forgeapi.githubClient.keysetList
+linkToken: forgeapi.githubClient.keysetNext
 localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
@@ -1574,7 +1574,7 @@ QueuedRun.Run: actions.oldestSecond
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
 ReadVariable: actions.TestAScopesRefusalIsEachCallsOwn (test)
-ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
+ReadWorkflow: actions.TestAWorkflowIsReadByAFileWithSpaces (test)
 RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
 RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)

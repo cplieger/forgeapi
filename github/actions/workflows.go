@@ -121,7 +121,7 @@ func workflowCall(repo forgeapi.RepoRef, idOrFile string) (*seam.Call, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &seam.Call{Segments: append(segments, idOrFile)}, nil
+	return &seam.Call{Segments: append(segments, idOrFile), Names: []int{len(segments)}}, nil
 }
 
 // ListWorkflows is one page of repo's workflows. [forgeapi.WithPageBound]

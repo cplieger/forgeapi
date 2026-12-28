@@ -693,7 +693,7 @@ func (x *Conn) DecodeGitHubActorKind(typename string) forgeapi.AccountKind {
 
 // IsRef reports whether v is a branch or tag name a route may carry as one
 // argument: what a [Call]'s Refs segment admits.
-func IsRef(v string) bool { return transport.CheckPathValue(v, codes.RefInvalid) == nil }
+func IsRef(v string) bool { return transport.CheckRef(v) == nil }
 
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.

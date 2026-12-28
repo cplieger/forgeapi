@@ -137,7 +137,7 @@ func (c *githubClient) mergeState(ctx context.Context, op string, repo RepoRef, 
 	}
 	ex, r := transport.Document(http.MethodPost), payload.Repository
 	switch {
-	case result.Partial:
+	case result.Partial && !githubwire.OnlyAbsent(result.Errors, githubPullPath...):
 		return MergeStatus{}, c.refuseDocument(ctx, op, githubwire.MergeState, result.Answer, result.Errors)
 	case r == nil:
 		return MergeStatus{}, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
