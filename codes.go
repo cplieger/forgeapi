@@ -77,7 +77,8 @@ const (
 	CodeOwnerUnresolved = codes.OwnerUnresolved
 	// CodeAnswerMismatch is an answer that names another resource than the
 	// request selected, or none: an owner whose path or kind is not the one
-	// asked for. Kind is [KindUpstream] and it is never retryable.
+	// asked for; or a file's address outside the host the forge keeps its
+	// files on. Kind is [KindUpstream] and it is never retryable.
 	CodeAnswerMismatch = codes.AnswerMismatch
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable

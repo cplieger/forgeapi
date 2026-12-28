@@ -146,6 +146,7 @@ type Conn struct {
 	apiBase         *url.URL
 	web             *url.URL
 	wire            *wires
+	store           *store
 	read            *http.Client
 	mutate          *http.Client
 	gov             *governor
@@ -208,7 +209,11 @@ type Options struct {
 	// a host from a setting, a request or an answer here would reach the
 	// proxy unchecked.
 	FixedHosts []string
-	Family     Product
+	// StoreHost is the host the forge keeps files on that its answers name by
+	// address, compiled in as FixedHosts are; empty where it keeps none
+	// ([Conn.ReadStored]).
+	StoreHost string
+	Family    Product
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
@@ -293,6 +298,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
+		store:      newStore(conn, set, opts),
 		counters:   set.Counters,
 		// The header list is COPIED, as the CA and key material is, so the
 		// validated set cannot change under a live connection: the caller keeps
@@ -1233,6 +1239,7 @@ func (c *Conn) Price(cost int) { c.gov.price(cost) }
 // wire is its author's, so Close never reaches it.
 func (c *Conn) Close() {
 	c.wire.CloseIdleConnections()
+	c.store.close()
 	c.cache.Clear()
 }
 

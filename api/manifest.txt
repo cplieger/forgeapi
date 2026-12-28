@@ -129,7 +129,7 @@ BudgetState.Remaining: forgeapi.budgetOf
 BudgetState.Reset: forgeapi.budgetOf
 BudgetState.RotationCursor: forgeapi.budgetOf
 ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
-ByRef: conformance.operations (test)
+ByRef: attestations.TestAStoresAnswerHoldsNoCallToGitHub (test)
 CancelRequest: forgeapi.Client.CancelAutoMerge
 CancelRequest.BaseRef: forgeapi.checkCancelRequest
 CancelRequest.HeadSHA: forgeapi.checkCancelRequest
@@ -207,7 +207,7 @@ Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (
 Client.ReadFile: conformance.repoReadOperations (test)
 Client.ReadIssue: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.ReadPR: conformance.awaitHead (test)
-Client.ReadRepo: conformance.operations (test)
+Client.ReadRepo: attestations.TestAStoresAnswerHoldsNoCallToGitHub (test)
 Client.ReadRun: conformance.workItemOperations (test)
 Client.ReleaseByTag: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
@@ -317,7 +317,7 @@ CodeTicketExpired: forgeapi.Codes
 CodeTicketNotVisible: forgeapi.Codes
 CodeTierRequired: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: creds.grant.answered
+CodeValidation: attestations.List
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Comment: forgeapi.Client.AddComment
@@ -1752,6 +1752,19 @@ ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
 RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
 SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+
+## package attestations (github.com/cplieger/forgeapi/v3/github/attestations)
+
+Attestation: attestations.List
+Attestation.Bundle: attestations.List
+Attestation.Initiator: attestations.List
+Attestation.RepositoryID: attestations.List
+List: attestations.TestABundleInTheAnswerIsTakenFromIt (test)
+Offered: attestations.TestOnlyGitHubComServesAttestations (test)
+PredicateProvenance: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+PredicateRelease: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+PredicateSBOM: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+unsnappy: attestations.List
 
 ## package merge (github.com/cplieger/forgeapi/v3/github/merge)
 

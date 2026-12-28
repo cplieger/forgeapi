@@ -26,6 +26,7 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 | `gitea/actions` | Gitea, Forgejo | a whole run started again (Gitea from 1.26, Forgejo from 17), a run held for approval let go (Gitea from 28; Forgejo's API has none, so it answers `SupportNo` there before any request) | GitLab has no whole-run rerun, and only GitHub and Gitea serve an approval | this tag |
 | `github/apps` | GitHub | the App, its installations and their repositories, a user's installations, the manifest conversion | only GitHub has Apps | this tag |
 | `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts, their places, and their state, assignee and validity writes | Gitea and Forgejo serve no findings | this tag |
+| `github/attestations` | GitHub | the signed statements GitHub holds about a file, each as its Sigstore bundle. github.com alone serves them | only GitHub signs and keeps them for a repository's files | this tag |
 | `gitlab/security` | GitLab | a project's, group's or instance dashboard's vulnerability findings and their state writes | the same | this tag |
 | `github/merge` | GitHub | merge queues and stacked pull requests: a pull request's place on its queue, the stack a merge takes with it, the queue's configuration, and the merge, enqueue, auto-merge, cancel and dequeue through them | Gitea and Forgejo have neither | this tag |
 | `gitlab/merge` | GitLab | merge trains: where a merge request stands on its train, the train's finished cars, and the add to the train | the same | this tag |
@@ -53,6 +54,8 @@ An extension cannot build a request of its own. It reaches the base through an i
 - the rate-limit pools and the reserve, the read cache, and the attempt hook, which sees each attempt with its `Op` and `Pool`;
 - the error contract: nil, a `*forgeapi.Error` or a context error, with every code it answers listed in `forgeapi.Codes()`;
 - a published price: each function's godoc ends with its route and price per product, and [SUPPORT.md](../SUPPORT.md) lists each package's operations and pools.
+
+One read leaves the forge. GitHub answers an attestation as a signed address on its file store, `tmaproduction.blob.core.windows.net`, so `attestations.List` reads that address too. The name is part of the library, and an address on any other host is refused with nothing sent. The request uses the connection's proxy, trust material, address policy and time limit. It carries no credential, no connection header and no client certificate, follows no redirect and counts against no rate limit. Your attempt hook sees it, with an `Instance` of its own.
 
 The tests hold this from the source tree: an extension imports from this module only the base and the internal packages it may use, uses no `net/http` client, dialer or TLS configuration, passes only its own table rows, and refuses only with a code the base declares. The base imports no extension.
 
