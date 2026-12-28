@@ -363,7 +363,7 @@ func checkReleaseEdit(tag string, req *ReleaseEdit, takes releaseTakes) error {
 // checkTagName refuses a tag name a release or tag route cannot address:
 // [transport.Ref]'s rule, which every route's path carries it by.
 func checkTagName(name string) error {
-	if fe := transport.CheckPathValue(name, CodeRefInvalid); fe != nil {
+	if fe := transport.CheckRef(name); fe != nil {
 		return fe
 	}
 	return nil
@@ -418,7 +418,7 @@ func tagSegments(under, name string) []transport.Part {
 		if i > 0 {
 			parts = append(parts, transport.Literal("/"))
 		}
-		parts = append(parts, transport.Segment(component))
+		parts = append(parts, transport.Name(component))
 	}
 	return parts
 }

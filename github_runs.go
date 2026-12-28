@@ -206,15 +206,17 @@ const (
 
 // githubRunsAt is the row and the path of the run list set asks for, and its
 // query's first filter, the branch.
-func githubRunsAt(repo RepoRef, set *transport.ListSettings) (row, route string, query url.Values) {
+func githubRunsAt(repo RepoRef, set *transport.ListSettings) (row string, route transport.Path, query url.Values, err error) {
 	query = url.Values{}
 	if set.BranchSet {
 		query.Set("branch", set.Branch)
 	}
 	if set.WorkflowSet {
-		return githubWorkflowRunsRow, githubRepoRoute(repo, "/actions/workflows/"+set.Workflow+"/runs"), query
+		route, err = transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/actions/workflows/")), transport.Name(set.Workflow), transport.Literal("/runs"))
+		return githubWorkflowRunsRow, route, query, err
 	}
-	return githubRunsRow, githubRepoRoute(repo, "/actions/runs"), query
+	route, err = transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/actions/runs")))
+	return githubRunsRow, route, query, err
 }
 
 func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error) {
@@ -254,7 +256,10 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 
 // runsPage is one page of the runs route under at most one status.
 func (c *githubClient) runsPage(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, statuses []string) (Page[Run], error) {
-	row, route, query := githubRunsAt(repo, set)
+	row, route, query, err := githubRunsAt(repo, set)
+	if err != nil {
+		return Page[Run]{}, err
+	}
 	if len(statuses) == 1 {
 		query.Set(keyStatus, statuses[0])
 	}
@@ -262,7 +267,7 @@ func (c *githubClient) runsPage(ctx context.Context, op string, repo RepoRef, se
 	var items []Run
 	var total *int
 	var moved githubRename
-	req := &transport.Request{Op: op, Method: http.MethodGet, Path: route, Query: query, Into: &runs}
+	req := &transport.Request{Op: op, Method: http.MethodGet, Built: route, Query: query, Into: &runs}
 	next, partial, err := c.restList(ctx, row, repo.Encode(), set, req, func(resp *transport.Response) (link.PageRows, error) {
 		home, failed := c.runsHome(ctx, op, repo, resp, &moved)
 		if failed != nil {
@@ -405,18 +410,22 @@ type githubRunUnion struct {
 func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, repo RepoRef, status string) error {
 	sub := *u.set
 	sub.RunStateSet, sub.SinceSet = false, false
+	row, route, filters, err := githubRunsAt(repo, &sub)
+	if err != nil {
+		return err
+	}
+	filters.Set(keyStatus, status)
 	var at githubRunPlace
 	for range c.core.Budget().ListPages {
 		sub.After = at.after
-		row, route, query := githubRunsAt(repo, &sub)
-		query.Set(keyStatus, status)
+		query := maps.Clone(filters)
 		span := at.span(u.span)
 		if span != nil {
 			query.Set("created", span.created())
 		}
 		var runs githubwire.WorkflowRuns
 		var got []Run
-		req := &transport.Request{Op: op, Method: http.MethodGet, Path: route, Query: query, Into: &runs}
+		req := &transport.Request{Op: op, Method: http.MethodGet, Built: route, Query: query, Into: &runs}
 		next, partial, err := c.restList(ctx, row, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
 			home, err := c.runsHome(ctx, op, repo, resp, &u.moved)
 			if err == nil {
@@ -542,14 +551,17 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if bounded, ok := c.unpagedList[Run](walk.mint()); ok {
 		return bounded, nil
 	}
-	row, route, query := githubRunsAt(repo, set)
+	row, route, query, err := githubRunsAt(repo, set)
+	if err != nil {
+		return Page[Run]{}, err
+	}
 	maps.Copy(query, walk.query(set))
 	if len(statuses) == 1 {
 		query.Set(keyStatus, statuses[0])
 	}
 	var runs githubwire.WorkflowRuns
 	var moved githubRename
-	resp, err := c.readJSON(ctx, op, row, route, query, &runs)
+	resp, err := c.send(ctx, row, &transport.Request{Op: op, Method: http.MethodGet, Built: route, Query: query, Into: &runs})
 	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
 		return Page[Run]{}, stale
 	}

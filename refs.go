@@ -130,8 +130,8 @@ func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 // id), or more separators than the family's own (exactly one on GitHub and
 // Gitea).
 func ValidateSelector(family Family, selector string) error {
-	if err := validatePathValue(selector, CodeRepoRefInvalid); err != nil {
-		return err
+	if fe := transport.CheckPathValue(selector, CodeRepoRefInvalid); fe != nil {
+		return errorOf(fe, nil)
 	}
 	want := 1
 	if family == FamilyGitLab {
@@ -161,15 +161,6 @@ func checkRepo(family Family, repo RepoRef) error {
 // takes a nested group path and an unbounded one is a path built from input.
 const maxSelectorSeparators = 20
 
-// validatePathValue holds a value that gets interpolated into a request path to
-// [transport.CheckPathValue]'s rule, refused with code.
-func validatePathValue(value, code string) error {
-	if fe := transport.CheckPathValue(value, code); fe != nil {
-		return errorOf(fe, nil)
-	}
-	return nil
-}
-
 func byteClass(extra string) [256]bool {
 	var class [256]bool
 	for _, span := range [...][2]byte{{'a', 'z'}, {'A', 'Z'}, {'0', '9'}} {
@@ -183,15 +174,20 @@ func byteClass(extra string) [256]bool {
 	return class
 }
 
-// ValidateRef refuses, with [CodeRefInvalid] before any request, a ref, branch
-// name or SHA not safe to put in an API path: over 512 bytes, a byte outside
-// A-Z, a-z, 0-9 and "-_./+~", an empty, "." or ".." segment, or a leading or
-// trailing "/". The HTTP stack forwards ".." segments verbatim, so
-// "../../../user" would reach another endpoint. It checks traversal and form
-// only, never git's grammar: a name git rejects reaches the forge, which
-// answers it as its own refusal.
+// ValidateRef refuses, with [CodeRefInvalid] before any request, a branch, tag
+// or commit no call can send: one over 512 bytes or not UTF-8, one git takes in
+// no name (a control character, a space, one of "\^:?*[", "..", "@{", "@"
+// alone, an empty or "." segment, a leading or trailing "/"), and one with a
+// "%" before two hex digits, which a server could decode twice. "main~1"
+// passes, a commit as a forge reads it, and so does a name git refuses for its
+// ending alone, which the forge answers. A name such as "@scope/tool@1.2.0" or
+// "fix/#12-é" passes too, so escape a ref before you put it in an address of
+// your own; every call of this package does.
 func ValidateRef(ref string) error {
-	return validatePathValue(ref, CodeRefInvalid)
+	if fe := transport.CheckRef(ref); fe != nil {
+		return errorOf(fe, nil)
+	}
+	return nil
 }
 
 // Connection is one instance a client talks to: where it is, and what it is

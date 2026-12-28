@@ -15,6 +15,54 @@ import (
 // name a forge issues and well below what an interpolated path should carry.
 const MaxPathValueBytes = 512
 
+// CheckRef holds a branch, a tag or a commit id to what git takes as a ref's
+// name (git-check-ref-format), refusing it with [codes.RefInvalid]: [checkText],
+// and none of git's forbidden forms. "~" passes, which a forge reads as a
+// step back from a commit. A ref that passes is still escaped before it stands
+// in an address.
+func CheckRef(value string) *Failure {
+	if fe := checkText(value, codes.RefInvalid); fe != nil {
+		return fe
+	}
+	if strings.ContainsAny(value, " ^:?*[") || strings.Contains(value, "..") || strings.Contains(value, "@{") || value == "@" {
+		return local(codes.RefInvalid, "value carries what git allows in no ref's name")
+	}
+	return nil
+}
+
+// CheckFilePath holds a file's path in a repository to [checkText], refusing
+// it with [codes.RequestInvalid].
+func CheckFilePath(value string) *Failure { return checkText(value, codes.RequestInvalid) }
+
+// checkText is the rule of a value every caller escapes: refused with code
+// where it is empty, over [MaxPathValueBytes], not UTF-8, or carries a control
+// character or "\", an empty, "." or ".." component, or a "%" before two hex
+// digits, which a second decode in front of the forge would read.
+func checkText(value, code string) *Failure {
+	switch {
+	case value == "":
+		return local(code, "value is empty")
+	case len(value) > MaxPathValueBytes:
+		return local(code, "value is over the byte cap")
+	case !utf8.ValidString(value):
+		return local(code, "value is not UTF-8")
+	case strings.ContainsFunc(value, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }):
+		return local(code, "value carries a control character or a backslash")
+	}
+	for component := range strings.SplitSeq(value, "/") {
+		switch component {
+		case "", ".", "..":
+			return local(code, "value carries an empty, dot or dot-dot component")
+		}
+	}
+	for i := 0; i+2 < len(value); i++ {
+		if value[i] == '%' && isHex(value[i+1]) && isHex(value[i+2]) {
+			return local(code, "value carries an escape")
+		}
+	}
+	return nil
+}
+
 // CheckPathValue holds a value that gets interpolated into a request path to
 // its form, refusing it with code: a byte cap, the bytes A-Z, a-z, 0-9 and
 // "-_./+~", no empty, "." or ".." segment, and no leading or trailing
@@ -83,14 +131,12 @@ type Segment string
 type ProjectPath string
 
 // Name is a free-form name a forge takes as one percent-escaped argument,
-// such as a GitHub environment's, with its "/" sent as %2F. Refused
-// [codes.RepoRefInvalid]: empty, over [MaxPathValueBytes], not UTF-8, a
-// control character or "\", an empty, "." or ".." component, or a "%"
-// before two hex digits.
+// such as a GitHub environment's, with its "/" sent as %2F: [checkText]'s
+// rule, refused [codes.RepoRefInvalid].
 type Name string
 
 // Ref is a branch, tag or commit ref, sent as one argument with its
-// separators encoded: [CheckPathValue]'s rule, refused [codes.RefInvalid].
+// separators encoded: [CheckRef]'s rule.
 type Ref string
 
 type pathBuilder struct {
@@ -137,34 +183,15 @@ func (p ProjectPath) write(b *pathBuilder) *Failure {
 }
 
 func (n Name) write(b *pathBuilder) *Failure {
-	value := string(n)
-	switch {
-	case value == "":
-		return local(codes.RepoRefInvalid, "name is empty")
-	case len(value) > MaxPathValueBytes:
-		return local(codes.RepoRefInvalid, "name is over the byte cap")
-	case !utf8.ValidString(value):
-		return local(codes.RepoRefInvalid, "name is not UTF-8")
-	case strings.ContainsFunc(value, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }):
-		return local(codes.RepoRefInvalid, "name carries a control character or a backslash")
+	if fe := checkText(string(n), codes.RepoRefInvalid); fe != nil {
+		return fe
 	}
-	for component := range strings.SplitSeq(value, "/") {
-		switch component {
-		case "", ".", "..":
-			return local(codes.RepoRefInvalid, "name carries an empty, dot or dot-dot component")
-		}
-	}
-	for i := 0; i+2 < len(value); i++ {
-		if value[i] == '%' && isHex(value[i+1]) && isHex(value[i+2]) {
-			return local(codes.RepoRefInvalid, "name carries an escape")
-		}
-	}
-	b.components(value)
+	b.components(string(n))
 	return nil
 }
 
 func (r Ref) write(b *pathBuilder) *Failure {
-	if fe := CheckPathValue(string(r), codes.RefInvalid); fe != nil {
+	if fe := CheckRef(string(r)); fe != nil {
 		return fe
 	}
 	b.components(string(r))
