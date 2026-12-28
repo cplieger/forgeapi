@@ -167,3 +167,39 @@ func jsonsOf(t *testing.T, nodes []any) []string {
 	}
 	return rows
 }
+
+// GitHub's search counts every result and serves the first 1,000 (docs.github.com,
+// "About the search API"), so a walk over more ends with the mark that says so.
+func TestASearchServesItsFirstThousandResults(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	for n := 1; n <= 1001; n++ {
+		f.Pulls.Add("example/example", &githubtest.PullRequest{Number: 5000 + n, Title: "One of many", State: "OPEN", Author: "many", AuthorType: "User", HeadRef: "b", BaseRef: "main", HeadSHA: "a1", Assignees: []string{user.Login}})
+		f.Issues.Add("example/example", &githubtest.Issue{Number: 7000 + n, ID: int64(7000 + n), Title: "One of many", State: "open", Author: "many", AuthorType: "User", Assignees: []string{user.Login}})
+	}
+	c := f.Client(t, "ghp_test")
+	lean := []forgeapi.ListOption{forgeapi.WithAssigned(true), forgeapi.WithMergeState(false), forgeapi.WithReviews(false)}
+	rows := 0
+	var mark *forgeapi.Partial
+	for opts := []forgeapi.ListOption{forgeapi.WithAssigned(true)}; ; {
+		page, err := c.ListMyPRs(t.Context(), opts...)
+		if err != nil {
+			t.Fatalf("ListMyPRs after %d rows = %v", rows, err)
+		}
+		rows += len(page.Items)
+		if mark = page.Partial; page.Next == "" {
+			break
+		}
+		// From the second page on without the slow parts: the walk goes on.
+		opts = append(lean[:3:3], forgeapi.WithAfter(page.Next))
+	}
+	if rows != 1000 || mark == nil || mark.Reason != forgeapi.PartialResultWindow || mark.OmittedAtLeast != 1 {
+		t.Errorf("the walk ends after %d rows with %+v, want 1000 and one result past the window", rows, mark)
+	}
+	page, err := c.ListMyIssues(t.Context(), forgeapi.WithAssigned(true))
+	for err == nil && page.Next != "" {
+		page, err = c.ListMyIssues(t.Context(), forgeapi.WithAssigned(true), forgeapi.WithAfter(page.Next))
+	}
+	if err != nil || page.Partial == nil || page.Partial.Reason != forgeapi.PartialResultWindow {
+		t.Errorf("the issues' walk ends with %+v, %v, want the window named", page.Partial, err)
+	}
+}

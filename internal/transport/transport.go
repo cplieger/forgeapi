@@ -47,8 +47,13 @@ import (
 
 const (
 	// maxBodyBytes bounds one response body before it is decoded, so a hostile
-	// or misconfigured instance cannot cost the process more than this.
-	maxBodyBytes = 8 << 20
+	// or misconfigured instance cannot cost the process more than this. A page
+	// of 100 GitHub issues whose texts are as long as GitHub takes, 65,536
+	// characters of up to 4 bytes, fits: anybody can write those.
+	maxBodyBytes = 32 << 20
+
+	// maxFileBytes bounds a file's content where the caller names no bound.
+	maxFileBytes = 8 << 20
 
 	// maxDecodeElements is the element bound Decode gives jsonx, charged
 	// against every array element and object member at every depth, so a body
@@ -1608,10 +1613,15 @@ func answerInto(req *Request, status int) any {
 // MaxBytes where it is set, except on a raw answer's other statuses, which
 // are refusals read under the client's bound.
 func bodyLimit(req *Request, status int) int64 {
-	if req.MaxBytes <= 0 || (req.RawAnswer && status != http.StatusOK) {
+	switch {
+	case req.RawAnswer && status != http.StatusOK:
 		return maxBodyBytes
+	case req.MaxBytes > 0:
+		return req.MaxBytes
+	case req.RawAnswer:
+		return maxFileBytes
 	}
-	return req.MaxBytes
+	return maxBodyBytes
 }
 
 // rawBody says req's answer at status is raw bytes rather than JSON.

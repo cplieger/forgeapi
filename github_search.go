@@ -223,7 +223,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 	var payload githubwire.DocPullSearchPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRMine, githubwire.PRMineEnterprise), map[string]any{
 		"q":            githubSearchQuery("pr", &set),
-		githubVarFirst: min(set.PageBound, githubwire.PRMinePageCeiling),
+		githubVarFirst: githubPullsPage(&set, githubwire.PRMinePageCeiling),
 		githubVarAfter: githubNullableString(after),
 		varMergeState:  !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)

@@ -127,7 +127,7 @@ type Commit struct {
 // zero or less is refused with [CodeRequestInvalid] before any request, as
 // is the option on [Client.ReadPR].
 //
-// Default: the client's body bound, 8 MiB.
+// Default: 8 MiB.
 func WithMaxBytes(n int64) ReadOption {
 	return readOptionFunc(func(s *readSettings) { s.maxBytes, s.maxBytesSet = n, true })
 }

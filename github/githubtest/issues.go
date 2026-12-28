@@ -603,10 +603,11 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 		}
 	}
 	s.mu.Unlock()
-	start, end := window(v, len(nodes))
+	served := min(len(nodes), searchWindow)
+	start, end := window(v, served)
 	f.sendDocument(w, v.First, map[string]any{"search": map[string]any{
 		"issueCount": len(nodes), keyNodes: append([]map[string]any{}, nodes[start:end]...),
-		keyPageInfo: map[string]any{keyHasNextPage: end < len(nodes), keyEndCursor: strconv.Itoa(end)},
+		keyPageInfo: map[string]any{keyHasNextPage: end < served, keyEndCursor: strconv.Itoa(end)},
 	}})
 }
 
