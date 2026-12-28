@@ -178,7 +178,8 @@ func TestASearchServesItsFirstThousandResults(t *testing.T) {
 	}
 	c := f.Client(t, "ghp_test")
 	lean := []forgeapi.ListOption{forgeapi.WithAssigned(true), forgeapi.WithMergeState(false), forgeapi.WithReviews(false)}
-	rows, mark := 0, (*forgeapi.Partial)(nil)
+	rows := 0
+	var mark *forgeapi.Partial
 	for opts := []forgeapi.ListOption{forgeapi.WithAssigned(true)}; ; {
 		page, err := c.ListMyPRs(t.Context(), opts...)
 		if err != nil {
