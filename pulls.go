@@ -493,7 +493,7 @@ func myPRsListing(set *transport.ListSettings, list string) error {
 	if err := takesNoTagFilter(set, list); err != nil {
 		return err
 	}
-	orOpen(set)
+	otherThanOpen(set)
 	return takesNoRunFilter(set, list)
 }
 

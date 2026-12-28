@@ -393,10 +393,11 @@ func WithState(s ListState) ListOption {
 //
 //   - An item that left the list for another reason is not in it: a review no
 //     longer asked for, an account no longer assigned, an item deleted or moved.
-//   - On GitHub a check that ends and a merge state that changes are no update.
-//   - Take for t the newest UpdatedAt you were given, less a few minutes, and
-//     never your own clock: a search can lag, and a clock that runs ahead loses
-//     changes in silence. Move t on only when you have read every page.
+//   - A check that ends and a merge state that changes are no update.
+//   - Take for t the newest UpdatedAt you were given, or now where that lies
+//     in the future, less a few minutes: a search can lag. Your own clock alone
+//     loses changes in silence where it runs ahead. Move t on only when you have
+//     read every page.
 //   - The rows come in no promised order. One that changes while the pages are
 //     read can come twice or be passed over, and GitLab and Forgejo let some
 //     accounts set an item's last update by hand: the whole list finds both.
@@ -526,7 +527,7 @@ func acrossListing(set *transport.ListSettings, list string) error {
 	if err := takesNoPullFilter(set, list); err != nil {
 		return err
 	}
-	orOpen(set)
+	otherThanOpen(set)
 	return takesNoRunFilter(set, list)
 }
 
@@ -536,6 +537,14 @@ func orOpen(set *transport.ListSettings) {
 	if !set.StateSet {
 		set.State, set.StateSet = transport.ListStateOpen, true
 	}
+}
+
+// otherThanOpen is [orOpen] for the lists across repositories, whose
+// continuation names no state where that is open: one stored before they took
+// [WithState] resumes too.
+func otherThanOpen(set *transport.ListSettings) {
+	orOpen(set)
+	set.StateSet = set.State != transport.ListStateOpen
 }
 
 // loginsOf is the login of each of in, empty and not nil for none.

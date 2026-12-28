@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 var changed = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -97,6 +99,7 @@ func TestAnItemListAnswersOnlyWhatChangedSince(t *testing.T) {
 			"a_page_at_a_time": {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll), forgeapi.WithPageBound(1)}, pulls: []int{-5, 3, 11, 1007}, issues: []int{-6, 4, 10}},
 			"no_time":          {opts: []forgeapi.ListOption{forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{-5, 1, 3, 11, 1007, 1009}, issues: []int{-8, -6, 2, 4, 10}},
 			"merged":           {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateMerged)}, pulls: []int{1007}},
+			"merged_by_ones":   {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateMerged), forgeapi.WithPageBound(1)}, pulls: []int{1007}},
 			"closed":           {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateClosed)}, pulls: closed, issues: []int{-6}},
 			"under_its_owner":  {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{-5, 3, 11, 1007}, issues: []int{-6, 4, 10}},
 		} {
@@ -121,6 +124,16 @@ func TestAnItemListAnswersOnlyWhatChangedSince(t *testing.T) {
 					return c.ListMyIssues(ctx, append(slices.Clone(across), more...)...)
 				})
 			})
+		}
+	}
+}
+
+// GitHub's list of a repository ends at the first older row, which holds only
+// while the document asks for the newest update first.
+func TestGitHubsPullRequestsAreAskedForByTheirLastUpdate(t *testing.T) {
+	for _, doc := range []githubwire.Document{githubwire.PRList, githubwire.PRListEnterprise} {
+		if !strings.Contains(doc.Text, "orderBy: {field: UPDATED_AT, direction: DESC}") {
+			t.Errorf("%s does not ask for the newest update first", doc.Name)
 		}
 	}
 }
@@ -167,6 +180,11 @@ func TestTheTimeOfTheLastUpdateIsHeldToItsLists(t *testing.T) {
 			}
 			_, err = c.ListMyIssues(t.Context(), forgeapi.WithUpdatedSince(changed.Add(time.Second)), forgeapi.WithPageBound(1), forgeapi.WithAfter(page.Next))
 			code("a continuation under another time", forgeapi.CodeCursorInvalid, err)
+			if _, err = c.ListMyIssues(t.Context(), since, forgeapi.WithState(forgeapi.ListStateOpen), forgeapi.WithPageBound(1), forgeapi.WithAfter(page.Next)); err != nil {
+				t.Errorf("a continuation under the state it had by default = %v, want its page", err)
+			}
+			_, err = c.ListMyIssues(t.Context(), since, forgeapi.WithState(forgeapi.ListStateAll), forgeapi.WithPageBound(1), forgeapi.WithAfter(page.Next))
+			code("a continuation under another state", forgeapi.CodeCursorInvalid, err)
 		})
 	}
 }
