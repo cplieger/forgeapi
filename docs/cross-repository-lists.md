@@ -34,7 +34,7 @@ It does not take the place of the whole list. Read that at the start and every q
 - A check that ends and a merge state that changes are no update. Read an item whose checks still run with `ReadPR`.
 - An item that changes while you read the pages can be passed over, and GitLab and Forgejo let some accounts set the time of an update by hand.
 
-For `last`, take the newest `UpdatedAt` you were given, less a few minutes. Take the present time in its place if it lies in the future, since some accounts can set it by hand. Do not take your own clock alone, since one that runs ahead loses changes without a word. Move it on only after you have read every page. The rows come in no promised order, and one can come twice. If the last page carries `PartialResultWindow`, more than GitHub's 1,000 results had changed, so read the whole list of open items.
+For `last`, take the newest `UpdatedAt` you were given, less a few minutes, because a list can miss a change for a moment. Take the present time in its place if it lies in the future, since some accounts can set it by hand. Do not take your own clock alone, since one that runs ahead loses changes without a word. Move it on only after you have read every page. The rows come in no promised order, and one can come twice. If the last page carries `PartialResultWindow`, more than GitHub's 1,000 results had changed, so read the whole list of open items.
 
 ## Rows
 

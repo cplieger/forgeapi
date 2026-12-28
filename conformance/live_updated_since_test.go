@@ -23,21 +23,21 @@ func TestLiveAListAnswersOnlyWhatChangedSince(t *testing.T) {
 		holds := func(i forgeapi.Issue) bool {
 			return i.Ref.Number == s.issue.Number && i.State == forgeapi.IssueStateClosed && !i.UpdatedAt.Before(closed.UpdatedAt.Truncate(time.Second))
 		}
-		page, err := c.ListIssues(t.Context(), s.repo, all, forgeapi.WithUpdatedSince(closed.UpdatedAt))
-		if err != nil || !slices.ContainsFunc(page.Items, holds) {
-			t.Errorf("ListIssues since its closing = %d rows, %v, want the closed issue", len(page.Items), err)
-		}
-		// A search can lag the record.
-		deadline := time.Now().Add(l.settle)
-		for {
-			page, err = c.ListMyIssues(t.Context(), all, forgeapi.WithUpdatedSince(closed.UpdatedAt))
-			if err != nil || slices.ContainsFunc(page.Items, holds) || time.Now().After(deadline) {
-				break
+		since := forgeapi.WithUpdatedSince(closed.UpdatedAt)
+		for name, list := range map[string]func() (forgeapi.Page[forgeapi.Issue], error){
+			"ListIssues":   func() (forgeapi.Page[forgeapi.Issue], error) { return c.ListIssues(t.Context(), s.repo, all, since) },
+			"ListMyIssues": func() (forgeapi.Page[forgeapi.Issue], error) { return c.ListMyIssues(t.Context(), all, since) },
+		} {
+			// A list can lag the record.
+			deadline := time.Now().Add(l.settle)
+			page, err := list()
+			for err == nil && !slices.ContainsFunc(page.Items, holds) && time.Now().Before(deadline) {
+				time.Sleep(l.poll)
+				page, err = list()
 			}
-			time.Sleep(l.poll)
-		}
-		if err != nil || !slices.ContainsFunc(page.Items, holds) {
-			t.Errorf("ListMyIssues since its closing = %d rows, %v, want the closed issue", len(page.Items), err)
+			if err != nil || !slices.ContainsFunc(page.Items, holds) {
+				t.Errorf("%s since its closing = %d rows, %v, want the closed issue", name, len(page.Items), err)
+			}
 		}
 		ahead := forgeapi.WithUpdatedSince(time.Now().Add(time.Hour))
 		for name, list := range map[string]func(context.Context) (int, error){
