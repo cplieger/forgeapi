@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 )
 
-// A file above the client's 8 MiB default body bound reads whole under a
+// A file above the 8 MiB default reads whole under a
 // WithMaxBytes that covers it, and a cap one byte short of it is refused,
 // through the family's own ReadFile.
 func TestReadFileTakesAFileAtACapAboveTheDefaultBound(t *testing.T) {

@@ -716,7 +716,7 @@ func TestA404ReadShortOfWholeNamesNoProduct(t *testing.T) {
 		return io.MultiReader(strings.NewReader(`{"message":"Not`), iotest.ErrReader(io.ErrUnexpectedEOF))
 	}
 	over := func() io.Reader {
-		return strings.NewReader(`{"message":"` + strings.Repeat("x", 9<<20) + `"}`)
+		return strings.NewReader(`{"message":"` + strings.Repeat("x", 33<<20) + `"}`)
 	}
 	walked := []string{"GET forge.example.test/api/v4/metadata", "GET forge.example.test/api/v3/meta", version}
 	for _, tc := range []struct {

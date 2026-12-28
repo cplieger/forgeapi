@@ -1,6 +1,9 @@
 package forgeapi
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -44,5 +47,21 @@ func TestGitHubAsksForMoreRowsWithoutTheSlowParts(t *testing.T) {
 				t.Errorf("ListMyPRs asks for %v rows, want %v", got, test.mine)
 			}
 		})
+	}
+}
+
+// Anybody can write texts as long as GitHub takes, 65,536 characters
+// (github.com/orgs/community/discussions/27190), and a page full of them is
+// still a page.
+func TestAPageOfTheLongestTextsIsRead(t *testing.T) {
+	text, err := json.Marshal(strings.Repeat("\U0001F600", 65_536))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := strings.Replace(githubPullNode(githubNinePassing, ""), `"body":"b"`, `"body":`+string(text), 1)
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubPullsAnswer("example/example", slices.Repeat([]string{node}, 100)...)})
+	page, err := h.client.ListPRs(t.Context(), githubTestRef(), WithMergeState(false), WithReviews(false))
+	if err != nil || len(page.Items) == 0 {
+		t.Errorf("ListPRs of the longest texts = %d rows, %v, want the page", len(page.Items), err)
 	}
 }
