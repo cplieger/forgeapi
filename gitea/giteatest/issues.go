@@ -162,6 +162,7 @@ func (s *Issues) withIssue(next func(http.ResponseWriter, *http.Request, string,
 // every label name the issue must carry
 // (gitea-src routers/api/v1/repo/issue.go:271-291).
 type issueFilter struct {
+	since  time.Time
 	state  string
 	kind   string
 	labels []string
@@ -173,6 +174,7 @@ func filterOf(r *http.Request) issueFilter {
 	if out.state == "" {
 		out.state = stateOpen
 	}
+	out.since, _ = time.Parse(time.RFC3339, q.Get("since"))
 	if v := q.Get(keyLabels); v != "" {
 		out.labels = strings.Split(v, ",")
 	}
@@ -182,7 +184,7 @@ func filterOf(r *http.Request) issueFilter {
 // holds reports whether is meets the filter; s.mu is held.
 func (s *Issues) holds(q *issueFilter, repo string, is *Issue) bool {
 	switch {
-	case q.state != "all" && is.State != q.state,
+	case q.state != "all" && is.State != q.state, is.UpdatedAt.Before(q.since),
 		q.kind == "issues" && is.PullRequest, q.kind == "pulls" && !is.PullRequest:
 		return false
 	}

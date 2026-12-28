@@ -58,7 +58,7 @@ func (c *gitlabClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	filter := url.Values{}
+	filter := gitlabItemFilter(&set)
 	switch {
 	case set.ReviewRequested:
 		filter.Set("scope", "reviews_for_me")

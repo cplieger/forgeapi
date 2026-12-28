@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
@@ -30,7 +31,8 @@ var errGitHubSearchNull = errors.New("the search document answered no search obj
 // githubSearchQuery is a cross-repository search's query: the item type; the
 // owner's repositories under an owner scope; the pull requests asking for the
 // account's own review, the items it is assigned to or, with no owner, the
-// ones it opened; and the open state
+// ones it opened; the state, where a closed pull request is one not merged; and
+// the last update
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
 func githubSearchQuery(itemType string, set *transport.ListSettings) string {
 	query := "type:" + itemType
@@ -45,7 +47,20 @@ func githubSearchQuery(itemType string, set *transport.ListSettings) string {
 	case !set.OwnerSet:
 		query += " author:@me"
 	}
-	return query + " state:open"
+	query += githubSearchStates[set.State]
+	if set.State == transport.ListStateClosed && itemType != memberIssue {
+		query += " is:unmerged"
+	}
+	if set.UpdatedSinceSet {
+		query += " updated:>=" + set.UpdatedSince.Format(time.RFC3339)
+	}
+	return query
+}
+
+// githubSearchStates is the search's qualifier for each state filter, none for
+// every state.
+var githubSearchStates = map[transport.ListState]string{
+	transport.ListStateOpen: " state:open", transport.ListStateClosed: " state:closed", transport.ListStateMerged: " is:merged",
 }
 
 func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {

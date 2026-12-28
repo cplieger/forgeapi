@@ -30,6 +30,17 @@ const (
 // giteaReviewsRow is the reviews route's row.
 const giteaReviewsRow = "GET /repos/{owner}/{repo}/pulls/{index}/reviews"
 
+// giteaPullsUpdated is a list page's rows at or after the last update set names,
+// and next, empty past them: the route takes no time and answers the newest
+// update first.
+func giteaPullsUpdated(rows []giteawire.Pull, set *transport.ListSettings, next Cursor) ([]giteawire.Pull, Cursor) {
+	rows, older := updatedSince(rows, set, func(p *giteawire.Pull) time.Time { return timeOf(p.UpdatedAt) })
+	if older {
+		next = ""
+	}
+	return rows, next
+}
+
 func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListPRs"
 	ctx = call(ctx, c.core, op, op)
@@ -78,14 +89,14 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	if moved != nil {
 		home = moved.To.Ref
 	}
+	rows, next := giteaPullsUpdated(rows, &set, walk.next(len(rows)))
 	items, err := c.readRows(ctx, op, addr, rows, home, &set)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	if set.State == transport.ListStateMerged {
+	if set.State == transport.ListStateMerged || set.UpdatedSinceSet {
 		total = nil
 	}
-	next := walk.next(len(rows))
 	page := Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
 	}
@@ -478,8 +489,9 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		bounded.Indexed = true
 		return bounded, nil
 	}
-	query := url.Values{keyType: {"pulls"}, keyState: {stateOpenName}}
+	query := url.Values{keyType: {"pulls"}, keyState: {giteaPRListStates[set.State]}}
 	giteaScope(query, &set)
+	giteaUpdated(query, &set)
 	var rows []giteawire.Issue
 	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
 	if err != nil {
@@ -498,9 +510,15 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 				"the pull request search answered a row that is no pull request of a named repository")
 		}
 		item := c.normalizeSearchedPull(r)
+		if set.State == transport.ListStateMerged && item.State != PRStateMerged {
+			continue
+		}
 		item.ReviewRequested = set.ReviewRequested
 		unread(&item, &set)
 		items = append(items, item)
+	}
+	if set.State == transport.ListStateMerged {
+		total = nil
 	}
 	next := walk.next(len(rows))
 	page := Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
