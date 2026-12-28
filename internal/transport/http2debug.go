@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // initialEnv records whether Go's HTTP/2 debug log may be on. Go's HTTP/2
@@ -88,10 +90,10 @@ func newWires(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg
 
 func (w *wires) RoundTrip(r *http.Request) (*http.Response, error) {
 	if w.build == nil || !exchangeOf(r.Context()).secret {
-		return w.open.RoundTrip(r)
+		return httpclient.WitnessSend(w.open).RoundTrip(r)
 	}
 	w.once.Do(func() { w.guarded.Store(w.build()) })
-	return w.guarded.Load().RoundTrip(r)
+	return httpclient.WitnessSend(w.guarded.Load()).RoundTrip(r)
 }
 
 // CloseIdleConnections closes both wires' idle connections.

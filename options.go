@@ -335,7 +335,9 @@ func WithReadCache(maxBytes int64) Option {
 // test does to answer without a network. The replacement owns every setting of
 // that wire, which docs/connecting.md lists, the dial-time address and port
 // checks among them; the redirect policy still applies. The call's deadline
-// reaches it only through the request's context, which it must honour.
+// reaches it only through the request's context, which it must honour. An error
+// of it means that the request may have left, unless the wire sends through
+// httpclient.WitnessSend (github.com/cplieger/go/httpclient/v2).
 // [Client.Close] leaves its pool open; docs/read-cache.md says what is cached.
 //
 // Default: none: the library builds its own transport, never http.DefaultClient.

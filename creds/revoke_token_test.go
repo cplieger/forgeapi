@@ -40,7 +40,7 @@ func (w *tokenWire) RoundTrip(r *http.Request) (*http.Response, error) {
 		rep = reply{status: http.StatusNotFound, body: `{"message":"not found"}`}
 	}
 	if rep.err != nil && !rep.written {
-		return nil, rep.err
+		return failedDial(r, rep.err)
 	}
 	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
 		trace.WroteHeaderField("Host", []string{r.Host})

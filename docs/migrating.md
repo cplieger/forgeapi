@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A write is called unsent only with proof
+
+forgeapi says of a failed write that it never left only when `httpclient` can prove it. Over HTTP/2 a call cancelled at the wrong moment could be called unsent although the forge ran it. That is `CodeOutcomeUnknown` and `DispatchPossible` now.
+
+A wire of your own under `WithWireTransport` has no such proof by itself. A write or a sign-in that fails there answers `CodeOutcomeUnknown` where it answered `CodeUnreachable` before.
+
+### Edits, in order
+
+1. If you pass a wire that ends in an `*http.Transport`, wrap that transport in `httpclient.WitnessSend` of `github.com/cplieger/go/httpclient/v2`, `v2.0.0-dev.39` or later.
+2. If a test of yours answers with a dial error of its own making, let it come from such a transport whose `DialContext` returns that error.
+
 ## Who is meant by an item, and who spoke last
 
 A pull request and an issue name who they are assigned to, and `ListMyPRs` and `ListMyIssues` can list what your account is assigned to. A pull request says whether changes are asked for its newest commit. `WithLastWords` reads who wrote the ten newest comments and reviews on an item. `ListRuns` can be held to one branch or one workflow file, and it tells a run that waits for a timer from one that waits for a person. A release file carries the digest GitHub keeps of it. [Options](connecting.md#options) describes each.

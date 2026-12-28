@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // reply is one answer a grant wire gives: a status and body, or err, which
@@ -78,7 +79,7 @@ func (w *grantWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	gate, entered := w.gate, w.entered
 	w.mu.Unlock()
 	if rep.err != nil && !rep.written {
-		return nil, rep.err
+		return failedDial(r, rep.err)
 	}
 	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
 		trace.WroteHeaderField("Host", []string{r.Host})
@@ -160,6 +161,14 @@ func pending() reply {
 
 func githubToken() reply {
 	return reply{status: http.StatusOK, body: `{"access_token":"ghu_1","refresh_token":"ghr_1","expires_in":28800,"refresh_token_expires_in":15897600,"token_type":"bearer","scope":"repo"}`}
+}
+
+// failedDial answers r as a transport whose dial fails with err does: with
+// the proof that nothing of it left, which no error alone carries.
+func failedDial(r *http.Request, err error) (*http.Response, error) {
+	return httpclient.WitnessSend(&http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, err },
+	}).RoundTrip(r)
 }
 
 // refusedDial and timedOutDial fail before the request leaves; reset fails

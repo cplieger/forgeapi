@@ -9,12 +9,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx/v2"
 )
 
@@ -369,20 +371,17 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, h.unsent(ctx, &a, res, err)
 	}
 	ctx = r.Context()
-	var wrote atomic.Bool
-	watch := triesOf(ctx).watched()
-	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaderField: func(string, []string) {
-			if !wrote.Swap(true) {
-				watch.wrote()
-			}
-		},
-	}))
+	if watch := triesOf(ctx).watched(); watch != nil {
+		var once sync.Once
+		r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			WroteHeaderField: func(string, []string) { once.Do(watch.wrote) },
+		}))
+	}
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
 	// A refused third dial follows a stream a connection dropped, which the
 	// forge may have processed.
-	out := settlement{wrote: wrote.Load() || errors.Is(err, errThirdDial), answered: err == nil}
+	out := settlement{wrote: err == nil || !httpclient.Unsent(err) || errors.Is(err, errThirdDial), answered: err == nil}
 	ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
 	if out.wrote {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
@@ -433,11 +432,13 @@ func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
 
 // unheld is the deferral of an admitted attempt a hold now stands against:
 // one on the account its token bound it to ([Conn.token]), or one an answer
-// stated while it waited in Before or on its token.
+// stated while it waited in Before or on its token, or the call's own end,
+// which net/http answers before it asks for a connection and so without the
+// proof that nothing left.
 func (c *Conn) unheld(ctx context.Context, op string, d *declared, res *reservation) error {
 	held, ok := c.gov.standing(res)
 	if !ok {
-		return nil
+		return ctx.Err()
 	}
 	observe.Emit(ctx, func() { c.gov.deferred(op) })
 	return &heldAttemptError{failure: c.deferred(op, d.kind, &held)}

@@ -270,7 +270,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
-		base = set.WireTransport
+		base = httpclient.WitnessSend(set.WireTransport)
 	}
 	if set.WireTap != nil {
 		base = tapped{next: base, tap: set.WireTap}
