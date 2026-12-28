@@ -81,7 +81,10 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 			items = append(items, c.normalizeIssue(&rows[i], home))
 		}
 	}
-	next := walk.next(len(rows))
+	next, err := c.next(ctx, op, walk, len(rows), total)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
 	page := Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total, Indexed: true}
 	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }
@@ -367,7 +370,10 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		}
 		items = append(items, c.normalizeIssue(&rows[i], repo))
 	}
-	next := walk.next(len(rows))
+	next, err := c.next(ctx, op, walk, len(rows), total)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
 	page := Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
 	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }

@@ -50,7 +50,10 @@ func (c *giteaClient) listLabels(ctx context.Context, repo RepoRef, opts ...List
 	if err != nil {
 		return Page[Label]{}, err
 	}
-	next := walk.next(len(rows))
+	next, err := c.next(ctx, op, walk, len(rows), total)
+	if err != nil {
+		return Page[Label]{}, err
+	}
 	return Page[Label]{Items: giteaLabels(rows), Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
 

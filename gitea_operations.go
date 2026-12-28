@@ -80,12 +80,9 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 		return Page[Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
 			codes.KindUpstream, "the repository list answered no X-Total-Count it can count by")
 	}
-	page := Page[Repository]{Next: walk.next(len(rows))}
-	switch {
-	case set.OwnerSet:
-		page.Next = walk.nextOfTotal(*total)
-	case !set.VisibilitySet:
-		page.Total = total
+	page, err := c.reposPage(ctx, op, walk, &set, len(rows), total)
+	if err != nil {
+		return Page[Repository]{}, err
 	}
 	if !typed {
 		if items, err = c.ownerKinds(ctx, op, resp, items); err != nil {
@@ -95,6 +92,19 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	page.Items = items
 	page.Partial = c.pagePartial(len(items), page.Next, walk.page)
 	return page, nil
+}
+
+// reposPage is a repository list's page without its items: where the walk goes
+// on, and the total where it counts the rows answered.
+func (c *giteaClient) reposPage(ctx context.Context, op string, walk giteaPageWalk, set *transport.ListSettings, rows int, total *int) (Page[Repository], error) {
+	if set.OwnerSet {
+		return Page[Repository]{Next: walk.nextOfTotal(*total)}, nil
+	}
+	next, err := c.next(ctx, op, walk, rows, total)
+	if err != nil || set.VisibilitySet {
+		return Page[Repository]{Next: next}, err
+	}
+	return Page[Repository]{Next: next, Total: total}, nil
 }
 
 // listedRepos is the rows of one repository list page set's visibility

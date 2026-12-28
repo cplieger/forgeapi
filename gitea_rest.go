@@ -195,15 +195,36 @@ func (w giteaPageWalk) here() Cursor {
 	return Cursor(w.call.Mint(giteaCursorPrefix, w.page, w.limit))
 }
 
-// next is the continuation for the page after one that served rows, empty where the
-// list is complete. The witness is a page SHORT of the limit it was sent at: this
-// product sends no next link a read can rely on, and a page that came back full is
-// the only evidence that a remainder exists, which holds because the limit is never
-// above the instance's stated maximum.
-func (w giteaPageWalk) next(rows int) Cursor {
-	if rows < w.limit {
-		return ""
+// next is the continuation for the page after one that served rows, empty where
+// the list is complete. A full page has a next one. One short of the limit it
+// was sent at is the end where total, the answer's own count, says no more or
+// is nil. Where it does say more, the page left rows out, or the administrator
+// has lowered max_response_items since this client read it: then every page is
+// of the new size, and the walk goes on in it, at most telling a row twice.
+func (c *giteaClient) next(ctx context.Context, op string, w giteaPageWalk, rows int, total *int) (Cursor, error) {
+	if rows >= w.limit {
+		return w.after(), nil
 	}
+	if total == nil || (w.page-1)*w.limit+rows >= *total {
+		return "", nil
+	}
+	if err := c.takeResolve(ctx); err != nil {
+		return "", err
+	}
+	stated, _, err := c.readSettings(ctx, op)
+	c.giveResolve()
+	if err != nil {
+		return "", err
+	}
+	if n := stated.MaxResponseItems; n > 0 && n < w.limit {
+		w.limit = n
+		return w.after(), nil
+	}
+	return w.nextOfTotal(*total), nil
+}
+
+// after is the continuation naming the next page at the walk's limit.
+func (w giteaPageWalk) after() Cursor {
 	return giteaPageWalk{call: w.call, page: w.page + 1, limit: w.limit}.here()
 }
 
@@ -215,7 +236,7 @@ func (w giteaPageWalk) nextOfTotal(total int) Cursor {
 	if total < 1 || w.limit > (total-1)/w.page {
 		return ""
 	}
-	return giteaPageWalk{call: w.call, page: w.page + 1, limit: w.limit}.here()
+	return w.after()
 }
 
 // pagePartial is the response-level marker for a list that reached its page cap.

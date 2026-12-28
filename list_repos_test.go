@@ -467,7 +467,7 @@ func TestPageTotalIsTheCountTheForgeStatesForTheRowsAnswered(t *testing.T) {
 		{name: "gitlab_stated", product: "gitlab", key: repoListGitLab, field: "X-Total", value: "5", want: new(5)},
 		{name: "gitlab_absent", product: "gitlab", key: repoListGitLab},
 		{name: "gitlab_public_filter_sent", product: "gitlab", key: repoListGitLab, field: "X-Total", value: "2", opts: []ListOption{WithVisibility(VisibilityPublic)}, want: new(2)},
-		{name: "gitea_stated", product: "gitea", key: repoListGitea, field: "X-Total-Count", value: "4", want: new(4)},
+		{name: "gitea_stated", product: "gitea", key: repoListGitea, field: "X-Total-Count", value: "1", want: new(1)},
 		{name: "gitea_absent", product: "gitea", key: repoListGitea},
 		{name: "gitea_owner_route_drops_rows", product: "gitea", key: repoListGiteaOwner, field: "X-Total-Count", value: "4", opts: []ListOption{WithOwner("example")}},
 		{name: "github_states_none", product: "github", key: repoListGitHubREST},
