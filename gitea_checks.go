@@ -65,8 +65,7 @@ func (c *giteaClient) commitStatus(ctx context.Context, repo RepoRef, ref string
 // that changed last first (models/git/commit_status.go GetLatestCommitStatus
 // at v1.27.3), so one that changes between two pages moves to a page already
 // read: while the contexts read are fewer than X-Total-Count states and no
-// page is left, the first is read again. A first page that is not full holds
-// them all.
+// page is left, the first is read again.
 func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress, ref string, bound int) (CommitChecks, error) {
 	out := CommitChecks{Ref: ref}
 	if bound <= 0 {
@@ -89,7 +88,7 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 		switch {
 		case rows >= limit && (stated == nil || len(out.Contexts) < total && page*limit < total):
 			page++
-		case page > 1 && len(out.Contexts) < total:
+		case len(out.Contexts) < total:
 			page = 1
 		default:
 			out.countContexts()

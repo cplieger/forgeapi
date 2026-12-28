@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,7 @@ type giteaInstance struct {
 	own         Option
 	server      *httptest.Server
 	headers     http.Header
+	totals      map[string]string
 	bodies      map[string]string
 	types       map[string]string
 	queries     map[string]url.Values
@@ -47,6 +49,7 @@ func giteaNewInstance() *giteaInstance {
 	return &giteaInstance{
 		own:     FakeInstance(),
 		headers: http.Header{},
+		totals:  map[string]string{},
 		bodies:  map[string]string{},
 		types:   map[string]string{},
 		queries: map[string]url.Values{},
@@ -75,6 +78,13 @@ func (in *giteaInstance) answerHeader(name, value string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	in.headers.Set(name, value)
+}
+
+// answerTotal states how many rows the list one route answers a page of has.
+func (in *giteaInstance) answerTotal(route string, n int) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.totals[route] = strconv.Itoa(n)
 }
 
 // giteaSpy is the counter set a test installs, recording every event by name so an
@@ -169,6 +179,9 @@ func giteaNewClockedHarness(t *testing.T, clock func() time.Time, routes map[str
 			in.types[key] = r.Header.Get("Content-Type")
 		}
 		maps.Copy(w.Header(), in.headers)
+		if total, ok := in.totals[key]; ok {
+			w.Header().Set("X-Total-Count", total)
+		}
 		answer, ok := in.routes[key]
 		in.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")

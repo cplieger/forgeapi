@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -75,16 +76,31 @@ func TestACheckFailingBetweenTwoPagesIsNotMissed(t *testing.T) {
 				pages := func() int { return f.Sent("GET /repos/example/one/commits/" + headNow + "/status") }
 				c := f.Client(t, "token", forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
 					if a.Op == "CommitStatus" && pages() == 1 {
+						// One from the page to come, and one read as passing.
 						touch(1, "failure")
+						touch(contexts-1, "failure")
 					}
 					return nil
 				}}))
 				got, err := c.CommitStatus(t.Context(), repoOne(t, "Gitea"), headNow)
-				if err != nil || got.State != forgeapi.CheckFailing || got.Total != contexts || got.Failing != 1 || pages() != 3 {
-					t.Errorf("CommitStatus = %v with %d checks and %d failing after %d pages, %v, want failing, %d and 1 after 3", got.State, got.Total, got.Failing, pages(), err, contexts)
+				if err != nil || got.State != forgeapi.CheckFailing || got.Total != contexts || got.Failing != 2 || pages() != 3 {
+					t.Errorf("CommitStatus = %v with %d checks and %d failing after %d pages, %v, want failing, %d and 2 after 3", got.State, got.Total, got.Failing, pages(), err, contexts)
 				}
 			})
 		}
+	}
+}
+
+// A page shorter than the instance once said it serves, with more stated than
+// it holds, is not the whole list: an administrator can lower the page size
+// while an app runs.
+func TestAShortFirstPageIsNotTheWholeList(t *testing.T) {
+	f, _ := giteaStatuses(t, forgeapi.ProductGitea, 1)
+	f.Answer("GET /repos/example/one/commits/"+headNow+"/status", http.StatusOK, http.Header{"X-Total-Count": {"2"}},
+		`{"sha":"`+headNow+`","statuses":[{"id":1,"context":"job 0","status":"success"}]}`)
+	got, err := f.Client(t, "token").CommitStatus(t.Context(), repoOne(t, "Gitea"), headNow)
+	if err != nil || got.State != forgeapi.CheckUnknown || got.Partial == nil {
+		t.Errorf("CommitStatus = %v, partial %+v, %v, want no verdict, marked", got.State, got.Partial, err)
 	}
 }
 
