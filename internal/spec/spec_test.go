@@ -327,6 +327,9 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		// commits API under authorize_read_code!, and the Gitea family's
 		// reqRepoReader commits group.
 		"Client.ListCommits": Products[:],
+		// A public repository's attestations answer an anonymous caller, as
+		// GitHub did for cli/cli on 28 December 2026.
+		"attestations.List": {GitHub},
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

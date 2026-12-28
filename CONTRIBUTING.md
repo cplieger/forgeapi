@@ -40,7 +40,7 @@ The conformance write cases run only where `_SANDBOX` names the same repository 
 
 The write cases need a GitLab token with `api`, or a GitHub token of either kind. A classic GitHub token needs `repo`, `read:org` and `workflow`. A fine-grained one needs access to the sandbox repository only, with read and write on Actions, Administration, Commit statuses, Contents, Issues and Pull requests, and read on Metadata. Administration covers the repository edit and archive cases.
 
-The `github/owners` live cases only read, and `github/owners` runs its own with the GitHub URL and token. `github/actions` runs its own only with `FORGEAPI_LIVE_GITHUB_SANDBOX` too, naming a repository of yours as `owner/name`: it reads that repository's workflows, runs and jobs, and creates, changes and deletes one repository variable there, named `FORGEAPI_LIVE_` and `FORGEAPI_LIVE_RUN` upper-cased, or `FORGEAPI_LIVE_LOCAL` when that is unset. Its token needs the Actions read and Variables write permissions on that repository:
+The `github/owners` and `github/attestations` live cases only read, and each package runs its own with the GitHub URL and token. `github/actions` runs its own only with `FORGEAPI_LIVE_GITHUB_SANDBOX` too, naming a repository of yours as `owner/name`: it reads that repository's workflows, runs and jobs, and creates, changes and deletes one repository variable there, named `FORGEAPI_LIVE_` and `FORGEAPI_LIVE_RUN` upper-cased, or `FORGEAPI_LIVE_LOCAL` when that is unset. Its token needs the Actions read and Variables write permissions on that repository:
 
 ```sh
 FORGEAPI_LIVE_GITHUB_URL=https://github.com \

@@ -2,6 +2,7 @@ package posturecensus
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -17,6 +18,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
 	ghactions "github.com/cplieger/forgeapi/v3/github/actions"
 	"github.com/cplieger/forgeapi/v3/github/apps"
+	"github.com/cplieger/forgeapi/v3/github/attestations"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	ghmerge "github.com/cplieger/forgeapi/v3/github/merge"
 	"github.com/cplieger/forgeapi/v3/github/owners"
@@ -487,6 +489,10 @@ var postureCases = map[string]func(ctx context.Context, c *forgeapi.Client) erro
 	},
 	"./github/apps UnsuspendInstallation": func(ctx context.Context, c *forgeapi.Client) error {
 		return apps.UnsuspendInstallation(ctx, c, 0)
+	},
+	"./github/attestations List": func(ctx context.Context, c *forgeapi.Client) error {
+		_, err := attestations.List(ctx, c, forgeapi.RepoRef{}, [sha256.Size]byte{}, "")
+		return err
 	},
 	"./github/merge CancelAutoMerge": func(ctx context.Context, c *forgeapi.Client) error {
 		return ghmerge.CancelAutoMerge(ctx, c, forgeapi.RepoRef{}, 0, ghmerge.CancelRequest{})

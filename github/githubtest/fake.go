@@ -105,7 +105,7 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product]. It answers the base's owner and repository routes and
-// those [Issues], [Releases], [Commits], [Actions], [Apps] and [Security] serve from the
+// those [Issues], [Releases], [Commits], [Actions], [Apps], [Security] and [Attestations] serve from the
 // state a test sets, in GitHub's wire shapes and limit headers, refuses a
 // write to an archived repository as GitHub does, and records each request.
 // Its setters may be called while a client uses it.
@@ -130,6 +130,8 @@ type Fake struct {
 	Merge *Merge
 	// Security is the repositories' security alerts the fake serves.
 	Security *Security
+	// Attestations is the signed statements about files the fake serves.
+	Attestations *Attestations
 
 	srv *httptest.Server
 	// handler serves mux, the route table, behind the repository gate,
@@ -294,6 +296,7 @@ func newFake(p forgeapi.Product, tls bool) (*Fake, error) {
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
 	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{f: f}
+	f.Attestations = &Attestations{}
 	f.routes()
 	srv, err := serveOn(http.HandlerFunc(f.serve), tls)
 	if err != nil {
@@ -658,6 +661,7 @@ func (f *Fake) routes() {
 	f.Commits.routes(m)
 	f.Pulls.restRoutes(m)
 	f.Security.routes(m)
+	f.Attestations.routes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", writing(f.replaceTopics))
 	m.Miss(func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
