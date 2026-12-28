@@ -397,7 +397,8 @@ func (o lastWordsOption) applyReadOption(s *readSettings) {
 // Default: false.
 func WithLastWords(read bool) ReviewsOption { return lastWordsOption(read) }
 
-// WithReviews sets whether [Client.ListPRs] and [Client.ReadPR] read
+// WithReviews sets whether [Client.ListPRs], [Client.ListMyPRs] and
+// [Client.ReadPR] read
 // [ActionState.Approvals] and [ActionState.ChangesRequested]. False sends no
 // review selection or review read and answers both [CountUnknown]: one
 // request less per row on Gitea and Forgejo, a smaller document on GitHub
@@ -409,7 +410,8 @@ func WithReviews(read bool) ReviewsOption {
 	return reviewsOption(read)
 }
 
-// WithMergeState sets whether [Client.ListPRs] answers each row's
+// WithMergeState sets whether [Client.ListPRs] and [Client.ListMyPRs] answer
+// each row's
 // [ActionState.Mergeable] and [ActionState.MergeBlocked]. False answers
 // [SupportUnknown] and [MergeBlockUnknown] on every row, and the GitHub and
 // GitLab documents leave both fields out. Another list refuses it at either

@@ -84,7 +84,8 @@ func prList(name, stack string) Document {
 	}
 }
 
-// PRListPageCeiling is the most rows [PRList] asks for on one page: a page
+// PRListPageCeiling is the most rows [PRList] asks for on one page where
+// [PullsLeanCeiling] does not hold: a page
 // of 50 rows, each carrying its rollup and merge state, answered 502 after
 // 10.8 to 12 s on 8 of 15 attempts against repositories of 1,355 and 3,128
 // open pull requests, where 30 answered every attempt within 9.1 s.
@@ -118,7 +119,8 @@ func prMine(name, stack string) Document {
 	}
 }
 
-// PRMinePageCeiling is the most rows [PRMine] asks for on one page: a page
+// PRMinePageCeiling is the most rows [PRMine] asks for on one page where
+// [PullsLeanCeiling] does not hold: a page
 // of 25 answered 502 on 2 of 5 attempts under an owner holding 57,746 open
 // pull requests, 20 answered in up to 10.2 s, and 15 answered every attempt
 // within 8.1 s.

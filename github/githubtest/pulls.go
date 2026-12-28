@@ -287,7 +287,8 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 		}
 	}
 	s.mu.Unlock()
-	start, end := window(v, len(hits))
+	served := min(len(hits), searchWindow)
+	start, end := window(v, served)
 	one := *v
 	one.First, one.After = 1, nil
 	nodes := make([]map[string]any, 0, end-start)
@@ -298,7 +299,7 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	}
 	s.f.sendDocument(w, v.First, map[string]any{"search": map[string]any{
 		"issueCount": len(hits), keyNodes: nodes,
-		keyPageInfo: map[string]any{keyHasNextPage: end < len(hits), keyEndCursor: strconv.Itoa(end)},
+		keyPageInfo: map[string]any{keyHasNextPage: end < served, keyEndCursor: strconv.Itoa(end)},
 	}})
 }
 

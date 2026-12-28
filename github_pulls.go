@@ -235,7 +235,8 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 }
 
 // githubPullsPage is the rows a pull request document asks for on one page: at
-// most full, or more where the options leave out what makes a row slow.
+// most full, or [githubwire.PullsLeanCeiling] with neither merge state, reviews
+// nor last words.
 func githubPullsPage(set *transport.ListSettings, full int) int {
 	if set.SkipMergeState && set.SkipReviews && !set.LastWords {
 		full = githubwire.PullsLeanCeiling

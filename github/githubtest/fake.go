@@ -1264,6 +1264,9 @@ func (f *Fake) sendDocumentErrors(w http.ResponseWriter, first int, data map[str
 	send(w, map[string]any{keyDocData: data, keyErrors: errs})
 }
 
+// searchWindow is how many results a search serves, however many it counts.
+const searchWindow = 1000
+
 // window is the offsets v's first and after select from n rows.
 func window(v *docVariables, n int) (start, end int) {
 	after := 0
