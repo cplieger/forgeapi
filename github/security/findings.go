@@ -141,12 +141,8 @@ func listOf[W any](ctx context.Context, x *seam.Conn, call *seam.Call, opts []fo
 // its error, or on an addressed read the presence a 404 proves; read sends
 // the role read under the caller's own operation.
 func refusal(class Class, segments []string, a seam.Answer, message string, addressed bool, read func(*seam.Call, any) error) (Presence, error) {
-	if off := switchedOff[class]; off != "" && strings.HasPrefix(message, off) {
-		return PresenceUnknown, a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off"))
-	}
-	if a.Status == http.StatusNotFound && class == ClassSecret {
-		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous,
-			seam.Say("GitHub answers 404 alike for no such alert and for a repository whose alerts it does not show"))
+	if err := outright(class, a, message); err != nil {
+		return PresenceUnknown, err
 	}
 	// GitHub states a secondary limit by a 403's message alone, which the
 	// base's mapping reads as the limit it is.
@@ -176,6 +172,19 @@ func refusal(class Class, segments []string, a seam.Answer, message string, addr
 		return PresenceGone, nil
 	}
 	return PresenceUnknown, nil
+}
+
+// outright is the refusal that a tells by itself, nil where the account's role
+// decides.
+func outright(class Class, a seam.Answer, message string) error {
+	if off := switchedOff[class]; off != "" && strings.HasPrefix(message, off) {
+		return a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off"))
+	}
+	if a.Status == http.StatusNotFound && class == ClassSecret {
+		return a.Refuse(forgeapi.CodeAnswerAmbiguous,
+			seam.Say("GitHub answers 404 alike for no such alert and for a repository whose alerts it does not show"))
+	}
+	return nil
 }
 
 // holds reports whether the role w names reaches class's: an administrator
