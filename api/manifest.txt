@@ -1245,7 +1245,7 @@ gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
 lastPage: forgeapi.githubClient.issueWords
 linkFakeInstance: forgeapi.init
-linkToken: forgeapi.githubClient.keysetList
+linkToken: forgeapi.githubClient.keysetNext
 localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
