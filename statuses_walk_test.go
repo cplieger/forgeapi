@@ -52,7 +52,7 @@ func TestAnOlderPipelinesRetryDecidesNothing(t *testing.T) {
 	f.AddProject(&gitlabtest.Project{ID: 3, Path: "example/one", Name: "one", AccessLevel: 50})
 	f.Pipelines.AddCommit(3, &gitlabtest.Commit{SHA: headNow})
 	for _, st := range []gitlabtest.Status{
-		{ID: 1, PipelineID: 10, Name: "test", Status: "failed"},
+		{ID: 1, PipelineID: 10, Name: "test", Status: "success"},
 		{ID: 2, PipelineID: 20, Name: "test", Status: "failed"},
 		{ID: 3, PipelineID: 10, Name: "test", Status: "success"},
 	} {
@@ -68,32 +68,64 @@ func TestAnOlderPipelinesRetryDecidesNothing(t *testing.T) {
 // fails between two pages moves to the page already read.
 func TestACheckFailingBetweenTwoPagesIsNotMissed(t *testing.T) {
 	for _, product := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
-		for name, always := range map[string]bool{"once": false, "between all pages": true} {
-			t.Run(product.String()+", "+name, func(t *testing.T) {
-				f := giteatest.New(t, product)
-				f.SetUser(&giteatest.User{Login: "me", ID: 5})
-				f.AddRepo(&giteatest.Repo{ID: 3, Name: "one", Owner: "example"})
-				f.Checks.AddCommit("example/one", &giteatest.Commit{SHA: headNow, Branches: []string{"main"}})
-				for i := range 60 {
-					f.Checks.AddStatus("example/one", headNow, &giteatest.Status{ID: int64(i + 1), Context: fmt.Sprintf("job %d", i), State: "success"})
-				}
+		// The last page of 100 is full, so no page past it is asked for.
+		for _, contexts := range []int{60, 100} {
+			t.Run(fmt.Sprintf("%s, %d contexts", product, contexts), func(t *testing.T) {
+				f, touch := giteaStatuses(t, product, contexts)
 				pages := func() int { return f.Sent("GET /repos/example/one/commits/" + headNow + "/status") }
 				c := f.Client(t, "token", forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
-					if n := pages(); a.Op == "CommitStatus" && (n == 1 || (always && n > 0)) {
-						f.Checks.AddStatus("example/one", headNow, &giteatest.Status{ID: int64(100 + n), Context: fmt.Sprintf("job %d", n), State: "failure"})
+					if a.Op == "CommitStatus" && pages() == 1 {
+						touch(1, "failure")
 					}
 					return nil
 				}}))
 				got, err := c.CommitStatus(t.Context(), repoOne(t, "Gitea"), headNow)
-				switch {
-				case err != nil:
-					t.Fatalf("CommitStatus = %v", err)
-				case always && (got.State == forgeapi.CheckPassing || pages() > 5):
-					t.Errorf("a list that never rests = %v after %d pages, want no passing and no more pages than the bound", got.State, pages())
-				case !always && (got.State != forgeapi.CheckFailing || got.Total != 60 || got.Failing != 1):
-					t.Errorf("CommitStatus = %v with %d checks and %d failing, want failing, 60 and 1", got.State, got.Total, got.Failing)
+				if err != nil || got.State != forgeapi.CheckFailing || got.Total != contexts || got.Failing != 1 || pages() != 3 {
+					t.Errorf("CommitStatus = %v with %d checks and %d failing after %d pages, %v, want failing, %d and 1 after 3", got.State, got.Total, got.Failing, pages(), err, contexts)
 				}
 			})
 		}
 	}
+}
+
+// A check that is never on the page being read leaves no verdict, within the
+// bound of pages.
+func TestACheckThatIsNeverReadLeavesNoVerdict(t *testing.T) {
+	f, touch := giteaStatuses(t, forgeapi.ProductGitea, 60)
+	pages := func() int { return f.Sent("GET /repos/example/one/commits/" + headNow + "/status") }
+	c := f.Client(t, "token", forgeapi.WithStatusPages(6), forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		switch n := pages(); {
+		case a.Op != "CommitStatus" || n == 0:
+		case n%2 == 1:
+			touch(1, "failure")
+		default:
+			for i := range 55 {
+				touch(i+2, "success")
+			}
+		}
+		return nil
+	}}))
+	got, err := c.CommitStatus(t.Context(), repoOne(t, "Gitea"), headNow)
+	if err != nil || got.State != forgeapi.CheckUnknown || got.Total != 0 || got.Partial == nil || got.Partial.Reason != forgeapi.PartialPaginationCap || pages() != 6 {
+		t.Errorf("CommitStatus = %v with %d checks, partial %+v, %v, after %d pages, want no verdict, marked, after 6", got.State, got.Total, got.Partial, err, pages())
+	}
+}
+
+// giteaStatuses is a fake whose commit has contexts passing checks, "job 0"
+// the one that changed longest ago, and a function that reports one anew.
+func giteaStatuses(t *testing.T, product forgeapi.Product, contexts int) (f *giteatest.Fake, touch func(job int, state string)) {
+	t.Helper()
+	f = giteatest.New(t, product)
+	f.SetUser(&giteatest.User{Login: "me", ID: 5})
+	f.AddRepo(&giteatest.Repo{ID: 3, Name: "one", Owner: "example"})
+	f.Checks.AddCommit("example/one", &giteatest.Commit{SHA: headNow, Branches: []string{"main"}})
+	id := int64(0)
+	touch = func(job int, state string) {
+		id++
+		f.Checks.AddStatus("example/one", headNow, &giteatest.Status{ID: id, Context: fmt.Sprintf("job %d", job), State: state})
+	}
+	for i := range contexts {
+		touch(i, "success")
+	}
+	return f, touch
 }

@@ -87,7 +87,7 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 			total = *stated
 		}
 		switch {
-		case rows >= limit && (stated == nil || len(out.Contexts) < total):
+		case rows >= limit && (stated == nil || len(out.Contexts) < total && page*limit < total):
 			page++
 		case page > 1 && len(out.Contexts) < total:
 			page = 1
