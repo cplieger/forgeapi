@@ -38,6 +38,10 @@ A polling cycle is one consumer's control flow. Putting it here would publish on
 
 `github/security` and `gitlab/security` read a repository's security findings and change a finding's state, and `github/security` also its assignees and a secret's validity. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
 
+## Verifying an attestation
+
+`github/attestations` answers each bundle as GitHub keeps it and does not check it. What a valid bundle must say depends on your tool: which repository may have signed, by which workflow, and which certificate authority you trust. A library that answered "verified" would decide that for you.
+
 ## The OAuth authorization-code grant
 
 It needs a redirect route, which belongs to your own server. A tool that runs it implements `CredentialSource` itself.

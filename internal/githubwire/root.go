@@ -104,3 +104,8 @@ func DocumentURL(api *url.URL) string {
 	}
 	return strings.TrimSuffix(api.String(), "/") + "/graphql"
 }
+
+// StoreHost is the host github.com keeps attestation bundles on, whose signed
+// addresses its answers name (seen at GET
+// /repos/{owner}/{repo}/attestations/{subject_digest}, 28 December 2026).
+const StoreHost = "tmaproduction.blob.core.windows.net"
