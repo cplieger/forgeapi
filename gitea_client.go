@@ -31,6 +31,10 @@ type giteaClient struct {
 	resolve chan struct{}
 	version string
 	namedBy string
+	// settingsAt is when the two page sizes below were last asked for, and clock
+	// tells how long ago that is.
+	settingsAt time.Time
+	clock      func() time.Time
 	// maxItems is the instance's stated max_response_items, zero while the
 	// connection holds none.
 	maxItems int
@@ -73,7 +77,7 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 	if err != nil {
 		return nil, errOf(err)
 	}
-	c := &giteaClient{core: core, resolve: make(chan struct{}, 1)}
+	c := &giteaClient{core: core, clock: clock, resolve: make(chan struct{}, 1)}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }

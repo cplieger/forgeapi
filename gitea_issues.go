@@ -232,16 +232,16 @@ func submittedAt(r *giteawire.Review) time.Time {
 
 // lastReviews reads the end of a pull request's reviews, which the route serves
 // oldest first: the first page, which says how many there are, and past it the
-// last two. cut reports a page left unread, or a full first page that does not
-// say.
+// last two. cut reports a page left unread, a full first page that does not say
+// how many there are, or one that is short although there are more.
 func (c *giteaClient) lastReviews(ctx context.Context, op string, repo RepoRef, number int) (reviews []giteawire.Review, cut bool, err error) {
 	limit, err := c.statedMaximum(ctx, op)
 	if err != nil {
 		return nil, false, err
 	}
-	reviews, total, full, err := c.reviewsPage(ctx, op, repo, number, 1, limit)
+	reviews, total, cut, err := c.reviewsPage(ctx, op, repo, number, 1, limit)
 	if err != nil || total <= limit {
-		return reviews, full && total == 0, err
+		return reviews, cut, err
 	}
 	pages := (total-1)/limit + 1
 	for _, page := range []int{pages - 1, pages} {
@@ -254,13 +254,13 @@ func (c *giteaClient) lastReviews(ctx context.Context, op string, repo RepoRef, 
 		}
 		reviews = append(reviews, more...)
 	}
-	return reviews, pages > 3, nil
+	return reviews, cut || pages > 3, nil
 }
 
 // reviewsPage is one page of a pull request's reviews without a request for one
 // and a pending one, nobody's word yet, the count the forge states of all, zero
-// for none, and whether the page was full.
-func (c *giteaClient) reviewsPage(ctx context.Context, op string, repo RepoRef, number, page, limit int) (reviews []giteawire.Review, total int, full bool, err error) {
+// for none, and whether the page may have left some out unsaid.
+func (c *giteaClient) reviewsPage(ctx context.Context, op string, repo RepoRef, number, page, limit int) (reviews []giteawire.Review, total int, cut bool, err error) {
 	addr := &giteaAddress{named: repo}
 	query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
 	if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(number)+"/reviews", query, &reviews); err != nil {
@@ -269,8 +269,8 @@ func (c *giteaClient) reviewsPage(ctx context.Context, op string, repo RepoRef, 
 	if stated, ok := statedTotal(addr.answer.Header, "X-Total-Count"); ok && stated != nil {
 		total = *stated
 	}
-	full = len(reviews) >= limit
-	return slices.DeleteFunc(reviews, func(r giteawire.Review) bool { return r.State == giteaReviewRequest || r.State == "PENDING" }), total, full, nil
+	cut = total == 0 && len(reviews) >= limit || page == 1 && len(reviews) < min(total, limit)
+	return slices.DeleteFunc(reviews, func(r giteawire.Review) bool { return r.State == giteaReviewRequest || r.State == "PENDING" }), total, cut, nil
 }
 
 func (c *giteaClient) word(u *giteawire.User, at time.Time) Word {

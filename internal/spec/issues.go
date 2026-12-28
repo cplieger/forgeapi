@@ -115,7 +115,7 @@ func issuesEntries() []Entry {
 		giteaIssues  = "GET /repos/{owner}/{repo}/issues"
 		giteaIssue   = "GET /repos/{owner}/{repo}/issues/{index}"
 		giteaRepo    = "GET /repos/{owner}/{repo}"
-		giteaHome    = "GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed"
+		giteaHome    = "GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed"
 		giteaRead    = "GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries"
 	)
 	githubListRow := baseRead(GitHub, githubIssues, "page", "per_page", "state", "labels", "since")
@@ -251,7 +251,7 @@ func myIssuesEntries() []Entry {
 	const (
 		search      = "IssueMine"
 		giteaSearch = "GET /repos/issues/search"
-		giteaText   = "GET /api/v1/repos/issues/search with type=issues and state=open or WithState's, under WithUpdatedSince since, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total"
+		giteaText   = "GET /api/v1/repos/issues/search with type=issues and state=open or WithState's, under WithUpdatedSince since, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total"
 	)
 	giteaEntry := func(p Product, own []Departure) Entry {
 		return Entry{

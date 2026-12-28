@@ -1189,16 +1189,21 @@ declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.errOf
 errorOf: forgeapi.Error.of
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
+giteaClient.applyReviews: forgeapi.giteaClient.readOne
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
 giteaClient.heldProduct: forgeapi.giteaClient.assetTakes
+giteaClient.labelIDs: forgeapi.giteaClient.addLabels
+giteaClient.lastReviews: forgeapi.giteaClient.pullWords
 giteaClient.listCommits: forgeapi.TestGiteaListCommitsIgnoresItsPagingHeaders (test)
 giteaClient.listDir: forgeapi.TestGiteaListDirListsADirectorysEntries (test)
 giteaClient.lockIssue: forgeapi.TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost (test)
+giteaClient.orgLabels: forgeapi.giteaClient.addOrgLabels
 giteaClient.readFile: forgeapi.TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode (test)
 giteaClient.rerunFailedChecks: forgeapi.TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal (test)
 giteaClient.rerunFailedRun: forgeapi.TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal (test)
 giteaClient.resolveRef: forgeapi.TestGiteaRepositoryReadsRefuseAMoveMetOnAnyRead (test)
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
+giteaClient.treePageSize: forgeapi.giteaClient.dirPageSize
 giteaClient.unlockIssue: forgeapi.TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal (test)
 giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers

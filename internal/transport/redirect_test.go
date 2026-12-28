@@ -207,6 +207,9 @@ func TestARewritableHopIsRefused(t *testing.T) {
 // answer arrived for has no such response.
 func TestARefusedHopIsAnsweredBesideItsRefusalWithWhereItWouldHaveGone(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			panic(http.ErrAbortHandler) // hangs up without an answer
+		}
 		http.Redirect(w, r, "/api/v1/repos/example/example-moved/issues/1", http.StatusMovedPermanently)
 	}))
 	defer srv.Close()
@@ -231,10 +234,9 @@ func TestARefusedHopIsAnsweredBesideItsRefusalWithWhereItWouldHaveGone(t *testin
 		t.Errorf("Do(PATCH) across a 301 = Status %d, want %d", resp.Status, http.StatusMovedPermanently)
 	}
 
-	srv.Close()
 	resp, err = c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	if err == nil || resp != nil {
-		t.Errorf("Do(GET) on a closed listener = (%+v, %v), want a failure and no response: no answer arrived", resp, err)
+		t.Errorf("Do(GET) of a server that hangs up = (%+v, %v), want a failure and no response: no answer arrived", resp, err)
 	}
 }
 

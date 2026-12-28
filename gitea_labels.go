@@ -239,7 +239,7 @@ func (c *giteaClient) labelID(ctx context.Context, op string, repo RepoRef, name
 	}
 	id, ok := byName[name]
 	if !ok {
-		return 0, c.unresolvedLabel(ctx, op, name, giteaLabelRead{answer: addr.answer, repo: len(page), limit: limit})
+		return 0, c.unresolvedLabel(ctx, op, name, giteaLabelRead{answer: addr.answer, repo: len(page), limit: wholeAt(addr.answer, len(page), limit)})
 	}
 	return id, nil
 }
