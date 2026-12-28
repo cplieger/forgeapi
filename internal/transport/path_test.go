@@ -28,6 +28,8 @@ func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 	}{
 		{name: "a_project_path", part: ProjectPath("group/sub/repo"), want: "/x/group%2Fsub%2Frepo"},
 		{name: "a_ref", part: Ref("release/1.x"), want: "/x/release%2F1.x"},
+		{name: "a_ref_of_a_package", part: Ref("@biomejs/biome@2.6.10"), want: "/x/@biomejs%2Fbiome@2.6.10"},
+		{name: "a_ref_past_ascii", part: Ref("fix/#12-é"), want: "/x/fix%2F%2312-%C3%A9"},
 		{name: "a_segment", part: Segment("o-1.x"), want: "/x/o-1.x"},
 		{name: "a_name", part: Name("review/pr 12"), want: "/x/review%2Fpr%2012"},
 		{name: "a_name_with_a_percent", part: Name("50% EU"), want: "/x/50%25%20EU"},
@@ -43,6 +45,8 @@ func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 		{name: "a_segment_with_a_separator", part: Segment("a/b"), code: codes.RepoRefInvalid},
 		{name: "a_ref_with_an_escaped_separator", part: Ref("release%2F1.x"), code: codes.RefInvalid},
 		{name: "a_ref_with_a_nested_escape", part: Ref("release%252F1.x"), code: codes.RefInvalid},
+		{name: "a_ref_that_is_a_range", part: Ref("a..b"), code: codes.RefInvalid},
+		{name: "a_ref_that_names_a_path", part: Ref("main:README"), code: codes.RefInvalid},
 		{name: "a_ref_with_a_backslash", part: Ref(`release\1.x`), code: codes.RefInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {

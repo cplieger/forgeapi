@@ -113,10 +113,9 @@ func permissionName(name string) bool {
 	return name != "" && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789_") == ""
 }
 
-// segment reports whether name is one path segment a request may carry: the
-// library's path-value form, with no separator.
+// segment reports whether name is a repository's name without its owner.
 func segment(name string) bool {
-	return !strings.Contains(name, "/") && forgeapi.ValidateRef(name) == nil
+	return forgeapi.ValidateSelector(forgeapi.FamilyGitHub, "owner/"+name) == nil
 }
 
 func grantInvalid(message string) error {

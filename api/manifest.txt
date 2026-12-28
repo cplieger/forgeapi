@@ -1115,7 +1115,7 @@ TriggerSchedule: forgeapi.giteaRunEvents
 TriggerUnknown: forgeapi.giteaClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
-ValidateRef: creds.segment
+ValidateRef: forgeapi.Client.RerunFailedChecks
 ValidateSelector: creds.Installation.check
 VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held

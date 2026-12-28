@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Tags, branches and files with other characters
+
+Every call takes a tag, a branch or a commit by any name git allows, such as `@biomejs/biome@2.6.10` or `fix/#12`. `ReadFile`, `ListDir` and `WithPath` take file names with spaces and letters outside ASCII. Before, forgeapi refused them without asking the forge.
+
+### Edits, in order
+
+1. If you put a name that `ValidateRef` accepted into an address of your own, encode it with `url.PathEscape`. A name can hold `#`, `%` and letters outside ASCII now. forgeapi's own calls encode each name.
+
 ## Who is meant by an item, and who spoke last
 
 A pull request and an issue name who they are assigned to, and `ListMyPRs` and `ListMyIssues` can list what your account is assigned to. A pull request says whether changes are asked for its newest commit. `WithLastWords` reads who wrote the ten newest comments and reviews on an item. `ListRuns` can be held to one branch or one workflow file, and it tells a run that waits for a timer from one that waits for a person. A release file carries the digest GitHub keeps of it. [Options](connecting.md#options) describes each.
