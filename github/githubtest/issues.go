@@ -162,13 +162,14 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get(keyLabels); raw != "" {
 		names = commaSeparated(raw)
 	}
-	// since keeps the issues updated after it, itself included as GitHub answers it.
+	// since keeps the issues updated after it
+	// (https://docs.github.com/en/rest/issues/issues#list-repository-issues).
 	since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
 	s.mu.Lock()
 	var rows []map[string]any
 	for i := range s.held[repoOf(r)] {
 		is := &s.held[repoOf(r)][i]
-		if (state == valueAll || is.State == state) && carries(is.Labels, names) && !is.UpdatedAt.Before(since) {
+		if (state == valueAll || is.State == state) && carries(is.Labels, names) && (since.IsZero() || is.UpdatedAt.After(since)) {
 			rows = append(rows, s.f.issueRecord(repoOf(r), is))
 		}
 	}

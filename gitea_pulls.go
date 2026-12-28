@@ -510,7 +510,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 				"the pull request search answered a row that is no pull request of a named repository")
 		}
 		item := c.normalizeSearchedPull(r)
-		if set.State == transport.ListStateMerged && item.MergedAt.IsZero() {
+		if set.State == transport.ListStateMerged && item.State != PRStateMerged {
 			continue
 		}
 		item.ReviewRequested = set.ReviewRequested

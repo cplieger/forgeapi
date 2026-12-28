@@ -168,7 +168,7 @@ Client.CancelAutoMerge: conformance.mergeOperations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned
-Client.CloseIssue: conformance.workItemOperations (test)
+Client.CloseIssue: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 Client.ClosePR: conformance.pullWriteOperations (test)
 Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.TestLiveAGitHubIssueCreateWithIssuesOffIsRefused (test)
@@ -191,10 +191,10 @@ Client.ListCommits: conformance.TestLiveAHistoryResumedAfterAPushReadsOnFromItsF
 Client.ListDir: conformance.TestListDirOfTheEmptyPathListsTheRoot (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
-Client.ListMyIssues: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
-Client.ListMyPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
+Client.ListMyIssues: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
+Client.ListMyPRs: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 Client.ListOwners: conformance.operations (test)
-Client.ListPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
+Client.ListPRs: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: actions.TestListRunsByStateKeepsARunBesideOneThatLeaves (test)
@@ -643,7 +643,7 @@ ListAll: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 ListOption: actions.ListJobs
 ListState: forgeapi.ListStateUnknown
 ListState.String: an interface's String
-ListStateAll: conformance.resolvePR (test)
+ListStateAll: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 ListStateClosed: forgeapi.TestAnIssueContinuationUnderAnotherStateIsRefused (test)
 ListStateMerged: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 ListStateOpen: forgeapi.TestATagPrefixIsTakenByTheTagListAlone (test)
@@ -803,7 +803,7 @@ PRRef.Number: forgeapi.LabelTarget.number
 PRState: forgeapi.MergeOutcome
 PRState.String: an interface's String
 PRStateClosed: forgeapi.giteaPRRecordStates
-PRStateMerged: forgeapi.giteaClient.mergeStatus
+PRStateMerged: forgeapi.giteaClient.listMyPRs
 PRStateOpen: forgeapi.giteaPRRecordStates
 PRStateUnknown: merge.prState
 Pacing: forgeapi.ConnectionCaps
@@ -878,7 +878,7 @@ PullRequest.LastWordsCut: forgeapi.giteaClient.pullWords
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
-PullRequest.MergedAt: forgeapi.giteaClient.listMyPRs
+PullRequest.MergedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Partial: forgeapi.Client.CreatePR
 PullRequest.PreparedAt: forgeapi.gitlabClient.normalizePull
 PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
@@ -888,7 +888,7 @@ PullRequest.RepoForgeID: forgeapi.giteaClient.normalizePull
 PullRequest.ReviewRequested: forgeapi.giteaClient.listMyPRs
 PullRequest.SourceBranch: forgeapi.giteaClient.normalizePull
 PullRequest.SourceRepo: forgeapi.giteaClient.normalizePull
-PullRequest.State: forgeapi.giteaClient.normalizePull
+PullRequest.State: forgeapi.giteaClient.listMyPRs
 PullRequest.TargetBranch: forgeapi.giteaClient.normalizePull
 PullRequest.Title: forgeapi.giteaClient.normalizePull
 PullRequest.UpdatedAt: forgeapi.giteaClient.normalizePull
@@ -1169,12 +1169,12 @@ WithReviews: forgeapi.TestAPageOfTheLongestTextsIsRead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
-WithState: conformance.resolvePR (test)
+WithState: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 WithStatusPages: forgeapi.TestACheckThatIsNeverReadLeavesNoVerdict (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
-WithUpdatedSince: forgeapi.TestAnItemListAnswersOnlyWhatChangedSince (test)
+WithUpdatedSince: conformance.TestLiveAListAnswersOnlyWhatChangedSince (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWaitReasons: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithWireTransport: giteatest.Fake.Connection

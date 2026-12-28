@@ -397,10 +397,11 @@ func WithState(s ListState) ListOption {
 //   - Take for t the newest UpdatedAt you were given, less a few minutes, and
 //     never your own clock: a search can lag, and a clock that runs ahead loses
 //     changes in silence. Move t on only when you have read every page.
-//   - The rows come in no promised order, and one that changes while the pages
-//     are read can come twice.
+//   - The rows come in no promised order. One that changes while the pages are
+//     read can come twice or be passed over, and GitLab and Forgejo let some
+//     accounts set an item's last update by hand: the whole list finds both.
 //   - Past the 1,000 results GitHub's search serves, the last page is marked
-//     [PartialResultWindow]: read the whole list then.
+//     [PartialResultWindow]: read the whole list of open items then.
 //
 // Default: no bound.
 func WithUpdatedSince(t time.Time) ListOption {

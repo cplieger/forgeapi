@@ -65,7 +65,7 @@ func changedSites(t *testing.T) map[string]*forgeapi.Client {
 		doc := map[string]string{"open": "OPEN", "closed": "CLOSED", "merged": "MERGED"}[hub]
 		gh.Pulls.Add("me/app", &githubtest.PullRequest{Number: c.n, Title: "t", Author: "me", AuthorType: "User", State: doc, HeadRef: "f", HeadSHA: sha40, BaseRef: "main", CreatedAt: at, UpdatedAt: at, MergedAt: merged})
 		gl.MergeRequests.Add(11, &gitlabtest.MergeRequest{IID: c.n, Title: "t", Author: "me", State: lab, SourceBranch: "f", TargetBranch: "main", HeadSHA: sha40, CreatedAt: at, UpdatedAt: at, MergedAt: merged})
-		gt.Pulls.Add("me/app", &giteatest.PullRequest{Number: c.n, Title: "t", Author: "me", State: tea, Merged: hub == "merged", HeadRef: "f", HeadSHA: sha40, BaseRef: "main", CreatedAt: at, UpdatedAt: at, MergedAt: merged})
+		gt.Pulls.Add("me/app", &giteatest.PullRequest{Number: c.n, Title: "t", Author: "me", State: tea, Merged: hub == "merged", HeadRef: "f", HeadSHA: sha40, BaseRef: "main", CreatedAt: at, UpdatedAt: at})
 	}
 	return map[string]*forgeapi.Client{"github": gh.Client(t, "ghp_test"), "gitlab": gl.Client(t, "glpat-test"), "gitea": gt.Client(t, "test-token")}
 }
@@ -75,19 +75,30 @@ const sha40 = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 func TestAnItemListAnswersOnlyWhatChangedSince(t *testing.T) {
 	ref := forgeapi.RepoRef{Selector: "me/app"}
 	since := forgeapi.WithUpdatedSince(changed)
-	pulls := func(p forgeapi.PullRequest) int { return p.Ref.Number }
-	issues := func(i forgeapi.Issue) int { return i.Ref.Number }
+	// Each row is told as its number, below zero for a closed one and a thousand
+	// more for a merged one.
+	pulls := func(p forgeapi.PullRequest) int {
+		return map[forgeapi.PRState]int{forgeapi.PRStateOpen: p.Ref.Number, forgeapi.PRStateClosed: -p.Ref.Number, forgeapi.PRStateMerged: 1000 + p.Ref.Number}[p.State]
+	}
+	issues := func(i forgeapi.Issue) int {
+		return map[forgeapi.IssueState]int{forgeapi.IssueStateOpen: i.Ref.Number, forgeapi.IssueStateClosed: -i.Ref.Number}[i.State]
+	}
 	for site, c := range changedSites(t) {
+		closed := []int{-5}
+		if site == "gitea" {
+			closed = []int{-5, 1007} // its route counts a merged one among the closed
+		}
 		for name, tc := range map[string]struct {
 			opts          []forgeapi.ListOption
 			pulls, issues []int
 		}{
 			"open":             {opts: []forgeapi.ListOption{since}, pulls: []int{3, 11}, issues: []int{4, 10}},
-			"every_state":      {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{3, 5, 7, 11}, issues: []int{4, 6, 10}},
-			"a_page_at_a_time": {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll), forgeapi.WithPageBound(1)}, pulls: []int{3, 5, 7, 11}, issues: []int{4, 6, 10}},
-			"no_time":          {opts: []forgeapi.ListOption{forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{1, 3, 5, 7, 9, 11}, issues: []int{2, 4, 6, 8, 10}},
-			"merged":           {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateMerged)}, pulls: []int{7}},
-			"under_its_owner":  {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{3, 5, 7, 11}, issues: []int{4, 6, 10}},
+			"every_state":      {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{-5, 3, 11, 1007}, issues: []int{-6, 4, 10}},
+			"a_page_at_a_time": {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll), forgeapi.WithPageBound(1)}, pulls: []int{-5, 3, 11, 1007}, issues: []int{-6, 4, 10}},
+			"no_time":          {opts: []forgeapi.ListOption{forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{-5, 1, 3, 11, 1007, 1009}, issues: []int{-8, -6, 2, 4, 10}},
+			"merged":           {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateMerged)}, pulls: []int{1007}},
+			"closed":           {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateClosed)}, pulls: closed, issues: []int{-6}},
+			"under_its_owner":  {opts: []forgeapi.ListOption{since, forgeapi.WithState(forgeapi.ListStateAll)}, pulls: []int{-5, 3, 11, 1007}, issues: []int{-6, 4, 10}},
 		} {
 			t.Run(site+"_"+name, func(t *testing.T) {
 				across := tc.opts
