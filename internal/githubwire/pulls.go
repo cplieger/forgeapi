@@ -124,6 +124,13 @@ func prMine(name, stack string) Document {
 // within 8.1 s.
 const PRMinePageCeiling = 15
 
+// PullsLeanCeiling is the most rows [PRList] and [PRMine] ask for on one page
+// with neither merge state, reviews nor last words: 16 of 16 pages of 50
+// answered within 7.0 s on 28 December 2026, against two repositories with
+// thousands of open pull requests and an owner's search, where 100 rows of the
+// search answered 502.
+const PullsLeanCeiling = 50
+
 // PRRead is one pull request, decoded into [DocPullPayload], with its head
 // commit's first page of check contexts, the rest read by [CommitRollup] at
 // that commit; PRReadEnterprise is the same without the stack selection.

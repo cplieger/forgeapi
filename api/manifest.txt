@@ -1149,7 +1149,7 @@ WithLastWords: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
-WithMergeState: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
+WithMergeState: forgeapi.TestGitHubAsksForMoreRowsWithoutTheSlowParts (test)
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)

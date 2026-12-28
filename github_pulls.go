@@ -195,7 +195,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	var payload githubwire.DocPullsPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRList, githubwire.PRListEnterprise), map[string]any{
 		githubVarOwner: owner, paramName: name,
-		githubVarFirst: min(set.PageBound, githubwire.PRListPageCeiling),
+		githubVarFirst: githubPullsPage(&set, githubwire.PRListPageCeiling),
 		githubVarAfter: githubNullableString(after),
 		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)
@@ -232,6 +232,15 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
 	return page, nil
+}
+
+// githubPullsPage is the rows a pull request document asks for on one page: at
+// most full, or more where the options leave out what makes a row slow.
+func githubPullsPage(set *transport.ListSettings, full int) int {
+	if set.SkipMergeState && set.SkipReviews && !set.LastWords {
+		full = githubwire.PullsLeanCeiling
+	}
+	return min(set.PageBound, full)
 }
 
 // pullsRepo is the repository the list document answered, or the refusal
