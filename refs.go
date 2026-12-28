@@ -174,14 +174,15 @@ func byteClass(extra string) [256]bool {
 	return class
 }
 
-// ValidateRef refuses, with [CodeRefInvalid] before any request, a ref, branch
-// name or SHA no forge can hold: over 512 bytes, not UTF-8, a control
-// character, a space or one of "\^:?*[", "..", "@{" or "@" alone (git's own
-// rule, git-check-ref-format), an empty or "." segment, a leading or trailing
-// "/", or a "%" before two hex digits. A name such as "@scope/tool@1.2.0" or
-// "fix/#12-é" passes, and so does one git refuses for its ending, which the
-// forge answers. So escape a ref before you put it in an address of your
-// own; every call of this package does.
+// ValidateRef refuses, with [CodeRefInvalid] before any request, a branch, tag
+// or commit no call can send: one over 512 bytes or not UTF-8, one git takes in
+// no name (a control character, a space, one of "\^:?*[", "..", "@{", "@"
+// alone, an empty or "." segment, a leading or trailing "/"), and one with a
+// "%" before two hex digits, which a server could decode twice. "main~1"
+// passes, a commit as a forge reads it, and so does a name git refuses for its
+// ending alone, which the forge answers. A name such as "@scope/tool@1.2.0" or
+// "fix/#12-é" passes too, so escape a ref before you put it in an address of
+// your own; every call of this package does.
 func ValidateRef(ref string) error {
 	if fe := transport.CheckRef(ref); fe != nil {
 		return errorOf(fe, nil)

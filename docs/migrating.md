@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## Tags, branches and files with other characters
 
-Every call takes a tag, a branch or a commit by any name git allows, such as `@biomejs/biome@2.6.10` or `fix/#12`. `ReadFile`, `ListDir` and `WithPath` take file names with spaces and letters outside ASCII. Before, forgeapi refused them without asking the forge.
+Every call takes a tag, a branch or a commit by its name in git, such as `@biomejs/biome@2.6.10` or `fix/#12`. `ReadFile`, `ListDir`, `WithPath` and `WithWorkflow` take file names with spaces and letters outside ASCII. Before, forgeapi refused them without asking the forge. A name with an encoded character such as `%2F` is still refused, and so is one over 512 bytes. A range of commits such as `v1..v2` is refused now, with `CodeRefInvalid`.
 
 ### Edits, in order
 
