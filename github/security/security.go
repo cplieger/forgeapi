@@ -11,9 +11,8 @@
 // the class's is [forgeapi.CodeRoleRequired], [forgeapi.Error.Needs] naming
 // GitHub's lowest that suffices ("push", "admin" for secrets); a message naming
 // Advanced Security, Code Security or Secret Protection [forgeapi.CodeTierRequired];
-// any other the base's 403. A code-scanning 404 on a repository the read answers
-// is [forgeapi.CodeFeatureOff] too; any other secret-scanning 404, which GitHub
-// also answers for an alert it does not have, [forgeapi.CodeAnswerAmbiguous].
+// any other the base's 403. A list's 404 that does not say why is
+// [forgeapi.CodeAnswerAmbiguous], and so is any other secret-scanning 404.
 package security
 
 import (

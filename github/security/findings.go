@@ -167,7 +167,7 @@ func refusal(class Class, segments []string, a seam.Answer, message string, addr
 	case a.Status == http.StatusForbidden:
 		return PresenceUnknown, base
 	case !addressed:
-		return PresenceUnknown, a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has no code scanning analysis"))
+		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous, seam.Say("GitHub answered 404 for the list and did not say why"))
 	case known:
 		return PresenceGone, nil
 	}
@@ -177,8 +177,8 @@ func refusal(class Class, segments []string, a seam.Answer, message string, addr
 // outright is the refusal that a tells by itself, nil where the account's role
 // decides.
 func outright(class Class, a seam.Answer, message string) error {
-	if off := switchedOff[class]; off != "" && strings.HasPrefix(message, off) {
-		return a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off"))
+	if off, ok := switchedOff[class][a.Status]; ok && strings.HasPrefix(message, off) {
+		return a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off, or was never scanned"))
 	}
 	if a.Status == http.StatusNotFound && class == ClassSecret {
 		return a.Refuse(forgeapi.CodeAnswerAmbiguous,
@@ -197,13 +197,16 @@ func (w *wireRole) holds(class Class) bool {
 	return p.Admin || p.Maintain || p.Push
 }
 
-// switchedOff is how GitHub's message begins where a repository has a class of
-// alerts switched off, a 404 for secrets and a 403 for the others, as it
-// answered on 28 December 2026.
-var switchedOff = map[Class]string{
-	ClassCode:       "Code scanning is not enabled for this repository",
-	ClassDependency: "Dependabot alerts are disabled for this repository",
-	ClassSecret:     "Secret scanning is disabled on this repository",
+// switchedOff is GitHub's answer where a repository has a class of alerts
+// switched off or was never scanned, as it read on 28 December 2026. Other
+// words, or another status, prove neither.
+var switchedOff = map[Class]map[int]string{
+	ClassCode: {
+		http.StatusForbidden: "Code scanning is not enabled for this repository.",
+		http.StatusNotFound:  "no analysis found",
+	},
+	ClassDependency: {http.StatusForbidden: "Dependabot alerts are disabled for this repository."},
+	ClassSecret:     {http.StatusNotFound: "Secret scanning is disabled on this repository."},
 }
 
 // tier reports whether a 403's message names the GitHub product the

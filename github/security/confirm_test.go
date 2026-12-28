@@ -49,7 +49,15 @@ func TestAFindingsRefusalNamesItsCause(t *testing.T) {
 		},
 		{
 			name: "code_scanning_with_no_analysis", class: security.ClassCode, role: roleWrite, route: codeList, status: http.StatusNotFound,
-			body: `{"message":"Not Found"}`, code: forgeapi.CodeFeatureOff, reads: []string{codeList, repoRead},
+			body: `{"message":"no analysis found"}`, code: forgeapi.CodeFeatureOff, reads: []string{codeList},
+		},
+		{
+			name: "code_scannings_unexplained_404", class: security.ClassCode, role: roleWrite, route: codeList, status: http.StatusNotFound,
+			body: `{"message":"Not Found"}`, code: forgeapi.CodeAnswerAmbiguous, reads: []string{codeList, repoRead},
+		},
+		{
+			name: "the_words_under_another_status", class: security.ClassSecret, role: roleWrite, route: secretList, status: http.StatusForbidden,
+			body: `{"message":"Secret scanning is disabled on this repository."}`, code: forgeapi.CodeRoleRequired, needs: []string{"admin"}, reads: []string{secretList, repoRead},
 		},
 		{
 			name: "code_scanning_switched_off", class: security.ClassCode, role: roleWrite, route: codeList, status: http.StatusForbidden,
