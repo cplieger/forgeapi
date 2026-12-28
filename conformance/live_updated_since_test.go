@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"time"
 
@@ -19,25 +18,21 @@ func TestLiveAListAnswersOnlyWhatChangedSince(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Setup: closing the issue: %v", err)
 		}
-		all := forgeapi.WithState(forgeapi.ListStateAll)
-		holds := func(i forgeapi.Issue) bool {
-			return i.Ref.Number == s.issue.Number && i.State == forgeapi.IssueStateClosed && !i.UpdatedAt.Before(closed.UpdatedAt.Truncate(time.Second))
-		}
-		since := forgeapi.WithUpdatedSince(closed.UpdatedAt)
+		all, since := forgeapi.WithState(forgeapi.ListStateAll), forgeapi.WithUpdatedSince(closed.UpdatedAt)
 		for name, list := range map[string]func() (forgeapi.Page[forgeapi.Issue], error){
 			"ListIssues":   func() (forgeapi.Page[forgeapi.Issue], error) { return c.ListIssues(t.Context(), s.repo, all, since) },
 			"ListMyIssues": func() (forgeapi.Page[forgeapi.Issue], error) { return c.ListMyIssues(t.Context(), all, since) },
 		} {
-			// A list can lag the record.
-			deadline := time.Now().Add(l.settle)
-			page, err := list()
-			for err == nil && !slices.ContainsFunc(page.Items, holds) && time.Now().Before(deadline) {
-				time.Sleep(l.poll)
-				page, err = list()
+			held := func() (forgeapi.Page[forgeapi.Issue], error) {
+				page, err := list()
+				for i := range page.Items {
+					if item := &page.Items[i]; item.UpdatedAt.Before(closed.UpdatedAt.Truncate(time.Second)) {
+						t.Errorf("%s since %v holds issue %d, last updated at %v", name, closed.UpdatedAt, item.Ref.Number, item.UpdatedAt)
+					}
+				}
+				return page, err
 			}
-			if err != nil || !slices.ContainsFunc(page.Items, holds) {
-				t.Errorf("%s since its closing = %d rows, %v, want the closed issue", name, len(page.Items), err)
-			}
+			awaitListed(t, name, held, s, func(item *forgeapi.Issue) bool { return item.State == forgeapi.IssueStateClosed })
 		}
 		ahead := forgeapi.WithUpdatedSince(time.Now().Add(time.Hour))
 		for name, list := range map[string]func(context.Context) (int, error){
