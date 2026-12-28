@@ -1116,7 +1116,8 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	State *string `json:"state"`
+	State        *string    `json:"state"`
+	UpdatedAfter *time.Time `json:"updatedAfter"`
 	// Comment is a vulnerability state write's comment.
 	Comment  *string `json:"comment"`
 	After    *string `json:"after"`

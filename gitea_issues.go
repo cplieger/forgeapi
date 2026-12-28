@@ -54,6 +54,7 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 	}
 	query.Set(keyState, giteaIssueStates[set.State])
 	query.Set(keyType, memberIssues)
+	giteaUpdated(query, &set)
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))
 	}
@@ -329,6 +330,14 @@ func giteaScope(query url.Values, set *transport.ListSettings) {
 	}
 }
 
+// giteaUpdated puts set's last update on query, at or after it
+// (routers/api/v1/repo/issue.go on Gitea v28.4.0, UpdatedAfterUnix).
+func giteaUpdated(query url.Values, set *transport.ListSettings) {
+	if set.UpdatedSinceSet {
+		query.Set("since", set.UpdatedSince.Format(time.RFC3339))
+	}
+}
+
 func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
 	const op = "ListMyIssues"
 	set, err := giteaListOptions(opts)
@@ -347,8 +356,9 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		bounded.Indexed = true
 		return bounded, nil
 	}
-	query := url.Values{keyType: {memberIssues}, keyState: {stateOpenName}}
+	query := url.Values{keyType: {memberIssues}, keyState: {giteaIssueStates[set.State]}}
 	giteaScope(query, &set)
+	giteaUpdated(query, &set)
 	var rows []giteawire.Issue
 	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
 	if err != nil {

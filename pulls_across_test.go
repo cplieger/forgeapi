@@ -74,9 +74,6 @@ func TestTheReviewRequestFilterIsTheCrossRepositoryPullRequestListsAlone(t *test
 			t.Errorf("%s(WithReviewRequested) = %v, want %s", name, err, CodeRequestInvalid)
 		}
 	}
-	if _, err := h.client.ListMyPRs(t.Context(), WithState(ListStateClosed)); !refusedWith(err, CodeRequestInvalid) {
-		t.Errorf("ListMyPRs(WithState) = %v, want %s", err, CodeRequestInvalid)
-	}
 	if n := h.instance.count(); n != 0 {
 		t.Errorf("the refusals sent %d requests, want none", n)
 	}

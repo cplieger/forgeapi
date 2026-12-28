@@ -162,11 +162,13 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get(keyLabels); raw != "" {
 		names = commaSeparated(raw)
 	}
+	// since keeps the issues updated after it, itself included as GitHub answers it.
+	since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
 	s.mu.Lock()
 	var rows []map[string]any
 	for i := range s.held[repoOf(r)] {
 		is := &s.held[repoOf(r)][i]
-		if (state == valueAll || is.State == state) && carries(is.Labels, names) {
+		if (state == valueAll || is.State == state) && carries(is.Labels, names) && !is.UpdatedAt.Before(since) {
 			rows = append(rows, s.f.issueRecord(repoOf(r), is))
 		}
 	}
@@ -593,7 +595,7 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	var nodes []map[string]any
 	for _, repo := range repos {
 		for i := range s.held[repo] {
-			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, assigned: is.Assignees, pr: is.PullRequest}) {
+			if is := &s.held[repo][i]; searchMatches(v.Query, &searchRow{viewer: login, repo: repo, author: is.Author, state: is.State, updated: is.UpdatedAt, assigned: is.Assignees, pr: is.PullRequest}) {
 				node := issueNode(f.web, repo, readable[repo].ID, is)
 				if v.LastWords {
 					node["lastComments"] = words(is.LastComments, keyCreatedDoc)
@@ -612,6 +614,7 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 }
 
 type searchRow struct {
+	updated      time.Time
 	viewer       string
 	repo, author string
 	// state is lower case.
@@ -659,8 +662,22 @@ func qualifies(term string, row *searchRow) bool {
 		return slices.ContainsFunc(row.requested, func(l string) bool { return seam.FoldASCII(l) == account })
 	case "assignee":
 		return slices.ContainsFunc(row.assigned, func(l string) bool { return seam.FoldASCII(l) == account })
+	}
+	return qualifiesState(key, value, term, row)
+}
+
+// qualifiesState is qualifies for what an item's state and last update meet.
+func qualifiesState(key, value, term string, row *searchRow) bool {
+	switch key {
 	case keyState:
 		return value == searchState(row)
+	case "is":
+		// Of the qualifier's values the library sends these two.
+		merged := row.state == "merged"
+		return value == "merged" && merged || value == "unmerged" && !merged
+	case "updated":
+		since, err := time.Parse(time.RFC3339, term[min(len("updated:>="), len(term)):])
+		return err == nil && !row.updated.Before(since)
 	}
 	return term == ""
 }

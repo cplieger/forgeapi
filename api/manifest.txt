@@ -878,7 +878,7 @@ PullRequest.LastWordsCut: forgeapi.giteaClient.pullWords
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
-PullRequest.MergedAt: forgeapi.giteaClient.normalizePull
+PullRequest.MergedAt: forgeapi.giteaClient.listMyPRs
 PullRequest.Partial: forgeapi.Client.CreatePR
 PullRequest.PreparedAt: forgeapi.gitlabClient.normalizePull
 PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
@@ -1174,6 +1174,7 @@ WithStatusPages: forgeapi.TestACheckThatIsNeverReadLeavesNoVerdict (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
+WithUpdatedSince: forgeapi.TestAnItemListAnswersOnlyWhatChangedSince (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWaitReasons: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithWireTransport: giteatest.Fake.Connection

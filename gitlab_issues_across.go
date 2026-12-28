@@ -27,9 +27,6 @@ const (
 	gitlabItemsPerPage    = 100
 )
 
-// gitlabOpenItems is the state filter a cross-repository list sends.
-const gitlabOpenItems = "opened"
-
 // gitlabAssignedToMe is the scope of the items the token's user is assigned
 // to (lib/api/issues.rb:94, lib/api/helpers/merge_requests_helpers.rb:90).
 const gitlabAssignedToMe = "assigned_to_me"
@@ -44,7 +41,7 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
-	filter := url.Values{}
+	filter := gitlabItemFilter(&set)
 	if set.Assigned {
 		filter.Set("scope", gitlabAssignedToMe)
 	}
@@ -71,7 +68,7 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }
 
-// gitlabAcross is one kind of open item a cross-repository list reads: its
+// gitlabAcross is one kind of item a cross-repository list reads: its
 // rows' wire type R, their normalizer at home, or at the project the row's
 // own reference names where home is zero, its route segment under a project
 // or group, and the list's name in a refusal. readable is the filter of a
@@ -114,7 +111,6 @@ func readAcross[R, T any](ctx context.Context, c *gitlabClient, op string, kind 
 // acrossPage reads one page of a route of kind whose rows name their own
 // projects.
 func acrossPage[R, T any](ctx context.Context, c *gitlabClient, op string, kind gitlabAcross[R, T], row string, route []transport.Part, query url.Values, walk gitlabRestWalk) (Page[T], error) {
-	query.Set(keyState, gitlabOpenItems)
 	query.Set("with_labels_details", "true")
 	items, resp, err := readAcross(ctx, c, op, kind, row, route, query, RepoRef{})
 	if err != nil {
@@ -149,7 +145,7 @@ func gitlabReferenced(r *gitlabwire.References) RepoRef {
 }
 
 // ownerItems is a cross-repository list of kind under an owner scope, each
-// route sent filter: a group's open items by the group route, or a user's
+// route sent filter: a group's items by the group route, or a user's
 // by its projects, one page of projects a page. The owner's kind is read on
 // every page, and a continuation of the other walk is refused.
 func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *transport.ListSettings, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
@@ -217,7 +213,7 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) (gitlabUserAt, error) {
 // userItems reads one page of a user namespace walk of kind at at: the
 // user's projects by id, newest first, from the project the walk stands at,
 // so that a project created or removed between two pages moves no other,
-// and each one's open items, ending at a project whose items continue. An
+// and each one's items, ending at a project whose items continue. An
 // empty first page of projects is GitLab's answer for a private profile too
 // ("List a user's projects", doc/api/projects.md), so it is marked
 // [PartialProfileHidden], unless the user has projects kind's filter left out.
@@ -238,8 +234,8 @@ func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc tra
 		}
 		route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(projects[j].ID, 10)), transport.Literal(kind.segment)}
 		query := url.Values{
-			keyState: {gitlabOpenItems}, "with_labels_details": {"true"},
-			gitlabKeyPage: {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(gitlabItemsPerPage)},
+			"with_labels_details": {"true"},
+			gitlabKeyPage:         {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(gitlabItemsPerPage)},
 		}
 		maps.Copy(query, filter)
 		rows, answer, err := readAcross(ctx, c, op, kind, "GET /projects/{id}"+kind.segment, route, query, gitlabRepoRef(projects[j].PathWithNamespace))

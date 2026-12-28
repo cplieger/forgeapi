@@ -86,6 +86,9 @@ func filterOf(set *ListSettings) string {
 	if set.SinceSet {
 		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
 	}
+	if set.UpdatedSinceSet {
+		filter += "updated_since:" + strconv.FormatInt(set.UpdatedSince.Unix(), 10)
+	}
 	return filter
 }
 

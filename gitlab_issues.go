@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,10 +15,17 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// gitlabIssueStates is the issue list's state parameter for each filter
-// (lib/api/issues.rb:104, whose default is all).
-var gitlabIssueStates = map[transport.ListState]string{
-	transport.ListStateOpen: "opened", transport.ListStateClosed: stateClosedName, transport.ListStateAll: memberAll,
+// gitlabItemFilter is a REST item list's state and last update as set names them.
+func gitlabItemFilter(set *transport.ListSettings) url.Values {
+	state, ok := gitlabPRListStates[set.State]
+	if !ok {
+		state = memberAll
+	}
+	filter := url.Values{keyState: {state}}
+	if set.UpdatedSinceSet {
+		filter.Set("updated_after", set.UpdatedSince.Format(time.RFC3339))
+	}
+	return filter
 }
 
 // gitlabIssueRecordStates maps an issue record's state.
@@ -54,7 +62,7 @@ func (c *gitlabClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 	if bounded, ok := c.unpagedList[Issue](walk.here()); ok {
 		return bounded, nil
 	}
-	query.Set(keyState, gitlabIssueStates[set.State])
+	maps.Copy(query, gitlabItemFilter(&set))
 	query.Set("with_labels_details", "true")
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))

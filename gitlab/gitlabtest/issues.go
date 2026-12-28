@@ -183,6 +183,7 @@ func (s *Issues) withIssue(next func(http.ResponseWriter, *http.Request, project
 // the issue must carry, and the label form
 // (gitlab-src lib/api/issues.rb:63, :103-104).
 type issueFilter struct {
+	updated time.Time
 	state   string
 	labels  []string
 	details bool
@@ -197,11 +198,18 @@ func filterOf(r *http.Request, state string) issueFilter {
 	if v := q.Get(keyLabels); v != "" {
 		names = strings.Split(v, ",")
 	}
-	return issueFilter{state: state, labels: names, details: q.Get("with_labels_details") == valueTrue}
+	return issueFilter{state: state, updated: updatedAfter(r), labels: names, details: q.Get("with_labels_details") == valueTrue}
+}
+
+// updatedAfter is the least last update r's list asks for, itself included
+// (gitlab-src app/models/concerns/updated_at_filterable.rb).
+func updatedAfter(r *http.Request) time.Time {
+	t, _ := time.Parse(time.RFC3339, r.URL.Query().Get("updated_after"))
+	return t
 }
 
 func (q *issueFilter) holds(is *Issue) bool {
-	if q.state != "all" && is.State != q.state {
+	if q.state != "all" && is.State != q.state || is.UpdatedAt.Before(q.updated) {
 		return false
 	}
 	for _, name := range q.labels {

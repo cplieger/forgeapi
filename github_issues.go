@@ -46,6 +46,19 @@ var githubAccountKinds = map[string]AccountKind{
 	"mannequin": AccountKindMannequin, "enterpriseuseraccount": AccountKindEnterpriseUser,
 }
 
+// githubIssueQuery is a repository's issue list as set filters it.
+func githubIssueQuery(set *transport.ListSettings) url.Values {
+	query := url.Values{keyState: {githubIssueStates[set.State]}}
+	if set.LabelsSet {
+		query.Set("labels", strings.Join(set.Labels, ","))
+	}
+	if set.UpdatedSinceSet {
+		// The route's own words are "updated after", so a second earlier.
+		query.Set("since", set.UpdatedSince.Add(-time.Second).Format(time.RFC3339))
+	}
+	return query
+}
+
 func (c *githubClient) listIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error) {
 	const op = "ListIssues"
 	ctx = call(ctx, c.core, op, op)
@@ -59,10 +72,7 @@ func (c *githubClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 	if err != nil {
 		return Page[Issue]{}, err
 	}
-	query := url.Values{keyState: {githubIssueStates[set.State]}}
-	if set.LabelsSet {
-		query.Set("labels", strings.Join(set.Labels, ","))
-	}
+	query := githubIssueQuery(&set)
 	var rows []githubwire.RestIssue
 	var items []Issue
 	var moved githubRename
@@ -81,6 +91,7 @@ func (c *githubClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 				items = append(items, c.normalizeIssue(&rows[i], home))
 			}
 		}
+		items, _ = updatedSince(items, &set, issueUpdated)
 		return link.PageRows{Answered: len(rows)}, nil
 	})
 	if err != nil {
