@@ -617,7 +617,8 @@ func price(ctx context.Context) int {
 // product that bills none: the exemption covers only a request carrying a
 // validator. It sits beneath the retry round tripper, so a retried request is
 // counted as the two requests it is, and above nothing: a request this library
-// never built is never counted. An attempt that failed with no answer still counts.
+// never built is never counted. An attempt that failed with no answer still counts,
+// but where nothing of it left.
 type pricedTransport struct {
 	next            http.RoundTripper
 	freeNotModified bool
@@ -625,7 +626,13 @@ type pricedTransport struct {
 
 func (t pricedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	costs := err != nil || billed(t.freeNotModified, r, resp.StatusCode)
+	var costs bool
+	if err != nil {
+		costs = !httpclient.Unsent(err) || errors.Is(err, errThirdDial)
+	} else {
+		// A wire of the app's own may have sent another request than this one.
+		costs = billed(t.freeNotModified, cmp.Or(resp.Request, r), resp.StatusCode)
+	}
 	if counter := priceOf(r.Context()); counter != nil && costs {
 		counter.Add(1)
 	}
@@ -2351,6 +2358,13 @@ func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != ni
 // any other is mapped by its status as it was answered.
 func (b *bodyCheck) validate(resp *http.Response) []byte {
 	if b == nil || resp.Body == nil {
+		return nil
+	}
+	if resp.StatusCode == http.StatusNotModified {
+		// It has no body (RFC 9110 section 15.4.5), and one that fails to read says
+		// nothing about the answer.
+		_ = resp.Body.Close()
+		resp.Body = http.NoBody
 		return nil
 	}
 	var refused error

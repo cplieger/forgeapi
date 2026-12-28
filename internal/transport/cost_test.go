@@ -2,9 +2,12 @@ package transport
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 )
 
 // costs installs an After that keeps every answer it is told of.
@@ -93,4 +96,66 @@ func TestEachAnswerStatesWhatItCost(t *testing.T) {
 		}
 		checkCost(t, &seen[0], false, 0, false)
 	})
+}
+
+// TestA304IsPricedByTheRequestThatWasSent: a wire of the app's own may send
+// another request than it was given, here one without the credential, whose 304
+// GitHub bills.
+func TestA304IsPricedByTheRequestThatWasSent(t *testing.T) {
+	o := newOrigin(`{"login":"octo"}`, `"v1"`)
+	var strip atomic.Bool
+	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strip.Load() {
+			r = r.Clone(r.Context())
+			r.Header.Del("Authorization")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	var seen []Answered
+	opts := testOptions()
+	opts.FreeNotModified = true
+	c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, opts, costs(&seen), withWireTransport(wire))
+	for range 2 {
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatal(err)
+		}
+		strip.Store(true)
+	}
+	if len(seen) < 2 || !seen[1].NotModified {
+		t.Fatalf("Setup: After was told %+v, want a 200 then a 304", seen)
+	}
+	checkCost(t, &seen[1], true, 1, true)
+}
+
+// TestAnUnreadable304ServesTheHeldAnswerAtOnce: a 304 has no body, so one that
+// fails to read is no reason to ask again (RFC 9110 section 15.4.5).
+func TestAnUnreadable304ServesTheHeldAnswerAtOnce(t *testing.T) {
+	o := newOrigin(`{"login":"octo"}`, `"v1"`)
+	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && resp.StatusCode == http.StatusNotModified {
+			resp.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+		}
+		return resp, err
+	})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withWireTransport(wire))
+	for i := range 2 {
+		if got, resp, err := read(t, c, nil); err != nil || got.Login != "octo" || resp.Revalidated != (i == 1) {
+			t.Fatalf("read %d = %+v, %v, want the answer, the second time from the cache", i+1, got, err)
+		}
+	}
+	if n := len(o.requests()); n != 2 {
+		t.Errorf("the instance saw %d requests, want 2: nothing is asked again", n)
+	}
+}
+
+func TestACallThatNeverLeftCostsNothing(t *testing.T) {
+	// Port 1 is given to nobody.
+	c := openTestConn(t, Config{WebBaseURL: "http://127.0.0.1:1"}, withRetries(0))
+	if _, _, err := read(t, c, nil); err == nil {
+		t.Fatal("Setup: a read of a port nobody listens on succeeded")
+	}
+	if got := c.BudgetState().LastCost; got != 0 {
+		t.Errorf("LastCost = %d, want 0", got)
+	}
 }
