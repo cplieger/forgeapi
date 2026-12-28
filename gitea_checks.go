@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -60,7 +61,12 @@ func (c *giteaClient) commitStatus(ctx context.Context, repo RepoRef, ref string
 }
 
 // foldAt folds ref's latest statuses at addr over at most bound pages, with
-// no verdict where a page past bound holds more.
+// no verdict where a page past bound holds more. The route lists the context
+// that changed last first (models/git/commit_status.go GetLatestCommitStatus
+// at v1.27.3), so one that changes between two pages moves to a page already
+// read: while the contexts read are fewer than X-Total-Count states and no
+// page is left, the first is read again. A first page that is not full holds
+// them all.
 func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress, ref string, bound int) (CommitChecks, error) {
 	out := CommitChecks{Ref: ref}
 	if bound <= 0 {
@@ -71,65 +77,73 @@ func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress,
 	if err != nil {
 		return CommitChecks{}, err
 	}
-	for page := 1; ; page++ {
-		more, failed := c.statusPage(ctx, op, addr, ref, page, limit, &out)
+	total := 0
+	for page, read := 1, 1; ; read++ {
+		rows, stated, failed := c.statusPage(ctx, op, addr, page, limit, &out)
 		if failed != nil {
 			return CommitChecks{}, failed
 		}
-		if !more {
-			break
+		if stated != nil {
+			total = *stated
 		}
-		if page >= bound {
+		switch {
+		case rows >= limit && (stated == nil || len(out.Contexts) < total):
+			page++
+		case page > 1 && len(out.Contexts) < total:
+			page = 1
+		default:
+			out.countContexts()
+			return out, nil
+		}
+		if read >= bound {
 			out.Partial = c.partial(PartialPaginationCap, len(out.Contexts))
-			break
+			out.unfolded(out.Partial)
+			return out, nil
 		}
 	}
-	if out.Partial != nil {
-		out.unfolded(out.Partial)
-		return out, nil
-	}
-	out.countContexts()
-	return out, nil
 }
 
-// statusPage reads one page of ref's latest statuses into out, reporting
-// whether a further page holds more: a full page short of X-Total-Count.
-// Later pages ask for the commit the first answered, so that a push between
-// two pages cannot change it. A page holding no status ([giteaNoStatus])
-// folds nothing; every other answer names a full commit id, the one a full
-// commit id ref or the first page names.
-func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, ref string, page, limit int, out *CommitChecks) (bool, error) {
-	if page > 1 {
-		ref = out.Ref
-	}
+// statusPage reads one page of the latest statuses of out's commit into out,
+// each context once and as it stands now, and answers its rows and the
+// X-Total-Count it states, nil for none. After the first answer out names the
+// full commit id it was given for, so that a push between two pages cannot
+// change it. A page holding no status ([giteaNoStatus]) folds nothing; every
+// other answer names a full commit id, the one out names where that is one.
+func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddress, page, limit int, out *CommitChecks) (rows int, total *int, err error) {
+	ref := out.Ref
 	var body giteawire.CombinedStatus
 	query := url.Values{giteaKeyPage: {strconv.Itoa(page)}, giteaKeyLimit: {strconv.Itoa(limit)}}
 	if err := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/commits/{ref}/status", addr, "/commits/", ref, "/status", query, &body); err != nil {
-		return false, err
+		return 0, nil, err
 	}
 	total, ok := statedTotal(addr.answer.Header, "X-Total-Count")
 	if !ok {
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
+		return 0, nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
 			codes.KindUpstream, "the commit status answered an X-Total-Count that is not a count")
 	}
 	switch {
 	case giteaNoStatus(&body, addr.answer.Header):
-		return false, nil
+		return 0, nil, nil
 	case body.SHA == "":
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+		return 0, nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
 			"the statuses named no commit")
 	case !fullCommitID(body.SHA):
-		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
-	case (page > 1 || fullCommitID(ref)) && body.SHA != ref:
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+		return 0, nil, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
+	case (len(out.Contexts) > 0 || fullCommitID(ref)) && body.SHA != ref:
+		return 0, nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
 			"the statuses answered another commit than the one asked or the first page's")
 	default:
 		out.Ref = body.SHA
 	}
 	for i := range body.Statuses {
-		out.Contexts = append(out.Contexts, c.giteaCheck(&body.Statuses[i]))
+		now := c.giteaCheck(&body.Statuses[i])
+		if at := slices.IndexFunc(out.Contexts, func(was CheckContext) bool { return was.Name == now.Name }); at >= 0 {
+			out.Contexts[at] = now
+			continue
+		}
+		out.Contexts = append(out.Contexts, now)
 	}
-	return len(body.Statuses) >= limit && (total == nil || len(out.Contexts) < *total), nil
+	return len(body.Statuses), total, nil
 }
 
 // giteaNoStatus reports whether a combined status answer is the one Forgejo

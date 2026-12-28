@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -143,7 +144,8 @@ func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, re
 	return commit.ID, resp, nil
 }
 
-// gitlabLatestPerName keeps one status per name, the one of greatest id, in
+// gitlabLatestPerName keeps one status per name, the last attempt in the
+// newest pipeline, so that a job run again in an older one decides nothing, in
 // the order the names first appear: the route answers every attempt of each
 // pipeline's jobs for the sha, so a name can appear several times.
 func gitlabLatestPerName(rows []gitlabwire.RestStatus) []gitlabwire.RestStatus {
@@ -154,7 +156,7 @@ func gitlabLatestPerName(rows []gitlabwire.RestStatus) []gitlabwire.RestStatus {
 		if !seen {
 			order = append(order, row.Name)
 		}
-		if !seen || row.ID >= held.ID {
+		if !seen || cmp.Or(cmp.Compare(row.PipelineID, held.PipelineID), cmp.Compare(row.ID, held.ID)) >= 0 {
 			latest[row.Name] = row
 		}
 	}
