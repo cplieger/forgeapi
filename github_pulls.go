@@ -202,9 +202,15 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	page.Items = items
+	if set.UpdatedSinceSet {
+		page.Total = nil
+	}
+	var older bool
+	if page.Items, older = updatedSince(items, &set, pullUpdated); older {
+		page.Next = ""
+	}
 	if beside {
-		page.Partial = c.partial(PartialGraphQLPartial, len(items))
+		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
 	return page, nil
 }

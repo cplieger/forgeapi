@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
@@ -150,7 +151,10 @@ func (c *gitlabClient) directOn(ctx context.Context, op string, forgeID int64, i
 func gitlabPullsVars(repo RepoRef, set *transport.ListSettings, after string) map[string]any {
 	vars := map[string]any{
 		gitlabwire.VarFullPath: repo.Selector, keyState: nil, "first": min(set.PageBound, gitlabPullPageMax), "after": nil,
-		varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews,
+		varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, "updatedAfter": nil,
+	}
+	if set.UpdatedSinceSet {
+		vars["updatedAfter"] = set.UpdatedSince.Format(time.RFC3339)
 	}
 	if s, ok := gitlabPRListStates[set.State]; ok {
 		vars[keyState] = s

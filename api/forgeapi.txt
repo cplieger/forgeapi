@@ -1274,6 +1274,7 @@ func WithStatusPages(n int) Option
 func WithStatusReadsPerInterval(n int) Option
 func WithStatusTimePerInterval(d time.Duration) Option
 func WithTagPrefix(prefix string) ListOption
+func WithUpdatedSince(t time.Time) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWaitReasons(read bool) ListOption
 func WithWireTransport(rt http.RoundTripper) Option

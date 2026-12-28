@@ -381,6 +381,50 @@ func WithState(s ListState) ListOption {
 	})
 }
 
+// WithUpdatedSince holds [Client.ListPRs], [Client.ListIssues],
+// [Client.ListMyPRs] and [Client.ListMyIssues] to the items updated at or after
+// the start of t's UTC second, in the states [WithState] names: with
+// [ListStateAll] it answers what changed since the last look, what was closed
+// or merged too. Any other list refuses it with [CodeListSinceInvalid] before
+// any request, as is the zero time; a continuation names its time, and a call
+// under another refuses it with [CodeCursorInvalid].
+//
+// It never takes the place of the whole list, so read that now and then too:
+//
+//   - An item that left the list for another reason is not in it: a review no
+//     longer asked for, an account no longer assigned, an item deleted or moved.
+//   - A check that ends and a merge state that changes are no update.
+//   - Take for t the newest UpdatedAt you were given, or now where that lies
+//     in the future, less a few minutes: a search can lag. Your own clock alone
+//     loses changes in silence where it runs ahead. Move t on only when you have
+//     read every page.
+//   - The rows come in no promised order. One that changes while the pages are
+//     read can come twice or be passed over, and GitLab and Forgejo let some
+//     accounts set an item's last update by hand: the whole list finds both.
+//   - Past the 1,000 results GitHub's search serves, the last page is marked
+//     [PartialResultWindow]: read the whole list of open items then.
+//
+// Default: no bound.
+func WithUpdatedSince(t time.Time) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.UpdatedSince, ls.UpdatedSinceSet = t.UTC().Truncate(time.Second), true
+	})
+}
+
+func issueUpdated(i *Issue) time.Time { return i.UpdatedAt }
+
+func pullUpdated(p *PullRequest) time.Time { return p.UpdatedAt }
+
+// updatedSince is items without those last updated before the time set names,
+// and whether it left one out: a list served newest update first ends there.
+func updatedSince[T any](items []T, set *transport.ListSettings, updated func(*T) time.Time) (kept []T, older bool) {
+	if !set.UpdatedSinceSet {
+		return items, false
+	}
+	kept = slices.DeleteFunc(items, func(it T) bool { return updated(&it).Before(set.UpdatedSince) })
+	return kept, len(kept) < len(items)
+}
+
 // WithLabels holds an issue list to issues carrying names: every one on
 // GitLab, any one on Gitea and Forgejo, which drop a name the repository
 // lacks, and on GitHub as its labels parameter matches, which its docs leave
@@ -411,7 +455,7 @@ func checkItemFilters(s *transport.ListSettings) error {
 	return nil
 }
 
-// takesNoItemFilter refuses a state or label filter on list, a list of
+// takesNoItemFilter refuses a state, label or update filter on list, a list of
 // something other than issues, a pull request list's choices
 // ([takesNoPullFilter]), an assignment or last-word choice and a tag prefix
 // ([takesNoTagFilter]).
@@ -423,6 +467,8 @@ func takesNoItemFilter(set *transport.ListSettings, list string) error {
 		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithLabels")
 	case set.LastWordsSet:
 		return localError(CodeRequestInvalid, list+" lists no items people comment on and takes no WithLastWords")
+	case set.UpdatedSinceSet:
+		return localError(CodeListSinceInvalid, list+" lists no issues or pull requests and takes no WithUpdatedSince")
 	}
 	if err := takesNoPullFilter(set, list); err != nil {
 		return err
@@ -458,21 +504,20 @@ func issueListing(set *transport.ListSettings, list string) error {
 	if err := takesNoTagFilter(set, list); err != nil {
 		return err
 	}
-	if !set.StateSet {
-		set.State, set.StateSet = transport.ListStateOpen, true
-	}
+	orOpen(set)
 	return nil
 }
 
-// acrossListing resolves one cross-repository list's options, which take an
-// owner scope and an assignment filter and refuse a visibility, a run state, a
-// state and labels: the list is of open items.
+// acrossListing resolves one cross-repository issue list's options, which take an
+// owner scope and an assignment filter and refuse a visibility, a run state and
+// labels, a merged state refused [CodeListStateInvalid] and the state defaulted
+// to open as [issueListing] does.
 func acrossListing(set *transport.ListSettings, list string) error {
 	switch {
 	case set.VisibilitySet:
 		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
-	case set.StateSet:
-		return localError(CodeRequestInvalid, list+" lists open items alone and takes no WithState")
+	case set.StateSet && set.State == transport.ListStateMerged:
+		return localError(CodeListStateInvalid, "an issue is never merged, so "+list+" takes no ListStateMerged")
 	case set.LabelsSet:
 		return localError(CodeRequestInvalid, list+" takes no WithLabels")
 	}
@@ -482,7 +527,24 @@ func acrossListing(set *transport.ListSettings, list string) error {
 	if err := takesNoPullFilter(set, list); err != nil {
 		return err
 	}
+	otherThanOpen(set)
 	return takesNoRunFilter(set, list)
+}
+
+// orOpen is the state a list reads that was asked for none, so a continuation
+// minted without [WithState] resumes under WithState(ListStateOpen).
+func orOpen(set *transport.ListSettings) {
+	if !set.StateSet {
+		set.State, set.StateSet = transport.ListStateOpen, true
+	}
+}
+
+// otherThanOpen is [orOpen] for the lists across repositories, whose
+// continuation names no state where that is open: one stored before they took
+// [WithState] resumes too.
+func otherThanOpen(set *transport.ListSettings) {
+	orOpen(set)
+	set.StateSet = set.State != transport.ListStateOpen
 }
 
 // loginsOf is the login of each of in, empty and not nil for none.
@@ -575,10 +637,10 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //
 // Per forge:
 //
-//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories, or assignee:@me under WithAssigned; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; the continuation records no page bound, so a walk resumes under any; under WithLastWords the document's last ten comments, 0 to 1 request per page
-//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened, or scope=assigned_to_me under WithAssigned, which every route below then takes too; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference; under WithLastWords GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note, 1 to 22 requests per page plus up to one per row
-//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
-//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
+//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open or WithState's, updated:>= under WithUpdatedSince, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories, or assignee:@me under WithAssigned; every page is Indexed, and a walk past the search's 1,000th result ends with result_window; the continuation records no page bound, so a walk resumes under any; under WithLastWords the document's last ten comments, 0 to 1 request per page
+//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened or WithState's, updated_after under WithUpdatedSince, or scope=assigned_to_me under WithAssigned, which every route below then takes too; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user, a continuation recording another kind of owner than the lookup now finds refused cursor_invalid and one whose owner the lookup now resolves to neither answered owner_unresolved, both under a positive page budget, since a zero one sends no lookup; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true, order_by=id, sort=desc and per_page=20, from the project the walk stands at by id_before, so a project created or removed between two pages moves no other, an answer out of that order or past that project refused answer_mismatch, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound, and its continuation records the page bound though these sizes are fixed; an empty first page of a user's projects that states the list ends, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference; under WithLastWords GET /api/v4/projects/{id}/issues/{iid}/notes with activity_filter=only_comments, newest first and per_page=10, for each issue with a note, 1 to 22 requests per page plus up to one per row
+//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open or WithState's, under WithUpdatedSince since, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
+//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open or WithState's, under WithUpdatedSince since, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories, or assigned=true under WithAssigned; before the first page, GET /api/v1/settings/api where the client read no max_response_items within the last minute, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total; under WithLastWords GET /api/v1/repos/{owner}/{repo}/issues/{index}/comments for each issue with a comment, 1 to 2 requests per page plus up to one per row
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //

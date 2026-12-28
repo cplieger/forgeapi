@@ -172,7 +172,9 @@ func (s *MergeRequests) pulls(p *Project, v *docVariables) map[string]any {
 		}
 		return project
 	}
-	rows = slices.DeleteFunc(rows, func(mr MergeRequest) bool { return v.State != nil && *v.State != mr.State })
+	rows = slices.DeleteFunc(rows, func(mr MergeRequest) bool {
+		return v.State != nil && *v.State != mr.State || v.UpdatedAfter != nil && mr.UpdatedAt.Before(*v.UpdatedAfter)
+	})
 	slices.SortStableFunc(rows, func(a, b MergeRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	after := 0
 	if v.After != nil {
@@ -285,7 +287,7 @@ func (s *MergeRequests) sendAcross(w http.ResponseWriter, r *http.Request, def s
 		held := slices.Clone(s.held[projects[i].ID])
 		s.mu.Unlock()
 		for j := range held {
-			if selects(q.Get(keyState), scope, login, me, &held[j]) {
+			if selects(q.Get(keyState), scope, login, me, &held[j]) && !held[j].UpdatedAt.Before(updatedAfter(r)) {
 				rows = append(rows, s.row(&projects[i], &held[j], labels))
 			}
 		}

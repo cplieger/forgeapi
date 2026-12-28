@@ -248,6 +248,7 @@ type PoolState struct {
 // ListSettings is one list call's paging settings.
 type ListSettings struct {
 	Since         time.Time
+	UpdatedSince  time.Time
 	After         Cursor
 	Owner         string
 	TagPrefix     string
@@ -263,8 +264,11 @@ type ListSettings struct {
 	StateSet      bool
 	LabelsSet     bool
 	SinceSet      bool
-	TagPrefixSet  bool
-	PathSet       bool
+	// UpdatedSinceSet narrows an item list to the items updated at or after
+	// UpdatedSince.
+	UpdatedSinceSet bool
+	TagPrefixSet    bool
+	PathSet         bool
 	// SkipMergeState and SkipReviews leave a pull request list's merge
 	// state and review counts unread; neither filters a row, so neither is
 	// in a continuation's digest.

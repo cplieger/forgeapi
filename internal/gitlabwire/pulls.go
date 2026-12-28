@@ -31,10 +31,10 @@ func mergeRequestFields(gate string) string {
 // [ProjectPullsPayload], newest update first.
 var PRList = Document{
 	Name: "PRList",
-	Text: `query PRList($fullPath: ID!, $state: MergeRequestState, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {
+	Text: `query PRList($fullPath: ID!, $state: MergeRequestState, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!, $updatedAfter: Time) {
   project(fullPath: $fullPath) {
     id fullPath
-    mergeRequests(state: $state, first: $first, after: $after, sort: UPDATED_DESC) {
+    mergeRequests(state: $state, updatedAfter: $updatedAfter, first: $first, after: $after, sort: UPDATED_DESC) {
       pageInfo { hasNextPage endCursor }
       nodes {` + mergeRequestFields(" @include(if: $mergeState)") + `
       }

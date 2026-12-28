@@ -312,7 +312,7 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 	for _, repo := range slices.Sorted(maps.Keys(ids)) {
 		for i := range s.held[repo] {
 			pr := &s.held[repo][i]
-			if pr.State != valueOpen || !mine(q, login, pr.Author, pr.Requested, pr.Assignees) {
+			if state := cmp.Or(q.Get(keyState), valueOpen); state != valueAll && pr.State != state || pr.UpdatedAt.Before(filterOf(r).since) || !mine(q, login, pr.Author, pr.Requested, pr.Assignees) {
 				continue
 			}
 			o, name, _ := strings.Cut(repo, "/")
