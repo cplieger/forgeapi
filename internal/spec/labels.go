@@ -72,7 +72,7 @@ func labelsEntries() []Entry {
 		giteaLabel     = "/repos/{owner}/{repo}/labels/{id}"
 		giteaRepo      = "GET /repos/{owner}/{repo}"
 		giteaSettings  = "GET /settings/api"
-		giteaSetupNote = "GET /api/v1/settings/api first where the client holds no max_response_items"
+		giteaSetupNote = "GET /api/v1/settings/api first where the client read no max_response_items within the last minute"
 		giteaMovedRead = "where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once"
 	)
 	githubDocRow := Row{Name: githubDoc, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow}
