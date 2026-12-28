@@ -273,6 +273,17 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 			return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
 		}
 	}
+	// A read or a removal does no more the second time, and a forge's own
+	// failure of one is no finding of a case.
+	if answer.status >= http.StatusInternalServerError && (method == http.MethodGet || method == http.MethodDelete) {
+		l.logf("%s %s answered %d; retrying once after %s", method, address, answer.status, l.poll)
+		if err := sleepCtx(ctx, l.poll); err != nil {
+			return 0, err
+		}
+		if answer, err = l.do(req, payload); err != nil {
+			return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
+		}
+	}
 	status, raw := answer.status, answer.body
 	if status < 200 || status > 299 {
 		if slices.Contains(also, status) {

@@ -1170,7 +1170,7 @@ WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmit
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
 WithState: conformance.resolvePR (test)
-WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
+WithStatusPages: forgeapi.TestACheckThatIsNeverReadLeavesNoVerdict (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)

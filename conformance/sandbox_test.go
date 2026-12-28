@@ -921,3 +921,27 @@ func TestTheLaneSetsAsideAStaleListingRowOnlyWhereItCarriesTheMark(t *testing.T)
 		})
 	}
 }
+
+// A forge that fails a removal once is asked again, and a failed write is not:
+// it may have been done.
+func TestTheLaneAsksARemovalAgainAndAWriteNever(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := map[string]int{}
+		l := memLane(spec.GitHub, func(w http.ResponseWriter, r *http.Request) {
+			if asked[r.Method]++; asked[r.Method] == 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		if _, err := l.call(t.Context(), http.MethodDelete, "/thing", nil, nil); err != nil || asked[http.MethodDelete] != 2 {
+			t.Errorf("a removal failed once = %v after %d requests, want it done by the second", err, asked[http.MethodDelete])
+		}
+		if _, err := l.call(t.Context(), http.MethodGet, "/thing", nil, nil); err != nil || asked[http.MethodGet] != 2 {
+			t.Errorf("a read failed once = %v after %d requests, want it answered by the second", err, asked[http.MethodGet])
+		}
+		if _, err := l.call(t.Context(), http.MethodPost, "/thing", nil, nil); err == nil || asked[http.MethodPost] != 1 {
+			t.Errorf("a write failed once = %v after %d requests, want the failure and no second", err, asked[http.MethodPost])
+		}
+	})
+}

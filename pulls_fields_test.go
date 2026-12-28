@@ -233,7 +233,7 @@ func TestGiteaListPRsReadsEachTargetBranchOnceAndTheAccountOnce(t *testing.T) {
 		devBranch:            `{"name":"dev","protected":false,"required_approvals":0,"enable_status_check":false,"status_check_contexts":[]}`,
 		user:                 `{"id":5,"login":"me"}`,
 	})
-	h.instance.answerHeader("X-Total-Count", "3")
+	h.instance.answerTotal(giteaPullsRoute, 3)
 	for range 2 {
 		page, err := h.client.ListPRs(t.Context(), giteaTestRef())
 		if err != nil || len(page.Items) != 3 {
