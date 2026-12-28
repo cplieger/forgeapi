@@ -5,13 +5,14 @@
 // from 3.8, secret scanning from 3.18), elsewhere [forgeapi.CodeCapabilityUnsupported]
 // before any request. A secret alert's secret is never asked for or decoded.
 //
-// A 403 that is not a limit is followed by one repository read: a role below
+// A message saying that the repository has the class switched off is
+// [forgeapi.CodeFeatureOff]. Any other 403 that is not a limit is followed by
+// one repository read: a role below
 // the class's is [forgeapi.CodeRoleRequired], [forgeapi.Error.Needs] naming
 // GitHub's lowest that suffices ("push", "admin" for secrets); a message naming
 // Advanced Security, Code Security or Secret Protection [forgeapi.CodeTierRequired];
-// any other the base's 403. A code-scanning 404 on a repository the read answers
-// is [forgeapi.CodeFeatureOff]; a secret-scanning 404, which GitHub documents
-// for a public repository and the feature off alike, [forgeapi.CodeAnswerAmbiguous].
+// any other the base's 403. A list's 404 that does not say why is
+// [forgeapi.CodeAnswerAmbiguous], and so is any other secret-scanning 404.
 package security
 
 import (
@@ -466,4 +467,10 @@ type Finding struct {
 	Class    Class
 	Severity Severity
 	State    State
+	// SecurityRated says that Severity is a security severity: the level
+	// GitHub gives a code-scanning rule, or the advisory's. It is false where
+	// Severity is only how a code-scanning tool rates the rule, so that an
+	// "error" of a style rule reads SeverityHigh too, and on a secret. A level
+	// this package does not know is true with SeverityUnknown.
+	SecurityRated bool
 }

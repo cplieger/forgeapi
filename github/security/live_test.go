@@ -48,9 +48,13 @@ func TestLiveSecurity(t *testing.T) {
 		// the sandbox's state of this class.
 		answered func(*forgeapi.Error) bool
 	}{
-		"code":       {class: security.ClassCode, answered: func(e *forgeapi.Error) bool { return e.Code == forgeapi.CodeFeatureOff }},
-		"dependency": {class: security.ClassDependency, answered: func(e *forgeapi.Error) bool { return e.Kind == forgeapi.KindForbidden }},
-		"secret":     {class: security.ClassSecret, answered: func(e *forgeapi.Error) bool { return e.Code == forgeapi.CodeAnswerAmbiguous }},
+		"code": {class: security.ClassCode, answered: func(e *forgeapi.Error) bool { return e.Code == forgeapi.CodeFeatureOff }},
+		"dependency": {class: security.ClassDependency, answered: func(e *forgeapi.Error) bool {
+			return e.Kind == forgeapi.KindForbidden || e.Code == forgeapi.CodeFeatureOff
+		}},
+		"secret": {class: security.ClassSecret, answered: func(e *forgeapi.Error) bool {
+			return e.Code == forgeapi.CodeAnswerAmbiguous || e.Code == forgeapi.CodeFeatureOff
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			page, err := security.ListFindings(t.Context(), c, repo, test.class, nil)

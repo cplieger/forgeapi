@@ -1986,6 +1986,7 @@ Finding.Package: security.dependabotFinding
 Finding.Repo: security.codeFinding
 Finding.Rule: security.codeFinding
 Finding.Secret: security.secretFinding
+Finding.SecurityRated: security.codeFinding
 Finding.Severity: security.codeFinding
 Finding.State: security.codeFinding
 Finding.Tool: security.codeFinding

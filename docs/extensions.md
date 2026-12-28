@@ -39,7 +39,7 @@ Where GitHub documents no closed set of values for a member, the package answers
 
 ## Two packages, one row
 
-Where two forges' packages do one job, the pairs `github/security` with `gitlab/security` and `github/merge` with `gitlab/merge`, each package keeps its own result types, and the pair promises one row: a stable id, the location, the link out, the severity and state scales and every other field a combined table reads, each with its meaning and scale stated once, and which field of each package fills it. You map both packages' records onto that row with no guessing. A test maps each forge's recorded answers onto the row and fails where a promised field cannot be filled or a value maps to no row value. No shared type sits in the base.
+Where two forges' packages do one job, the pairs `github/security` with `gitlab/security` and `github/merge` with `gitlab/merge`, each package keeps its own result types, and the pair promises one row: a stable id, the location, the link out, the severity and state scales and every other field a combined table reads, each with its meaning and scale stated once, and which field of each package fills it. You map both packages' records onto that row with no guessing. At GitLab every severity is a security one. At GitHub `Finding.SecurityRated` says whether it is, or only how a code-scanning tool rates its rule. A test maps each forge's recorded answers onto the row and fails where a promised field cannot be filled or a value maps to no row value. No shared type sits in the base.
 
 ## A forge's own merge path
 

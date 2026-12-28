@@ -141,9 +141,8 @@ func listOf[W any](ctx context.Context, x *seam.Conn, call *seam.Call, opts []fo
 // its error, or on an addressed read the presence a 404 proves; read sends
 // the role read under the caller's own operation.
 func refusal(class Class, segments []string, a seam.Answer, message string, addressed bool, read func(*seam.Call, any) error) (Presence, error) {
-	if a.Status == http.StatusNotFound && class == ClassSecret {
-		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous,
-			seam.Say("GitHub answers 404 alike for a public repository, secret scanning turned off and no such alert"))
+	if err := outright(class, a, message); err != nil {
+		return PresenceUnknown, err
 	}
 	// GitHub states a secondary limit by a 403's message alone, which the
 	// base's mapping reads as the limit it is.
@@ -168,11 +167,24 @@ func refusal(class Class, segments []string, a seam.Answer, message string, addr
 	case a.Status == http.StatusForbidden:
 		return PresenceUnknown, base
 	case !addressed:
-		return PresenceUnknown, a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has no code scanning analysis"))
+		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous, seam.Say("GitHub answered 404 for the list and did not say why"))
 	case known:
 		return PresenceGone, nil
 	}
 	return PresenceUnknown, nil
+}
+
+// outright is the refusal that a tells by itself, nil where the account's role
+// decides.
+func outright(class Class, a seam.Answer, message string) error {
+	if off, ok := switchedOff[class][a.Status]; ok && strings.HasPrefix(message, off) {
+		return a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off, or was never scanned"))
+	}
+	if a.Status == http.StatusNotFound && class == ClassSecret {
+		return a.Refuse(forgeapi.CodeAnswerAmbiguous,
+			seam.Say("GitHub answers 404 alike for no such alert and for a repository whose alerts it does not show"))
+	}
+	return nil
 }
 
 // holds reports whether the role w names reaches class's: an administrator
@@ -183,6 +195,18 @@ func (w *wireRole) holds(class Class) bool {
 		return p.Admin
 	}
 	return p.Admin || p.Maintain || p.Push
+}
+
+// switchedOff is GitHub's answer where a repository has a class of alerts
+// switched off or was never scanned, as it read on 28 December 2026. Other
+// words, or another status, prove neither.
+var switchedOff = map[Class]map[int]string{
+	ClassCode: {
+		http.StatusForbidden: "Code scanning is not enabled for this repository.",
+		http.StatusNotFound:  "no analysis found",
+	},
+	ClassDependency: {http.StatusForbidden: "Dependabot alerts are disabled for this repository."},
+	ClassSecret:     {http.StatusNotFound: "Secret scanning is disabled on this repository."},
 }
 
 // tier reports whether a 403's message names the GitHub product the
@@ -274,7 +298,8 @@ func codeFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireCodeAlert) Finding 
 	}
 	f := Finding{
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, FixedAt: w.FixedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
-		Class: ClassCode, Severity: severity, State: mapped(x, seam.Say("code scanning alert state"), states, w.State),
+		Class: ClassCode, Severity: severity, SecurityRated: w.Rule.SecuritySeverityLevel != "",
+		State: mapped(x, seam.Say("code scanning alert state"), states, w.State),
 		Closure: Closure{
 			At: w.DismissedAt, By: person(x, w.DismissedBy), ApprovedBy: person(x, w.ApprovedBy), Comment: w.DismissedComment,
 			Reason: mapped(x, seam.Say("code scanning dismissed reason"), codeReasons, w.DismissedReason),
@@ -365,7 +390,7 @@ func dependabotFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireDependabotAle
 			At: w.DismissedAt, By: person(x, w.DismissedBy), Comment: w.DismissedComment,
 			Reason: mapped(x, seam.Say("Dependabot dismissed reason"), dependabotReasons, w.DismissedReason),
 		},
-		Class: ClassDependency, Severity: mapped(x, severity, severities, adv.Severity),
+		Class: ClassDependency, Severity: mapped(x, severity, severities, adv.Severity), SecurityRated: adv.Severity != "",
 		State: mapped(x, seam.Say("Dependabot alert state"), states, w.State),
 		Tool:  Tool{Name: "Dependabot"},
 		Rule:  Rule{ID: adv.GHSA, Summary: adv.Summary, Description: adv.Description},
