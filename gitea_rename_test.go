@@ -86,7 +86,7 @@ func (m *giteaMovedServer) clientAt(t *testing.T, web string) *Client {
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", web, err)
 	}
-	client.maxItems = giteaTestMaxItems
+	client.maxItems, client.settingsAt = giteaTestMaxItems, client.clock()
 	return &Client{d: client}
 }
 

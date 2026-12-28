@@ -218,7 +218,7 @@ func giteaNewHarnessOver(t *testing.T, in *giteaInstance, clock func() time.Time
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}
-	client.maxItems = giteaTestMaxItems
+	client.maxItems, client.settingsAt = giteaTestMaxItems, clock()
 	h.client, h.driver = &Client{d: client}, client
 	return h
 }

@@ -156,9 +156,8 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 // attempt was sent, its After is told no answer arrived, and it is retried as any
 // other.
 func TestAFailureBelowTheAttemptHookIsNoRefusal(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	base := srv.URL
-	srv.Close()
+	// Port 1 is given to nobody, as a closed server's port can be.
+	const base = "http://127.0.0.1:1"
 	var calls atomic.Int32
 	var statuses []int
 	var mu sync.Mutex

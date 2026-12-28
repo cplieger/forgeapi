@@ -86,7 +86,7 @@ func TestGiteaAConnectionHoldingNoMaximumReadsTheInstancesOwnBeforeItsFirstPage(
 	}
 	want := []string{giteaSettingsRoute, giteaUserReposRoute, giteaOrgRoute, giteaUserReposRoute, giteaOrgRoute}
 	if got := h.instance.arrived(); !slices.Equal(got, want) {
-		t.Errorf("two ListRepos calls sent %v, want %v: the maximum is read once per connection", got, want)
+		t.Errorf("two ListRepos calls sent %v, want %v: the maximum is read once in a minute", got, want)
 	}
 }
 
