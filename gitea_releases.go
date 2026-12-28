@@ -67,10 +67,7 @@ func (c *giteaClient) listReleases(ctx context.Context, repo RepoRef, opts ...Li
 	for i := range rows {
 		items = append(items, c.normalizeRelease(&rows[i]))
 	}
-	next, err := c.next(ctx, op, walk, len(rows), total)
-	if err != nil {
-		return Page[Release]{}, err
-	}
+	next := walk.next(len(rows))
 	return Page[Release]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
 
@@ -217,13 +214,10 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 		}
 		items = append(items, t)
 	}
-	next, err := c.next(ctx, op, walk, len(rows), total)
-	if err != nil {
-		return Page[Tag]{}, err
-	}
 	if set.TagPrefixSet {
 		items, total = prefixed(items, set.TagPrefix), nil
 	}
+	next := walk.next(len(rows))
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
 

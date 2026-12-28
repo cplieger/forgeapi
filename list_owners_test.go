@@ -190,7 +190,7 @@ func ownerClientOn(t *testing.T, product string, srv *httptest.Server, src Crede
 		var g *giteaClient
 		g, err = giteaOpen(conn, time.Now, append(base, opts...)...)
 		if g != nil {
-			g.maxItems = giteaTestMaxItems
+			g.maxItems, g.settingsAt = giteaTestMaxItems, g.clock()
 		}
 		d = g
 	}

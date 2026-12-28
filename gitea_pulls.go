@@ -82,13 +82,10 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}
-	next, err := c.next(ctx, op, walk, len(rows), total)
-	if err != nil {
-		return Page[PullRequest]{}, err
-	}
 	if set.State == transport.ListStateMerged {
 		total = nil
 	}
+	next := walk.next(len(rows))
 	page := Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
 	}
@@ -505,10 +502,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		unread(&item, &set)
 		items = append(items, item)
 	}
-	next, err := c.next(ctx, op, walk, len(rows), total)
-	if err != nil {
-		return Page[PullRequest]{}, err
-	}
+	next := walk.next(len(rows))
 	page := Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
 	return worded(page, set.LastWords, c.pullWords(ctx, op))
 }

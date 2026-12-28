@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -52,15 +51,7 @@ func (c *giteaClient) listOwners(ctx context.Context, opts ...ListOption) (Page[
 		o.WebURL = c.core.WebBase().JoinPath(o.Login).String()
 		items = append(items, o)
 	}
-	total, ok := statedTotal(resp.Header, "X-Total-Count")
-	if !ok {
-		return Page[Owner]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
-			codes.KindUpstream, "the organization list answered an X-Total-Count that is not a count")
-	}
-	next, err := c.next(ctx, op, walk, len(rows), total)
-	if err != nil {
-		return Page[Owner]{}, err
-	}
+	next := walk.next(len(rows))
 	return Page[Owner]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page)}, nil
 }
 
