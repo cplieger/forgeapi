@@ -3,16 +3,22 @@ package forgeapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// loweredSite is a Gitea holding labels 1 to total and cutting each page at
-// most, whatever limit is asked for (gitea-src services/convert/utils.go,
+// loweredSite is a Gitea whose every list holds rows 1 to total, a label named
+// after its repository or organization, or an approving review, and that cuts each page
+// at most, whatever limit is asked for (gitea-src services/convert/utils.go,
 // ToCorrectPageSize). Its clock is the client's.
 type loweredSite struct {
 	*giteaHarness
@@ -38,7 +44,7 @@ func newLoweredSite(t *testing.T, total int) *loweredSite {
 				(*answer)(w, r)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]int{"max_response_items": most})
+			_ = json.NewEncoder(w).Encode(map[string]int{"max_response_items": most, "default_git_trees_per_page": 10 * most})
 			return
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get(giteaKeyPage))
@@ -46,7 +52,10 @@ func newLoweredSite(t *testing.T, total int) *loweredSite {
 		limit = min(limit, most)
 		rows := []map[string]any{}
 		for id := (page-1)*limit + 1; id <= min(page*limit, total); id++ {
-			rows = append(rows, map[string]any{"id": id, "name": "label-" + strconv.Itoa(id), "color": "ededed"})
+			rows = append(rows, map[string]any{
+				"id": id, "name": path.Base(path.Dir(r.URL.Path)) + "-" + strconv.Itoa(id), "color": "ededed",
+				"state": "APPROVED", "user": map[string]any{"id": id, "login": "r" + strconv.Itoa(id)},
+			})
 		}
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		_ = json.NewEncoder(w).Encode(rows)
@@ -98,6 +107,10 @@ func TestAGiteaWalkOverALoweredPageSizeStartsAgain(t *testing.T) {
 
 func TestAGiteaPageSizeIsAskedForOnceAMinute(t *testing.T) {
 	s := newLoweredSite(t, 10)
+	if n, err := s.driver.treePageSize(t.Context(), "ListDir"); err != nil || n != 10*giteaTestMaxItems {
+		t.Fatalf("Setup: treePageSize = %d, %v", n, err)
+	}
+	s.asked.Store(0)
 	for _, step := range []struct {
 		at    time.Duration
 		asked int64
@@ -142,6 +155,8 @@ func TestAGiteaPageSizeOutlivesASettingsPageThatSaysNothing(t *testing.T) {
 }
 
 func TestOneCallerAsksForTheGiteaPageSizeAndTheOthersGoOn(t *testing.T) {
+	defer func(was time.Duration) { giteaRefreshWait = was }(giteaRefreshWait)
+	giteaRefreshWait = time.Hour
 	s := newLoweredSite(t, 10)
 	asked, release := make(chan struct{}), make(chan struct{})
 	var wait http.HandlerFunc = func(w http.ResponseWriter, _ *http.Request) {
@@ -166,10 +181,45 @@ func TestOneCallerAsksForTheGiteaPageSizeAndTheOthersGoOn(t *testing.T) {
 	}
 }
 
-func TestAGiteaLabelPastAShortPageIsNotTakenForMissing(t *testing.T) {
-	s := newLoweredSite(t, 70)
-	s.most.Store(20) // within the minute: the client still asks for 50
-	if err := s.client.DeleteLabel(t.Context(), giteaTestRef(), "label-21"); !refusedWith(err, CodeLabelPageTruncated) {
+// Within the minute after the change the client still asks for the old size. What
+// it then cannot read whole it says so of.
+func TestAShortGiteaPageThatIsNotTheEndIsToldAsOne(t *testing.T) {
+	s := newLoweredSite(t, 30)
+	s.most.Store(20)
+	const op = "ReadPR"
+	repo, _, _ := strings.Cut(giteaTestRef().Selector, "/")
+	name := strings.TrimPrefix(giteaTestRef().Selector, repo+"/") + "-21"
+	if err := s.client.DeleteLabel(t.Context(), giteaTestRef(), name); !refusedWith(err, CodeLabelPageTruncated) {
 		t.Errorf("DeleteLabel of a label past the page = %v, want %s", err, CodeLabelPageTruncated)
+	}
+	_, err := s.driver.labelIDs(t.Context(), "AddLabels", &giteaAddress{named: giteaTestRef()}, []string{name})
+	if fe, ok := errors.AsType[*transport.Failure](err); !ok || fe.Code != CodeLabelPageTruncated {
+		t.Errorf("labelIDs of a label past the page = %v, want %s", err, CodeLabelPageTruncated)
+	}
+	if _, whole, found, err := s.driver.orgLabels(t.Context(), "AddLabels", &giteaAddress{named: giteaTestRef()}, giteaTestMaxItems); err != nil || whole || !found {
+		t.Errorf("orgLabels = whole %v, found %v, %v, want a page that is not the whole list", whole, found, err)
+	}
+	item := PullRequest{Ref: PRRef{Number: 1}, Action: ActionState{Approvals: CountUnknown, ChangesRequested: CountUnknown}}
+	if _, err := s.driver.applyReviews(t.Context(), op, &giteaAddress{named: giteaTestRef()}, &item); err != nil ||
+		item.Action.Approvals != CountUnknown || item.Partial == nil || item.Partial.Reason != PartialPaginationCap {
+		t.Errorf("applyReviews = %+v with %+v, %v, want unknown counts and the mark", item.Action, item.Partial, err)
+	}
+	if reviews, cut, err := s.driver.lastReviews(t.Context(), op, giteaTestRef(), 1); err != nil || !cut {
+		t.Errorf("lastReviews = %d reviews, cut %v, %v, want them told as cut", len(reviews), cut, err)
+	}
+}
+
+func TestAGiteaTreePageSizeIsReadAgain(t *testing.T) {
+	s := newLoweredSite(t, 1)
+	for _, step := range []struct {
+		at   time.Duration
+		most int64
+		want int
+	}{{0, 50, 500}, {59 * time.Second, 20, 500}, {60 * time.Second, 20, 200}} {
+		s.now.Store(int64(step.at))
+		s.most.Store(step.most)
+		if n, err := s.driver.treePageSize(t.Context(), "ListDir"); err != nil || n != step.want {
+			t.Errorf("after %v: treePageSize = %d, %v, want %d", step.at, n, err, step.want)
+		}
 	}
 }

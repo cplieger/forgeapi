@@ -285,7 +285,7 @@ func (c *giteaClient) applyReviews(ctx context.Context, op string, addr *giteaAd
 	if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
 		return nil, err
 	}
-	if len(rows) >= limit {
+	if len(rows) >= wholeAt(addr.answer, len(rows), limit) {
 		if item.Partial == nil {
 			item.Partial = c.partial(PartialPaginationCap, len(rows))
 		}

@@ -105,7 +105,7 @@ func (c *giteaClient) labelIDs(ctx context.Context, op string, addr *giteaAddres
 	case missing >= 0 && read.repo >= limit:
 		return nil, c.unresolvedLabel(ctx, op, names[missing], read)
 	case missing >= 0:
-		if read.org, read.orgFound, err = c.addOrgLabels(ctx, op, addr, query, byName); err != nil {
+		if read.org, read.orgFound, err = c.addOrgLabels(ctx, op, addr, limit, byName); err != nil {
 			return nil, err
 		}
 	}
@@ -149,32 +149,40 @@ func (c *giteaClient) repoLabels(ctx context.Context, op string, addr *giteaAddr
 
 // addOrgLabels adds to byName each label of the owner organization's first
 // page whose name the repository's page lacks, so a repository label stays
-// first, and answers how many rows that page held and whether the owner is
-// an organization.
-func (c *giteaClient) addOrgLabels(ctx context.Context, op string, addr *giteaAddress, query url.Values, byName map[string]int64) (rows int, found bool, err error) {
-	org, found, err := c.orgLabels(ctx, op, addr, query)
+// first, and answers how many rows that page held, limit where it is not the
+// whole list, and whether the owner is an organization.
+func (c *giteaClient) addOrgLabels(ctx context.Context, op string, addr *giteaAddress, limit int, byName map[string]int64) (rows int, found bool, err error) {
+	org, whole, found, err := c.orgLabels(ctx, op, addr, limit)
 	if err != nil {
 		return 0, false, err
+	}
+	rows = len(org)
+	if !whole {
+		rows = limit
 	}
 	for _, row := range org {
 		if _, ok := byName[row.Name]; !ok {
 			byName[row.Name] = row.ID
 		}
 	}
-	return len(org), found, nil
+	return rows, found, nil
 }
 
 // orgLabels is the first page of the labels the organization owning the
-// call's repository defines, and whether the owner is an organization: the
-// route answers 404 for a user, who owns no organization label.
-func (c *giteaClient) orgLabels(ctx context.Context, op string, addr *giteaAddress, query url.Values) ([]giteawire.Label, bool, error) {
+// call's repository defines, whether that is the whole list, and whether the
+// owner is an organization: the route answers 404 for a user, who owns no
+// organization label.
+func (c *giteaClient) orgLabels(ctx context.Context, op string, addr *giteaAddress, limit int) (rows []giteawire.Label, whole, found bool, err error) {
 	owner, _, _ := strings.Cut(addr.current().Selector, "/")
-	var rows []giteawire.Label
-	_, err := c.get(ctx, op, "GET /orgs/{org}/labels", "/orgs/"+owner+"/labels", query, http.StatusNotFound, &rows)
+	query := url.Values{giteaKeyPage: {"1"}, giteaKeyLimit: {strconv.Itoa(limit)}}
+	resp, err := c.get(ctx, op, "GET /orgs/{org}/labels", "/orgs/"+owner+"/labels", query, http.StatusNotFound, &rows)
 	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Code == CodeOwnerUnresolved {
-		return nil, false, nil
+		return nil, true, false, nil
 	}
-	return rows, err == nil, err
+	if err != nil {
+		return nil, false, false, err
+	}
+	return rows, len(rows) < wholeAt(resp, len(rows), limit), true, nil
 }
 
 // giteaLabelRead is how many rows each label page answered, at the bound
