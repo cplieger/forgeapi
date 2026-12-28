@@ -43,7 +43,9 @@ func (a *Attestations) routes(m *seam.Mux) {
 	m.HandleFunc("GET /attestations/{file}", a.file)
 }
 
-// list answers newest first, paged by GitHub's after cursor, the last row's id.
+// list answers newest first, paged by GitHub's after cursor, the last row's
+// id, and 404 for a repository that holds no attestation at all, as github.com
+// did for golang/go on 28 December 2026.
 func (a *Attestations) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	q := r.URL.Query()
 	after, err := strconv.Atoi(q.Get("after"))
@@ -58,11 +60,16 @@ func (a *Attestations) list(w http.ResponseWriter, r *http.Request, repo *Repo) 
 		RepositoryID int64            `json:"repository_id"`
 	}
 	rows, last := []row{}, 0
+	name := repo.Owner.Login + "/" + repo.Name
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if !slices.ContainsFunc(a.held, func(s attestation) bool { return s.repo == name }) {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
 	for i, s := range slices.Backward(a.held) {
 		id := i + 1
-		if s.repo != repo.Owner.Login+"/"+repo.Name || s.digest != r.PathValue("digest") || id >= after || q.Get("predicate_type") != "" && q.Get("predicate_type") != s.predicate {
+		if s.repo != name || s.digest != r.PathValue("digest") || id >= after || q.Get("predicate_type") != "" && q.Get("predicate_type") != s.predicate {
 			continue
 		}
 		if len(rows) == min(size, maxPerPage) {

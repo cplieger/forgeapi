@@ -50,12 +50,9 @@ func newStore(conn *Config, set *Settings, opts *Options) *store {
 	return s
 }
 
-// storeMapper reads a store's refusal, which says nothing of a repository or
-// an account: a 429 or a 5xx may pass, any other does not.
-func storeMapper(_ string, status int, _ http.Header, _ Member) Verdict {
-	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-		return Verdict{Kind: codes.KindTransient}
-	}
+// storeMapper reads every refusal of a store as the forge's fault, never as
+// word of a repository or an account; [Retryable] reads the status.
+func storeMapper(string, int, http.Header, Member) Verdict {
 	return Verdict{Kind: codes.KindUpstream}
 }
 

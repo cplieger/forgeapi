@@ -16,6 +16,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"net/url"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -51,6 +53,13 @@ type Attestation struct {
 // 16 MiB (https://github.com/actions/attest#usage), which base64 grows by a third.
 const maxBundle = 32 << 20
 
+// rowRepo is the read that tells a repository with no attestation from one
+// GitHub does not show, both of which the list answers 404.
+const rowRepo = "GET /repos/{owner}/{repo}"
+
+// errAnswered stops a page whose 404 the call reads itself.
+var errAnswered = errors.New("attestations: the page answered 404")
+
 type wireList struct {
 	Attestations []wireAttestation `json:"attestations"`
 }
@@ -62,29 +71,45 @@ type wireAttestation struct {
 	RepositoryID int64           `json:"repository_id"`
 }
 
-// held is whether w's answer carries the bundle itself.
-func (w *wireAttestation) held() bool {
-	return len(w.Bundle) > 0 && !bytes.Equal(w.Bundle, []byte("null"))
+// bundle is w's bundle, from listed, the answer that names it, or from the
+// store it points to.
+func (w *wireAttestation) bundle(ctx context.Context, x *seam.Conn, listed seam.Answer) (json.RawMessage, error) {
+	b := w.Bundle
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		packed, err := x.ReadStored(ctx, opList, w.BundleURL, maxBundle)
+		if err != nil {
+			return nil, err
+		}
+		if b, err = unsnappy(packed, maxBundle); err != nil {
+			return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack"))
+		}
+	}
+	if !json.Valid(b) || !bytes.HasPrefix(bytes.TrimLeft(b, " \t\r\n"), []byte("{")) {
+		return nil, listed.Refuse(forgeapi.CodeValidation, seam.Say("a bundle is not a JSON object"))
+	}
+	return b, nil
 }
 
 // List is one page, at most 100, of the statements GitHub holds in repo about
-// the file whose SHA-256 is sum, all of them or, where predicate is not
-// empty, those of that type. A file with none answers an empty page. A bundle
-// that cannot be read ends the call with its error, so a page never leaves
-// one out.
+// the file whose SHA-256 is sum: all of them or, where predicate is not empty,
+// those of that type. A file with none answers an empty page. A bundle that
+// cannot be read ends the call with its error, so a page never leaves one out.
 //
-// GitHub answers most bundles as an address on its file store. Each costs one
-// more request, to that store alone, which is sent without the connection's
-// credential and headers and counts against no rate limit. An address on any
-// other host is refused [forgeapi.CodeAnswerMismatch] with nothing sent to it,
-// and a bundle that is no JSON object [forgeapi.CodeValidation]. The store's
-// own refusal is [forgeapi.KindTransient] where it may pass, else
-// [forgeapi.KindUpstream]: it never reads as a repository or file unknown to
-// GitHub.
+// GitHub answers 404 for a public repository that never held a statement, as
+// it does for one it does not show, so List then reads the repository to tell
+// the two apart. For a private repository it cannot:
+// [forgeapi.CodeAnswerAmbiguous].
+//
+// GitHub answers many bundles as an address on its file store. Each costs one
+// more request, to that store alone, sent without the connection's credential
+// and headers and counted against no rate limit. An address on any other host
+// is refused [forgeapi.CodeAnswerMismatch] with nothing sent to it, and a
+// bundle that is no JSON object [forgeapi.CodeValidation]. The store's own
+// refusal is [forgeapi.KindUpstream] whatever its status.
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/attestations/{subject_digest}, with the predicate type where the call names one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/attestations/{subject_digest}, with the predicate type where the call names one; on its 404, then GET /repos/{owner}/{repo}, which tells a repository with no attestation from a missing one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -103,38 +128,48 @@ func List(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, sum [s
 	if predicate != "" {
 		call.Query.Set("predicate_type", predicate)
 	}
+	call.Answers = []int{http.StatusNotFound}
 	var answer seam.Answer
 	listed, err := seam.List(ctx, x, opList, call, opts, func(a seam.Answer, w *wireList) (seam.Rows[wireAttestation], error) {
 		answer = a
+		if a.Status == http.StatusNotFound {
+			return seam.Rows[wireAttestation]{}, errAnswered
+		}
 		return seam.Rows[wireAttestation]{Items: w.Attestations, Answered: len(w.Attestations)}, nil
 	})
+	if errors.Is(err, errAnswered) {
+		return forgeapi.Page[Attestation]{}, none(ctx, x, segments, answer)
+	}
 	if err != nil {
 		return forgeapi.Page[Attestation]{}, err
 	}
 	page := forgeapi.Page[Attestation]{Items: make([]Attestation, 0, len(listed.Items)), Next: listed.Next, Total: listed.Total, Partial: listed.Partial}
 	for i := range listed.Items {
 		w := &listed.Items[i]
-		bundle := w.Bundle
-		if !w.held() {
-			packed, err := x.ReadStored(ctx, opList, w.BundleURL, maxBundle)
-			if err != nil {
-				return forgeapi.Page[Attestation]{}, err
-			}
-			if bundle, err = unsnappy(packed, maxBundle); err != nil {
-				return forgeapi.Page[Attestation]{}, answer.Refuse(forgeapi.CodeValidation, seam.Say("a stored bundle does not unpack"))
-			}
-		}
-		if !object(bundle) {
-			return forgeapi.Page[Attestation]{}, answer.Refuse(forgeapi.CodeValidation, seam.Say("a bundle is not a JSON object"))
+		bundle, err := w.bundle(ctx, x, answer)
+		if err != nil {
+			return forgeapi.Page[Attestation]{}, err
 		}
 		page.Items = append(page.Items, Attestation{Bundle: bundle, RepositoryID: w.RepositoryID, Initiator: w.Initiator})
 	}
 	return page, nil
 }
 
-// object reports whether b is one JSON object.
-func object(b []byte) bool {
-	return json.Valid(b) && bytes.HasPrefix(bytes.TrimLeft(b, " \t\r\n"), []byte("{"))
+// none is what the list's 404 means: nil for a public repository, which holds
+// no attestation of any file, and otherwise the error that says why nobody
+// can tell.
+func none(ctx context.Context, x *seam.Conn, segments []string, listed seam.Answer) error {
+	var repo struct {
+		Private *bool `json:"private"`
+	}
+	if _, err := x.Read(ctx, opList, &seam.Call{Row: rowRepo, Segments: segments}, &repo); err != nil {
+		return err
+	}
+	if repo.Private == nil || *repo.Private {
+		return listed.Refuse(forgeapi.CodeAnswerAmbiguous,
+			seam.Say("GitHub answers 404 for a private repository with no attestation, and may for a token that must not read them"))
+	}
+	return nil
 }
 
 // Offered is whether c serves [List], and why, from what c holds; it sends

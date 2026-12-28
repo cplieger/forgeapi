@@ -70,4 +70,9 @@ func TestLiveAttestations(t *testing.T) {
 	if page, err := attestations.List(t.Context(), c, repo, [32]byte{1}, ""); err != nil || len(page.Items) != 0 {
 		t.Errorf("List of an unknown file = (%d items, %v), want an empty page", len(page.Items), err)
 	}
+	// golang/go publishes no attestation, which GitHub answers 404.
+	never := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "golang/go", DisplayPath: "golang/go"}
+	if page, err := attestations.List(t.Context(), c, never, file, ""); err != nil || len(page.Items) != 0 {
+		t.Errorf("List in a repository with none = (%d items, %v), want an empty page", len(page.Items), err)
+	}
 }

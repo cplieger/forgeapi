@@ -8,7 +8,10 @@ package spec
 func attestationsEntries() []Entry {
 	row := githubRead("GET /repos/{owner}/{repo}/attestations/{subject_digest}", "", queryPerPage, "after", "predicate_type")
 	row.Credential, row.Spans, row.HostedOnly = CredentialOptional, SpansOne, true
-	list := single("attestations.List", row.Name+", with the predicate type where the call names one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential",
-		Requests{Min: 1, Max: 2, Paged: true}, &row)
+	repo := githubRead("GET /repos/{owner}/{repo}", "")
+	repo.Credential, repo.Dropped = CredentialOptional, droppedRepo
+	list := single("attestations.List", row.Name+", with the predicate type where the call names one; on its 404, then GET /repos/{owner}/{repo}, which tells a repository with no attestation from a missing one; then, for each bundle the answer names by address alone, one GET of that address on GitHub's file store, without the credential",
+		Requests{Min: 1, Max: 3, Paged: true}, &row)
+	list.Rows = append(list.Rows, repo)
 	return githubOnly("github/attestations", "attestations.List", &list)
 }

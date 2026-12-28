@@ -111,14 +111,47 @@ func TestListWalksItsPages(t *testing.T) {
 	}
 }
 
-func TestAFileWithNoStatementIsAnEmptyPageAndNoRepositoryAnError(t *testing.T) {
-	c, _ := dotCom(t, token)
-	if got, err := attestations.List(t.Context(), c, tool, sum, ""); err != nil || len(got.Items) != 0 {
-		t.Errorf("List = (%v, %v), want an empty page", got, err)
+// TestAFileWithNoStatementIsAnEmptyPage: GitHub answers an empty list where
+// the repository holds attestations of other files, and 404, as for no
+// repository, where it holds none.
+func TestAFileWithNoStatementIsAnEmptyPage(t *testing.T) {
+	const repository = "GET /repos/acme/tool"
+	for name, others := range map[string]int{"beside_others": 1, "in_a_repository_without_any": 0} {
+		t.Run(name, func(t *testing.T) {
+			c, f := dotCom(t, "")
+			for range others {
+				f.Attestations.Add("acme/tool", "sha256:"+strings.Repeat("0", 64), "provenance", []byte(`{}`))
+			}
+			if got, err := attestations.List(t.Context(), c, tool, sum, ""); err != nil || len(got.Items) != 0 || got.Next != "" {
+				t.Errorf("List = (%v, %v), want an empty page", got, err)
+			}
+			if f.Sent(repository) != 1-others {
+				t.Errorf("read the repository %d times, want %d", f.Sent(repository), 1-others)
+			}
+		})
 	}
-	_, err := attestations.List(t.Context(), c, forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "acme/gone", DisplayPath: "acme/gone"}, sum, "")
-	if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
-		t.Errorf("List on no repository = %v, want KindNotFound", e)
+	t.Run("no_such_repository", func(t *testing.T) {
+		c, _ := dotCom(t, token)
+		_, err := attestations.List(t.Context(), c, forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "acme/gone", DisplayPath: "acme/gone"}, sum, "")
+		if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Code != forgeapi.CodeRepoOrPRNotVisible {
+			t.Errorf("List = %v, want the repository not visible", e)
+		}
+	})
+	t.Run("the_repository_read_fails", func(t *testing.T) {
+		c, f := dotCom(t, token)
+		f.Answer(repository, http.StatusBadGateway, nil, "")
+		if _, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Status != http.StatusBadGateway {
+			t.Errorf("List = %v, want the read's own failure", err)
+		}
+	})
+	for name, body := range map[string]string{"private": `{"id":7,"private":true}`, "saying_nothing": `{"id":7}`} {
+		t.Run(name, func(t *testing.T) {
+			c, f := dotCom(t, token)
+			f.Answer(repository, http.StatusOK, nil, body)
+			if _, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Code != forgeapi.CodeAnswerAmbiguous {
+				t.Errorf("List = %v, want %s", err, forgeapi.CodeAnswerAmbiguous)
+			}
+		})
 	}
 }
 
@@ -154,7 +187,7 @@ func TestABundleThatCannotBeReadIsNeverLeftOut(t *testing.T) {
 		{name: "a_bundle_that_is_no_object", members: `"bundle":[1]`, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream},
 		{name: "gone_from_the_store", members: address, status: http.StatusNotFound, body: `<Error/>`, kind: forgeapi.KindUpstream, stored: 1},
 		{name: "refused_by_the_store", members: address, status: http.StatusForbidden, body: `{"message":"no read of 1.json.sn?sig=secret-signature"}`, kind: forgeapi.KindUpstream, stored: 1},
-		{name: "a_busy_store", members: address, status: http.StatusServiceUnavailable, kind: forgeapi.KindTransient, stored: 1, retryable: true},
+		{name: "a_busy_store", members: address, status: http.StatusServiceUnavailable, kind: forgeapi.KindUpstream, stored: 1, retryable: true},
 		{name: "sent_elsewhere_by_the_store", members: address, status: http.StatusFound, code: forgeapi.CodeRedirectRefused, kind: forgeapi.KindUpstream, stored: 1},
 		{name: "not_packed", members: address, status: http.StatusOK, body: `{"a":1}`, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, stored: 1},
 		{name: "packed_and_no_json", members: address, status: http.StatusOK, body: "\x02\x04{x", code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, stored: 1},
@@ -191,8 +224,8 @@ func TestAStoresAnswerHoldsNoCallToGitHub(t *testing.T) {
 	c, f := dotCom(t, token)
 	f.Attestations.Add("acme/tool", digest, "provenance", []byte(`{}`))
 	f.Answer("GET /attestations/1.json.sn", http.StatusTooManyRequests, http.Header{"Retry-After": {"3600"}}, "")
-	if _, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Kind != forgeapi.KindTransient {
-		t.Fatalf("List = %v, want a transient error", err)
+	if _, err := attestations.List(t.Context(), c, tool, sum, ""); asError(t, err).Kind != forgeapi.KindUpstream {
+		t.Fatalf("List = %v, want an upstream error", err)
 	}
 	if _, err := c.ReadRepo(t.Context(), forgeapi.ByRef(tool)); err != nil {
 		t.Errorf("ReadRepo after it = %v, want an answer", err)

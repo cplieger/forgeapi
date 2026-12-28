@@ -237,7 +237,7 @@ CloseReopened: forgeapi.githubCloseReasons
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAlreadyArmed: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
-CodeAnswerAmbiguous: forgeapi.Codes
+CodeAnswerAmbiguous: attestations.none
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: apps.ConvertManifest
@@ -317,7 +317,7 @@ CodeTicketExpired: forgeapi.Codes
 CodeTicketNotVisible: forgeapi.Codes
 CodeTierRequired: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: attestations.List
+CodeValidation: attestations.wireAttestation.bundle
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Comment: forgeapi.Client.AddComment
@@ -1764,7 +1764,7 @@ Offered: attestations.TestOnlyGitHubComServesAttestations (test)
 PredicateProvenance: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
 PredicateRelease: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
 PredicateSBOM: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
-unsnappy: attestations.List
+unsnappy: attestations.wireAttestation.bundle
 
 ## package merge (github.com/cplieger/forgeapi/v3/github/merge)
 
