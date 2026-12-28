@@ -56,6 +56,9 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 	items := make([]Label, 0, len(r.Labels.Nodes))
 	for i := range r.Labels.Nodes {
 		n := &r.Labels.Nodes[i]
+		if n.Name == "" && result.Failed {
+			continue
+		}
 		items = append(items, uncounted(&Label{
 			Name: n.Name, Color: labelColor(n.Color), Description: n.Description, IsDefault: n.IsDefault,
 			CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
@@ -80,7 +83,7 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 func (c *githubClient) labelsRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocLabelsRepo) (*githubwire.DocLabelsRepo, error) {
 	ex := transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.RootFailed:
+	case r == nil && result.Failed:
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the RepoLabels document could not resolve the repository")
 	case r == nil:
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,

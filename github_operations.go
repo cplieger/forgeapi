@@ -168,7 +168,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		return Page[Repository]{}, err
 	}
 	if payload.Owner == nil {
-		if result.RootFailed {
+		if result.Failed {
 			return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
 				"", codes.KindUpstream, "the RepoOwned document could not resolve the owner")
 		}
@@ -181,16 +181,9 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubRepositoriesNull)
 	}
 	owner := Owner{ForgeID: payload.Owner.DatabaseID, Login: payload.Owner.Login, Kind: ownerKindOf(payload.Owner.Typename), WebURL: payload.Owner.URL}
-	items := make([]Repository, 0, len(rows.Nodes))
-	for i := range rows.Nodes {
-		if rows.Nodes[i].NameWithOwner == "" {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubNameWithOwnerEmpty)
-		}
-		repo := c.normalizeOwnedRepo(&rows.Nodes[i], owner)
-		if !repoRowOK(&repo) {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errRepoRowIncomplete)
-		}
-		items = append(items, repo)
+	items, err := c.ownedRows(ctx, op, &result, rows.Nodes, owner)
+	if err != nil {
+		return Page[Repository]{}, err
 	}
 	next, err := c.documentNext(ctx, op, call, result.Answer, rows.PageInfo, after)
 	if err != nil {
@@ -201,6 +194,26 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
 	return page, nil
+}
+
+// ownedRows is nodes as owner's repositories. One GitHub could not read is
+// left out, which the page's marker says.
+func (c *githubClient) ownedRows(ctx context.Context, op string, result *githubDocResult, nodes []githubwire.DocOwnedRepo, owner Owner) ([]Repository, error) {
+	items := make([]Repository, 0, len(nodes))
+	for i := range nodes {
+		if nodes[i].NameWithOwner == "" {
+			if result.Failed {
+				continue
+			}
+			return nil, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubNameWithOwnerEmpty)
+		}
+		repo := c.normalizeOwnedRepo(&nodes[i], owner)
+		if !repoRowOK(&repo) {
+			return nil, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errRepoRowIncomplete)
+		}
+		items = append(items, repo)
+	}
+	return items, nil
 }
 
 // documentNext is the continuation a list document's page mints from

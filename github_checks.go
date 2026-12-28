@@ -209,7 +209,7 @@ func (c *githubClient) countArrays(out *CommitChecks, ctxs *githubwire.DocContex
 // page whether its commit came back null beside an error that can reach it
 // (reached); or the refusal of an answer whose repository [githubClient.rollupRepo]
 // refuses, on a later page another commit than head or a null one no such
-// error explains, or no commit at the ref: an upstream failure where reached.
+// error explains, or no commit at the ref: an upstream failure where result failed.
 func (c *githubClient) rollupCommit(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, head *githubwire.DocCommitObject, forgeID int64, reached bool) (*githubwire.DocCommitRepo, bool, error) {
 	if err := c.rollupRepo(ctx, op, result, r, head != nil, forgeID); err != nil {
 		return nil, false, err
@@ -221,7 +221,7 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 	case head != nil && (r.Object == nil || r.Object.Typename != "Commit" || r.Object.ID != head.ID || r.Object.OID != head.OID):
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered no commit, or another than the first")
-	case r.Object == nil && reached:
+	case r.Object == nil && result.Failed:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the commit at the reference")
 	case r.Object == nil:
 		return nil, false, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
@@ -238,7 +238,7 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 func (c *githubClient) rollupRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocCommitRepo, later bool, forgeID int64) error {
 	ex := transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.RootFailed:
+	case r == nil && result.Failed:
 		return c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the CommitRollup document could not resolve the repository")
 	case r == nil:
 		return c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,

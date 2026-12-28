@@ -85,8 +85,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	}
 	p := payload.Project
 	if p == nil {
-		return Page[PullRequest]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeRepoOrPRNotVisible,
-			codes.KindNotFound, "the document resolved no project of this path the credential can read")
+		return Page[PullRequest]{}, c.absent(ctx, op, &result, CodeRepoOrPRNotVisible, "the document resolved no project of this path the credential can read")
 	}
 	forgeID, err := c.pullsProject(ctx, op, &result, p.ID, p.FullPath, repo, p.Pulls == nil)
 	if err != nil {
@@ -210,18 +209,16 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err != nil {
 		return PullRequest{}, err
 	}
-	p, ex := payload.Project, transport.Document(http.MethodPost)
+	p := payload.Project
 	if p == nil {
-		return PullRequest{}, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
-			"the document resolved no project of this path the credential can read")
+		return PullRequest{}, c.absent(ctx, op, &result, CodeRepoOrPRNotVisible, "the document resolved no project of this path the credential can read")
 	}
 	forgeID, err := c.pullsProject(ctx, op, &result, p.ID, p.FullPath, repo, false)
 	if err != nil {
 		return PullRequest{}, err
 	}
 	if p.Pull == nil {
-		return PullRequest{}, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,
-			"the project resolved and holds no merge request of that iid")
+		return PullRequest{}, c.absent(ctx, op, &result, CodePRNotFound, "the project resolved and holds no merge request of that iid")
 	}
 	item, err := c.normalizePull(ctx, op, &result, p.Pull, gitlabRepoRef(p.FullPath), forgeID, payload.CurrentUser)
 	if err != nil {
@@ -239,6 +236,17 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	one := []PullRequest{item}
 	c.directOn(ctx, op, forgeID, one)
 	return wordedOne(one[0], set.lastWords, c.pullWords(ctx, op))
+}
+
+// absent is the refusal of a document that answered null where its project or
+// its merge request stands: not found, as code and why name it, or an upstream
+// failure where an error beside the null says GitLab could not read it.
+func (c *gitlabClient) absent(ctx context.Context, op string, result *gitlabDocResult, code, why string) error {
+	kind := codes.KindNotFound
+	if result.Partial {
+		code, kind, why = "", codes.KindUpstream, "the document answered an error in place of what it was asked for"
+	}
+	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, code, kind, why)
 }
 
 // normalizePull is the document merge request normalizer, or the refusal of
@@ -375,7 +383,10 @@ func gitlabChangesRequested(in *gitlabwire.DocReviewers) int {
 	}
 	n := 0
 	for _, r := range in.Nodes {
-		if r.Interaction != nil && r.Interaction.ReviewState == "REQUESTED_CHANGES" {
+		if r.Interaction == nil {
+			return CountUnknown
+		}
+		if r.Interaction.ReviewState == "REQUESTED_CHANGES" {
 			n++
 		}
 	}

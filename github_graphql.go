@@ -33,10 +33,10 @@ type githubDocResult struct {
 	// Errors are the envelope errors beside the data of a partial answer.
 	Errors []githubwire.DocError
 	Cost   int
-	// RootFailed reports a non-NOT_FOUND error on the document's absence root:
-	// the root's null is then that failure.
-	RootFailed bool
-	Partial    bool
+	// Failed says a null node of the data may be one GitHub could not read
+	// ([githubwire.Failed]), so it is never answered as absent.
+	Failed  bool
+	Partial bool
 }
 
 // execute sends one document and decodes its data into out.
@@ -77,15 +77,14 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	if !decoded {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
-	onlyNotFound, rootFailure := doc.AbsenceOf(env.Errors)
 	if len(env.Errors) > 0 && !env.CarriesData() {
 		ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
-		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: onlyNotFound, ran: ran, rootFailed: rootFailure != nil})
+		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: doc.OnlyAbsent(env.Errors), ran: ran})
 	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
 	}
-	result := githubDocResult{Answer: resp, Cost: out.Cost(), Partial: len(env.Errors) > 0}
+	result := githubDocResult{Answer: resp, Cost: out.Cost(), Partial: len(env.Errors) > 0, Failed: githubwire.Failed(env.Errors)}
 	if result.Cost > 0 {
 		c.core.Price(result.Cost)
 	}
@@ -93,7 +92,6 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 		c.countEnvelope(resp, env.Errors)
 		result.Errors = env.Errors
 	}
-	result.RootFailed = rootFailure != nil
 	return result, nil
 }
 
@@ -116,7 +114,6 @@ type noDataAnswer struct {
 	// ran marks a write whose envelope has a data entry, null included.
 	ran          bool
 	onlyNotFound bool
-	rootFailed   bool
 }
 
 // noData is what an envelope carrying errors and no data answers, in the order the
@@ -140,7 +137,7 @@ func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Doc
 	}
 	if a.ran {
 		c.countEnvelope(resp, a.errs)
-		return githubDocResult{Answer: resp, Errors: a.errs, Partial: true, RootFailed: a.rootFailed}, nil
+		return githubDocResult{Answer: resp, Errors: a.errs, Partial: true, Failed: githubwire.Failed(a.errs)}, nil
 	}
 	return githubDocResult{}, c.refuseDocument(ctx, op, doc, resp, a.errs)
 }

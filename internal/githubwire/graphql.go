@@ -97,22 +97,18 @@ func (e *DocError) on(field string) bool {
 		json.Unmarshal(path[0], &first) == nil && first == field
 }
 
-// AbsenceOf reads an envelope's errors against the document's nullable root:
-// whether every error is a NOT_FOUND on it, and the first other error on it,
-// which is a resolver failure that nulled the root rather than an absence.
-func (d *Document) AbsenceOf(errs []DocError) (onlyNotFound bool, failure *DocError) {
-	if d.Absence == "" || len(errs) == 0 {
-		return false, nil
-	}
-	onlyNotFound = true
-	for i := range errs {
-		absent := errs[i].Type == notFoundType && errs[i].on(d.Absence)
-		onlyNotFound = onlyNotFound && absent
-		if failure == nil && !absent && errs[i].on(d.Absence) {
-			failure = &errs[i]
-		}
-	}
-	return onlyNotFound, failure
+// OnlyAbsent reports an envelope whose every error is a NOT_FOUND on the
+// document's nullable root.
+func (d *Document) OnlyAbsent(errs []DocError) bool {
+	return d.Absence != "" && len(errs) > 0 && !slices.ContainsFunc(errs, func(e DocError) bool { return e.Type != notFoundType || !e.on(d.Absence) })
+}
+
+// Failed reports an error that is no NOT_FOUND: a null beside it may be a
+// value GitHub could not read rather than one that does not exist, since a
+// field that fails nulls its nearest nullable parent
+// (https://spec.graphql.org/October2021/#sec-Handling-Field-Errors).
+func Failed(errs []DocError) bool {
+	return slices.ContainsFunc(errs, func(e DocError) bool { return e.Type != notFoundType })
 }
 
 // SaidSecondary reports whether an envelope error carries the secondary-limit
