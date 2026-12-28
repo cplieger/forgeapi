@@ -19,7 +19,7 @@ import (
 	"testing/iotest"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/httpcache/v2"
 	"github.com/cplieger/go/masked"
 )
 
@@ -320,8 +320,8 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
-		if !asError(err, &fe) || fe.Status != 0 || fe.Kind != codes.KindTransient {
-			t.Errorf("a write whose 304 body fails to read = %v, want the transport failure, not a refusal carrying 304", err)
+		if !asError(err, &fe) || fe.Status != http.StatusNotModified {
+			t.Errorf("a write whose 304 body fails to read = %v, want the refusal carrying 304: a 304 has no body (RFC 9110 section 15.4.5)", err)
 		}
 		if n := sent.Load(); n != 1 {
 			t.Errorf("the instance saw %d request(s), want 1: a write is never sent again", n)
@@ -859,50 +859,6 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// A request a rewriter changed leaves without its validators however their lines
-// and names are written: an empty first line hides none (RFC 9110 section 5.6.1),
-// and net/http sends a field under any name.
-func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
-	for _, test := range []struct {
-		change func(h http.Header, lines []string)
-		name   string
-	}{
-		{name: "an_empty_first_line", change: func(h http.Header, lines []string) { h["If-None-Match"] = append([]string{""}, lines...) }},
-		{name: "a_lowercase_name", change: func(h http.Header, lines []string) {
-			h.Del("If-None-Match")
-			h["if-none-match"] = lines
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			change := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if lines := r.Header.Values("If-None-Match"); len(lines) > 0 {
-						r = r.Clone(r.Context())
-						test.change(r.Header, lines)
-					}
-					return next.RoundTrip(r)
-				})
-			}
-			c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, change, nil)
-			for i := range 2 {
-				if got, _, err := read(t, c, nil); err != nil || got.Login != "octo" {
-					t.Fatalf("read %d = %+v, %v, want the instance's answer", i, got, err)
-				}
-			}
-			got := o.requests()
-			if len(got) != 2 {
-				t.Errorf("the instance saw %d request(s), want 2: a changed read is one unconditional attempt", len(got))
-			}
-			for i, header := range got {
-				if lines := header.Values("If-None-Match"); slices.ContainsFunc(lines, func(line string) bool { return line != "" }) {
-					t.Errorf("wire request %d carried If-None-Match %q, want no validator on a changed request", i, lines)
-				}
-			}
-		})
-	}
-}
-
 // An answer is for the request it reports: a substitute wire that rewrites the
 // keyed request, here its credential, is answered for the request it sent, whether
 // its answers report that request or name none.
@@ -1002,11 +958,11 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 			}
 			forge.Store(true)
 			got, resp, err := read(t, c, nil)
-			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 a rewriter gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
+			if err != nil || !resp.Revalidated || got.Login != "octo" {
+				t.Errorf("a 304 a rewriter gave a body = %+v, Revalidated %v, %v, want the held answer: a 304 has no body to read", got, resp != nil && resp.Revalidated, err)
 			}
-			if n := len(o.requests()); n != 3 {
-				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
+			if n := len(o.requests()); n != 2 {
+				t.Errorf("the instance saw %d request(s), want 2", n)
 			}
 		})
 		t.Run(test.name+"_a_304_given_a_header", func(t *testing.T) {

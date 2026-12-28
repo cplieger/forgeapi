@@ -38,7 +38,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/httpcache/v2"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx/v2"
 	"github.com/cplieger/go/masked"
@@ -143,37 +143,36 @@ type budgetParent func(name string) string
 // and the mutation path takes exactly one attempt, because a replayed merge is a
 // duplicate no interval undoes.
 type Conn struct {
-	logger          *slog.Logger
-	credential      Credential
-	mapper          errorMapper
-	limit           limitReader
-	class           func(message string) string
-	refused         func(status int, member Member) bool
-	apiBase         *url.URL
-	web             *url.URL
-	wire            *wires
-	store           *Conn
-	read            *http.Client
-	mutate          *http.Client
-	gov             *governor
-	registry        *Registry
-	cache           *httpcache.Cache
-	counters        Counters
-	headers         []Header
-	pin             atomic.Pointer[VersionPin]
-	witness         atomic.Int32
-	witnessHeader   string
-	quotes          *quoter
-	recent          recentTokens
-	budget          Bounds
-	readSlots       chan struct{}
-	writeSlots      chan struct{}
-	family          Product
-	mutations       bool
-	freeNotModified bool
-	credentialless  bool
-	mu              sync.Mutex
-	lastMutate      time.Time
+	logger         *slog.Logger
+	credential     Credential
+	mapper         errorMapper
+	limit          limitReader
+	class          func(message string) string
+	refused        func(status int, member Member) bool
+	apiBase        *url.URL
+	web            *url.URL
+	wire           *wires
+	store          *Conn
+	read           *http.Client
+	mutate         *http.Client
+	gov            *governor
+	registry       *Registry
+	cache          *httpcache.Cache
+	counters       Counters
+	headers        []Header
+	pin            atomic.Pointer[VersionPin]
+	witness        atomic.Int32
+	witnessHeader  string
+	quotes         *quoter
+	recent         recentTokens
+	budget         Bounds
+	readSlots      chan struct{}
+	writeSlots     chan struct{}
+	family         Product
+	mutations      bool
+	credentialless bool
+	mu             sync.Mutex
+	lastMutate     time.Time
 }
 
 // Options is what a family hands [Open]: the connection, the resolved settings, the
@@ -316,17 +315,16 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		// the backing array of the slice it passed, and an entry rewritten there
 		// would reach the wire with a name the constructor refuses, applied after
 		// the credential and therefore able to replace it.
-		headers:         slices.Clone(conn.Headers),
-		quotes:          connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
-		budget:          set.Bounds,
-		readSlots:       make(chan struct{}, set.Bounds.ReadConcurrency),
-		writeSlots:      make(chan struct{}, set.Bounds.MutationConcurrency),
-		family:          opts.Family,
-		mutations:       set.Mutations,
-		registry:        opts.Registry,
-		freeNotModified: opts.FreeNotModified,
-		witnessHeader:   opts.Witness,
-		credentialless:  opts.Credentialless,
+		headers:        slices.Clone(conn.Headers),
+		quotes:         connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
+		budget:         set.Bounds,
+		readSlots:      make(chan struct{}, set.Bounds.ReadConcurrency),
+		writeSlots:     make(chan struct{}, set.Bounds.MutationConcurrency),
+		family:         opts.Family,
+		mutations:      set.Mutations,
+		registry:       opts.Registry,
+		witnessHeader:  opts.Witness,
+		credentialless: opts.Credentialless,
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
@@ -627,10 +625,23 @@ type pricedTransport struct {
 
 func (t pricedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	if counter := priceOf(r.Context()); counter != nil && (err != nil || billed(t.freeNotModified, r, resp.StatusCode)) {
+	costs := err != nil || billed(t.freeNotModified, r, resp.StatusCode)
+	if counter := priceOf(r.Context()); counter != nil && costs {
 		counter.Add(1)
 	}
+	if free, ok := r.Context().Value(freeKey{}).(*atomic.Bool); ok {
+		free.Store(!costs)
+	}
 	return resp, err
+}
+
+// freeKey carries where an attempt learns that its answer cost nothing: only
+// beneath the cache's guard does a request show whether it was conditional.
+type freeKey struct{}
+
+func tellsFree(ctx context.Context) (context.Context, *atomic.Bool) {
+	free := &atomic.Bool{}
+	return context.WithValue(ctx, freeKey{}, free), free
 }
 
 // billed reports whether the product counts an answer of status to r against

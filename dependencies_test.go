@@ -20,7 +20,8 @@ import (
 var admitted = map[string]string{
 	"github.com/cplieger/forgeapi/v3":      "the main module",
 	"github.com/cplieger/go/httpclient/v2": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
-	"github.com/cplieger/go/httpcache":     "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
+	"github.com/cplieger/go/httpcache/v2":  "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
+	"github.com/cplieger/go/keyenc":        "a requirement of httpcache, which names a kept answer by its request with it, linked into every build through it",
 	"github.com/cplieger/go/ssrf/v2":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
 	"github.com/cplieger/go/jsonx/v2":      "bounding what an untrusted response costs to decode",
 	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",

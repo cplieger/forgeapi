@@ -371,7 +371,8 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx = r.Context()
 	r, ended := triesOf(ctx).watched().over(r)
 	started := time.Now()
-	resp, err := h.next.RoundTrip(r)
+	sentOn, free := tellsFree(r.Context())
+	resp, err := h.next.RoundTrip(r.WithContext(sentOn))
 	// A refused third dial follows a stream a connection dropped, which the
 	// forge may have processed.
 	out := settlement{wrote: err == nil || !httpclient.Unsent(err) || errors.Is(err, errThirdDial), answered: err == nil}
@@ -392,8 +393,8 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
 		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread(), body)
-		ans.Billed = billed(h.conn.freeNotModified, r, resp.StatusCode)
-		out.free = !ans.Billed
+		out.free = free.Load()
+		ans.Billed = !out.free
 		ans.Cost, ans.CostKnown = h.conn.costOf(&decl, ans.Billed, body)
 	}
 	h.conn.gov.settle(res, key, row, out)
