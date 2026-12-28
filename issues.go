@@ -395,7 +395,7 @@ func WithState(s ListState) ListOption {
 //     longer asked for, an account no longer assigned, an item deleted or moved.
 //   - A check that ends and a merge state that changes are no update.
 //   - Take for t the newest UpdatedAt you were given, or now where that lies
-//     in the future, less a few minutes: a search can lag. Your own clock alone
+//     in the future, less a few minutes: a list can lag. Your own clock alone
 //     loses changes in silence where it runs ahead. Move t on only when you have
 //     read every page.
 //   - The rows come in no promised order. One that changes while the pages are
