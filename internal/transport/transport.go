@@ -38,7 +38,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/httpcache/v2"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx/v2"
 	"github.com/cplieger/go/masked"
@@ -143,37 +143,36 @@ type budgetParent func(name string) string
 // and the mutation path takes exactly one attempt, because a replayed merge is a
 // duplicate no interval undoes.
 type Conn struct {
-	logger          *slog.Logger
-	credential      Credential
-	mapper          errorMapper
-	limit           limitReader
-	class           func(message string) string
-	refused         func(status int, member Member) bool
-	apiBase         *url.URL
-	web             *url.URL
-	wire            *wires
-	store           *Conn
-	read            *http.Client
-	mutate          *http.Client
-	gov             *governor
-	registry        *Registry
-	cache           *httpcache.Cache
-	counters        Counters
-	headers         []Header
-	pin             atomic.Pointer[VersionPin]
-	witness         atomic.Int32
-	witnessHeader   string
-	quotes          *quoter
-	recent          recentTokens
-	budget          Bounds
-	readSlots       chan struct{}
-	writeSlots      chan struct{}
-	family          Product
-	mutations       bool
-	freeNotModified bool
-	credentialless  bool
-	mu              sync.Mutex
-	lastMutate      time.Time
+	logger         *slog.Logger
+	credential     Credential
+	mapper         errorMapper
+	limit          limitReader
+	class          func(message string) string
+	refused        func(status int, member Member) bool
+	apiBase        *url.URL
+	web            *url.URL
+	wire           *wires
+	store          *Conn
+	read           *http.Client
+	mutate         *http.Client
+	gov            *governor
+	registry       *Registry
+	cache          *httpcache.Cache
+	counters       Counters
+	headers        []Header
+	pin            atomic.Pointer[VersionPin]
+	witness        atomic.Int32
+	witnessHeader  string
+	quotes         *quoter
+	recent         recentTokens
+	budget         Bounds
+	readSlots      chan struct{}
+	writeSlots     chan struct{}
+	family         Product
+	mutations      bool
+	credentialless bool
+	mu             sync.Mutex
+	lastMutate     time.Time
 }
 
 // Options is what a family hands [Open]: the connection, the resolved settings, the
@@ -316,17 +315,16 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		// the backing array of the slice it passed, and an entry rewritten there
 		// would reach the wire with a name the constructor refuses, applied after
 		// the credential and therefore able to replace it.
-		headers:         slices.Clone(conn.Headers),
-		quotes:          connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
-		budget:          set.Bounds,
-		readSlots:       make(chan struct{}, set.Bounds.ReadConcurrency),
-		writeSlots:      make(chan struct{}, set.Bounds.MutationConcurrency),
-		family:          opts.Family,
-		mutations:       set.Mutations,
-		registry:        opts.Registry,
-		freeNotModified: opts.FreeNotModified,
-		witnessHeader:   opts.Witness,
-		credentialless:  opts.Credentialless,
+		headers:        slices.Clone(conn.Headers),
+		quotes:         connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
+		budget:         set.Bounds,
+		readSlots:      make(chan struct{}, set.Bounds.ReadConcurrency),
+		writeSlots:     make(chan struct{}, set.Bounds.MutationConcurrency),
+		family:         opts.Family,
+		mutations:      set.Mutations,
+		registry:       opts.Registry,
+		witnessHeader:  opts.Witness,
+		credentialless: opts.Credentialless,
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
@@ -619,7 +617,8 @@ func price(ctx context.Context) int {
 // product that bills none: the exemption covers only a request carrying a
 // validator. It sits beneath the retry round tripper, so a retried request is
 // counted as the two requests it is, and above nothing: a request this library
-// never built is never counted. An attempt that failed with no answer still counts.
+// never built is never counted. An attempt that failed with no answer still counts,
+// but where nothing of it left.
 type pricedTransport struct {
 	next            http.RoundTripper
 	freeNotModified bool
@@ -627,10 +626,29 @@ type pricedTransport struct {
 
 func (t pricedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	if counter := priceOf(r.Context()); counter != nil && (err != nil || billed(t.freeNotModified, r, resp.StatusCode)) {
+	var costs bool
+	if err != nil {
+		costs = !httpclient.Unsent(err) || errors.Is(err, errThirdDial)
+	} else {
+		// A wire of the app's own may have sent another request than this one.
+		costs = billed(t.freeNotModified, cmp.Or(resp.Request, r), resp.StatusCode)
+	}
+	if counter := priceOf(r.Context()); counter != nil && costs {
 		counter.Add(1)
 	}
+	if free, ok := r.Context().Value(freeKey{}).(*atomic.Bool); ok {
+		free.Store(!costs)
+	}
 	return resp, err
+}
+
+// freeKey carries where an attempt learns that its answer cost nothing: only
+// beneath the cache's guard does a request show whether it was conditional.
+type freeKey struct{}
+
+func tellsFree(ctx context.Context) (context.Context, *atomic.Bool) {
+	free := &atomic.Bool{}
+	return context.WithValue(ctx, freeKey{}, free), free
 }
 
 // billed reports whether the product counts an answer of status to r against
@@ -2340,6 +2358,16 @@ func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != ni
 // any other is mapped by its status as it was answered.
 func (b *bodyCheck) validate(resp *http.Response) []byte {
 	if b == nil || resp.Body == nil {
+		return nil
+	}
+	if resp.StatusCode == http.StatusNotModified {
+		// It has no body (RFC 9110 section 15.4.5), and one that fails to read says
+		// nothing about the answer.
+		_ = resp.Body.Close()
+		resp.Body = http.NoBody
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.refused, b.failed = nil, nil
 		return nil
 	}
 	var refused error
