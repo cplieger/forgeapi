@@ -19,17 +19,18 @@ import (
 )
 
 // TreePath names a path in the commit a ref resolves to, as
-// [Client.ReadFile] and [Client.ListDir] take it. Both fields take
-// [ValidateRef]'s form, ListDir's empty path aside, and are checked before
-// any request, the path first: the zero value is refused
+// [Client.ReadFile] and [Client.ListDir] take it. Both fields are checked
+// before any request, the path first: the zero value is refused
 // [CodeRequestInvalid] by ReadFile and [CodeRefInvalid] by ListDir.
 type TreePath struct {
 	// Ref is a branch, a tag or a commit id, as [Client.ResolveRef] takes
 	// it; another is refused [CodeRefInvalid].
 	Ref string
 	// Path is a path from the repository's root, its components joined by
-	// "/", or on ListDir alone the empty path, which names the root itself;
-	// another is refused [CodeRequestInvalid].
+	// "/", or on ListDir alone the empty path, which names the root itself.
+	// One over 512 bytes, not UTF-8, or holding a control character, a "\", an
+	// empty, "." or ".." component or a "%" before two hex digits is refused
+	// [CodeRequestInvalid].
 	Path string
 }
 
@@ -126,7 +127,7 @@ type Commit struct {
 // zero or less is refused with [CodeRequestInvalid] before any request, as
 // is the option on [Client.ReadPR].
 //
-// Default: the client's body bound, 8 MiB.
+// Default: 8 MiB.
 func WithMaxBytes(n int64) ReadOption {
 	return readOptionFunc(func(s *readSettings) { s.maxBytes, s.maxBytesSet = n, true })
 }
@@ -152,7 +153,7 @@ func pathKindRefused(position int, kind EntryKind) error {
 }
 
 func repoPath(path string) ([]string, error) {
-	if fe := transport.CheckPathValue(path, CodeRequestInvalid); fe != nil {
+	if fe := transport.CheckFilePath(path); fe != nil {
 		return nil, fe
 	}
 	return strings.Split(path, "/"), nil

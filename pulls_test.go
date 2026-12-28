@@ -331,7 +331,7 @@ func TestGiteaListPRsFoldsEachRowAndNamesItsRepository(t *testing.T) {
 		giteaReviewsRoute(1): `[{"id":1,"user":{"id":1},"state":"APPROVED"},{"id":2,"user":{"id":1},"state":"REQUEST_CHANGES"},` +
 			`{"id":3,"user":{"id":2},"state":"APPROVED","stale":true},{"id":4,"user":{"id":3},"state":"COMMENT"}]`,
 	})
-	h.instance.answerHeader("X-Total-Count", "2")
+	h.instance.answerTotal(giteaPullsRoute, 2)
 	page, err := h.client.ListPRs(t.Context(), giteaTestRef(), WithState(ListStateMerged))
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("ListPRs(merged) = (%+v, %v), want the merged row alone", page, err)
@@ -385,7 +385,7 @@ func TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits(t *testing.T) {
 		giteaStatusRoute: `{"sha":"` + githubTestSHA + `","statuses":[{"context":"ci","status":"success"}]}`,
 	}
 	h := giteaNewHarness(t, routes, WithStatusReadsPerInterval(2))
-	h.instance.answerHeader("X-Total-Count", "3")
+	h.instance.answerTotal(giteaPullsRoute, 3)
 	page, err := h.client.ListPRs(t.Context(), giteaTestRef(), WithReviews(false))
 	if err != nil {
 		t.Fatalf("ListPRs = %v, want the page", err)
@@ -398,7 +398,7 @@ func TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits(t *testing.T) {
 		t.Fatal("BudgetState().RotationCursor after two folds = empty, want the second row's key")
 	}
 	h = giteaNewHarness(t, routes, WithStatusReadsPerInterval(1), WithRotationCursor(cursor))
-	h.instance.answerHeader("X-Total-Count", "3")
+	h.instance.answerTotal(giteaPullsRoute, 3)
 	page, err = h.client.ListPRs(t.Context(), giteaTestRef(), WithReviews(false))
 	if err != nil || page.Items[2].Partial != nil || page.Items[0].Partial == nil {
 		t.Errorf("ListPRs resumed after the second row = (%+v, %v), want the third row folded first", page.Items, err)

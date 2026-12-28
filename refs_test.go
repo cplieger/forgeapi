@@ -80,7 +80,7 @@ func TestRepoRefEncode_folds_ascii_upper_case_alone(t *testing.T) {
 	}
 }
 
-func TestValidateRef_accepts_a_ref_in_the_path_class(t *testing.T) {
+func TestValidateRef_accepts_a_name_git_takes(t *testing.T) {
 	for name, ref := range map[string]string{
 		"lower_bounds":    "az",
 		"upper_bounds":    "AZ",
@@ -88,6 +88,9 @@ func TestValidateRef_accepts_a_ref_in_the_path_class(t *testing.T) {
 		"punctuation":     "-_.+~",
 		"branch_path":     "feature/x-1.2",
 		"sha":             "0123456789abcdef0123456789abcdef01234567",
+		"package_tag":     "@biomejs/biome@2.6.10",
+		"past_ascii":      "fix/#12-é",
+		"percent":         "50%-off",
 		"at_the_byte_cap": strings.Repeat("a", 512),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -98,13 +101,15 @@ func TestValidateRef_accepts_a_ref_in_the_path_class(t *testing.T) {
 	}
 }
 
-func TestValidateRef_refuses_a_ref_outside_the_path_form(t *testing.T) {
+func TestValidateRef_refuses_a_name_no_forge_holds(t *testing.T) {
 	for name, ref := range map[string]string{
 		"empty":            "",
 		"over_the_cap":     strings.Repeat("a", 513),
-		"backtick":         "a`b",
-		"open_brace":       "a{b",
-		"at_sign":          "a@b",
+		"at_open_brace":    "a@{b",
+		"at_alone":         "@",
+		"caret":            "a^b",
+		"star":             "a*b",
+		"range":            "a..b",
 		"open_bracket":     "a[b",
 		"colon":            "a:b",
 		"space":            "a b",

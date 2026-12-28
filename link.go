@@ -155,6 +155,10 @@ func (s seamConn) SendAsApp(ctx context.Context, variant, row string, req *trans
 	return resp, installation, err
 }
 
+func (s seamConn) ReadStored(ctx context.Context, op, address string, limit int64) ([]byte, error) {
+	return s.c.d.wire().ReadStored(ctx, op, address, limit)
+}
+
 // extensionListing refuses what an extension list takes no option for: every
 // filter but, on a list of runs, the run state.
 func extensionListing(set *transport.ListSettings, list string, runs bool) error {

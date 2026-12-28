@@ -71,7 +71,7 @@ func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, at TreePath, o
 	}
 	parts := []transport.Part{transport.Literal(addr.route("/raw"))}
 	for _, name := range names {
-		parts = append(parts, transport.Literal("/"), transport.Segment(name))
+		parts = append(parts, transport.Literal("/"), transport.Name(name))
 	}
 	raw, err := transport.BuildPath(parts...)
 	if err != nil {

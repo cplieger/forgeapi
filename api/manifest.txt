@@ -129,7 +129,7 @@ BudgetState.Remaining: forgeapi.budgetOf
 BudgetState.Reset: forgeapi.budgetOf
 BudgetState.RotationCursor: forgeapi.budgetOf
 ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
-ByRef: conformance.operations (test)
+ByRef: attestations.TestAStoresAnswerHoldsNoCallToGitHub (test)
 CancelRequest: forgeapi.Client.CancelAutoMerge
 CancelRequest.BaseRef: forgeapi.checkCancelRequest
 CancelRequest.HeadSHA: forgeapi.checkCancelRequest
@@ -207,7 +207,7 @@ Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (
 Client.ReadFile: conformance.repoReadOperations (test)
 Client.ReadIssue: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.ReadPR: conformance.awaitHead (test)
-Client.ReadRepo: conformance.operations (test)
+Client.ReadRepo: attestations.TestAStoresAnswerHoldsNoCallToGitHub (test)
 Client.ReadRun: conformance.workItemOperations (test)
 Client.ReleaseByTag: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
@@ -237,7 +237,7 @@ CloseReopened: forgeapi.githubCloseReasons
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAlreadyArmed: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
-CodeAnswerAmbiguous: forgeapi.Codes
+CodeAnswerAmbiguous: attestations.none
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: apps.ConvertManifest
@@ -296,7 +296,7 @@ CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.MergeStatus
 CodeReserveHeld: forgeapi.Codes
-CodeResponseTooLarge: creds.heldCode
+CodeResponseTooLarge: attestations.wireAttestation.bundle
 CodeRoleRequired: forgeapi.Codes
 CodeRunNotFailed: forgeapi.Codes
 CodeRunPageTruncated: forgeapi.Codes
@@ -317,7 +317,7 @@ CodeTicketExpired: forgeapi.Codes
 CodeTicketNotVisible: forgeapi.Codes
 CodeTierRequired: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: creds.grant.answered
+CodeValidation: attestations.List
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Comment: forgeapi.Client.AddComment
@@ -1115,7 +1115,7 @@ TriggerSchedule: forgeapi.giteaRunEvents
 TriggerUnknown: forgeapi.giteaClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
-ValidateRef: creds.segment
+ValidateRef: forgeapi.Client.RerunFailedChecks
 ValidateSelector: creds.Installation.check
 VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held
@@ -1149,7 +1149,7 @@ WithLastWords: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
-WithMergeState: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
+WithMergeState: forgeapi.TestAPageOfTheLongestTextsIsRead (test)
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
@@ -1165,12 +1165,12 @@ WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
 WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
-WithReviews: forgeapi.TestARequestForChangesSaysWhetherItIsOfTheHead (test)
+WithReviews: forgeapi.TestAPageOfTheLongestTextsIsRead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
 WithState: conformance.resolvePR (test)
-WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
+WithStatusPages: forgeapi.TestACheckThatIsNeverReadLeavesNoVerdict (test)
 WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
@@ -1245,7 +1245,7 @@ gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
 lastPage: forgeapi.githubClient.issueWords
 linkFakeInstance: forgeapi.init
-linkToken: forgeapi.githubClient.keysetList
+linkToken: forgeapi.githubClient.keysetNext
 localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
@@ -1574,7 +1574,7 @@ QueuedRun.Run: actions.oldestSecond
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
 ReadVariable: actions.TestAScopesRefusalIsEachCallsOwn (test)
-ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
+ReadWorkflow: actions.TestAWorkflowIsReadByAFileWithSpaces (test)
 RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
 RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
@@ -1752,6 +1752,19 @@ ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
 RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
 SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+
+## package attestations (github.com/cplieger/forgeapi/v3/github/attestations)
+
+Attestation: attestations.List
+Attestation.Bundle: attestations.List
+Attestation.Initiator: attestations.List
+Attestation.RepositoryID: attestations.List
+List: attestations.TestABundleInTheAnswerIsTakenFromIt (test)
+Offered: attestations.TestOnlyGitHubComServesAttestations (test)
+PredicateProvenance: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+PredicateRelease: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+PredicateSBOM: attestations.TestListAnswersEveryBundleAsGitHubKeepsIt (test)
+unsnappy: attestations.wireAttestation.bundle
 
 ## package merge (github.com/cplieger/forgeapi/v3/github/merge)
 

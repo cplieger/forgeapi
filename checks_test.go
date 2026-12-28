@@ -346,8 +346,8 @@ func TestGiteaCommitStatusReadsTheZeroAnswerAsNoCheck(t *testing.T) {
 }
 
 // Forgejo answers every page holding no status with the zero answer, so a
-// later page answering it ends the fold at the first page's commit with the
-// statuses read so far.
+// later page answering it, where the full one before stated no count, ends the
+// fold at the first page's commit with the statuses read so far.
 func TestGiteaCommitStatusEndsTheFoldAtALaterZeroAnswer(t *testing.T) {
 	h := giteaNewHarness(t, nil)
 	var paths giteaPaths
@@ -361,7 +361,6 @@ func TestGiteaCommitStatusEndsTheFoldAtALaterZeroAnswer(t *testing.T) {
 		for i := range rows {
 			rows[i] = `{"context":"c` + strconv.Itoa(i) + `","status":"success"}`
 		}
-		w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
 		_, _ = w.Write([]byte(`{"sha":"` + githubTestSHA + `","statuses":[` + strings.Join(rows, ",") + `]}`))
 	})
 	got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
@@ -393,7 +392,6 @@ func TestGiteaChecksOnAMovedRepositoryReadEachPageByItsOwnAnswer(t *testing.T) {
 		case strings.HasPrefix(path, old+"/"):
 			http.Redirect(w, r, renamed+strings.TrimPrefix(path, old)+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
 		case path == renamed+"/commits/feature%2Fx/status":
-			w.Header().Set("X-Total-Count", strconv.Itoa(giteaTestMaxItems+1))
 			_, _ = w.Write([]byte(`{"sha":"` + githubTestSHA + `","statuses":[` + strings.Join(rows, ",") + `]}`))
 		case path == renamed+"/commits/"+githubTestSHA+"/status":
 			_, _ = w.Write([]byte(giteaZeroStatus))

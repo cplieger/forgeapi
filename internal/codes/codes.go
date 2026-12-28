@@ -102,7 +102,8 @@ const (
 	OwnerUnresolved = "owner_unresolved"
 	// AnswerMismatch is an answer that names another resource than the
 	// request selected, or none: an owner whose path or kind is not the one
-	// asked for. Kind is [KindUpstream] and it is never retryable.
+	// asked for; or a file's address outside the host the forge keeps its
+	// files on. Kind is [KindUpstream] and it is never retryable.
 	AnswerMismatch = "answer_mismatch"
 	// NotMergeable is a refusal whose cause upstream did not name.
 	NotMergeable = "not_mergeable"
@@ -373,9 +374,8 @@ const (
 	// [KindRateLimited] on a rate-limited page, [KindForbidden] on a page the
 	// credential reaches only in part, else [KindUpstream].
 	ListIncomplete = "list_incomplete"
-	// RefInvalid is a commit ref the call cannot use: one unsafe to
-	// interpolate into an API path, refused by [ValidateRef] before any
-	// request, which checks traversal and form, not git's grammar; or, on
+	// RefInvalid is a branch, tag or commit the call cannot use: a name
+	// [ValidateRef] refuses before any request; or, on
 	// GitHub, one its 422 says names no commit, with [KindNotFound].
 	RefInvalid = "ref_invalid"
 	// HeaderReserved is an extra request header on a [Connection] whose
@@ -527,6 +527,7 @@ var Answered = map[string]Kind{
 	OwnerUnresolved:    KindNotFound,
 	RepoOrPRNotVisible: KindNotFound,
 	AnswerMismatch:     KindUpstream,
+	ResponseTooLarge:   KindUpstream,
 	ScopeInsufficient:  KindForbidden,
 	AppKeyInvalid:      KindUnknown,
 	AppKeyTooLarge:     KindUnknown,

@@ -211,11 +211,7 @@ func (c *githubClient) matchingTags(ctx context.Context, op string, repo RepoRef
 	if bounded, ok := c.unpagedList[Tag](walk.here()); ok {
 		return bounded, nil
 	}
-	parts := []transport.Part{transport.Literal(githubRepoRoute(repo, "/git/matching-refs/tags"))}
-	for component := range strings.SplitSeq(tagPrefixSent(set.TagPrefix), "/") {
-		parts = append(parts, transport.Literal("/"), transport.Segment(component))
-	}
-	path, err := transport.BuildPath(parts...)
+	path, err := transport.BuildPath(tagSegments(githubRepoRoute(repo, "/git/matching-refs/tags/"), tagPrefixSent(set.TagPrefix))...)
 	if err != nil {
 		return Page[Tag]{}, err
 	}

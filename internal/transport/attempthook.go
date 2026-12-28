@@ -426,13 +426,11 @@ func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
 
 // unheld is the deferral of an admitted attempt a hold now stands against:
 // one on the account its token bound it to ([Conn.token]), or one an answer
-// stated while it waited in Before or on its token, or the call's own end,
-// which net/http answers before it asks for a connection and so without the
-// proof that nothing left.
+// stated while it waited in Before or on its token.
 func (c *Conn) unheld(ctx context.Context, op string, d *declared, res *reservation) error {
 	held, ok := c.gov.standing(res)
 	if !ok {
-		return ctx.Err()
+		return nil
 	}
 	observe.Emit(ctx, func() { c.gov.deferred(op) })
 	return &heldAttemptError{failure: c.deferred(op, d.kind, &held)}

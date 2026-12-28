@@ -15,6 +15,7 @@ type (
 		TargetURL   string     `json:"target_url"`
 		Status      string     `json:"status"`
 		ID          int64      `json:"id"`
+		PipelineID  int64      `json:"pipeline_id"`
 	}
 
 	// RestCommitID is the part of a commit record the status read takes.

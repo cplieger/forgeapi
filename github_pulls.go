@@ -89,10 +89,11 @@ func githubStopOf(a, b PartialReason) PartialReason {
 }
 
 // githubPlace sorts errs against the node at prefix, a row index following
-// it where rows is set: an error at or under a row's statusCheckRollup, or
-// on the way to it ([githubOnTheWay]), stops that row's fold; one naming no
-// path, the node, its rows' list or an ancestor stops every fold. A fold
-// stops forbidden where each such error is a FORBIDDEN, else graphql partial.
+// it where rows is set: an error at the node, at its id or anywhere under what
+// leads to its checks stops that row's fold, since a field that fails nulls
+// what holds it; one naming no path, the node, its rows' list or an ancestor
+// stops every fold. A fold stops forbidden where each such error is a
+// FORBIDDEN, else graphql partial.
 func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubPlacement {
 	var out githubPlacement
 	for i := range errs {
@@ -141,29 +142,10 @@ func githubReach(path []any, prefix []string, rows bool) (row, reach int) {
 		}
 		row, rest = int(index), rest[1:]
 	}
-	if slices.Contains(rest, any("statusCheckRollup")) || githubOnTheWay(rest) {
+	if len(rest) == 0 || slices.Contains([]any{"id", "oid", "commits", "statusCheckRollup"}, rest[0]) {
 		return row, githubReachesRow
 	}
 	return 0, githubReachesNone
-}
-
-// githubOnTheWay reports a path inside a pull request node that ends on
-// the way to its head commit's rollup: at the node, its commits, a commit
-// row or that row's commit.
-func githubOnTheWay(rest []any) bool {
-	if len(rest) > 4 {
-		return false
-	}
-	for i, step := range rest {
-		if i == 2 {
-			if _, isNumber := step.(float64); !isNumber {
-				return false
-			}
-		} else if got, isString := step.(string); !isString || got != [...]string{"commits", githubNodes, "", "commit"}[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
@@ -195,7 +177,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	var payload githubwire.DocPullsPayload
 	result, err := c.execute(ctx, op, c.edition(githubwire.PRList, githubwire.PRListEnterprise), map[string]any{
 		githubVarOwner: owner, paramName: name,
-		githubVarFirst: min(set.PageBound, githubwire.PRListPageCeiling),
+		githubVarFirst: githubPullsPage(&set, githubwire.PRListPageCeiling),
 		githubVarAfter: githubNullableString(after),
 		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)
@@ -216,22 +198,51 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 		home = githubRepoRef(r.NameWithOwner)
 	}
-	at := githubPlace(result.Errors, githubPullsPath, true)
-	page.Items = make([]PullRequest, 0, len(r.Pulls.Nodes))
-	for i := range r.Pulls.Nodes {
-		item := c.normalizePull(&r.Pulls.Nodes[i], home, r.DatabaseID)
-		var fold githubCheckFold
-		if err := c.addHead(ctx, op, result.Answer, &fold, &r.Pulls.Nodes[i], at.stop(i)); err != nil {
-			return Page[PullRequest]{}, err
-		}
-		c.applyChecks(&item, &fold, at.stop(i), false)
-		unread(&item, &set)
-		page.Items = append(page.Items, item)
+	items, beside, err := c.listedPulls(ctx, op, &result, r, home, &set)
+	if err != nil {
+		return Page[PullRequest]{}, err
 	}
-	if at.beside(func(row int) bool { return row < len(page.Items) }) {
-		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
+	page.Items = items
+	if beside {
+		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
 	return page, nil
+}
+
+// githubPullsPage is the rows a pull request document asks for on one page: at
+// most full, or [githubwire.PullsLeanCeiling] with neither merge state, reviews
+// nor last words.
+func githubPullsPage(set *transport.ListSettings, full int) int {
+	if set.SkipMergeState && set.SkipReviews && !set.LastWords {
+		full = githubwire.PullsLeanCeiling
+	}
+	return min(set.PageBound, full)
+}
+
+// listedPulls is r's rows as pull requests of home, and whether an error
+// fell beside the rows it answers. A row GitHub could not read is left out.
+func (c *githubClient) listedPulls(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocPullsRepo, home RepoRef, set *transport.ListSettings) ([]PullRequest, bool, error) {
+	at := githubPlace(result.Errors, githubPullsPath, true)
+	items := make([]PullRequest, 0, len(r.Pulls.Nodes))
+	for i := range r.Pulls.Nodes {
+		n := &r.Pulls.Nodes[i]
+		if n.Number <= 0 {
+			if !result.Partial {
+				return nil, false, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+					"the PRList document answered a row that is no pull request with no error beside it to say why")
+			}
+			continue
+		}
+		item := c.normalizePull(n, home, r.DatabaseID)
+		var fold githubCheckFold
+		if err := c.addHead(ctx, op, result.Answer, &fold, n, at.stop(i)); err != nil {
+			return nil, false, err
+		}
+		c.applyChecks(&item, &fold, at.stop(i), false)
+		unread(&item, set)
+		items = append(items, item)
+	}
+	return items, len(items) < len(r.Pulls.Nodes) || at.beside(func(row int) bool { return row < len(r.Pulls.Nodes) }), nil
 }
 
 // pullsRepo is the repository the list document answered, or the refusal
@@ -239,7 +250,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 func (c *githubClient) pullsRepo(ctx context.Context, op string, result *githubDocResult, r *githubwire.DocPullsRepo) (*githubwire.DocPullsRepo, error) {
 	ex := transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.RootFailed:
+	case r == nil && result.failedAt(githubwire.RepositoryRoot):
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRList document could not resolve the repository")
 	case r == nil:
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
@@ -304,7 +315,7 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	}
 	r, ex := payload.Repository, transport.Document(http.MethodPost)
 	switch {
-	case r == nil && result.RootFailed:
+	case r == nil && result.failedAt(githubwire.RepositoryRoot):
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRRead document could not resolve the repository")
 	case r == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRepoOrPRNotVisible, codes.KindNotFound,
@@ -312,6 +323,8 @@ func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]
 	case r.NameWithOwner == "" || r.DatabaseID <= 0:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the PRRead document answered a repository without its name or its id")
+	case r.Pull == nil && result.failedAt(githubPullPath...):
+		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream, "the PRRead document could not resolve the pull request")
 	case r.Pull == nil:
 		return nil, nil, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,
 			"the repository resolved and holds no pull request of that number")
@@ -531,7 +544,7 @@ func reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
 
 // githubReviews puts on a the approving and change-requesting reviewers among
 // a pull request's latest opinionated reviews at head, all unknown where the
-// row carries none or fewer than its total.
+// row carries none, fewer than its total or one GitHub could not read.
 func githubReviews(a *ActionState, r *githubwire.DocReviews, head string) {
 	if r == nil || r.TotalCount > len(r.Nodes) {
 		a.noReviews()
@@ -549,6 +562,9 @@ func githubReviews(a *ActionState, r *githubwire.DocReviews, head string) {
 				commit = n.Commit.OID
 			}
 			commits = append(commits, commit)
+		case "":
+			a.noReviews()
+			return
 		}
 	}
 	a.ChangesAtHead = changesAtHead(commits, head)

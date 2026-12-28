@@ -188,7 +188,7 @@ func TestGitHubRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 		{"root_spelled_slash", "main", "/", CodeRequestInvalid, CodeRequestInvalid, nil},
 		{"leading_separator", "main", "/docs/a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
 		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
-		{"space", "main", "docs/a b.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"backslash", "main", `docs\a.txt`, CodeRequestInvalid, CodeRequestInvalid, nil},
 		{"encoded_separator", "main", "docs%2Fa.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
 		{"ref", "../main", "docs/a.txt", CodeRefInvalid, CodeRefInvalid, nil},
 		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithMaxBytes(0)}},

@@ -396,7 +396,9 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 }
 
 // combined answers the newest status of each context of the commit a ref
-// names, a page of them, and their combined state: failure where any
+// names, a page of them, the one that changed last on the first page
+// (gitea-src models/git/commit_status.go GetLatestCommitStatus), and the
+// page's combined state: failure where any
 // errored, failed or warned, success where every one succeeded or was
 // skipped, pending otherwise (gitea-src routers/api/v1/api.go:1475,
 // modules/commitstatus/commit_status.go:61-81), linked and counted from the
@@ -416,12 +418,12 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 			newest = append(newest, st)
 		}
 	}
-	slices.Reverse(newest)
-	rows := make([]map[string]any, 0, len(newest))
-	for i := range newest {
-		rows = append(rows, s.statusRecord(repo, c.SHA, &newest[i]))
+	held = slices.Clone(paged(w, r, newest))
+	slices.Reverse(held)
+	page := make([]map[string]any, 0, len(held))
+	for i := range held {
+		page = append(page, s.statusRecord(repo, c.SHA, &held[i]))
 	}
-	page := paged(w, r, rows)
 	if !s.f.serves(giteaStatusLink, never) {
 		w.Header().Del("Link")
 	}
@@ -431,7 +433,7 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 		return
 	}
 	send(w, map[string]any{
-		keyState: combine(newest), keySHA: c.SHA, keyTotalCount: len(newest), "statuses": page,
+		keyState: combine(held), keySHA: c.SHA, keyTotalCount: len(held), "statuses": page,
 		"commit_url": s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA, keyURL: s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA + "/status",
 	})
 }

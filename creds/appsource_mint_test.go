@@ -341,7 +341,7 @@ func TestTheCallersOwnEndIsAnswered(t *testing.T) {
 
 func TestAnAnswerAResendWouldMeetIsHeld(t *testing.T) {
 	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	over := strings.Repeat(" ", 8<<20)
+	over := strings.Repeat(" ", 32<<20)
 	tests := []struct {
 		answer http.HandlerFunc
 		name   string
@@ -413,7 +413,7 @@ func cutOff(status int) http.HandlerFunc {
 }
 
 func TestAStatusVerdictStandsWhateverTheBody(t *testing.T) {
-	over := strings.Repeat(" ", 8<<20)
+	over := strings.Repeat(" ", 32<<20)
 	t.Run("a 401 over the answer bound", func(t *testing.T) {
 		f := newAppFake(t, answerJSON(http.StatusUnauthorized, `{}`+over, "Retry-After", "7"))
 		_, err := newApp(t, f, InstallationByID(42)).Token(t.Context())

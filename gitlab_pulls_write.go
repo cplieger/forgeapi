@@ -143,10 +143,10 @@ func (c *gitlabClient) rerunTarget(ctx context.Context, op string, repo RepoRef,
 	}
 	p := payload.Project
 	switch {
-	case p == nil:
-		return 0, 0, refuse(CodeRepoOrPRNotVisible, codes.KindNotFound, "the document resolved no project of this path the credential can read")
 	case result.Partial:
 		return 0, 0, refuse(CodeValidation, codes.KindUpstream, "the RerunHead document answered errors beside its data")
+	case p == nil:
+		return 0, 0, refuse(CodeRepoOrPRNotVisible, codes.KindNotFound, "the document resolved no project of this path the credential can read")
 	case p.Pull == nil:
 		return 0, 0, refuse(CodePRNotFound, codes.KindNotFound, "the project resolved and holds no merge request of that iid")
 	}

@@ -175,6 +175,12 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `security.ListInstances` | supported | unsupported | unsupported | unsupported |
 | `security.ListLocations` | supported | unsupported | unsupported | unsupported |
 
+## Extension `github/attestations`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `attestations.List` | supported | unsupported | unsupported | unsupported |
+
 ## Extension `gitlab/ci`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -388,6 +394,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ClearValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `security.ListInstances` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ListLocations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `attestations.List` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |

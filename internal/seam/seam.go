@@ -362,6 +362,22 @@ func (x *Conn) ReadAsApp(ctx context.Context, op Op, call *Call, into any) (Answ
 	return x.answer(ctx, &row, req, resp), installation, nil
 }
 
+// ReadStored is the file at address, which an answer of op named, read whole
+// up to limit bytes from the host the forge keeps files on, with none of the
+// client's credentials. An address on any other host is refused
+// [forgeapi.CodeAnswerMismatch] with nothing sent.
+func (x *Conn) ReadStored(ctx context.Context, op Op, address string, limit int64) ([]byte, error) {
+	e, _, ok := x.served(op)
+	if !ok {
+		return nil, x.Require(ctx, op)
+	}
+	body, err := x.base.ReadStored(ctx, e.Op(), address, limit)
+	if err != nil {
+		return nil, errorOf(err)
+	}
+	return body, nil
+}
+
 // Write is [Conn.Read] for a row declared a write: sent once with the
 // write mark and never retried, its outcome unknown
 // ([forgeapi.CodeOutcomeUnknown]) where the forge may have acted with no
@@ -677,7 +693,7 @@ func (x *Conn) DecodeGitHubActorKind(typename string) forgeapi.AccountKind {
 
 // IsRef reports whether v is a branch or tag name a route may carry as one
 // argument: what a [Call]'s Refs segment admits.
-func IsRef(v string) bool { return transport.CheckPathValue(v, codes.RefInvalid) == nil }
+func IsRef(v string) bool { return transport.CheckRef(v) == nil }
 
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.

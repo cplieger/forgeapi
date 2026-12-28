@@ -48,8 +48,13 @@ import (
 
 const (
 	// maxBodyBytes bounds one response body before it is decoded, so a hostile
-	// or misconfigured instance cannot cost the process more than this.
-	maxBodyBytes = 8 << 20
+	// or misconfigured instance cannot cost the process more than this. A page
+	// of 100 GitHub issues whose texts are as long as GitHub takes, 65,536
+	// characters of up to 4 bytes, fits: anybody can write those.
+	maxBodyBytes = 32 << 20
+
+	// maxFileBytes bounds a file's content where the caller names no bound.
+	maxFileBytes = 8 << 20
 
 	// maxDecodeElements is the element bound Decode gives jsonx, charged
 	// against every array element and object member at every depth, so a body
@@ -147,6 +152,7 @@ type Conn struct {
 	apiBase         *url.URL
 	web             *url.URL
 	wire            *wires
+	store           *Conn
 	read            *http.Client
 	mutate          *http.Client
 	gov             *governor
@@ -209,7 +215,11 @@ type Options struct {
 	// a host from a setting, a request or an answer here would reach the
 	// proxy unchecked.
 	FixedHosts []string
-	Family     Product
+	// StoreHost is the host the forge keeps files on that its answers name by
+	// address, compiled in as FixedHosts are; empty where it keeps none
+	// ([Conn.ReadStored]).
+	StoreHost string
+	Family    Product
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
@@ -267,6 +277,11 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
+	store, err := openStore(conn, set, opts)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	wire := newWires(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
@@ -294,6 +309,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
+		store:      store,
 		counters:   set.Counters,
 		// The header list is COPIED, as the CA and key material is, so the
 		// validated set cannot change under a live connection: the caller keeps
@@ -1234,6 +1250,9 @@ func (c *Conn) Price(cost int) { c.gov.price(cost) }
 // wire is its author's, so Close never reaches it.
 func (c *Conn) Close() {
 	c.wire.CloseIdleConnections()
+	if c.store != nil {
+		c.store.Close()
+	}
 	c.cache.Clear()
 }
 
@@ -1595,10 +1614,15 @@ func answerInto(req *Request, status int) any {
 // MaxBytes where it is set, except on a raw answer's other statuses, which
 // are refusals read under the client's bound.
 func bodyLimit(req *Request, status int) int64 {
-	if req.MaxBytes <= 0 || (req.RawAnswer && status != http.StatusOK) {
+	switch {
+	case req.RawAnswer && status != http.StatusOK:
 		return maxBodyBytes
+	case req.MaxBytes > 0:
+		return req.MaxBytes
+	case req.RawAnswer:
+		return maxFileBytes
 	}
-	return req.MaxBytes
+	return maxBodyBytes
 }
 
 // rawBody says req's answer at status is raw bytes rather than JSON.

@@ -413,7 +413,7 @@ func resolveHistory(opts []ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, err
 	}
 	if s.PathSet {
-		if fe := transport.CheckPathValue(s.Path, CodeRequestInvalid); fe != nil {
+		if fe := transport.CheckFilePath(s.Path); fe != nil {
 			return transport.ListSettings{}, fe
 		}
 	}

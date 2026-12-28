@@ -13,6 +13,14 @@ A wire of your own under `WithWireTransport` has no such proof unless it is an `
 1. If you pass a wire with layers of its own over an `*http.Transport`, wrap that transport in `httpclient.WitnessSend` of `github.com/cplieger/go/httpclient/v2`, `v2.0.0-dev.39` or later. Send every request through it, with the request's own context.
 2. If a test of yours answers with a dial error of its own making, let it come from such a transport whose `DialContext` returns that error.
 
+## Tags, branches and files with other characters
+
+Every call takes a tag, a branch or a commit by its name in git, such as `@biomejs/biome@2.6.10` or `fix/#12`. `ReadFile`, `ListDir`, `WithPath` and `WithWorkflow` take file names with spaces and letters outside ASCII. Before, forgeapi refused them without asking the forge. A name with an encoded character such as `%2F` is still refused, and so is one over 512 bytes. A range of commits such as `v1..v2` is refused now, with `CodeRefInvalid`.
+
+### Edits, in order
+
+1. If you put a name that `ValidateRef` accepted into an address of your own, encode it with `url.PathEscape`. A name can hold `#`, `%` and letters outside ASCII now. forgeapi's own calls encode each name.
+
 ## Who is meant by an item, and who spoke last
 
 A pull request and an issue name who they are assigned to, and `ListMyPRs` and `ListMyIssues` can list what your account is assigned to. A pull request says whether changes are asked for its newest commit. `WithLastWords` reads who wrote the ten newest comments and reviews on an item. `ListRuns` can be held to one branch or one workflow file, and it tells a run that waits for a timer from one that waits for a person. A release file carries the digest GitHub keeps of it. [Options](connecting.md#options) describes each.
