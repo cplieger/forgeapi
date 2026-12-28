@@ -98,6 +98,7 @@ func (c *giteaClient) labelIDs(ctx context.Context, op string, addr *giteaAddres
 	if err != nil {
 		return nil, err
 	}
+	limit = wholeAt(addr.answer, len(page), limit)
 	read := giteaLabelRead{answer: addr.answer, repo: len(page), limit: limit}
 	missing := slices.IndexFunc(names, func(name string) bool { _, ok := byName[name]; return !ok })
 	switch {
@@ -117,6 +118,16 @@ func (c *giteaClient) labelIDs(ctx context.Context, op string, addr *giteaAddres
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// wholeAt is the rows below which a page of rows read at limit is the whole list:
+// fewer than limit, or none where the answer's own count says that it left out
+// more.
+func wholeAt(answer *transport.Response, rows, limit int) int {
+	if total, ok := statedTotal(answer.Header, "X-Total-Count"); ok && total != nil && *total > rows {
+		return min(rows, limit)
+	}
+	return limit
 }
 
 // repoLabels is the first page of the repository's labels, read under

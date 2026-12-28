@@ -555,9 +555,12 @@ const giteaSettingsPath = "/settings/api"
 // ending in silence for good.
 const giteaSettingsLife = time.Minute
 
+// giteaRefreshWait bounds the read of a size the client already holds one of, so
+// a slow answer leaves the call its time.
+var giteaRefreshWait = 2 * time.Second
+
 // statedMaximum is the most rows one page of a list serves on this instance, read
-// again after [giteaSettingsLife] and held with the client. Where that read
-// fails, the size held before stays in use.
+// again after [giteaSettingsLife] and held with the client.
 //
 // Both products cap a page at the administrator's max_response_items whatever limit
 // is asked for, so a page short of a limit the instance never honoured would read as
@@ -569,7 +572,7 @@ const giteaSettingsLife = time.Minute
 // the instance's statement, because an administrator can set the maximum below the
 // products' shipped one.
 func (c *giteaClient) statedMaximum(ctx context.Context, op string) (int, error) {
-	if held := c.heldMaximum(); held > 0 {
+	if held := c.heldSize(ctx, op, &c.maxItems); held > 0 {
 		return held, nil
 	}
 	if err := c.takeResolve(ctx); err != nil {
@@ -577,6 +580,35 @@ func (c *giteaClient) statedMaximum(ctx context.Context, op string) (int, error)
 	}
 	defer c.giveResolve()
 	return c.resolveMaximum(ctx, op)
+}
+
+// heldSize is one of the page sizes the client holds, zero for none. One caller
+// asks for a size older than [giteaSettingsLife] again; the others go on with
+// what is held meanwhile, and all of them do where the answer does not come or
+// states none.
+func (c *giteaClient) heldSize(ctx context.Context, op string, size *int) int {
+	held, old := c.lastSize(size)
+	if held == 0 || !old {
+		return held
+	}
+	select {
+	case c.resolve <- struct{}{}:
+	default:
+		return held
+	}
+	defer c.giveResolve()
+	ctx, cancel := context.WithTimeout(ctx, giteaRefreshWait)
+	defer cancel()
+	_, _, _ = c.readSettings(ctx, op)
+	held, _ = c.lastSize(size)
+	return held
+}
+
+// lastSize is a page size as it was last read, and whether that is too long ago.
+func (c *giteaClient) lastSize(size *int) (last int, old bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return *size, c.clock().Sub(c.settingsAt) >= giteaSettingsLife
 }
 
 // takeResolve makes the caller the connection's resolution owner, waiting no longer
@@ -596,36 +628,14 @@ func (c *giteaClient) takeResolve(ctx context.Context) error {
 
 func (c *giteaClient) giveResolve() { <-c.resolve }
 
-func (c *giteaClient) heldMaximum() int { return c.heldSize(&c.maxItems) }
-
-// heldSize is a page size read within [giteaSettingsLife], zero for none.
-func (c *giteaClient) heldSize(size *int) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.clock().Sub(c.settingsAt) >= giteaSettingsLife {
-		return 0
-	}
-	return *size
-}
-
-// lastSize is a page size however long ago it was read.
-func (c *giteaClient) lastSize(size *int) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return *size
-}
-
 // resolveMaximum reads the settings route where the connection holds no maximum. Its
 // caller holds the resolution owner. An answer carrying no positive maximum is
 // refused as malformed, because it states nothing a page can be measured against.
 func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error) {
-	if held := c.heldMaximum(); held > 0 {
+	if held, _ := c.lastSize(&c.maxItems); held > 0 {
 		return held, nil
 	}
 	body, resp, err := c.readSettings(ctx, op)
-	if last := c.lastSize(&c.maxItems); err != nil && last > 0 {
-		return last, nil
-	}
 	if err != nil {
 		return 0, err
 	}
@@ -642,20 +652,17 @@ func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error
 // it (services/repository/files/tree.go GetTreeBySHA), so a walk counts pages
 // of that size.
 func (c *giteaClient) treePageSize(ctx context.Context, op string) (int, error) {
-	if held := c.heldTreePage(); held > 0 {
+	if held := c.heldSize(ctx, op, &c.treesPerPage); held > 0 {
 		return held, nil
 	}
 	if err := c.takeResolve(ctx); err != nil {
 		return 0, err
 	}
 	defer c.giveResolve()
-	if held := c.heldTreePage(); held > 0 {
+	if held, _ := c.lastSize(&c.treesPerPage); held > 0 {
 		return held, nil
 	}
 	body, resp, err := c.readSettings(ctx, op)
-	if last := c.lastSize(&c.treesPerPage); err != nil && last > 0 {
-		return last, nil
-	}
 	if err != nil {
 		return 0, err
 	}
@@ -666,8 +673,6 @@ func (c *giteaClient) treePageSize(ctx context.Context, op string) (int, error) 
 	return body.DefaultGitTreesPerPage, nil
 }
 
-func (c *giteaClient) heldTreePage() int { return c.heldSize(&c.treesPerPage) }
-
 // readSettings reads the settings route and holds each positive page size it
 // states. Its caller holds the resolution owner.
 func (c *giteaClient) readSettings(ctx context.Context, op string) (giteawire.Settings, *transport.Response, error) {
@@ -675,18 +680,19 @@ func (c *giteaClient) readSettings(ctx context.Context, op string) (giteawire.Se
 	resp, err := c.core.Do(ctx, declare(c.core, "GET /settings/api", &transport.Request{
 		Op: op, Method: http.MethodGet, Path: giteaSettingsPath, Into: &body,
 	}))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// An answer that failed is asked for again after as long as one that came.
+	c.settingsAt = c.clock()
 	if err != nil {
 		return body, resp, err
 	}
-	c.mu.Lock()
-	c.settingsAt = c.clock()
 	if body.MaxResponseItems > 0 {
 		c.maxItems = body.MaxResponseItems
 	}
 	if body.DefaultGitTreesPerPage > 0 {
 		c.treesPerPage = body.DefaultGitTreesPerPage
 	}
-	c.mu.Unlock()
 	return body, resp, nil
 }
 

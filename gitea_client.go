@@ -31,8 +31,8 @@ type giteaClient struct {
 	resolve chan struct{}
 	version string
 	namedBy string
-	// settingsAt is when the two page sizes below were read, and clock tells how
-	// long ago that is.
+	// settingsAt is when the two page sizes below were last asked for, and clock
+	// tells how long ago that is.
 	settingsAt time.Time
 	clock      func() time.Time
 	// maxItems is the instance's stated max_response_items, zero while the
