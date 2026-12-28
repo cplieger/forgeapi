@@ -466,4 +466,9 @@ type Finding struct {
 	Class    Class
 	Severity Severity
 	State    State
+	// SecurityRated says that Severity is a security severity: the level
+	// GitHub gives a code-scanning rule, or the advisory's. It is false where
+	// Severity is only how a code-scanning tool rates the rule, so that an
+	// "error" of a style rule reads SeverityHigh too, and on a secret.
+	SecurityRated bool
 }

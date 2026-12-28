@@ -274,7 +274,8 @@ func codeFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireCodeAlert) Finding 
 	}
 	f := Finding{
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, FixedAt: w.FixedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
-		Class: ClassCode, Severity: severity, State: mapped(x, seam.Say("code scanning alert state"), states, w.State),
+		Class: ClassCode, Severity: severity, SecurityRated: w.Rule.SecuritySeverityLevel != "",
+		State: mapped(x, seam.Say("code scanning alert state"), states, w.State),
 		Closure: Closure{
 			At: w.DismissedAt, By: person(x, w.DismissedBy), ApprovedBy: person(x, w.ApprovedBy), Comment: w.DismissedComment,
 			Reason: mapped(x, seam.Say("code scanning dismissed reason"), codeReasons, w.DismissedReason),
@@ -365,7 +366,7 @@ func dependabotFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireDependabotAle
 			At: w.DismissedAt, By: person(x, w.DismissedBy), Comment: w.DismissedComment,
 			Reason: mapped(x, seam.Say("Dependabot dismissed reason"), dependabotReasons, w.DismissedReason),
 		},
-		Class: ClassDependency, Severity: mapped(x, severity, severities, adv.Severity),
+		Class: ClassDependency, Severity: mapped(x, severity, severities, adv.Severity), SecurityRated: adv.Severity != "",
 		State: mapped(x, seam.Say("Dependabot alert state"), states, w.State),
 		Tool:  Tool{Name: "Dependabot"},
 		Rule:  Rule{ID: adv.GHSA, Summary: adv.Summary, Description: adv.Description},

@@ -2838,6 +2838,7 @@ type Finding struct {
 	Class Class
 	Severity Severity
 	State State
+	SecurityRated bool
 }
 type Flag int
 const FlagNo Flag = iota + 2

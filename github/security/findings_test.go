@@ -52,6 +52,7 @@ func TestListFindingsReadsGitHubsCodeScanningExample(t *testing.T) {
 		{"Class", got.Class, security.ClassCode},
 		{"State", got.State, security.StateOpen},
 		{"Severity, from the rule's error", got.Severity, security.SeverityHigh},
+		{"SecurityRated, for the rule's error", got.SecurityRated, false},
 		{"CreatedAt", got.CreatedAt, at("2020-02-13T12:29:18Z")},
 		{"WebURL", got.WebURL, "https://github.com/octocat/hello-world/code-scanning/4"},
 		{"Tool", got.Tool, security.Tool{Name: "CodeQL", Version: "2.4.0"}},
@@ -85,6 +86,22 @@ func TestListFindingsReadsGitHubsCodeScanningExample(t *testing.T) {
 	q, _ := url.ParseQuery(reqs[0].Query)
 	if q.Get("state") != "open" || q.Get("page") != "1" || q.Get("per_page") == "" || q.Has("hide_secret") {
 		t.Errorf("query = %q, want state=open, page 1 and per_page, no hide_secret", reqs[0].Query)
+	}
+}
+
+// The level GitHub gives a rule goes before the tool's own rating, and only it
+// is a security severity.
+func TestACodeScanningAlertSaysWhoseItsSeverityIs(t *testing.T) {
+	f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
+	r := records(t, "code-scanning-alert-items.json")[0]
+	r["rule"].(map[string]any)["severity"], r["rule"].(map[string]any)["security_severity_level"] = "note", "critical"
+	f.Security.Add(repoName, githubtest.AlertCode, r)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("ListFindings = %d items, %v, want the one open alert", len(page.Items), err)
+	}
+	if got := page.Items[0]; got.Severity != security.SeverityCritical || !got.SecurityRated {
+		t.Errorf("severity %v, a security one %v, want critical and true", got.Severity, got.SecurityRated)
 	}
 }
 
@@ -144,6 +161,7 @@ func TestListFindingsReadsGitHubsDependabotExample(t *testing.T) {
 		}{
 			{"ID", got.ID, "1"},
 			{"Severity", got.Severity, security.SeverityMedium},
+			{"SecurityRated", got.SecurityRated, true},
 			{"Tool", got.Tool.Name, "Dependabot"},
 			{"Rule.ID", got.Rule.ID, "GHSA-8f4m-hccc-8qph"},
 			{"Rule.Summary", got.Rule.Summary, "Insertion of Sensitive Information into Log File in ansible"},
@@ -218,6 +236,7 @@ func TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret(t *testin
 	}{
 		{"ID", got.ID, "2"},
 		{"Severity", got.Severity, security.SeverityUnknown},
+		{"SecurityRated", got.SecurityRated, false},
 		{"Tool", got.Tool.Name, "Secret scanning"},
 		{"Rule", got.Rule.ID + "|" + got.Rule.Summary, "adafruit_io_key|Adafruit IO Key"},
 		{"Secret.Kind", got.Secret.Kind, "Adafruit IO Key"},
