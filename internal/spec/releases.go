@@ -163,7 +163,7 @@ func releasesEntries() []Entry {
 		giteaTags      = "GET /repos/{owner}/{repo}/tags"
 		giteaRepo      = "GET /repos/{owner}/{repo}"
 		giteaSettings  = "GET /settings/api"
-		giteaSetupNote = "GET /api/v1/settings/api first where the client holds no max_response_items"
+		giteaSetupNote = "GET /api/v1/settings/api first where the client read no max_response_items within the last minute"
 		giteaMoved     = "where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home"
 		staleNote      = ", which the stale refusal carries"
 		underPrefix    = "Items[].Commit, under WithTagPrefix"

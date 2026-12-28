@@ -357,7 +357,7 @@ func TestListAllEndsWhereTheSourceChangesItsTokenBetweenPages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: giteaOpen: %v", err)
 	}
-	client.maxItems = giteaTestMaxItems
+	client.maxItems, client.settingsAt = giteaTestMaxItems, client.clock()
 	var once sync.Once
 	list := func(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 		page, err := (&Client{d: client}).ListRepos(ctx, opts...)
