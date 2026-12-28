@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 var mintKey = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
@@ -290,7 +291,9 @@ type failingDials struct {
 
 func (d *failingDials) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Method == http.MethodPost && d.n.Add(1) <= d.left {
-		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+		return httpclient.WitnessSend(&http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+		}}).RoundTrip(r)
 	}
 	return d.next.RoundTrip(r)
 }

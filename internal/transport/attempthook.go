@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx/v2"
 )
 
@@ -369,21 +369,14 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, h.unsent(ctx, &a, res, err)
 	}
 	ctx = r.Context()
-	var wrote atomic.Bool
-	watch := triesOf(ctx).watched()
-	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaderField: func(string, []string) {
-			if !wrote.Swap(true) {
-				watch.wrote()
-			}
-		},
-	}))
+	r, ended := triesOf(ctx).watched().over(r)
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
 	// A refused third dial follows a stream a connection dropped, which the
 	// forge may have processed.
-	out := settlement{wrote: wrote.Load() || errors.Is(err, errThirdDial), answered: err == nil}
+	out := settlement{wrote: err == nil || !httpclient.Unsent(err) || errors.Is(err, errThirdDial), answered: err == nil}
 	ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
+	ended(out.wrote)
 	if out.wrote {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
 	}
