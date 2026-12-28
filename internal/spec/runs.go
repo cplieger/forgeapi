@@ -73,6 +73,8 @@ func runsEntries() []Entry {
 		githubRuns    = "GET /repos/{owner}/{repo}/actions/runs"
 		githubRun     = "GET /repos/{owner}/{repo}/actions/runs/{run}"
 		githubRepoID  = "GET /repositories/{id}"
+		githubFlow    = "GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs"
+		githubPending = "GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments"
 		gitlabRuns    = "GET /projects/{id}/pipelines"
 		gitlabRun     = "GET /projects/{id}/pipelines/{run}"
 		gitlabRepoID  = "GET /projects/{id}"
@@ -88,8 +90,10 @@ func runsEntries() []Entry {
 			Exercises: text, Requests: requests, Support: Supported, Departures: ds,
 		}
 	}
-	githubList := baseRead(GitHub, githubRuns, "page", "per_page", "status", "created")
+	githubList := baseRead(GitHub, githubRuns, "page", "per_page", "status", "created", "branch")
 	githubList.Spans = SpansOne
+	githubFlowList := baseRead(GitHub, githubFlow, "page", "per_page", "status", "created", "branch")
+	githubFlowList.Spans = SpansOne
 	listDepartures := func(p Product) []Departure {
 		ds := append(runShapes(p, "Items[]."), runTimes(p, "Items[].", true)...)
 		if p == GitHub {
@@ -101,13 +105,16 @@ func runsEntries() []Entry {
 		return ds
 	}
 	gitea := func(p Product, from string) []Entry {
-		waiting := ""
+		waiting, place, asked := "", []string{"ref", "workflow_id"}, "ref and workflow_id, served from 15"
 		if p == Gitea {
+			place, asked = []string{"branch"}, "branch, and no filter for the workflow, so a page can hold fewer rows than its bound"
 			waiting = ", and RunWaiting refused request_invalid before any request where the client holds the product as Gitea, whose run record names no run waiting"
 		}
+		list := baseRead(p, giteaRuns, "page", "limit", "status")
+		list.Query = append(list.Query, place...)
 		return []Entry{
-			entry(methodListRuns, p, giteaRuns, []Row{baseRead(p, giteaRuns, "page", "limit", "status"), baseRead(p, giteaSettings), baseRead(p, giteaRepo)},
-				"GET /api/v1/repos/{owner}/{repo}/actions/runs, served "+from+", newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped"+waiting+"; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; "+giteaMoved,
+			entry(methodListRuns, p, giteaRuns, []Row{list, baseRead(p, giteaSettings), baseRead(p, giteaRepo)},
+				"GET /api/v1/repos/{owner}/{repo}/actions/runs, served "+from+", newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a page serving no row while total_count says more ending the walk marked result_window, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped"+waiting+"; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; under WithBranch and WithWorkflow "+asked+", every row held to them here too and the total left out; GET /api/v1/settings/api first where the client holds no max_response_items; "+giteaMoved,
 				Requests{Min: 0, Max: 3, Paged: true}, listDepartures(p)),
 			entry(methodReadRun, p, giteaRun, []Row{baseRead(p, giteaRun), baseRead(p, giteaRepo)},
 				"GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, served "+from+"; "+giteaMoved+", which the stale refusal carries",
@@ -116,14 +123,14 @@ func runsEntries() []Entry {
 	}
 	entries := make([]Entry, 0, 8)
 	entries = append(entries,
-		entry(methodListRuns, GitHub, githubRuns, []Row{githubList, baseRead(GitHub, githubRepoID), githubVersions},
-			"GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (requested, pending and queued; action_required and waiting) one walk per value, each page after its first asking for created up to the oldest second served, or for the next page number inside a second that fills a page, so each walk goes to its end past the 1,000 runs GitHub serves for one filter, but for a second that holds more, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page keeping the first marker a walk's page carried other than pagination_cap, else marked budget where the list page budget cut one of its walks, else result_window where a walk ended with total_count unserved, Fetched the rows the walks read and OmittedAtLeast the unserved sum; under one status value and no WithSince, a last page carrying no other marker that leaves total_count unserved marked result_window, Fetched the walk's rows counted from the page number and size and OmittedAtLeast the rest, the walk ending at the 1,000-run window whatever page GitHub links past it; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; "+githubVersionsNote,
-			Requests{Min: 0, Max: 3, Paged: true}, listDepartures(GitHub)),
+		entry(methodListRuns, GitHub, githubRuns, []Row{githubList, githubFlowList, baseRead(GitHub, githubPending), baseRead(GitHub, githubRepoID), githubVersions},
+			"GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (requested, pending and queued; action_required and waiting) one walk per value, each page after its first asking for created up to the oldest second served, or for the next page number inside a second that fills a page, so each walk goes to its end past the 1,000 runs GitHub serves for one filter, but for a second that holds more, the union answered as one page, which takes no continuation, a nonempty one that ValidateCursor passes refused request_invalid even under a zero page budget, the page keeping the first marker a walk's page carried other than pagination_cap, else marked budget where the list page budget cut one of its walks, else result_window where a walk ended with total_count unserved, Fetched the rows the walks read and OmittedAtLeast the unserved sum; under one status value and no WithSince, a last page carrying no other marker that leaves total_count unserved marked result_window, Fetched the walk's rows counted from the page number and size and OmittedAtLeast the rest, the walk ending at the 1,000-run window whatever page GitHub links past it; under WithSince created>=<bound> at whole seconds first, and on a walk of at most one status value closed created ranges after it, since GitHub serves a created filter through its 1,000-run window: created=<bound>..<a second the walk reached>, that second alone, or <bound>..<the second before it>; under WithBranch branch, which a run for a pull request from a fork whose branch has the same name also answers, and the total left out, as GitHub serves at most 1,000 of such a filter; under WithWorkflow GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs by the file name in its place; under WithWaitReasons GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments for each run of the page held on an environment, WaitTimer where every environment it waits for has a timer and no reviewer; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; "+githubVersionsNote,
+			Requests{Min: 0, Max: 3, PerItemCeiling: 1, Paged: true}, listDepartures(GitHub)),
 		entry(methodReadRun, GitHub, githubRun, []Row{baseRead(GitHub, githubRun), baseRead(GitHub, githubRepoID), githubVersions},
 			"GET /repos/{owner}/{repo}/actions/runs/{run}; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; "+githubVersionsNote,
 			Requests{Min: 0, Max: 3}, append(runShapes(GitHub, ""), runTimes(GitHub, "", false)...)),
-		entry(methodListRuns, GitLab, gitlabRuns, []Row{baseRead(GitLab, gitlabRuns, "page", "per_page", "order_by", "sort", "status", "created_after"), baseRead(GitLab, gitlabRepoID)},
-			"GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, "+gitlabNextPage+", a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home",
+		entry(methodListRuns, GitLab, gitlabRuns, []Row{baseRead(GitLab, gitlabRuns, "page", "per_page", "order_by", "sort", "status", "created_after", "ref"), baseRead(GitLab, gitlabRepoID)},
+			"GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, "+gitlabNextPage+", a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; under WithBranch ref, which names no merge request's pipeline; WithWorkflow refused request_invalid before any request; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home",
 			Requests{Min: 0, Max: 2, Paged: true}, listDepartures(GitLab)),
 		entry(methodReadRun, GitLab, gitlabRun, []Row{baseRead(GitLab, gitlabRun), baseRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/pipelines/{run}, the PipelineWithMetadata carrying started_at, finished_at, committed_at, duration and queued_duration (lib/api/entities/ci/pipeline.rb:12-20); where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries",

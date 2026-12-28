@@ -29,9 +29,10 @@ Acquisition: creds.AppJWTSource.Acquire
 Acquisition.Facts: forgeapi.admitted
 Acquisition.Token: forgeapi.admitted
 ActionState: forgeapi.PullRequest
-ActionState.Approvals: forgeapi.giteaClient.applyReviews
+ActionState.Approvals: forgeapi.ActionState.noReviews
 ActionState.AutoMergeArmed: forgeapi.giteaClient.normalizePull
-ActionState.ChangesRequested: forgeapi.giteaClient.applyReviews
+ActionState.ChangesAtHead: forgeapi.ActionState.noReviews
+ActionState.ChangesRequested: forgeapi.ActionState.noReviews
 ActionState.Checks: forgeapi.ActionState.setChecks
 ActionState.ChecksCancelled: forgeapi.ActionState.setChecks
 ActionState.ChecksFailing: forgeapi.ActionState.setChecks
@@ -60,6 +61,7 @@ Answer.Status: forgeapi.answerOf
 Asset: forgeapi.Client.AddReleaseAsset
 Asset.ContentType: forgeapi.githubAsset
 Asset.CreatedAt: forgeapi.giteaAsset
+Asset.Digest: forgeapi.githubAsset
 Asset.DownloadURL: forgeapi.giteaAsset
 Asset.Downloads: forgeapi.giteaAsset
 Asset.External: forgeapi.giteaAsset
@@ -157,7 +159,7 @@ CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
-Client.AddComment: conformance.workItemOperations (test)
+Client.AddComment: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
@@ -189,10 +191,10 @@ Client.ListCommits: conformance.TestLiveAHistoryResumedAfterAPushReadsOnFromItsF
 Client.ListDir: conformance.TestListDirOfTheEmptyPathListsTheRoot (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
-Client.ListMyIssues: conformance.workItemOperations (test)
-Client.ListMyPRs: conformance.pullOperations (test)
+Client.ListMyIssues: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
+Client.ListMyPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 Client.ListOwners: conformance.operations (test)
-Client.ListPRs: conformance.pullOperations (test)
+Client.ListPRs: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: actions.TestListRunsByStateKeepsARunBesideOneThatLeaves (test)
@@ -203,7 +205,7 @@ Client.MergeResult: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNev
 Client.MergeStatus: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadFile: conformance.repoReadOperations (test)
-Client.ReadIssue: conformance.workItemOperations (test)
+Client.ReadIssue: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 Client.ReadPR: conformance.awaitHead (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReadRun: conformance.workItemOperations (test)
@@ -377,7 +379,7 @@ ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: forgeapi.capRefused
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
-CountUnknown: forgeapi.countOf
+CountUnknown: forgeapi.ActionState.noReviews
 Counters: creds.Custody
 Counters.AddressRefusal: forgeapi.Counters.transport
 Counters.Deferred: forgeapi.Counters.transport
@@ -499,6 +501,7 @@ FamilyGitea: creds.Custody.Source
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
 FieldArmPinsHead: forgeapi.Fields
+FieldChangesAtHead: forgeapi.Fields
 FieldMergeBlocked: forgeapi.Fields
 FieldMyPRsHead: forgeapi.Fields
 FieldReviewRequested: forgeapi.Fields
@@ -530,25 +533,29 @@ IntentDefault: forgeapi.checkMergeRequest
 IntentNoSquash: forgeapi.checkMergeRequest
 IntentSquash: forgeapi.giteaClient.mergeStyle
 Issue: forgeapi.Client.CloseIssue
+Issue.Assignees: forgeapi.giteaClient.normalizeIssue
+Issue.AssigneesCut: forgeapi.githubClient.normalizeDocIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
 Issue.Body: forgeapi.giteaClient.normalizeIssue
 Issue.BodyEditedAt: forgeapi.githubClient.normalizeDocIssue
 Issue.CloseReason: forgeapi.githubClient.normalizeDocIssue
 Issue.ClosedAt: forgeapi.giteaClient.normalizeIssue
-Issue.Comments: forgeapi.giteaClient.normalizeIssue
+Issue.Comments: forgeapi.giteaClient.issueWords
 Issue.CreatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.DueDate: forgeapi.giteaClient.normalizeIssue
 Issue.DuplicateOf: forgeapi.githubClient.normalizeDocIssue
 Issue.ForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.Labels: forgeapi.Client.CreateIssue
+Issue.LastWords: forgeapi.giteaClient.issueWords
 Issue.LockReason: forgeapi.githubClient.normalizeDocIssue
 Issue.Locked: forgeapi.giteaClient.normalizeIssue
 Issue.MovedTo: forgeapi.gitlabClient.normalizeIssue
 Issue.Partial: forgeapi.Client.CreateIssue
 Issue.PublishedAt: forgeapi.githubClient.normalizeDocIssue
-Issue.Ref: forgeapi.giteaClient.normalizeIssue
-Issue.Repo: forgeapi.giteaClient.normalizeIssue
+Issue.Ref: forgeapi.giteaClient.issueWords
+Issue.Repo: forgeapi.giteaClient.issueWords
+Issue.RepoForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.State: forgeapi.giteaClient.normalizeIssue
 Issue.Title: forgeapi.giteaClient.normalizeIssue
 Issue.Type: forgeapi.gitlabClient.normalizeIssue
@@ -852,6 +859,8 @@ ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
 PullRequest.Action: forgeapi.giteaClient.applyReviews
+PullRequest.Assignees: forgeapi.giteaClient.normalizePull
+PullRequest.AssigneesCut: forgeapi.githubClient.normalizePull
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull
@@ -862,8 +871,10 @@ PullRequest.CreatedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Draft: forgeapi.giteaClient.normalizePull
 PullRequest.DueDate: forgeapi.giteaClient.normalizePull
 PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
-PullRequest.HeadSHA: forgeapi.giteaClient.normalizePull
+PullRequest.HeadSHA: forgeapi.giteaClient.applyReviews
 PullRequest.Labels: forgeapi.Client.CreatePR
+PullRequest.LastWords: forgeapi.giteaClient.pullWords
+PullRequest.LastWordsCut: forgeapi.giteaClient.pullWords
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
@@ -1002,7 +1013,7 @@ ReviewEvent: forgeapi.NewReview
 ReviewEvent.String: forgeapi.reviewVariant
 ReviewEventUnknown: forgeapi.checkReview
 ReviewRequestChanges: forgeapi.giteaReviewEvents
-ReviewsOption: forgeapi.WithReviews
+ReviewsOption: forgeapi.WithLastWords
 RotationCursor: forgeapi.BudgetState
 Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
@@ -1123,14 +1134,18 @@ WaitForkApproval: forgeapi.giteaClient.normalizeRun
 WaitManualJob: forgeapi.gitlabClient.normalizeRun
 WaitReason: forgeapi.Run
 WaitReason.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+WaitTimer: forgeapi.githubClient.waitReasons
 WaitUnknown: forgeapi.githubClient.runState
 Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: actions.runsPage
+WithAssigned: conformance.TestLiveTheListsOfWhatIsMeantForTheAccount (test)
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+WithBranch: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
+WithLastWords: conformance.TestLiveTheLastWordsAreTheCommentsMade (test)
 WithListPages: actions.TestListQueuedRunsCountsThePageBoundForEachStatus (test)
 WithLogger: giteatest.Fake.Client
 WithMaxBytes: forgeapi.TestAFileReadOptionIsRefusedByReadPRUnsent (test)
@@ -1139,7 +1154,7 @@ WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
-WithOperationTimeout: creds.TestARefreshHasATimeOfItsOwn (test)
+WithOperationTimeout: forgeapi.TestAGiteaFamilySendsTheWriteAfterAStalledRefresh (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
 WithPath: conformance.TestLiveAPathHistoryReadsInOrderAcrossPages (test)
@@ -1150,7 +1165,7 @@ WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
 WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
-WithReviews: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
+WithReviews: forgeapi.TestARequestForChangesSaysWhetherItIsOfTheHead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
@@ -1160,8 +1175,15 @@ WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsInter
 WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: actions.TestListQueuedRunsRefusesWhatOnePageCannotAnswer (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+WithWaitReasons: conformance.TestLiveRunsAreHeldToTheirPlace (test)
 WithWireTransport: giteatest.Fake.Connection
+WithWorkflow: conformance.TestLiveRunsAreHeldToTheirPlace (test)
+Word: forgeapi.Issue
+Word.At: forgeapi.giteaClient.replies
+Word.Author: forgeapi.giteaClient.replies
+Word.AuthorKind: forgeapi.giteaClient.word
 adapt: forgeapi.giteaOpen
+changesAtHead: forgeapi.giteaReviews
 declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.errOf
 errorOf: forgeapi.Error.of
@@ -1221,11 +1243,13 @@ gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
 gitlabStatesNext: forgeapi.gitlabClient.statesNext
 labelsNotApplied: forgeapi.Client.CreateIssue
+lastPage: forgeapi.githubClient.issueWords
 linkFakeInstance: forgeapi.init
 linkToken: forgeapi.githubClient.keysetList
 localError: forgeapi.Client.GrantCaps
 movedError: forgeapi.giteaClient.afterCancelNotFound
 newTokenAddresses: forgeapi.gitlabTokenFacts
+newest: forgeapi.giteaClient.issueWords
 ownerListing: forgeapi.giteaClient.listOwners
 parseNextLink: forgeapi.gitlabStatesNext
 resolveHistory: forgeapi.giteaClient.listCommits

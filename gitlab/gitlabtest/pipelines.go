@@ -191,7 +191,8 @@ func (s *Pipelines) list(w http.ResponseWriter, r *http.Request, p project) {
 	var rows []map[string]any
 	for i := range held {
 		pl := &held[i]
-		if status := q.Get(keyStatus); status != "" && pl.Status != status || afterErr == nil && !pl.CreatedAt.After(after) {
+		if status := q.Get(keyStatus); status != "" && pl.Status != status || afterErr == nil && !pl.CreatedAt.After(after) ||
+			q.Get(keyRef) != "" && q.Get(keyRef) != pl.Ref {
 			continue
 		}
 		rows = append(rows, s.basic(p, pl))

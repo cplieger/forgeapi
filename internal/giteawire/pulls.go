@@ -13,6 +13,7 @@ type (
 		Title          string      `json:"title"`
 		Body           string      `json:"body"`
 		Labels         []Label     `json:"labels"`
+		Assignees      []User      `json:"assignees"`
 		State          string      `json:"state"`
 		Draft          bool        `json:"draft"`
 		Comments       *int        `json:"comments"`
@@ -44,16 +45,24 @@ type (
 		RepoID int64  `json:"repo_id"`
 	}
 
-	// Review is one pull request review record; Official marks the latest
+	// Review is one pull request review record. CommitID is the head commit it
+	// was given for (services/convert/pull_review.go:29 at v1.27.3). Official marks the latest
 	// approving or rejecting review of a reviewer the target branch's
 	// protection counts, and a review request of one.
 	Review struct {
-		User      *User  `json:"user"`
-		State     string `json:"state"`
-		ID        int64  `json:"id"`
-		Stale     bool   `json:"stale"`
-		Official  bool   `json:"official"`
-		Dismissed bool   `json:"dismissed"`
+		// SubmittedAt is when the review was begun, and UpdatedAt when it was
+		// submitted or, later, dismissed (services/convert/pull_review.go).
+		SubmittedAt *time.Time `json:"submitted_at"`
+		UpdatedAt   *time.Time `json:"updated_at"`
+		User        *User      `json:"user"`
+		State       string     `json:"state"`
+		CommitID    string     `json:"commit_id"`
+		ID          int64      `json:"id"`
+		// Comments counts those on lines of code, replies included.
+		Comments  int  `json:"comments_count"`
+		Stale     bool `json:"stale"`
+		Official  bool `json:"official"`
+		Dismissed bool `json:"dismissed"`
 	}
 
 	// Branch is a branch record as GET /repos/{owner}/{repo}/branches/{branch}

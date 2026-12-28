@@ -11,10 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -534,51 +536,66 @@ func TestAMintedTokenIsCachedUntilItsLead(t *testing.T) {
 	}
 }
 
+// slowMint is a GitHub that answers each mint after takes, on the clock of a
+// bubble, with a token named for its number.
+type slowMint struct {
+	takes atomic.Int64
+	sent  atomic.Int32
+}
+
+func (m *slowMint) RoundTrip(r *http.Request) (*http.Response, error) {
+	n := m.sent.Add(1)
+	select {
+	case <-time.After(time.Duration(m.takes.Load())):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	rec := httptest.NewRecorder()
+	mintedAnswer("ghs_"+strconv.Itoa(int(n)))(rec, r)
+	return rec.Result(), nil
+}
+
 // TestAHangingMintKeepsNoGoodTokenBack asks a source whose token is due and
 // good, while GitHub takes each mint and stays silent.
 func TestAHangingMintKeepsNoGoodTokenBack(t *testing.T) {
-	const wait = 300 * time.Millisecond
-	SetGoodWait(t, wait)
-	SetRefreshLead(t, 2*time.Hour)
-	f := newAppFake(t, mintedAnswer("ghs_one"))
-	s := newApp(t, f, InstallationByID(42))
-	if _, err := s.Token(t.Context()); err != nil {
-		t.Fatalf("Setup: Token = %v", err)
-	}
-	age := func(expiry time.Time) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.cached.sent, s.cached.expiry = time.Now().Add(-10*time.Hour), expiry
-	}
-	age(time.Now().Add(time.Minute))
-	silent := make(chan struct{})
-	t.Cleanup(sync.OnceFunc(func() { close(silent) }))
-	f.script(func(http.ResponseWriter, *http.Request) { <-silent })
-	began := time.Now()
-	var callers sync.WaitGroup
-	for range 4 {
-		callers.Go(func() {
-			for range 3 {
-				if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_one" {
-					t.Errorf("Token = %q, %v, want the cached token, good for a minute more", tok, err)
+	synctest.Test(t, func(t *testing.T) {
+		var github slowMint
+		conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+		s, err := NewAppSource(conn, testAppKey(t, "123456"), AppSourceConfig{Installation: InstallationByID(42), Grant: FullGrant()}, appOptions(forgeapi.WithWireTransport(&github))...)
+		if err != nil {
+			t.Fatalf("Setup: NewAppSource = %v", err)
+		}
+		if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_1" {
+			t.Fatalf("Setup: Token = %q, %v", tok, err)
+		}
+		time.Sleep(59 * time.Minute)
+		github.takes.Store(int64(time.Hour))
+		began := time.Now()
+		var callers sync.WaitGroup
+		for range 4 {
+			callers.Go(func() {
+				for range 3 {
+					if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_1" {
+						t.Errorf("Token = %q, %v, want the cached token, good for a minute more", tok, err)
+					}
 				}
-			}
-		})
-	}
-	callers.Wait()
-	if took := time.Since(began); took < wait || took >= 3*wait || f.mints() != 2 {
-		t.Errorf("four callers of three calls took %v and %d mint(s), want one wait of %v and one more mint", took, f.mints(), wait)
-	}
-	age(time.Now().Add(-time.Second))
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	if tok, err := s.Token(ctx); tok != "" || err == nil || f.mints() != 3 {
-		t.Errorf("Token once it expired = %q, %v after %d mint(s), want none and a mint at once", tok, err, f.mints())
-	}
-	f.script(mintedAnswer("ghs_two"))
-	if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_two" {
-		t.Errorf("Token once GitHub answers = %q, %v, want the new one", tok, err)
-	}
+			})
+		}
+		callers.Wait()
+		if took := time.Since(began); took != goodWait || github.sent.Load() != 2 {
+			t.Errorf("four callers of three calls took %v and %d mint(s), want %v once and one more mint", took, github.sent.Load(), goodWait)
+		}
+		time.Sleep(time.Minute)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*goodWait)
+		defer cancel()
+		if tok, err := s.Token(ctx); tok != "" || err == nil || github.sent.Load() != 3 {
+			t.Errorf("Token once it expired = %q, %v after %d mint(s), want none and a third mint", tok, err, github.sent.Load())
+		}
+		github.takes.Store(0)
+		if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_4" {
+			t.Errorf("Token once GitHub answers = %q, %v, want the new one", tok, err)
+		}
+	})
 }
 
 func TestMintNeverReplacesTheCache(t *testing.T) {

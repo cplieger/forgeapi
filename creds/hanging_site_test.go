@@ -3,10 +3,13 @@ package creds_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -14,221 +17,183 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// hanging is a forge whose refresh answers only once release was called.
-func hanging(t *testing.T) (f *forge, arrived <-chan struct{}, release func()) {
-	t.Helper()
-	f = newForge(t, true)
-	in, out := make(chan struct{}, 8), make(chan struct{})
-	release = sync.OnceFunc(func() { close(out) })
-	t.Cleanup(release)
-	f.script(func(w http.ResponseWriter, _ *http.Request) {
-		in <- struct{}{}
-		<-out
-		answer(w, http.StatusOK, `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":28800,"token_type":"Bearer"}`)
-	})
-	return f, in, release
+// goodWait is how long a caller with a good token waits for its renewal.
+const goodWait = 3 * time.Second
+
+const rotatedPair = `{"access_token":"access-2","refresh_token":"refresh-2","expires_in":28800,"token_type":"Bearer"}`
+
+// slowForge is a forge that takes each renewal and answers it after takes, on
+// the clock of a bubble.
+type slowForge struct {
+	body   string
+	takes  time.Duration
+	status int
+	sent   atomic.Int32
 }
 
-// TestAHangingSiteKeepsNoGoodTokenBack has a forge take the refresh and stay
+func (f *slowForge) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.sent.Add(1)
+	select {
+	case <-time.After(f.takes):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return &http.Response{
+		StatusCode: f.status, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(f.body)), Request: r, ContentLength: -1,
+	}, nil
+}
+
+// slowly is a source over rec's row at f, and the store that holds it.
+func slowly(t *testing.T, f *slowForge, rec func(*testing.T, forgeapi.Connection, ...forgeapi.Option) creds.Record, opts ...creds.Option) (*creds.StoredSource, *store) {
+	t.Helper()
+	conn := forgeapi.Connection{WebBaseURL: "https://gitlab.com", Family: forgeapi.FamilyGitLab}
+	wired := loopback(forgeapi.WithWireTransport(f))
+	s := newStore(opts...)
+	made := s.Seed(t, "k", rec(t, conn, wired...))
+	return source(t, conn, s, made.Binding, wired...), s
+}
+
+// TestAHangingSiteKeepsNoGoodTokenBack has a forge take the renewal and stay
 // silent while the stored token is good for another minute.
 func TestAHangingSiteKeepsNoGoodTokenBack(t *testing.T) {
-	creds.SetGoodWait(t, 50*time.Millisecond)
-	f, arrived, release := hanging(t)
-	s := newStore()
-	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	var callers sync.WaitGroup
-	for range 4 {
-		callers.Go(func() {
-			if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
-				t.Errorf("Token = %q, %v, want the stored token, which is good for a minute more", tok, err)
-			}
-		})
-	}
-	<-arrived
-	callers.Wait()
-	release()
-	// The refresh went on without them: its answer is saved, and handed out.
-	for deadline := time.Now().Add(10 * time.Second); s.Saved(t, "k").Token.Reveal() != "access-2"; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the refresh's answer was never saved")
+	synctest.Test(t, func(t *testing.T) {
+		f := &slowForge{takes: 10 * time.Second, status: http.StatusOK, body: rotatedPair}
+		src, s := slowly(t, f, due)
+		began := time.Now()
+		var callers sync.WaitGroup
+		for range 4 {
+			callers.Go(func() {
+				for range 3 {
+					if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
+						t.Errorf("Token = %q, %v, want the stored token, which is good for a minute more", tok, err)
+					}
+				}
+			})
 		}
-	}
-	if tok, err := src.Token(t.Context()); err != nil || tok != "access-2" {
-		t.Errorf("Token after the refresh = %q, %v, want its successor", tok, err)
-	}
-	if _, refreshes := f.seen(); refreshes != 1 {
-		t.Errorf("the forge saw %d refreshes, want one", refreshes)
-	}
-}
-
-// TestCallersWaitForAHangingSiteOnce asks one after the other, as the requests
-// of one operation do.
-func TestCallersWaitForAHangingSiteOnce(t *testing.T) {
-	const wait = 300 * time.Millisecond
-	creds.SetGoodWait(t, wait)
-	f, _, _ := hanging(t)
-	s := newStore()
-	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	began := time.Now()
-	for i := range 5 {
-		if tok, err := src.Token(t.Context()); err != nil || tok != "access-1" {
-			t.Fatalf("call %d: Token = %q, %v, want the stored token", i+1, tok, err)
+		callers.Wait()
+		if took := time.Since(began); took != goodWait {
+			t.Errorf("four callers of three calls waited %v, want %v once", took, goodWait)
 		}
-	}
-	if took := time.Since(began); took < wait || took >= 3*wait {
-		t.Errorf("five calls took %v, want one wait of %v", took, wait)
-	}
+		// The renewal went on without them: its answer is saved, and handed out.
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if tok, err := src.Token(t.Context()); err != nil || tok != "access-2" || s.Saved(t, "k").Token.Reveal() != "access-2" {
+			t.Errorf("Token after the renewal = %q, %v, want its successor, saved", tok, err)
+		}
+		if n := f.sent.Load(); n != 1 {
+			t.Errorf("the forge saw %d renewals, want one", n)
+		}
+	})
 }
 
 // TestAnAnsweredRefreshEndsTheOldToken has the forge answer at once and the
 // app's store take long to save the answer: the old token is spent by then.
 func TestAnAnsweredRefreshEndsTheOldToken(t *testing.T) {
-	for name, answers := range map[string]struct {
-		body string
+	for name, test := range map[string]struct {
+		f    *slowForge
 		want string
-		code int
 	}{
-		"rotated": {`{"access_token":"access-2","refresh_token":"refresh-2","expires_in":28800,"token_type":"Bearer"}`, "access-2", http.StatusOK},
-		"refused": {`{"error":"invalid_grant"}`, "", http.StatusBadRequest},
+		"rotated": {&slowForge{status: http.StatusOK, body: rotatedPair}, "access-2"},
+		"refused": {&slowForge{status: http.StatusBadRequest, body: `{"error":"invalid_grant"}`}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			creds.SetGoodWait(t, 400*time.Millisecond)
-			f := newForge(t, true)
-			f.script(func(w http.ResponseWriter, _ *http.Request) { answer(w, answers.code, answers.body) })
-			s := newStore()
-			made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
-			var updates atomic.Int32
-			s.Script(func(_ context.Context, _ creds.Stored, write func() bool) (bool, error) {
-				if updates.Add(1) == 2 {
-					time.Sleep(800 * time.Millisecond)
+			synctest.Test(t, func(t *testing.T) {
+				src, s := slowly(t, test.f, due)
+				var updates atomic.Int32
+				s.Script(func(_ context.Context, _ creds.Stored, write func() bool) (bool, error) {
+					if updates.Add(1) == 2 {
+						time.Sleep(2 * goodWait)
+					}
+					return write(), nil
+				})
+				if tok, err := src.Token(t.Context()); tok != test.want || (err == nil) != (test.want != "") {
+					t.Errorf("Token = %q, %v, want %q: the forge has answered", tok, err, test.want)
 				}
-				return write(), nil
 			})
-			src := source(t, f.conn(), s, made.Binding, loopback()...)
-			if tok, err := src.Token(t.Context()); tok != answers.want || (err == nil) != (answers.want != "") {
-				t.Errorf("Token = %q, %v, want %q: the forge has answered", tok, err, answers.want)
-			}
 		})
 	}
 }
 
-// TestARefreshWhoseCallerLeftEnds waits out neither a caller without a
-// deadline nor its goroutine: it is counted once and saved.
+// TestARefreshWhoseCallerLeftEnds has a caller without a deadline leave. The
+// bubble fails where a goroutine still waits for that caller at its end.
 func TestARefreshWhoseCallerLeftEnds(t *testing.T) {
-	creds.SetGoodWait(t, time.Millisecond)
-	var outcomes atomic.Int32
-	f, arrived, release := hanging(t)
-	s := newStore(creds.WithCounters(forgeapi.Counters{RefreshOutcome: func(forgeapi.Family, forgeapi.CredState) { outcomes.Add(1) }}))
-	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	if tok, err := src.Token(context.WithoutCancel(t.Context())); err != nil || tok != "access-1" {
-		t.Fatalf("Token = %q, %v, want the stored token", tok, err)
-	}
-	<-arrived
-	release()
-	for deadline := time.Now().Add(10 * time.Second); outcomes.Load() == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the refresh was never counted: its goroutine still waits for the caller that left")
+	synctest.Test(t, func(t *testing.T) {
+		var outcomes atomic.Int32
+		count := creds.WithCounters(forgeapi.Counters{RefreshOutcome: func(forgeapi.Family, forgeapi.CredState) { outcomes.Add(1) }})
+		src, s := slowly(t, &slowForge{takes: 10 * time.Second, status: http.StatusOK, body: rotatedPair}, due, count)
+		if tok, err := src.Token(context.WithoutCancel(t.Context())); err != nil || tok != "access-1" {
+			t.Fatalf("Token = %q, %v, want the stored token", tok, err)
 		}
-	}
-	if err := s.custody.Shutdown(t.Context()); err != nil || outcomes.Load() != 1 || s.Saved(t, "k").Token.Reveal() != "access-2" {
-		t.Errorf("Shutdown = %v after %d outcomes, want the pair saved and counted once", err, outcomes.Load())
-	}
+		if err := s.custody.Shutdown(t.Context()); err != nil || s.Saved(t, "k").Token.Reveal() != "access-2" {
+			t.Errorf("Shutdown = %v, want it to wait for the pair and save it", err)
+		}
+		synctest.Wait()
+		if n := outcomes.Load(); n != 1 {
+			t.Errorf("the renewal was counted %d times, want once", n)
+		}
+	})
 }
 
-// TestAHangingSiteHoldsAnExpiredTokenBack waits for the refresh as long as
+// TestAHangingSiteHoldsAnExpiredTokenBack waits for the renewal as long as
 // the caller allows: the old token is worth nothing.
 func TestAHangingSiteHoldsAnExpiredTokenBack(t *testing.T) {
-	creds.SetGoodWait(t, time.Millisecond)
-	f, arrived, release := hanging(t)
-	s := newStore()
-	made := s.Seed(t, "k", pastExpiry(t, f.conn(), loopback()...))
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	if tok, err := src.Token(ctx); tok != "" || !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Token = %q, %v, want the caller's own deadline", tok, err)
-	}
-	<-arrived
-	got := make(chan string, 1)
-	go func() {
-		tok, err := src.Token(t.Context())
-		if err != nil {
-			t.Errorf("Token = %v, want the renewed token", err)
+	synctest.Test(t, func(t *testing.T) {
+		src, _ := slowly(t, &slowForge{takes: 10 * time.Second, status: http.StatusOK, body: rotatedPair}, pastExpiry)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*goodWait)
+		defer cancel()
+		if tok, err := src.Token(ctx); tok != "" || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Token = %q, %v, want the caller's own deadline", tok, err)
 		}
-		got <- tok
-	}()
-	release()
-	if tok := <-got; tok != "access-2" {
-		t.Errorf("Token = %q, want the renewed token alone", tok)
-	}
+		if tok, err := src.Token(t.Context()); err != nil || tok != "access-2" {
+			t.Errorf("Token = %q, %v, want the renewed token alone", tok, err)
+		}
+	})
 }
 
 // TestASpentPairIsNeverHandedOutMeanwhile waits for a key somebody holds whose
 // token, not expired yet, belongs to a sign-in the forge ended.
 func TestASpentPairIsNeverHandedOutMeanwhile(t *testing.T) {
-	creds.SetGoodWait(t, time.Millisecond)
-	f := newForge(t, true)
-	s := newStore()
-	rec := due(t, f.conn(), loopback()...)
-	rec.Usability = creds.UsabilitySpent
-	made := s.Seed(t, "k", rec)
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	release, err := s.custody.Hold(t.Context(), "k")
-	if err != nil {
-		t.Fatalf("Setup: Hold = %v", err)
-	}
-	defer release()
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	if tok, err := src.Token(ctx); tok != "" || err == nil {
-		t.Errorf("Token = %q, %v, want none of an ended sign-in", tok, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		src, s := slowly(t, &slowForge{}, func(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) creds.Record {
+			rec := due(t, conn, opts...)
+			rec.Usability = creds.UsabilitySpent
+			return rec
+		})
+		release, err := s.custody.Hold(t.Context(), "k")
+		if err != nil {
+			t.Fatalf("Setup: Hold = %v", err)
+		}
+		defer release()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*goodWait)
+		defer cancel()
+		if tok, err := src.Token(ctx); tok != "" || err == nil {
+			t.Errorf("Token = %q, %v, want none of an ended sign-in", tok, err)
+		}
+	})
 }
 
 // TestARefreshHasATimeOfItsOwn renews a token in the middle of an operation
 // that has nearly spent its own time.
 func TestARefreshHasATimeOfItsOwn(t *testing.T) {
-	f, arrived, release := hanging(t)
-	s := newStore()
-	opts := append(loopback(), forgeapi.WithOperationTimeout(time.Second))
-	made := s.Seed(t, "k", pastExpiry(t, f.conn(), opts...))
-	src := source(t, f.conn(), s, made.Binding, opts...)
-	go func() {
-		<-arrived
-		time.Sleep(400 * time.Millisecond)
-		release()
-	}()
-	late := transport.Call(t.Context(), "ReadRepo")
-	time.Sleep(900 * time.Millisecond)
-	if tok, err := src.Token(late); err != nil || tok != "access-2" {
-		t.Errorf("Token late in an operation = %q, %v, want the renewed token", tok, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		src, _ := slowly(t, &slowForge{takes: 10 * time.Second, status: http.StatusOK, body: rotatedPair}, pastExpiry)
+		late := transport.Call(t.Context(), "ReadRepo")
+		time.Sleep(forgeapi.DefaultOperationTimeout - time.Second)
+		if tok, err := src.Token(late); err != nil || tok != "access-2" {
+			t.Errorf("Token late in an operation = %q, %v, want the renewed token", tok, err)
+		}
+	})
 }
 
 // TestAConnectionRemovedWhileASiteHangsHandsOutNothing removes the row while a
-// caller waits out the refresh.
+// caller waits out the renewal.
 func TestAConnectionRemovedWhileASiteHangsHandsOutNothing(t *testing.T) {
-	creds.SetGoodWait(t, time.Second)
-	f, arrived, release := hanging(t)
-	s := newStore()
-	made := s.Seed(t, "k", due(t, f.conn(), loopback()...))
-	src := source(t, f.conn(), s, made.Binding, loopback()...)
-	type answered struct {
-		err error
-		tok string
-	}
-	got := make(chan answered, 1)
-	go func() {
-		tok, err := src.Token(t.Context())
-		got <- answered{err, tok}
-	}()
-	<-arrived
-	s.Remove("k")
-	time.AfterFunc(1200*time.Millisecond, release)
-	if a := <-got; a.tok != "" || codeOf(a.err) != forgeapi.CodeReconnectRequired {
-		t.Errorf("Token = %q, %v for a connection that is gone, want %s", a.tok, a.err, forgeapi.CodeReconnectRequired)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		src, s := slowly(t, &slowForge{takes: 10 * time.Second, status: http.StatusOK, body: rotatedPair}, due)
+		time.AfterFunc(goodWait/2, func() { s.Remove("k") })
+		if tok, err := src.Token(t.Context()); tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
+			t.Errorf("Token = %q, %v for a connection that is gone, want %s", tok, err, forgeapi.CodeReconnectRequired)
+		}
+	})
 }

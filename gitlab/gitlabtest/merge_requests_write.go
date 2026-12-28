@@ -151,7 +151,7 @@ func (s *MergeRequests) entity(p project, mr *MergeRequest) map[string]any {
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
 		keySource: mr.SourceBranch, keyTargetBranch: mr.TargetBranch, keySHA: mr.HeadSHA,
 		keyDetailedStatus: strings.ToLower(mr.DetailedMergeStatus), "merge_status": "checking", keyMWPS: mr.AutoMerge,
-		keyLabels: append([]string{}, mr.Labels...), keyNotes: mr.Notes, "head_pipeline": nil,
+		keyLabels: append([]string{}, mr.Labels...), keyAssignees: s.f.people(mr.Assignees), keyNotes: mr.Notes, "head_pipeline": nil,
 		keyReferences:             map[string]any{keyShort: "!" + iid, keyRelative: p.path + "!" + iid, keyFull: p.path + "!" + iid},
 		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
 		"first_deployed_to_production_at": stamp(mr.DeployedAt),
@@ -177,9 +177,12 @@ func (f *Fake) rerunHead(w http.ResponseWriter, r *http.Request, v *docVariables
 	send(w, map[string]any{keyData: map[string]any{keyProject: project, keyComplexity: complexity}})
 }
 
-// reviewWrites routes a merge request's note and rebase.
+// reviewWrites routes a merge request's notes and rebase.
 func (s *MergeRequests) reviewWrites(m *seam.Mux) {
 	const one = "/projects/{id}/merge_requests/{iid}"
+	m.HandleFunc("GET "+one+"/notes", s.f.inProject(s.withMR(func(w http.ResponseWriter, r *http.Request, _ project, mr *MergeRequest) {
+		s.f.notes(w, r, mr.Notes, mr.LastNotes, mr.CreatedAt)
+	})))
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.f.inProject(s.withMR(s.note))))
 	m.HandleFunc("PUT "+one+"/rebase", s.f.writing(s.f.inProject(s.withMR(s.rebase))))
 }
@@ -214,7 +217,7 @@ func (s *MergeRequests) note(w http.ResponseWriter, r *http.Request, p project, 
 	mr.Notes++
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyID: s.f.nextID(), "body": body.Body, keyAuthor: s.f.author(), keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
-		"system": false, "noteable_id": mr.IID, "noteable_type": "MergeRequest", keyProjectID: p.id, "noteable_iid": mr.IID, //nolint:misspell // GitLab's own member names
+		keySystem: false, "noteable_id": mr.IID, "noteable_type": "MergeRequest", keyProjectID: p.id, "noteable_iid": mr.IID, //nolint:misspell // GitLab's own member names
 	})
 }
 

@@ -37,6 +37,7 @@ type (
 		UpdatedAt        time.Time      `json:"updated_at"`
 		ClosedAt         *time.Time     `json:"closed_at"`
 		Labels           []RestLabel    `json:"labels"`
+		Assignees        []RestUser     `json:"assignees"`
 		Comments         *int           `json:"comments"`
 		Locked           bool           `json:"locked"`
 		ActiveLockReason string         `json:"active_lock_reason"`
@@ -112,7 +113,7 @@ type (
 // carrying its own repository, since the call names none.
 var IssueMine = Document{
 	Name: "IssueMine",
-	Text: `query IssueMine($q: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+	Text: `query IssueMine($q: String!, $first: Int!, $after: String, $lastWords: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -125,8 +126,10 @@ var IssueMine = Document{
         duplicateOf { number repository { databaseId } }
         author { __typename login }
         labels(first: 100) { nodes { name color description } }
+        assignees(first: 10) { totalCount nodes { login } }
         comments { totalCount }
-        repository { nameWithOwner }
+        lastComments: comments(last: 10) @include(if: $lastWords) { nodes { author { __typename login } createdAt } }
+        repository { databaseId nameWithOwner }
       }
     }
   }
@@ -178,6 +181,26 @@ type (
 		Nodes []RestLabel `json:"nodes"`
 	}
 
+	// DocWords is the newest of an item's comments or reviews, nil where the
+	// document left it out.
+	DocWords struct {
+		Nodes []DocWord `json:"nodes"`
+	}
+
+	// DocWord is one comment's author and creation, or one review's author and
+	// submission.
+	DocWord struct {
+		Author      *DocActor  `json:"author"`
+		CreatedAt   *time.Time `json:"createdAt"`
+		SubmittedAt *time.Time `json:"submittedAt"`
+	}
+
+	// DocAssignees is an item's first assignees.
+	DocAssignees struct {
+		Nodes      []DocActor `json:"nodes"`
+		TotalCount int        `json:"totalCount"`
+	}
+
 	// DocSearchIssue is one search row: an Issue by its typename, or a
 	// member of another type the issue fragment selects nothing of.
 	DocSearchIssue struct {
@@ -200,7 +223,9 @@ type (
 		DuplicateOf      *DocLinkedIssue `json:"duplicateOf"`
 		Author           *DocActor       `json:"author"`
 		Labels           *DocLabels      `json:"labels"`
+		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *DocCount       `json:"comments"`
+		LastComments     *DocWords       `json:"lastComments"`
 		Repository       *DocRepoRef     `json:"repository"`
 	}
 )

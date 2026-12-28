@@ -59,8 +59,11 @@ func (c *gitlabClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 	}
 	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
 	filter := url.Values{}
-	if set.ReviewRequested {
+	switch {
+	case set.ReviewRequested:
 		filter.Set("scope", "reviews_for_me")
+	case set.Assigned:
+		filter.Set("scope", gitlabAssignedToMe)
 	}
 	var page Page[gitlabAcrossPull]
 	if set.OwnerSet {
@@ -75,7 +78,7 @@ func (c *gitlabClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 }
 
 // myPRsPage is one page of the instance-wide merge request list: the
-// token's own, or those whose review filter asks of it.
+// token's own, or those filter asks for.
 func (c *gitlabClient) myPRsPage(ctx context.Context, op string, set *transport.ListSettings, filter url.Values) (Page[gitlabAcrossPull], error) {
 	query, walk, err := c.restQuery(op, RepoRef{}, set)
 	if err != nil {
@@ -119,7 +122,7 @@ func (c *gitlabClient) acrossPulls(ctx context.Context, op string, page *Page[gi
 		unread(&row.item, set)
 		out.Items = append(out.Items, row.item)
 	}
-	return out, nil
+	return worded(out, set.LastWords, c.pullWords(ctx, op))
 }
 
 // forkPath is the project of id id, the zero reference where the token
@@ -179,7 +182,7 @@ func (c *gitlabClient) normalizeRESTPull(r *gitlabwire.RestPullRow, repo RepoRef
 	out := PullRequest{
 		Ref: PRRef{Number: r.IID}, Repo: repo, RepoForgeID: r.ProjectID, Title: r.Title, Body: r.Description,
 		SourceBranch: r.SourceBranch, TargetBranch: r.TargetBranch, WebURL: r.WebURL, HeadSHA: r.SHA,
-		Labels: gitlabLabels(r.Labels), Comments: countOf(r.UserNotesCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Labels: gitlabLabels(r.Labels), Assignees: loginsOf(r.Assignees, gitlabLogin), Comments: countOf(r.UserNotesCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		MergedAt: timeOf(r.MergedAt), ClosedAt: timeOf(r.ClosedAt), PreparedAt: timeOf(r.PreparedAt), MergeAfter: timeOf(r.MergeAfter),
 		Draft: r.Draft, State: memberOf(c.core, "merge request state (rest)", transport.FoldASCII(r.State), gitlabPRStates),
 		Action: ActionState{

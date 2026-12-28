@@ -1,9 +1,12 @@
 package forgeapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -194,7 +197,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		githubVarOwner: owner, paramName: name,
 		githubVarFirst: min(set.PageBound, githubwire.PRListPageCeiling),
 		githubVarAfter: githubNullableString(after),
-		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews,
+		"states":       states, varMergeState: !set.SkipMergeState, varReviews: !set.SkipReviews, varLastWords: set.LastWords,
 	}, &payload)
 	if err != nil {
 		return Page[PullRequest]{}, err
@@ -262,7 +265,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		return PullRequest{}, err
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews}
+	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, varMergeState: true, varReviews: !set.skipReviews, varLastWords: set.lastWords}
 	r, result, err := c.pullPage(ctx, op, vars)
 	if err != nil {
 		return PullRequest{}, err
@@ -285,7 +288,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	}
 	c.applyChecks(&item, &fold, stop, at.other)
 	if set.skipReviews {
-		item.Action.Approvals, item.Action.ChangesRequested = CountUnknown, CountUnknown
+		item.Action.noReviews()
 	}
 	return item, nil
 }
@@ -436,9 +439,62 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 	if n.Labels != nil {
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
-	out.Action.Approvals, out.Action.ChangesRequested = githubReviewCounts(n.Reviews)
+	out.Assignees, out.AssigneesCut = githubAssignees(n.Assignees)
+	githubReviews(&out.Action, n.Reviews, n.HeadRefOID)
 	reviewRequested(&out, n.ReviewRequests)
+	out.LastWords = c.lastWords(n.LastComments, n.LastReviews)
 	return out
+}
+
+// lastWords is the newest words of connections, nil where the document left
+// them out.
+func (c *githubClient) lastWords(connections ...*githubwire.DocWords) []Word {
+	var words []Word
+	for _, in := range connections {
+		if in == nil {
+			return nil
+		}
+		for i := range in.Nodes {
+			n := &in.Nodes[i]
+			word := Word{At: timeOf(cmp.Or(n.SubmittedAt, n.CreatedAt))}
+			if n.Author != nil {
+				word.Author = n.Author.Login
+				word.AuthorKind = githubMapped(c, "author type (document)", n.Author.Typename, githubAccountKinds)
+			}
+			words = append(words, word)
+		}
+	}
+	return newest(words)
+}
+
+// issueWords reads an issue's last comments off the page its count of
+// comments names, since the route serves the oldest first
+// (https://docs.github.com/en/rest/issues/comments#list-issue-comments).
+func (c *githubClient) issueWords(ctx context.Context, op string) func(*Issue) error {
+	return func(item *Issue) error {
+		if item.Comments <= 0 {
+			if item.Comments == 0 {
+				item.LastWords = []Word{}
+			}
+			return nil
+		}
+		page, size := lastPage(item.Comments, githubRestPerPageMax)
+		var rows []githubwire.RestComment
+		_, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/issues/{number}/comments",
+			githubRepoRoute(item.Repo, "/issues/"+strconv.Itoa(item.Ref.Number)+"/comments"),
+			url.Values{githubKeyPerPage: {strconv.Itoa(size)}, githubKeyPage: {strconv.Itoa(page)}}, &rows)
+		if err != nil {
+			return err
+		}
+		words := make([]Word, 0, len(rows))
+		for i := range rows {
+			word := Word{At: rows[i].CreatedAt}
+			word.Author, word.AuthorKind = c.restAuthor(rows[i].User)
+			words = append(words, word)
+		}
+		item.LastWords = newest(words)
+		return nil
+	}
 }
 
 // githubDirect is whether the base merges or cancels on a pull request
@@ -473,20 +529,36 @@ func reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
 	}
 }
 
-// githubReviewCounts is the approving and change-requesting reviewers among
-// a pull request's latest opinionated reviews, both [CountUnknown] where
-// the row carries none or fewer than its total.
-func githubReviewCounts(r *githubwire.DocReviews) (approvals, changes int) {
+// githubReviews puts on a the approving and change-requesting reviewers among
+// a pull request's latest opinionated reviews at head, all unknown where the
+// row carries none or fewer than its total.
+func githubReviews(a *ActionState, r *githubwire.DocReviews, head string) {
 	if r == nil || r.TotalCount > len(r.Nodes) {
-		return CountUnknown, CountUnknown
+		a.noReviews()
+		return
 	}
+	var commits []string
 	for _, n := range r.Nodes {
 		switch n.State {
 		case "APPROVED":
-			approvals++
+			a.Approvals++
 		case "CHANGES_REQUESTED":
-			changes++
+			a.ChangesRequested++
+			commit := ""
+			if n.Commit != nil {
+				commit = n.Commit.OID
+			}
+			commits = append(commits, commit)
 		}
 	}
-	return approvals, changes
+	a.ChangesAtHead = changesAtHead(commits, head)
+}
+
+// githubAssignees is an item's assignees and whether they were cut, nil where
+// the document left them out.
+func githubAssignees(in *githubwire.DocAssignees) (logins []string, cut bool) {
+	if in == nil {
+		return nil, false
+	}
+	return loginsOf(in.Nodes, func(a *githubwire.DocActor) string { return a.Login }), in.TotalCount > len(in.Nodes)
 }

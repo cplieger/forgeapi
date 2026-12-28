@@ -276,6 +276,23 @@ type ListSettings struct {
 	// ones asking for the account's review.
 	ReviewRequested    bool
 	ReviewRequestedSet bool
+	// Assigned narrows a cross-repository list to the items the account is
+	// assigned to.
+	Assigned    bool
+	AssignedSet bool
+	// LastWords has an item list read who commented last; it filters no row.
+	LastWords    bool
+	LastWordsSet bool
+	// Branch and Workflow narrow a run list to one branch's runs and one
+	// workflow file's.
+	Branch      string
+	Workflow    string
+	BranchSet   bool
+	WorkflowSet bool
+	// WaitReasons has a run list read what each run held on an environment
+	// waits for; it filters no row.
+	WaitReasons    bool
+	WaitReasonsSet bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

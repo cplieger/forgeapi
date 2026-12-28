@@ -1,5 +1,5 @@
 {
-  "//": "cut from the review records the review request route answers with 201 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, one REQUEST_REVIEW of the canonical reviewer; the version, API document and settings routes are Client.ReadPR.json's",
+  "//": "cut from the review records the review request route answers with 201 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, one REQUEST_REVIEW of the canonical reviewer; the version, API document and settings routes are Client.ReadPR.json's; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "POST",
@@ -18,7 +18,8 @@
           "state": "REQUEST_REVIEW",
           "stale": false,
           "official": false,
-          "dismissed": false
+          "dismissed": false,
+          "commit_id": ""
         }
       ]
     },

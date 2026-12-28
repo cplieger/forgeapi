@@ -10,7 +10,10 @@ import (
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
-// reviewer, and labels(first: 100) is GitHub's per-row label limit. A
+// reviewer; reviews' last one leaves out the caller's own pending review; and
+// labels(first: 100) and assignees(first: 10) are GitHub's
+// per-row limits
+// (https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users). A
 // review request leaves reviewRequests once its reviewer reviews. stack is
 // the stack selection, which only github.com's schema defines.
 func pullRequestFields(contextsPage, stack string) string {
@@ -23,8 +26,11 @@ func pullRequestFields(contextsPage, stack string) string {
         autoMergeRequest { enabledAt }
         isMergeQueueEnabled` + stack + `
         labels(first: 100) { totalCount nodes { name color description } }
+        assignees(first: 10) { totalCount nodes { login } }
         totalCommentsCount
-        latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
+        latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state commit { oid } } }
+        comments(last: 10) @include(if: $lastWords) { nodes { author { __typename login } createdAt } }
+        reviews(last: 10, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) @include(if: $lastWords) { nodes { author { __typename login } submittedAt } }
         reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { isViewer } } } }
         commits(last: 1) {
           nodes {
@@ -63,7 +69,7 @@ func prList(name, stack string) Document {
 	return Document{
 		Name:    name,
 		Absence: RepositoryRoot,
-		Text: `query ` + name + `($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!, $lastWords: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
     pullRequests(first: $first, after: $after, states: $states, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -96,7 +102,7 @@ var (
 func prMine(name, stack string) Document {
 	return Document{
 		Name: name,
-		Text: `query ` + name + `($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!, $lastWords: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -130,7 +136,7 @@ func prRead(name, stack string) Document {
 	return Document{
 		Name:    name,
 		Absence: RepositoryRoot,
-		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $mergeState: Boolean!, $reviews: Boolean!, $lastWords: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
     pullRequest(number: $number) {` + pullRequestFields("first: 100", stack) + `
@@ -164,6 +170,7 @@ type (
 		MergedAt       *time.Time   `json:"merged_at"`
 		Draft          bool         `json:"draft"`
 		Labels         []RestLabel  `json:"labels"`
+		Assignees      []RestUser   `json:"assignees"`
 		Head           *RestPullRef `json:"head"`
 		Base           *RestPullRef `json:"base"`
 		Comments       *int         `json:"comments"`
@@ -274,9 +281,12 @@ type (
 		MergeQueue       bool            `json:"isMergeQueueEnabled"`
 		StackEntry       *DocStackEntry  `json:"stackEntry"`
 		Labels           *DocLabels      `json:"labels"`
+		Assignees        *DocAssignees   `json:"assignees"`
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
 		ReviewRequests   *DocRequests    `json:"reviewRequests"`
+		LastComments     *DocWords       `json:"comments"`
+		LastReviews      *DocWords       `json:"reviews"`
 		Commits          *DocPullCommits `json:"commits"`
 	}
 
@@ -299,8 +309,12 @@ type (
 		TotalCount int         `json:"totalCount"`
 	}
 
-	// DocReview is one review's state.
+	// DocReview is one review's state and the commit it was given for, null
+	// where that commit is gone.
 	DocReview struct {
+		Commit *struct {
+			OID string `json:"oid"`
+		} `json:"commit"`
 		State string `json:"state"`
 	}
 

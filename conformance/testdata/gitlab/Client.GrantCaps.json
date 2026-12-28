@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded grant-caps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which WithProbe reads",
+  "//": "cut from a recorded grant-caps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which WithProbe reads; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "graphql": true,
@@ -47,6 +47,16 @@
                     "title": "example-label",
                     "color": "#ededed",
                     "description": "Example label."
+                  }
+                ]
+              },
+              "assignees": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "username": "example-user"
                   }
                 ]
               },

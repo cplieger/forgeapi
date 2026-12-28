@@ -3,6 +3,8 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,16 +86,21 @@ func (c *gitlabClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 		return Page[Issue]{}, err
 	}
 	next := walk.next(more)
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total}, nil
+	page := Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total}
+	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }
 
-func (c *gitlabClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
+func (c *gitlabClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error) {
 	const op = "ReadIssue"
 	ctx = call(ctx, c.core, op, op)
 	if err := gitlabCheckRepo(repo); err != nil {
 		return Issue{}, err
 	}
 	if err := checkIssueRef(issue); err != nil {
+		return Issue{}, err
+	}
+	set, err := issueReadOptions(opts)
+	if err != nil {
 		return Issue{}, err
 	}
 	var record gitlabwire.RestIssue
@@ -110,7 +117,7 @@ func (c *gitlabClient) readIssue(ctx context.Context, repo RepoRef, issue IssueR
 			"this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored")
 		return Issue{}, movedError(fe, moved.ForgeID, moved.To)
 	}
-	return c.normalizeIssue(&record, repo), nil
+	return wordedOne(c.normalizeIssue(&record, repo), set.lastWords, c.issueWords(ctx, op))
 }
 
 // listMoved is the move a project-addressed read's answer shows, nil where
@@ -143,22 +150,24 @@ func (c *gitlabClient) listMoved(ctx context.Context, op string, resp *transport
 // normalizeIssue is the issue record normalizer.
 func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Issue {
 	out := Issue{
-		Ref:        IssueRef{Number: r.IID},
-		Repo:       repo,
-		ForgeID:    r.ID,
-		Title:      r.Title,
-		Body:       r.Description,
-		AuthorKind: AccountKindUnknown,
-		WebURL:     r.WebURL,
-		Labels:     gitlabLabels(r.Labels),
-		Comments:   countOf(r.UserNotesCount),
-		CreatedAt:  r.CreatedAt,
-		UpdatedAt:  r.UpdatedAt,
-		ClosedAt:   timeOf(r.ClosedAt),
-		DueDate:    c.date("issue due date (rest)", r.DueDate),
-		State:      memberOf(c.core, "issue state (rest)", r.State, gitlabIssueRecordStates),
-		Type:       memberOf(c.core, "issue type (rest)", r.IssueType, gitlabIssueTypes),
-		Locked:     r.DiscussionLocked != nil && *r.DiscussionLocked,
+		Ref:         IssueRef{Number: r.IID},
+		Repo:        repo,
+		ForgeID:     r.ID,
+		RepoForgeID: r.ProjectID,
+		Assignees:   loginsOf(r.Assignees, gitlabLogin),
+		Title:       r.Title,
+		Body:        r.Description,
+		AuthorKind:  AccountKindUnknown,
+		WebURL:      r.WebURL,
+		Labels:      gitlabLabels(r.Labels),
+		Comments:    countOf(r.UserNotesCount),
+		CreatedAt:   r.CreatedAt,
+		UpdatedAt:   r.UpdatedAt,
+		ClosedAt:    timeOf(r.ClosedAt),
+		DueDate:     c.date("issue due date (rest)", r.DueDate),
+		State:       memberOf(c.core, "issue state (rest)", r.State, gitlabIssueRecordStates),
+		Type:        memberOf(c.core, "issue type (rest)", r.IssueType, gitlabIssueTypes),
+		Locked:      r.DiscussionLocked != nil && *r.DiscussionLocked,
 	}
 	if r.Author != nil {
 		out.Author = r.Author.Username
@@ -171,6 +180,54 @@ func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Iss
 	}
 	return out
 }
+
+func (c *gitlabClient) issueWords(ctx context.Context, op string) func(*Issue) error {
+	return func(item *Issue) (err error) {
+		item.LastWords, err = c.lastNotes(ctx, op, "GET /projects/{id}/issues/{iid}/notes", item.RepoForgeID, "/issues/", item.Ref.Number, item.Comments)
+		return err
+	}
+}
+
+func (c *gitlabClient) pullWords(ctx context.Context, op string) func(*PullRequest) error {
+	return func(item *PullRequest) (err error) {
+		item.LastWords, err = c.lastNotes(ctx, op, "GET /projects/{id}/merge_requests/{iid}/notes", item.RepoForgeID, "/merge_requests/", item.Ref.Number, item.Comments)
+		return err
+	}
+}
+
+// lastNotes reads the newest notes people wrote on an item of project, none
+// where its count of them is zero: only_comments leaves out what GitLab notes
+// itself, such as a push or an approval (lib/api/notes.rb,
+// app/models/user_preference.rb NOTES_FILTERS).
+func (c *gitlabClient) lastNotes(ctx context.Context, op, row string, project int64, segment string, iid, comments int) ([]Word, error) {
+	if comments == 0 {
+		return []Word{}, nil
+	}
+	var notes []gitlabwire.RestNote
+	route := []transport.Part{
+		transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(project, 10)),
+		transport.Literal(segment), transport.Segment(strconv.Itoa(iid)), transport.Literal("/notes"),
+	}
+	query := url.Values{
+		"activity_filter": {"only_comments"}, gitlabKeyOrderBy: {"created_at"}, gitlabKeySort: {gitlabSortDesc},
+		gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(lastWords)},
+	}
+	if _, err := c.readListed(ctx, op, row, route, query, nil, &notes); err != nil {
+		return nil, err
+	}
+	words := make([]Word, 0, len(notes))
+	for i := range notes {
+		word := Word{At: notes[i].CreatedAt}
+		if a := notes[i].Author; a != nil {
+			word.Author, word.AuthorKind = a.Username, gitlabAccountKind(a.Bot)
+		}
+		words = append(words, word)
+	}
+	slices.Reverse(words)
+	return newest(words), nil
+}
+
+func gitlabLogin(u *gitlabwire.RestUser) string { return u.Username }
 
 // issueLink reads an issue's API address, /projects/{id}/issues/{iid}
 // (lib/api/entities/issue.rb:43-45), zero for any other.

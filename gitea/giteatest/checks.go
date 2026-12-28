@@ -427,7 +427,7 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	if len(page) == 0 && !s.f.serves(giteaStatusCommit, never) {
 		w.Header().Del("X-Total-Count")
-		send(w, map[string]any{keyState: "", keySHA: "", keyTotalCount: 0, "statuses": nil, "repository": nil, "commit_url": "", keyURL: ""})
+		send(w, map[string]any{keyState: "", keySHA: "", keyTotalCount: 0, "statuses": nil, keyRepository: nil, "commit_url": "", keyURL: ""})
 		return
 	}
 	send(w, map[string]any{
@@ -531,17 +531,26 @@ func (s *Checks) holdsFilter(v, status string) bool {
 	return v == status
 }
 
-// list answers the repository's runs newest first, of any status the
-// query names.
+// list answers the repository's runs newest first, of any status the query
+// names, and of its branch on Gitea (routers/api/v1/shared/action.go:175 at
+// v1.27.3) or its ref and workflow on Forgejo (routers/api/v1/repo/action.go:960
+// at v17.0.3).
 func (s *Checks) list(w http.ResponseWriter, r *http.Request, repo string) {
-	filters := r.URL.Query()[keyStatus]
+	q := r.URL.Query()
+	filters := q[keyStatus]
+	placed := func(run *Run) bool {
+		if s.f.forgejo() {
+			return (q.Get("ref") == "" || q.Get("ref") == "refs/heads/"+run.Ref) && (q.Get("workflow_id") == "" || q.Get("workflow_id") == run.WorkflowID)
+		}
+		return q.Get("branch") == "" || q.Get("branch") == run.Ref
+	}
 	s.mu.Lock()
 	held := slices.Clone(s.runs[repo])
 	s.mu.Unlock()
 	slices.SortFunc(held, func(a, b Run) int { return int(b.ID - a.ID) })
 	var rows []map[string]any
 	for i := range held {
-		if len(filters) == 0 || slices.ContainsFunc(filters, func(v string) bool { return s.holdsFilter(v, held[i].Status) }) {
+		if placed(&held[i]) && (len(filters) == 0 || slices.ContainsFunc(filters, func(v string) bool { return s.holdsFilter(v, held[i].Status) })) {
 			rows = append(rows, s.record(repo, &held[i]))
 		}
 	}

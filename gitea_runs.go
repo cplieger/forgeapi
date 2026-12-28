@@ -103,6 +103,7 @@ func (c *giteaClient) runPage(ctx context.Context, op string, repo RepoRef, set 
 			query[keyStatus] = values
 		}
 	}
+	giteaRunPlace(query, set, product)
 	var runs giteawire.Runs
 	addr := &giteaAddress{named: repo}
 	if failed := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/actions/runs", addr, "/actions/runs", query, &runs); failed != nil {
@@ -129,11 +130,26 @@ func (c *giteaClient) runPage(ctx context.Context, op string, repo RepoRef, set 
 	return page, nil
 }
 
+// giteaRunPlace asks product for set's branch and workflow, where its run list
+// can be asked: Gitea's by branch alone, served from 1.25, Forgejo's by ref and
+// workflow_id, from 15.
+func giteaRunPlace(query url.Values, set *transport.ListSettings, product Product) {
+	switch {
+	case set.BranchSet && product == ProductForgejo:
+		query.Set("ref", "refs/heads/"+set.Branch)
+	case set.BranchSet:
+		query.Set("branch", set.Branch)
+	}
+	if set.WorkflowSet && product == ProductForgejo {
+		query.Set("workflow_id", set.Workflow)
+	}
+}
+
 // runPageEnd sets page's total, continuation and marker after a page that
 // served rows of the walk's stated total, passed reporting a page wholly
 // before the since bound.
 func (c *giteaClient) runPageEnd(page *Page[Run], walk *runWalk, set *transport.ListSettings, rows, total int, passed bool) {
-	if !set.RunStateSet && !set.SinceSet {
+	if !set.RunStateSet && !set.SinceSet && !set.BranchSet && !set.WorkflowSet {
 		page.Total = &total
 	}
 	served := walk.served + rows

@@ -440,6 +440,7 @@ const (
 	assetName    = "example.tar.gz"
 	assetURL     = "https://forge.example/example/example/releases/download/v1.0.0/example.tar.gz"
 	assetType    = "application/gzip"
+	assetDigest  = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 	assetSize    = 1024
 	assetCount   = 5
 	tagMessage   = "Example tag."
@@ -472,6 +473,7 @@ func releaseChecks(prefix string, g forgeapi.Release) []check {
 		eq(prefix+"Assets[].Name", a.Name, assetName),
 		eq(prefix+"Assets[].DownloadURL", a.DownloadURL, assetURL),
 		eq(prefix+"Assets[].ContentType", a.ContentType, assetType),
+		eq(prefix+"Assets[].Digest", a.Digest, assetDigest),
 		eq(prefix+"Assets[].Size", a.Size, int64(assetSize)),
 		absent(prefix+"Assets[].Downloads", a.Downloads, assetCount, forgeapi.CountUnknown),
 		eq(prefix+"Assets[].CreatedAt", a.CreatedAt, createdAt),
@@ -488,6 +490,7 @@ func assetChecks(g forgeapi.Asset) []check {
 		eq("Name", g.Name, assetName),
 		eq("DownloadURL", g.DownloadURL, assetURL),
 		eq("ContentType", g.ContentType, assetType),
+		eq("Digest", g.Digest, assetDigest),
 		eq("Size", g.Size, int64(assetSize)),
 		absent("Downloads", g.Downloads, 0, forgeapi.CountUnknown),
 		eq("CreatedAt", g.CreatedAt, createdAt),
@@ -612,6 +615,7 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 	return []check{
 		eq(prefix+"Ref", g.Ref, forgeapi.IssueRef{Number: issueNumber}),
 		eq(prefix+"Repo", g.Repo, repoRef(p)),
+		eq(prefix+"RepoForgeID", g.RepoForgeID, int64(repoForgeID)),
 		eq(prefix+"ForgeID", g.ForgeID, int64(issueForgeID)),
 		eq(prefix+"Title", g.Title, issueTitle),
 		eq(prefix+"Body", g.Body, issueBody),
@@ -621,6 +625,8 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 		eq(prefix+"Labels[].Name", label.Name, labelName),
 		eq(prefix+"Labels[].Color", label.Color, labelColor),
 		eq(prefix+"Labels[].Description", label.Description, labelDesc),
+		eq(prefix+"Assignees", g.Assignees, []string{author}),
+		eq(prefix+"AssigneesCut", g.AssigneesCut, false),
 		eq(prefix+"Comments", g.Comments, commentCount),
 		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
 		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),

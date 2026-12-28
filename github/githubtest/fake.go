@@ -1148,6 +1148,7 @@ type docVariables struct {
 	// IncludeStack is a mutation's stack switch, the variable "stack".
 	IncludeStack bool `json:"stack"`
 	Reviews      bool `json:"reviews"`
+	LastWords    bool `json:"lastWords"`
 	// stack is whether the document selects the stack entry, which only
 	// github.com's schema defines.
 	stack bool

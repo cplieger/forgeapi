@@ -65,13 +65,8 @@ func originPart(base *url.URL) string {
 	return scheme + "://" + host
 }
 
-// newPageCall hashes the call's fields, each length-prefixed and the labels
-// counted, so no two calls share an encoding.
-func newPageCall(family Product, connection string, name CallName, set *ListSettings) PageCall {
-	whose := "author"
-	if set.OwnerSet {
-		whose = "owner:" + FoldASCII(set.Owner)
-	}
+// filterOf spells set's filters that take no text of their own.
+func filterOf(set *ListSettings) string {
 	filter := ""
 	if set.Visibility != visibilityAny {
 		filter = "visibility:" + strconv.Itoa(int(set.Visibility))
@@ -85,10 +80,23 @@ func newPageCall(family Product, connection string, name CallName, set *ListSett
 	if set.ReviewRequested {
 		filter += "review_requested"
 	}
+	if set.Assigned {
+		filter += "assigned"
+	}
 	if set.SinceSet {
 		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
 	}
-	fields := []string{family.String(), connection, name.Op, name.Scope, whose, filter}
+	return filter
+}
+
+// newPageCall hashes the call's fields, each length-prefixed and the labels
+// counted, so no two calls share an encoding.
+func newPageCall(family Product, connection string, name CallName, set *ListSettings) PageCall {
+	whose := "author"
+	if set.OwnerSet {
+		whose = "owner:" + FoldASCII(set.Owner)
+	}
+	fields := []string{family.String(), connection, name.Op, name.Scope, whose, filterOf(set)}
 	if set.LabelsSet {
 		fields = append(fields, "labels", strconv.Itoa(len(set.Labels)))
 		fields = append(fields, slices.Sorted(slices.Values(set.Labels))...)
@@ -98,6 +106,12 @@ func newPageCall(family Product, connection string, name CallName, set *ListSett
 	}
 	if set.PathSet {
 		fields = append(fields, "path", set.Path)
+	}
+	if set.BranchSet {
+		fields = append(fields, "branch", set.Branch)
+	}
+	if set.WorkflowSet {
+		fields = append(fields, "workflow", set.Workflow)
 	}
 	if name.Ref != "" || name.Path != "" {
 		fields = append(fields, "at", name.Ref, name.Path)

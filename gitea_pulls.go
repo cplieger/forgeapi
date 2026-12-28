@@ -27,6 +27,9 @@ const (
 	giteaReviewChanges  = "REQUEST_CHANGES"
 )
 
+// giteaReviewsRow is the reviews route's row.
+const giteaReviewsRow = "GET /repos/{owner}/{repo}/pulls/{index}/reviews"
+
 func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListPRs"
 	ctx = call(ctx, c.core, op, op)
@@ -83,9 +86,10 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 		total = nil
 	}
 	next := walk.next(len(rows))
-	return Page[PullRequest]{
+	page := Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
-	}, nil
+	}
+	return worded(page, set.LastWords, c.pullWords(ctx, op))
 }
 
 // readRows is a list page's rows normalized at home, each folded, its
@@ -200,7 +204,7 @@ func (c *giteaClient) markUnread(items []PullRequest, start, from int, reason Pa
 	for n := from; n < len(items); n++ {
 		at := (start + n) % len(items)
 		items[at].Action.setChecks(&CommitChecks{})
-		items[at].Action.Approvals, items[at].Action.ChangesRequested = CountUnknown, CountUnknown
+		items[at].Action.noReviews()
 		items[at].Partial = c.partial(reason, 0)
 	}
 }
@@ -278,7 +282,7 @@ func (c *giteaClient) applyReviews(ctx context.Context, op string, addr *giteaAd
 	}
 	query := url.Values{giteaKeyPage: {"1"}, giteaKeyLimit: {strconv.Itoa(limit)}}
 	var rows []giteawire.Review
-	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}/reviews", addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
+	if err := c.readAt(ctx, op, giteaReviewsRow, addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
 		return nil, err
 	}
 	if len(rows) >= limit {
@@ -287,14 +291,14 @@ func (c *giteaClient) applyReviews(ctx context.Context, op string, addr *giteaAd
 		}
 		return nil, nil
 	}
-	item.Action.Approvals, item.Action.ChangesRequested = giteaReviewCounts(rows)
+	giteaReviews(&item.Action, rows, item.HeadSHA)
 	return giteaOfficialOf(rows), nil
 }
 
-// giteaReviewCounts is the reviewers whose latest opinionated review, one
+// giteaReviews puts on a the reviewers whose latest opinionated review, one
 // neither dismissed nor stale, approves and those whose latest requests
-// changes; the latest is the highest id.
-func giteaReviewCounts(reviews []giteawire.Review) (approvals, changes int) {
+// changes, at head or before; the latest is the highest id.
+func giteaReviews(a *ActionState, reviews []giteawire.Review, head string) {
 	latest := map[int64]*giteawire.Review{}
 	for i := range reviews {
 		r := &reviews[i]
@@ -305,14 +309,17 @@ func giteaReviewCounts(reviews []giteawire.Review) (approvals, changes int) {
 			latest[r.User.ID] = r
 		}
 	}
+	var commits []string
+	a.Approvals, a.ChangesRequested = 0, 0
 	for _, r := range latest {
 		if r.State == giteaReviewApproved {
-			approvals++
-		} else {
-			changes++
+			a.Approvals++
+			continue
 		}
+		a.ChangesRequested++
+		commits = append(commits, r.CommitID)
 	}
-	return approvals, changes
+	a.ChangesAtHead = changesAtHead(commits, head)
 }
 
 func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error) {
@@ -353,7 +360,7 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if addr.successor != nil {
 		return PullRequest{}, c.stale(ctx, op, addr.hop, nil, 0)
 	}
-	return item, nil
+	return wordedOne(item, set.lastWords, c.pullWords(ctx, op))
 }
 
 // readOne is a single read's checks, up to [Budget.StatusPages] pages, and
@@ -394,7 +401,7 @@ func (c *giteaClient) normalizePull(r *giteawire.Pull, repo RepoRef) PullRequest
 	author, kind := c.author(r.User)
 	out := PullRequest{
 		Ref: PRRef{Number: r.Number}, Repo: repo, Title: r.Title, Body: r.Body, Author: author, AuthorKind: kind,
-		WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Comments: giteaComments(r), Draft: r.Draft,
+		WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Assignees: loginsOf(r.Assignees, giteaLogin), Comments: giteaComments(r), Draft: r.Draft,
 		MergedAt: timeOf(r.MergedAt), ClosedAt: timeOf(r.ClosedAt), DueDate: timeOf(r.DueDate),
 		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),
 		Action: ActionState{
@@ -472,15 +479,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		return bounded, nil
 	}
 	query := url.Values{keyType: {"pulls"}, keyState: {stateOpenName}}
-	switch {
-	case set.ReviewRequested:
-		query.Set("review_requested", memberTrue)
-	case !set.OwnerSet:
-		query.Set("created", memberTrue)
-	}
-	if set.OwnerSet {
-		query.Set("owner", set.Owner)
-	}
+	giteaScope(query, &set)
 	var rows []giteawire.Issue
 	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
 	if err != nil {
@@ -504,7 +503,8 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 		items = append(items, item)
 	}
 	next := walk.next(len(rows))
-	return Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}, nil
+	page := Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}
+	return worded(page, set.LastWords, c.pullWords(ctx, op))
 }
 
 // normalizeSearchedPull is the issue search's pull request row normalizer:
@@ -513,7 +513,7 @@ func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[P
 func (c *giteaClient) normalizeSearchedPull(r *giteawire.Issue) PullRequest {
 	out := PullRequest{
 		Ref: PRRef{Number: r.Number}, Repo: giteaRepoRef(r.Repository.FullName), RepoForgeID: r.Repository.ID,
-		Title: r.Title, Body: r.Body, WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Comments: countOf(r.Comments),
+		Title: r.Title, Body: r.Body, WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Assignees: loginsOf(r.Assignees, giteaLogin), Comments: countOf(r.Comments),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ClosedAt: timeOf(r.ClosedAt), DueDate: timeOf(r.DueDate),
 		MergedAt: timeOf(r.PullRequest.MergedAt), Draft: r.PullRequest.Draft,
 		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),

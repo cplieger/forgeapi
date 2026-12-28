@@ -136,6 +136,8 @@ func fileReadOptions(opts []ReadOption) (readSettings, error) {
 	switch {
 	case s.reviewsSet:
 		return readSettings{}, localError(CodeRequestInvalid, "ReadFile reads no pull request and takes no WithReviews")
+	case s.lastWordsSet:
+		return readSettings{}, localError(CodeRequestInvalid, "ReadFile reads no item people comment on and takes no WithLastWords")
 	case s.maxBytesSet && s.maxBytes <= 0:
 		return readSettings{}, localError(CodeRequestInvalid, "WithMaxBytes is not positive")
 	}

@@ -33,14 +33,18 @@ type Issue struct {
 	IssueType string
 	// Author is the author's username.
 	Author string
-	Labels []string
-	ID     int64
+	// Assignees are the usernames of the users it is assigned to.
+	Assignees []string
+	Labels    []string
+	ID        int64
 	// MovedToID is the issue it moved to, zero answered as null.
 	MovedToID int64
 	IID       int
 	// Notes is the user notes count.
-	Notes  int
-	Locked bool
+	Notes int
+	// LastNotes are the newest of its Notes, the oldest first.
+	LastNotes []Word
+	Locked    bool
 }
 
 // Label is one project label a [Fake] serves
@@ -118,6 +122,9 @@ func (s *Issues) routes(m *seam.Mux) {
 	m.HandleFunc("POST /projects/{id}/issues", s.f.writing(s.inProject(s.create)))
 	m.HandleFunc("GET "+one, s.inProject(s.withIssue(s.read)))
 	m.HandleFunc("PUT "+one, s.f.writing(s.inProject(s.withIssue(s.update))))
+	m.HandleFunc("GET "+one+"/notes", s.inProject(s.withIssue(func(w http.ResponseWriter, r *http.Request, _ project, is *Issue) {
+		s.f.notes(w, r, is.Notes, is.LastNotes, is.CreatedAt)
+	})))
 	m.HandleFunc("POST "+one+"/notes", s.f.writing(s.inProject(s.withIssue(s.note))))
 	m.HandleFunc("GET /projects/{id}/labels", s.inProject(s.listLabels))
 	m.HandleFunc("POST /projects/{id}/labels", s.f.writing(s.inProject(s.createLabel)))
@@ -208,11 +215,11 @@ func (q *issueFilter) holds(is *Issue) bool {
 // list answers the project's issues, every state by default
 // (gitlab-src lib/api/issues.rb:285, :104).
 func (s *Issues) list(w http.ResponseWriter, r *http.Request, p project) {
-	q := filterOf(r, "all")
+	q, login := filterOf(r, "all"), s.f.login()
 	s.mu.Lock()
 	var rows []map[string]any
 	for i := range s.held[p.id] {
-		if is := &s.held[p.id][i]; q.holds(is) {
+		if is := &s.held[p.id][i]; q.holds(is) && (!assignedTo(r) || slices.Contains(is.Assignees, login)) {
 			rows = append(rows, s.record(p, is, q.details))
 		}
 	}
@@ -220,13 +227,19 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request, p project) {
 	send(w, paged(w, r, rows))
 }
 
-// listMine answers the issues the user wrote across every project, the
-// route's default scope created_by_me
+// listMine answers the issues the user wrote, or under assigned_to_me those
+// it is assigned to, across every project, the route's default scope
+// created_by_me
 // (gitlab-src lib/api/issues.rb:176, :94).
 func (s *Issues) listMine(w http.ResponseWriter, r *http.Request) {
 	login := s.f.login()
 	q := filterOf(r, "all")
-	s.sendAcross(w, r, func(_ string, is *Issue) bool { return is.Author == login && q.holds(is) }, q.details)
+	s.sendAcross(w, r, func(_ string, is *Issue) bool {
+		if assignedTo(r) {
+			return slices.Contains(is.Assignees, login) && q.holds(is)
+		}
+		return is.Author == login && q.holds(is)
+	}, q.details)
 }
 
 // listGroup answers the issues of the group's projects and its subgroups'
@@ -239,11 +252,13 @@ func (s *Issues) listGroup(w http.ResponseWriter, r *http.Request) {
 		notFound(w, "Group")
 		return
 	}
-	q := filterOf(r, "all")
+	q, login := filterOf(r, "all"), s.f.login()
 	s.sendAcross(w, r, func(path string, is *Issue) bool {
-		return strings.HasPrefix(path, ns.Path+"/") && q.holds(is)
+		return strings.HasPrefix(path, ns.Path+"/") && q.holds(is) && (!assignedTo(r) || slices.Contains(is.Assignees, login))
 	}, q.details)
 }
+
+func assignedTo(r *http.Request) bool { return r.URL.Query().Get("scope") == scopeAssigned }
 
 // sendAcross answers the issues of every readable project holds keeps.
 func (s *Issues) sendAcross(w http.ResponseWriter, r *http.Request, holds func(string, *Issue) bool, details bool) {
@@ -425,9 +440,36 @@ func (s *Issues) note(w http.ResponseWriter, r *http.Request, p project, is *Iss
 	is.Notes++
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyID: id, keyType: nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
-		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
+		keySystem: false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
 		"resolvable": false, "confidential": false, "internal": false, "imported": false, "imported_from": "none",
 	})
+}
+
+// keySystem tells what GitLab noted itself from what a person wrote.
+const keySystem = "system"
+
+// Word is one note a person wrote: who and when.
+type Word struct {
+	At     time.Time
+	Author string
+}
+
+// notes answers a page of an item's count notes, the newest first, last on
+// top and the others of created. Before them stands what GitLab notes itself,
+// unless activity_filter leaves it out (gitlab-src lib/api/notes.rb).
+func (f *Fake) notes(w http.ResponseWriter, r *http.Request, count int, last []Word, created time.Time) {
+	rows := make([]map[string]any, 0, count+1)
+	if r.URL.Query().Get("activity_filter") != "only_comments" {
+		rows = append(rows, map[string]any{keyID: 1, keySystem: true, keyAuthor: f.person("gitlab"), keyCreatedAt: stamp(created)})
+	}
+	for i := range count {
+		note := map[string]any{keyID: i + 2, keySystem: false, keyAuthor: nil, keyCreatedAt: stamp(created)}
+		if j := len(last) - 1 - i; j >= 0 {
+			note[keyAuthor], note[keyCreatedAt] = f.person(last[j].Author), stamp(last[j].At)
+		}
+		rows = append(rows, note)
+	}
+	send(w, paged(w, r, rows))
 }
 
 // record is is as Entities::Issue answers it, its labels names or, where
@@ -456,7 +498,7 @@ func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
 	return map[string]any{
 		keyID: is.ID, keyIID: is.IID, keyProjectID: p.id, keyTitle: is.Title, keyDescription: is.Description, keyState: is.State,
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), keyClosedAt: stamp(is.ClosedAt),
-		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyNotes: is.Notes,
+		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyAssignees: s.f.people(is.Assignees), keyNotes: is.Notes,
 		"due_date": nullable(is.DueDate), "discussion_locked": is.Locked, "issue_type": is.IssueType,
 		keyType: upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
 		keyLinks: map[string]any{keySelf: self, "notes": self + "/notes", "closed_as_duplicate_of": nil},

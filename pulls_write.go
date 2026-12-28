@@ -110,6 +110,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
@@ -126,6 +127,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	Action.MergeBlocked                                      cannot supply     MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply     SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
@@ -142,6 +144,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -158,6 +161,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -195,6 +199,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
@@ -211,6 +216,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	Action.MergeBlocked                                      cannot supply     MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply     SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
@@ -227,6 +233,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -243,6 +250,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -276,6 +284,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
@@ -292,6 +301,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	Action.MergeBlocked                                      cannot supply     MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply     SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
@@ -308,6 +318,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -324,6 +335,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -433,6 +445,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
@@ -449,6 +462,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	Action.MergeBlocked                                      cannot supply     MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply     SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
 //	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
@@ -465,6 +479,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time
@@ -481,6 +496,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
+//	Action.ChangesAtHead                                     cannot supply  SupportUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull record carries no status
 //	BodyEditedAt                                             cannot supply  zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply  zero: the pull request record carries no publish time

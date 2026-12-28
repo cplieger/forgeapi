@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -197,8 +198,24 @@ var githubRunFilters = map[transport.RunState][]string{
 	transport.RunCompleted:  {memberCompleted},
 }
 
-// githubRunsRow is the runs route's row.
-const githubRunsRow = "GET /repos/{owner}/{repo}/actions/runs"
+// The rows of the runs route and of one workflow's.
+const (
+	githubRunsRow         = "GET /repos/{owner}/{repo}/actions/runs"
+	githubWorkflowRunsRow = "GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs"
+)
+
+// githubRunsAt is the row and the path of the run list set asks for, and its
+// query's first filter, the branch.
+func githubRunsAt(repo RepoRef, set *transport.ListSettings) (row, route string, query url.Values) {
+	query = url.Values{}
+	if set.BranchSet {
+		query.Set("branch", set.Branch)
+	}
+	if set.WorkflowSet {
+		return githubWorkflowRunsRow, githubRepoRoute(repo, "/actions/workflows/"+set.Workflow+"/runs"), query
+	}
+	return githubRunsRow, githubRepoRoute(repo, "/actions/runs"), query
+}
 
 func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error) {
 	const op = "ListRuns"
@@ -217,13 +234,27 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	if set.RunStateSet {
 		statuses = githubRunFilters[set.RunState]
 	}
+	var page Page[Run]
 	switch {
 	case len(statuses) > 1:
-		return c.stagedRuns(ctx, op, repo, &set, statuses)
+		page, err = c.stagedRuns(ctx, op, repo, &set, statuses)
 	case set.SinceSet:
-		return c.runsSince(ctx, op, repo, &set, statuses)
+		page, err = c.runsSince(ctx, op, repo, &set, statuses)
+	default:
+		page, err = c.runsPage(ctx, op, repo, &set, statuses)
 	}
-	query := url.Values{}
+	if err == nil && set.WaitReasons {
+		err = c.waitReasons(ctx, op, page.Items)
+	}
+	if err != nil {
+		return Page[Run]{}, err
+	}
+	return page, nil
+}
+
+// runsPage is one page of the runs route under at most one status.
+func (c *githubClient) runsPage(ctx context.Context, op string, repo RepoRef, set *transport.ListSettings, statuses []string) (Page[Run], error) {
+	row, route, query := githubRunsAt(repo, set)
 	if len(statuses) == 1 {
 		query.Set(keyStatus, statuses[0])
 	}
@@ -231,15 +262,15 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 	var items []Run
 	var total *int
 	var moved githubRename
-	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: query, Into: &runs}
-	next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &set, req, func(resp *transport.Response) (link.PageRows, error) {
+	req := &transport.Request{Op: op, Method: http.MethodGet, Path: route, Query: query, Into: &runs}
+	next, partial, err := c.restList(ctx, row, repo.Encode(), set, req, func(resp *transport.Response) (link.PageRows, error) {
 		home, failed := c.runsHome(ctx, op, repo, resp, &moved)
 		if failed != nil {
 			return link.PageRows{}, failed
 		}
-		items, failed = c.listedRuns(ctx, op, resp, &runs, home, &set, nil)
+		items, failed = c.listedRuns(ctx, op, resp, &runs, home, set, nil)
 		var window *int
-		if set.RunStateSet {
+		if set.RunStateSet || set.BranchSet {
 			window = &runs.TotalCount
 		} else {
 			total = &runs.TotalCount
@@ -254,6 +285,32 @@ func (c *githubClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListO
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
 	return page, nil
+}
+
+// waitReasons reads the pending deployments of each of runs held on an
+// environment, and sets [WaitTimer] on one that nobody has to approve: every
+// environment it waits for has a timer and no reviewer
+// (https://docs.github.com/en/rest/actions/workflow-runs#get-pending-deployments-for-a-workflow-run).
+func (c *githubClient) waitReasons(ctx context.Context, op string, runs []Run) error {
+	for i := range runs {
+		run := &runs[i]
+		if run.WaitingOn != WaitApproval {
+			continue
+		}
+		var pending []githubwire.PendingDeployment
+		_, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments",
+			githubRepoRoute(run.Repo, "/actions/runs/"+strconv.FormatInt(run.Ref.ID, 10)+"/pending_deployments"), nil, &pending)
+		if err != nil && !refusedAlone(err) {
+			return err
+		}
+		person := func(d githubwire.PendingDeployment) bool {
+			return d.WaitTimer <= 0 || d.Reviewers == nil || len(d.Reviewers) > 0
+		}
+		if len(pending) > 0 && !slices.ContainsFunc(pending, person) {
+			run.WaitingOn = WaitTimer
+		}
+	}
+	return nil
 }
 
 // runsHome is the repository a run page answered for: repo, or the new home
@@ -274,7 +331,7 @@ func (c *githubClient) listedRuns(ctx context.Context, op string, resp *transpor
 	}
 	out := make([]Run, 0, len(runs.WorkflowRuns))
 	for i := range runs.WorkflowRuns {
-		if run := c.normalizeRun(&runs.WorkflowRuns[i], repo); runInState(set, &run) {
+		if run := c.normalizeRun(&runs.WorkflowRuns[i], repo); runSelected(set, &run) {
 			out = append(out, run)
 		}
 	}
@@ -351,15 +408,16 @@ func (u *githubRunUnion) walk(ctx context.Context, c *githubClient, op string, r
 	var at githubRunPlace
 	for range c.core.Budget().ListPages {
 		sub.After = at.after
-		query := url.Values{keyStatus: {status}}
+		row, route, query := githubRunsAt(repo, &sub)
+		query.Set(keyStatus, status)
 		span := at.span(u.span)
 		if span != nil {
 			query.Set("created", span.created())
 		}
 		var runs githubwire.WorkflowRuns
 		var got []Run
-		req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/actions/runs"), Query: query, Into: &runs}
-		next, partial, err := c.restList(ctx, githubRunsRow, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
+		req := &transport.Request{Op: op, Method: http.MethodGet, Path: route, Query: query, Into: &runs}
+		next, partial, err := c.restList(ctx, row, repo.Encode(), &sub, req, func(resp *transport.Response) (link.PageRows, error) {
 			home, err := c.runsHome(ctx, op, repo, resp, &u.moved)
 			if err == nil {
 				got, err = c.listedRuns(ctx, op, resp, &runs, home, &sub, span)
@@ -446,7 +504,7 @@ func githubOldestDated(rows []githubwire.WorkflowRun) (int64, bool) {
 func (u *githubRunUnion) add(runs []Run) {
 	for i := range runs {
 		at := slices.IndexFunc(u.rows, func(r Run) bool { return r.Ref.ID == runs[i].Ref.ID })
-		kept := runInState(u.set, &runs[i])
+		kept := runSelected(u.set, &runs[i])
 		switch {
 		case at >= 0 && !kept:
 			u.rows = slices.Delete(u.rows, at, at+1)
@@ -484,13 +542,14 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	if bounded, ok := c.unpagedList[Run](walk.mint()); ok {
 		return bounded, nil
 	}
-	query := walk.query(set)
+	row, route, query := githubRunsAt(repo, set)
+	maps.Copy(query, walk.query(set))
 	if len(statuses) == 1 {
 		query.Set(keyStatus, statuses[0])
 	}
 	var runs githubwire.WorkflowRuns
 	var moved githubRename
-	resp, err := c.readJSON(ctx, op, githubRunsRow, githubRepoRoute(repo, "/actions/runs"), query, &runs)
+	resp, err := c.readJSON(ctx, op, row, route, query, &runs)
 	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
 		return Page[Run]{}, stale
 	}
@@ -514,7 +573,7 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	}
 	items := make([]Run, 0, len(answer))
 	for i := range answer {
-		if run := c.normalizeRun(&answer[i], home); runInState(set, &run) {
+		if run := c.normalizeRun(&answer[i], home); runSelected(set, &run) {
 			items = append(items, run)
 		}
 	}

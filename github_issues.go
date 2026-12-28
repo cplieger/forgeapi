@@ -90,16 +90,20 @@ func (c *githubClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 	if moved.read {
 		page.Moved = &Move{ForgeID: moved.forgeID, To: moved.to}
 	}
-	return page, nil
+	return worded(page, set.LastWords, c.issueWords(ctx, op))
 }
 
-func (c *githubClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
+func (c *githubClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef, opts ...ReadOption) (Issue, error) {
 	const op = "ReadIssue"
 	ctx = call(ctx, c.core, op, op)
 	if err := githubCheckRepo(repo); err != nil {
 		return Issue{}, err
 	}
 	if err := checkIssueRef(issue); err != nil {
+		return Issue{}, err
+	}
+	set, err := issueReadOptions(opts)
+	if err != nil {
 		return Issue{}, err
 	}
 	var record githubwire.RestIssue
@@ -112,7 +116,7 @@ func (c *githubClient) readIssue(ctx context.Context, repo RepoRef, issue IssueR
 		return Issue{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindNotFound,
 			"the number names a pull request, and this operation reads issues alone")
 	}
-	return c.normalizeIssue(&record, home), nil
+	return wordedOne(c.normalizeIssue(&record, home), set.lastWords, c.issueWords(ctx, op))
 }
 
 // issueHome is the repository one issue read's answer lives in: the one named,
@@ -165,6 +169,7 @@ func (c *githubClient) normalizeIssue(r *githubwire.RestIssue, repo RepoRef) Iss
 		AuthorKind:  kind,
 		WebURL:      r.WebURL,
 		Labels:      githubLabels(r.Labels),
+		Assignees:   loginsOf(r.Assignees, githubLogin),
 		Comments:    countOf(r.Comments),
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
@@ -187,6 +192,8 @@ func (c *githubClient) restAuthor(u *githubwire.RestUser) (string, AccountKind) 
 	}
 	return u.Login, githubMapped(c, "author type (rest)", u.Type, githubAccountKinds)
 }
+
+func githubLogin(u *githubwire.RestUser) string { return u.Login }
 
 // githubMapped is [memberOf] over GitHub's folded spelling.
 func githubMapped[T ~int](c *githubClient, field, raw string, table map[string]T) T {

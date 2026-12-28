@@ -1,5 +1,5 @@
 {
-  "//": "cut from the pull-request record GitHub documents for \"Get a pull request\" in its REST description for API version 2026-03-10, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, its node id added, beside the convertPullRequestToDraft payload GitHub's GraphQL schema declares, selecting the pull request's isDraft; the versions route is Open.json's",
+  "//": "cut from the pull-request record GitHub documents for \"Get a pull request\" in its REST description for API version 2026-03-10, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, its node id added, beside the convertPullRequestToDraft payload GitHub's GraphQL schema declares, selecting the pull request's isDraft; the versions route is Open.json's; the assignees, a review's commit and an issue's repository, where the answer has them, added as the product declares them, the canonical author its one assignee",
   "routes": [
     {
       "method": "GET",
@@ -28,6 +28,11 @@
             "name": "example-label",
             "color": "ededed",
             "description": "Example label."
+          }
+        ],
+        "assignees": [
+          {
+            "login": "example-user"
           }
         ],
         "comments": 2,
