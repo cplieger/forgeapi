@@ -179,7 +179,8 @@ func byteClass(extra string) [256]bool {
 // character, a space or one of "\^:?*[", "..", "@{" or "@" alone (git's own
 // rule, git-check-ref-format), an empty or "." segment, a leading or trailing
 // "/", or a "%" before two hex digits. A name such as "@scope/tool@1.2.0" or
-// "fix/#12-é" passes, so escape a ref before you put it in an address of your
+// "fix/#12-é" passes, and so does one git refuses for its ending, which the
+// forge answers. So escape a ref before you put it in an address of your
 // own; every call of this package does.
 func ValidateRef(ref string) error {
 	if fe := transport.CheckRef(ref); fe != nil {

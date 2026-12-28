@@ -418,7 +418,7 @@ func tagSegments(under, name string) []transport.Part {
 		if i > 0 {
 			parts = append(parts, transport.Literal("/"))
 		}
-		parts = append(parts, transport.Segment(component))
+		parts = append(parts, transport.Name(component))
 	}
 	return parts
 }

@@ -289,7 +289,7 @@ func checkRunFilters(s *transport.ListSettings) error {
 		return localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
 	case s.SinceSet && s.Since.IsZero():
 		return localError(CodeListSinceInvalid, "since bound is the zero time")
-	case s.WorkflowSet && (!githubWorkflowFile(s.Workflow) || strings.Contains(s.Workflow, "/") || ValidateRef(s.Workflow) != nil):
+	case s.WorkflowSet && (!githubWorkflowFile(s.Workflow) || strings.Contains(s.Workflow, "/") || transport.CheckPathValue(s.Workflow, CodeRequestInvalid) != nil):
 		return localError(CodeRequestInvalid, "the workflow names no .yml or .yaml file of a workflow folder")
 	case s.BranchSet:
 		return ValidateRef(s.Branch)
