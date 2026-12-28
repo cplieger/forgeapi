@@ -141,9 +141,12 @@ func listOf[W any](ctx context.Context, x *seam.Conn, call *seam.Call, opts []fo
 // its error, or on an addressed read the presence a 404 proves; read sends
 // the role read under the caller's own operation.
 func refusal(class Class, segments []string, a seam.Answer, message string, addressed bool, read func(*seam.Call, any) error) (Presence, error) {
+	if off := switchedOff[class]; off != "" && strings.HasPrefix(message, off) {
+		return PresenceUnknown, a.Refuse(forgeapi.CodeFeatureOff, seam.Say("the repository has this class of alerts switched off"))
+	}
 	if a.Status == http.StatusNotFound && class == ClassSecret {
 		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous,
-			seam.Say("GitHub answers 404 alike for a public repository, secret scanning turned off and no such alert"))
+			seam.Say("GitHub answers 404 alike for no such alert and for a repository whose alerts it does not show"))
 	}
 	// GitHub states a secondary limit by a 403's message alone, which the
 	// base's mapping reads as the limit it is.
@@ -183,6 +186,15 @@ func (w *wireRole) holds(class Class) bool {
 		return p.Admin
 	}
 	return p.Admin || p.Maintain || p.Push
+}
+
+// switchedOff is how GitHub's message begins where a repository has a class of
+// alerts switched off, a 404 for secrets and a 403 for the others, as it
+// answered on 28 December 2026.
+var switchedOff = map[Class]string{
+	ClassCode:       "Code scanning is not enabled for this repository",
+	ClassDependency: "Dependabot alerts are disabled for this repository",
+	ClassSecret:     "Secret scanning is disabled on this repository",
 }
 
 // tier reports whether a 403's message names the GitHub product the
