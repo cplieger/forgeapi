@@ -7,7 +7,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Expected values: Error.Anonymous's godoc: an answered error carries its

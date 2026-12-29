@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // fakeIssuer is an OAuth token endpoint over TLS whose answer a test

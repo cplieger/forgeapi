@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/actions"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // call is one function of this package, run on c with inputs every

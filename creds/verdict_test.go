@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // sourceError is err's *forgeapi.Error, failing the test where it has none

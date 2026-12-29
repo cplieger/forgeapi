@@ -9,8 +9,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // Quoted is text an instance, a proxy, the network or a credential source
@@ -97,7 +97,7 @@ func (q *quoter) quote(text string) Quoted {
 			secrets[i] = secret.Reveal()
 		}
 	}
-	out, _ := textsafe.RedactSingleLineCapped(text, maxMessageBytes, "...", secrets...)
+	out, _ := textsafe.SanitizeSingleLineCapped(text, maxMessageBytes, "...", secrets...)
 	return Quoted{text: out}
 }
 

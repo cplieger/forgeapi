@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // readTimeout bounds a read of the store by a call that takes no context.

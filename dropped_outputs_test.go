@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/go/core/masked/maskedtest"
 )
 
 const (

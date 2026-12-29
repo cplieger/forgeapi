@@ -7,7 +7,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // StaticSource is a [CredentialSource] holding one token that never changes:

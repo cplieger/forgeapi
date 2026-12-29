@@ -10,8 +10,8 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/creds/credstest"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/sealed/v2"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/sealed"
 )
 
 func TestTheExampleOverAFileIsAKeeper(t *testing.T) {

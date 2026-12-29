@@ -27,7 +27,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds/credstest"
 	"github.com/cplieger/forgeapi/v3/gitcred"
 	"github.com/cplieger/forgeapi/v3/internal/credtest"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // tally records what the helper's two counters report.
