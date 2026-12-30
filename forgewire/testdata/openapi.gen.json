@@ -71,76 +71,6 @@
         ],
         "type": "object"
       },
-      "CheckResult": {
-        "additionalProperties": true,
-        "properties": {
-          "account": {
-            "type": "string"
-          },
-          "check_ticket": {
-            "type": "string"
-          },
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/CheckAnswer"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "credential": {
-            "$ref": "#/components/schemas/TokenKind"
-          },
-          "grant": {
-            "items": {
-              "$ref": "#/components/schemas/SupportEntry"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "owners": {
-            "items": {
-              "$ref": "#/components/schemas/Owner"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "owners_partial": {
-            "type": "boolean"
-          },
-          "permissions": {
-            "items": {
-              "$ref": "#/components/schemas/SupportEntry"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "reach": {
-            "$ref": "#/components/schemas/SupportEntry"
-          },
-          "token": {
-            "$ref": "#/components/schemas/TokenResult"
-          }
-        },
-        "required": [
-          "check_ticket",
-          "account",
-          "credential",
-          "owners",
-          "grant",
-          "permissions",
-          "checks",
-          "owners_partial"
-        ],
-        "type": "object"
-      },
       "Conn": {
         "additionalProperties": false,
         "properties": {
@@ -1134,12 +1064,6 @@
           "app": {
             "$ref": "#/components/schemas/AppRequest"
           },
-          "check_ticket": {
-            "maxLength": 2048,
-            "type": "string",
-            "x-max-bytes": 2048,
-            "x-min-bytes": 1
-          },
           "connection": {
             "$ref": "#/components/schemas/Conn"
           },
@@ -1158,6 +1082,12 @@
           "probe": {
             "$ref": "#/components/schemas/ProbeRequest"
           },
+          "test_ticket": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-max-bytes": 2048,
+            "x-min-bytes": 1
+          },
           "token": {
             "maxLength": 8192,
             "type": "string",
@@ -1168,7 +1098,7 @@
         "required": [
           "connection",
           "key",
-          "check_ticket"
+          "test_ticket"
         ],
         "type": "object"
       },
@@ -1231,6 +1161,76 @@
           "key",
           "support",
           "evidence"
+        ],
+        "type": "object"
+      },
+      "TestResult": {
+        "additionalProperties": true,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckAnswer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "credential": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "grant": {
+            "items": {
+              "$ref": "#/components/schemas/SupportEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/Owner"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "owners_partial": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/SupportEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reach": {
+            "$ref": "#/components/schemas/SupportEntry"
+          },
+          "test_ticket": {
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/TokenResult"
+          }
+        },
+        "required": [
+          "test_ticket",
+          "account",
+          "credential",
+          "owners",
+          "grant",
+          "permissions",
+          "checks",
+          "owners_partial"
         ],
         "type": "object"
       },
@@ -1328,544 +1328,9 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/forges/check": {
-      "post": {
-        "description": "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
-        "operationId": "forge.check",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Wire-Version",
-            "required": false,
-            "schema": {
-              "maxLength": 13,
-              "minLength": 3,
-              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.",
-            "in": "header",
-            "name": "Account-Expect",
-            "required": false,
-            "schema": {
-              "minLength": 2,
-              "pattern": "^[\\x20-\\x7E]*$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DraftRequest_Conn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckResult"
-                }
-              }
-            },
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Location": {
-                "schema": {
-                  "format": "uri-reference",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forge_unknown_product",
-                        "forge_token_invalid",
-                        "forge_app_key_invalid",
-                        "bad_body",
-                        "invalid_body",
-                        "idempotency_key_unsupported",
-                        "non_canonical_path",
-                        "forwarded_proto_required"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Bad Request",
-            "x-error-codes": [
-              "forge_unknown_product",
-              "forge_token_invalid",
-              "forge_app_key_invalid",
-              "bad_body",
-              "invalid_body",
-              "idempotency_key_unsupported",
-              "non_canonical_path",
-              "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_required"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_required"
-            ]
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "connection_forbidden",
-                        "person_required",
-                        "auth_recent_auth_required",
-                        "host_not_allowed",
-                        "loopback_only",
-                        "auth_https_required",
-                        "cross_origin_refused"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Forbidden",
-            "x-error-codes": [
-              "connection_forbidden",
-              "person_required",
-              "auth_recent_auth_required",
-              "host_not_allowed",
-              "loopback_only",
-              "auth_https_required",
-              "cross_origin_refused"
-            ]
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "not_found"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Not Found",
-            "x-error-codes": [
-              "not_found"
-            ]
-          },
-          "405": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "method_not_allowed"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Method Not Allowed",
-            "x-error-codes": [
-              "method_not_allowed"
-            ]
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "discriminator": {
-                    "mapping": {
-                      "account_mismatch": "#/components/schemas/Envelope.account_mismatch",
-                      "connection_account_changed": "#/components/schemas/Envelope.connection_account_changed",
-                      "connection_changed": "#/components/schemas/Envelope.connection_changed",
-                      "forge_device_denied": "#/components/schemas/Envelope.forge_device_denied",
-                      "forge_device_pending": "#/components/schemas/Envelope.forge_device_pending",
-                      "grant_consumed": "#/components/schemas/Envelope.grant_consumed",
-                      "reconnect_required": "#/components/schemas/Envelope.reconnect_required",
-                      "wire_mismatch": "#/components/schemas/Envelope.wire_mismatch"
-                    },
-                    "propertyName": "code"
-                  },
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Envelope.connection_changed"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.reconnect_required"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.forge_device_pending"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.grant_consumed"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.forge_device_denied"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.connection_account_changed"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.wire_mismatch"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Envelope.account_mismatch"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Conflict",
-            "x-error-codes": [
-              "connection_changed",
-              "reconnect_required",
-              "forge_device_pending",
-              "grant_consumed",
-              "forge_device_denied",
-              "connection_account_changed",
-              "wire_mismatch",
-              "account_mismatch"
-            ]
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forge_device_expired"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Gone",
-            "x-error-codes": [
-              "forge_device_expired"
-            ]
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "body_too_large"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Request Entity Too Large",
-            "x-error-codes": [
-              "body_too_large"
-            ]
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "unsupported_media_type"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unsupported Media Type",
-            "x-error-codes": [
-              "unsupported_media_type"
-            ]
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forge_refused",
-                        "connection_invalid",
-                        "connection_refused"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unprocessable Entity",
-            "x-error-codes": [
-              "forge_refused",
-              "connection_invalid",
-              "connection_refused"
-            ]
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forge_rate_limited",
-                        "rate_limited"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Too Many Requests",
-            "x-error-codes": [
-              "forge_rate_limited",
-              "rate_limited"
-            ]
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "internal_error",
-                        "internal_not_run"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Internal Server Error",
-            "x-error-codes": [
-              "internal_error",
-              "internal_not_run"
-            ]
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forge_unreachable"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Bad Gateway",
-            "x-error-codes": [
-              "forge_unreachable"
-            ]
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "store_unavailable",
-                        "store_failed"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Service Unavailable",
-            "x-error-codes": [
-              "store_unavailable",
-              "store_failed"
-            ]
-          }
-        },
-        "security": [
-          {
-            "session": [
-              "admin"
-            ]
-          },
-          {
-            "key": [
-              "admin"
-            ]
-          }
-        ],
-        "summary": "Check a connection's credential",
-        "tags": [
-          "forge"
-        ],
-        "x-access": {
-          "class": "scoped",
-          "scope": "admin"
-        },
-        "x-adapter": "forgewire",
-        "x-max-body-bytes": 262144,
-        "x-person-only": {
-          "actions": [
-            "secret_retarget"
-          ],
-          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
-        },
-        "x-reasons": {
-          "connection_invalid": {
-            "listed": [],
-            "open": true
-          },
-          "connection_refused": {
-            "listed": [],
-            "open": true
-          },
-          "forge_app_key_invalid": {
-            "listed": [],
-            "open": true
-          },
-          "forge_device_denied": {
-            "listed": [],
-            "open": true
-          },
-          "forge_device_expired": {
-            "listed": [],
-            "open": true
-          },
-          "forge_rate_limited": {
-            "listed": [],
-            "open": true
-          },
-          "forge_refused": {
-            "listed": [],
-            "open": true
-          },
-          "forge_token_invalid": {
-            "listed": [],
-            "open": true
-          },
-          "forge_unknown_product": {
-            "listed": [],
-            "open": true
-          },
-          "forge_unreachable": {
-            "listed": [],
-            "open": true
-          },
-          "reconnect_required": {
-            "listed": [],
-            "open": true
-          }
-        },
-        "x-resend": {
-          "by": "never"
-        }
-      }
-    },
     "/api/forges/connect": {
       "post": {
-        "description": "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a credential changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
+        "description": "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.test saw, answering the saved connection's version. The test_ticket is the precondition: a credential changed since the test answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
         "operationId": "forge.connect",
         "parameters": [
           {
@@ -2335,6 +1800,29 @@
               "store_unavailable",
               "store_failed"
             ]
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "store_full"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Insufficient Storage",
+            "x-error-codes": [
+              "store_full"
+            ]
           }
         },
         "security": [
@@ -2349,7 +1837,7 @@
             ]
           }
         ],
-        "summary": "Save a checked connection",
+        "summary": "Save a tested connection",
         "tags": [
           "forge"
         ],
@@ -2418,7 +1906,7 @@
     },
     "/api/forges/detect": {
       "post": {
-        "description": "Reads, anonymously, which forge the connection's web base names, and answers its family, product, version and bases. A connection carrying a header, client certificate or proxy login is refused connection_invalid with nothing sent: check it instead.",
+        "description": "Reads, anonymously, which forge the connection's web base names, and answers its family, product, version and bases. A connection carrying a header, client certificate or proxy login is refused connection_invalid with nothing sent: test it instead.",
         "operationId": "forge.detect",
         "parameters": [
           {
@@ -2779,6 +2267,29 @@
             "x-error-codes": [
               "forge_unreachable"
             ]
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "store_full"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Insufficient Storage",
+            "x-error-codes": [
+              "store_full"
+            ]
           }
         },
         "security": [
@@ -2836,7 +2347,7 @@
     },
     "/api/forges/devices/begin": {
       "post": {
-        "description": "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.check and forge.connect take the handle as the draft's device.",
+        "description": "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.test and forge.connect take the handle as the draft's device.",
         "operationId": "forge.device.begin",
         "parameters": [
           {
@@ -3235,6 +2746,29 @@
             "x-error-codes": [
               "store_unavailable",
               "store_failed"
+            ]
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "store_full"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Insufficient Storage",
+            "x-error-codes": [
+              "store_full"
             ]
           }
         },
@@ -3849,6 +3383,564 @@
           "scope": "admin"
         },
         "x-adapter": "forgewire"
+      }
+    },
+    "/api/forges/test": {
+      "post": {
+        "description": "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the test_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+        "operationId": "forge.test",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequest_Conn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "forge_unknown_product",
+                        "forge_token_invalid",
+                        "forge_app_key_invalid",
+                        "bad_body",
+                        "invalid_body",
+                        "idempotency_key_unsupported",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "forge_unknown_product",
+              "forge_token_invalid",
+              "forge_app_key_invalid",
+              "bad_body",
+              "invalid_body",
+              "idempotency_key_unsupported",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-error-codes": [
+              "auth_required"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "connection_forbidden",
+                        "person_required",
+                        "auth_recent_auth_required",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "auth_https_required",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "connection_forbidden",
+              "person_required",
+              "auth_recent_auth_required",
+              "host_not_allowed",
+              "loopback_only",
+              "auth_https_required",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "account_mismatch": "#/components/schemas/Envelope.account_mismatch",
+                      "connection_account_changed": "#/components/schemas/Envelope.connection_account_changed",
+                      "connection_changed": "#/components/schemas/Envelope.connection_changed",
+                      "forge_device_denied": "#/components/schemas/Envelope.forge_device_denied",
+                      "forge_device_pending": "#/components/schemas/Envelope.forge_device_pending",
+                      "grant_consumed": "#/components/schemas/Envelope.grant_consumed",
+                      "reconnect_required": "#/components/schemas/Envelope.reconnect_required",
+                      "wire_mismatch": "#/components/schemas/Envelope.wire_mismatch"
+                    },
+                    "propertyName": "code"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.reconnect_required"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_pending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.grant_consumed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.forge_device_denied"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.connection_account_changed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.wire_mismatch"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope.account_mismatch"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "connection_changed",
+              "reconnect_required",
+              "forge_device_pending",
+              "grant_consumed",
+              "forge_device_denied",
+              "connection_account_changed",
+              "wire_mismatch",
+              "account_mismatch"
+            ]
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "forge_device_expired"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Gone",
+            "x-error-codes": [
+              "forge_device_expired"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "body_too_large"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-error-codes": [
+              "body_too_large"
+            ]
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "x-error-codes": [
+              "unsupported_media_type"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "forge_refused",
+                        "connection_invalid",
+                        "connection_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "x-error-codes": [
+              "forge_refused",
+              "connection_invalid",
+              "connection_refused"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "forge_rate_limited",
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "forge_rate_limited",
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "forge_unreachable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway",
+            "x-error-codes": [
+              "forge_unreachable"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "store_unavailable",
+                        "store_failed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "store_unavailable",
+              "store_failed"
+            ]
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "store_full"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Insufficient Storage",
+            "x-error-codes": [
+              "store_full"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Test a connection",
+        "tags": [
+          "forge"
+        ],
+        "x-access": {
+          "class": "scoped",
+          "scope": "admin"
+        },
+        "x-adapter": "forgewire",
+        "x-max-body-bytes": 262144,
+        "x-person-only": {
+          "actions": [
+            "secret_retarget"
+          ],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
+        "x-reasons": {
+          "connection_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "connection_refused": {
+            "listed": [],
+            "open": true
+          },
+          "forge_app_key_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "forge_device_denied": {
+            "listed": [],
+            "open": true
+          },
+          "forge_device_expired": {
+            "listed": [],
+            "open": true
+          },
+          "forge_rate_limited": {
+            "listed": [],
+            "open": true
+          },
+          "forge_refused": {
+            "listed": [],
+            "open": true
+          },
+          "forge_token_invalid": {
+            "listed": [],
+            "open": true
+          },
+          "forge_unknown_product": {
+            "listed": [],
+            "open": true
+          },
+          "forge_unreachable": {
+            "listed": [],
+            "open": true
+          },
+          "reconnect_required": {
+            "listed": [],
+            "open": true
+          }
+        },
+        "x-resend": {
+          "by": "never"
+        }
       }
     },
     "/api/forges/{key}": {
@@ -4543,6 +4635,11 @@
       "no_effect": true,
       "remediation": "Nothing was written: the app is stopping or its store failed; send the request again once it runs.",
       "status": 503
+    },
+    "store_full": {
+      "no_effect": true,
+      "remediation": "The disk with the server's data is full. Free some space on it, then send the request again.",
+      "status": 507
     },
     "store_unavailable": {
       "no_effect": true,

@@ -28,9 +28,11 @@ type Config struct {
 	// ClientOptions are passed to every client the Connector opens. What only
 	// one connection may do is its draft's [Reach].
 	ClientOptions []forgeapi.Option
-	// Logger receives forgewire's own lines: a store failure, an unknown outcome
-	// or a failed revoke at Warn, each naming the operation, the family and a
-	// DiagID, never a key, token, host or setting. nil logs to slog.Default.
+	// Logger receives forgewire's own lines, whose message is a fixed name: at
+	// Info forgewire.connection.tested for each test, with the server it asked,
+	// and at Warn a store failure, an unknown outcome or a failed revoke, each
+	// naming the operation, the family and a DiagID. None names a key, a token or
+	// a setting. nil logs to slog.Default.
 	Logger *slog.Logger
 	// Require is the grant the consumer's job needs: a save whose check reads
 	// any of them as forgeapi.SupportNo is refused before anything is stored.

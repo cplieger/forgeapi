@@ -196,9 +196,9 @@ type logRecords struct {
 	records []slog.Record
 }
 
-func (*logRecords) Enabled(context.Context, slog.Level) bool { return true }
-func (l *logRecords) WithAttrs([]slog.Attr) slog.Handler     { return l }
-func (l *logRecords) WithGroup(string) slog.Handler          { return l }
+func (*logRecords) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
+func (l *logRecords) WithAttrs([]slog.Attr) slog.Handler         { return l }
+func (l *logRecords) WithGroup(string) slog.Handler              { return l }
 func (l *logRecords) Handle(_ context.Context, r slog.Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()

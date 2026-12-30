@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -299,5 +300,58 @@ func TestATokenThatMayNotListOrganizationsSignsIn(t *testing.T) {
 	ck := mustCheck(t, c, person, patDraft(f, "ghp_one"))
 	if r := ck.Result(); r.Account != "person" || len(r.Owners) != 1 || r.Owners[0].Login != "person" || !r.OwnersPartial {
 		t.Errorf("Result = %+v, want person alone, in part", r)
+	}
+}
+
+// TestATestNamesItsServerInTheLog tests connections that work, that the forge
+// refuses, and that wait for the person: each that asks leaves one line.
+func TestATestNamesItsServerInTheLog(t *testing.T) {
+	a := newAppForge(t)
+	var logs strings.Builder
+	a.c.cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	line := func(d *Draft) string {
+		t.Helper()
+		logs.Reset()
+		_, _ = a.c.Check(t.Context(), person, d)
+		_, text, _ := strings.Cut(strings.TrimSpace(logs.String()), "msg=")
+		return text
+	}
+	at, err := url.Parse(a.conn.WebBaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := at.Scheme + "://" + at.Host
+	good := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
+	if got, want := line(good), "forgewire.connection.tested server="+server+" ok=true code=\"\""; got != want {
+		t.Errorf("a test that works logs %q, want %q", got, want)
+	}
+	a.connect(t, good)
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	if got := line(good); got != "forgewire.connection.tested server="+server+" ok=false code=connection_account_changed" {
+		t.Errorf("a test of another account logs %q, want one line with its code", got)
+	}
+	moved := a.draft(Credential{})
+	moved.Keep.Credential, moved.Connection.WebBaseURL = true, "https://git.example"
+	if got := line(moved); got != "" {
+		t.Errorf("a test that waits for the person logs %q", got)
+	}
+	bad := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
+	for _, address := range []string{"https://user:a-password@git.example:8443/a-secret-path?token=x#a-word", "https://ghp_a-token?x@git.example", "//git.example/a-secret-path", "a-secret-word"} {
+		bad.Connection.WebBaseURL = address
+		if got, want := line(bad), `forgewire.connection.tested server="" ok=false code=connection_invalid`; got != want {
+			t.Errorf("a test of %s logs %q, want %q", address, got, want)
+		}
+	}
+	good.Connection.APIBaseURL = strings.Replace(a.conn.WebBaseURL, "127.0.0.1", "localhost", 1) + "/api/v3"
+	if got := line(good); !strings.Contains(got, " server="+server+" ") || !strings.HasSuffix(got, " api_server="+strings.Replace(server, "127.0.0.1", "localhost", 1)) {
+		t.Errorf("a test with an address for programs logs %q, want both servers", got)
+	}
+	good.Connection.APIBaseURL = ""
+	a.Answer("GET /user", http.StatusUnauthorized, nil, `{"message":"Bad credentials"}`)
+	if got, want := line(good), "forgewire.connection.tested server="+server+" ok=false code=unauthorized"; got != want {
+		t.Errorf("a refused token logs %q, want %q", got, want)
+	}
+	if got := codeOf(&authorityError{err: &forgeapi.Error{Code: "a_word_of_the_app"}}); got != "connection_forbidden" {
+		t.Errorf("what the app does not allow has the code %q", got)
 	}
 }

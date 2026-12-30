@@ -36,27 +36,27 @@ func (w ssoWire) RoundTrip(r *http.Request) (*http.Response, error) {
 func checkBody(t *testing.T, rc *rowsCase, token, probe string) []byte {
 	t.Helper()
 	body := `{"key":"forge","connection":` + rc.conn("") + `,"token":"` + token + `"` + probe + `}`
-	a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+	a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 	if a.status != http.StatusOK {
-		t.Fatalf("forge.check = %d %s", a.status, a.body)
+		t.Fatalf("forge.test = %d %s", a.status, a.body)
 	}
 	return a.body
 }
 
-// strict decodes body into a CheckResult refusing any member the type does
+// strict decodes body into a TestResult refusing any member the type does
 // not declare, as a client generated from the row reads it.
-func strict(t *testing.T, body []byte) forgewire.CheckResult {
+func strict(t *testing.T, body []byte) forgewire.TestResult {
 	t.Helper()
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var r forgewire.CheckResult
+	var r forgewire.TestResult
 	if err := dec.Decode(&r); err != nil {
-		t.Fatalf("decoding %s as CheckResult = %v", body, err)
+		t.Fatalf("decoding %s as TestResult = %v", body, err)
 	}
 	return r
 }
 
-// TestCheckAnswersTheGrantOnTheWire drives forge.check over a GHES fake with
+// TestCheckAnswersTheGrantOnTheWire drives forge.test over a GHES fake with
 // a fine-grained token whose probe reaches its organization and answers two
 // different permission verdicts, and holds the HTTP JSON body to the
 // verdicts the base answers through its accessors.
@@ -97,7 +97,7 @@ func TestCheckAnswersTheGrantOnTheWire(t *testing.T) {
 		OwnersPartial bool   `json:"owners_partial"`
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
-		t.Fatalf("forge.check body = %v", err)
+		t.Fatalf("forge.test body = %v", err)
 	}
 	t.Run("every_grant_key", func(t *testing.T) {
 		keys := forgeapi.GrantCapabilities()
@@ -145,7 +145,7 @@ func TestCheckAnswersTheGrantOnTheWire(t *testing.T) {
 	})
 }
 
-// TestOwnersPartialOnTheWire holds owners_partial alone over forge.check:
+// TestOwnersPartialOnTheWire holds owners_partial alone over forge.test:
 // a fine-grained token's one page, a page GitHub marks SSO-withheld and a
 // 101-owner account's first page answer true, a complete last page false.
 func TestOwnersPartialOnTheWire(t *testing.T) {
@@ -201,20 +201,20 @@ func TestTheRowsWriteNoSecretToTheirLog(t *testing.T) {
 		}
 	})
 	var ck struct {
-		Ticket string `json:"check_ticket"`
+		Ticket string `json:"test_ticket"`
 	}
 	if err := json.Unmarshal(checkBody(t, rc, "ghp_secretone", ""), &ck); err != nil {
-		t.Fatalf("forge.check body = %v", err)
+		t.Fatalf("forge.test body = %v", err)
 	}
-	rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
+	rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","test_ticket":"x"}`, "s1", "")
 	rc.locked.Store(true)
-	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
+	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","test_ticket":"`+ck.Ticket+`"}`, "s1", "")
 	rc.locked.Store(false)
-	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn(`,"note":"unreadable"`)+`,"token":"ghp_secretthree"}`, "s1", "")
+	bad := rc.send(t, http.MethodPost, "/api/forges/test", `{"key":"forge","connection":`+rc.conn(`,"note":"unreadable"`)+`,"token":"ghp_secretthree"}`, "s1", "")
 	if sv.env.Code != "store_unavailable" || bad.env.Code != "internal_error" {
 		t.Fatalf("the logged paths answered %s and %s; want store_unavailable and internal_error", sv.env.Code, bad.env.Code)
 	}
-	if !strings.Contains(logs.String(), "forgewire credential store failed") || !strings.Contains(logs.String(), "level=ERROR") {
+	if !strings.Contains(logs.String(), "forgewire.store.failed") || !strings.Contains(logs.String(), "level=ERROR") {
 		t.Errorf("logs = %s; want forgewire's store line and httpwire's internal error", logs.String())
 	}
 	for _, s := range []string{"ghp_secretone", "ghp_secrettwo", "ghp_secretthree"} {
