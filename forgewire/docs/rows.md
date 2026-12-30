@@ -108,7 +108,7 @@ Every code but httpwire's own comes from forgewire's adapter, so it is in the ca
 | `connection_account_changed` | 409 | the credential belongs to another account than the saved connection; `detail.saved` and `detail.found` name both |
 | `connection_refused` | 422 | your own `RefusedError`, whose `reason` is yours, or a GitHub App without `Config.Apps`, whose `reason` is `app_unsupported` |
 | `store_failed` | 503 | your store failed and nothing was written, and the app is stopping; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
-| `outcome_unknown` | 502 | on `forge.connect` and `forge.delete`, the write may have landed; send the same request again |
+| `outcome_unknown` | 502 | on `forge.connect` and `forge.delete`, the write may have landed. Read what is there now, or send the same request again: a save that landed finds itself, and a removal that landed answers success |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |
 | `forge_device_busy` | 429 | the caller holds 16 sign-ins or the process 256, each held until it is cancelled or a minute after its code expires; `Retry-After` 60 s |

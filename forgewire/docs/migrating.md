@@ -1,6 +1,6 @@
 # Upgrading
 
-This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below the first one call it by that name.
+This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
 ## Secrets come from core
 
@@ -8,9 +8,10 @@ forgewire stands on `github.com/cplieger/go/core` `v1.0.0-dev.4` and on forgeapi
 
 ### Edits, in order
 
-1. Take forgewire and forgeapi in one step, with [forgeapi's steps](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md#secrets-come-from-core).
-2. Take httpwire, wiregen, httpserver and sse in versions that stand on `core`, with the steps of [httpwire](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) and [wiregen](https://github.com/cplieger/go/blob/dev/wiregen/docs/migrating.md).
-3. Regenerate your document, reference and client.
+1. Take forgewire together with forgeapi `v3.0.0-dev.133` or later. It brings httpwire, wiregen, httpserver and sse in versions that stand on `core`: take no older one of them, or `go get` takes forgewire back as well.
+2. In the same step, change your imports. `core`'s [upgrading page](https://github.com/cplieger/go/blob/dev/core/docs/migrating.md) has a command for it. `masked` is behind every secret, and `errcode` behind `Rows.SaveCodes`.
+3. Do the steps of [forgeapi](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md#secrets-come-from-core), [httpwire](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) and [wiregen](https://github.com/cplieger/go/blob/dev/wiregen/docs/migrating.md), then run `go mod tidy`.
+4. Regenerate your document, reference and client.
 
 ## The API's version is a number of yours
 
