@@ -3853,7 +3853,7 @@
     },
     "/api/forges/{key}": {
       "delete": {
-        "description": "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end its token; revoked says whether it did. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
+        "description": "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end the token that a sign-in brought. One that a person made stays, since other programs may use it, unless end_token is true. revoked says whether a token was ended. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
         "operationId": "forge.delete",
         "parameters": [
           {
@@ -3876,6 +3876,14 @@
               "type": "string",
               "x-max-bytes": 19,
               "x-min-bytes": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_token",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {

@@ -133,6 +133,8 @@ type rowsCase struct {
 	step    atomic.Bool
 	// locked, where set, has the consumer's save refuse before it writes.
 	locked atomic.Bool
+	// endToken is what the last removal was asked for.
+	endToken atomic.Bool
 }
 
 func newRowsCase(t *testing.T, mod func(*forgewire.Rows[wirefixture.Conn])) *rowsCase {
@@ -204,6 +206,7 @@ func (rc *rowsCase) save(_ context.Context, s *forgewire.Saving, c *wirefixture.
 
 func (rc *rowsCase) remove(_ context.Context, r *forgewire.Removing) error {
 	rc.commits.Add(1)
+	rc.endToken.Store(r.EndToken)
 	rc.store.Remove(r.Key)
 	return nil
 }
@@ -481,7 +484,13 @@ func TestRemoveTakesItsVersionFromTheQuery(t *testing.T) {
 		}
 	})
 	t.Run("the_records", func(t *testing.T) {
+		if rc.send(t, http.MethodDelete, "/api/forges/none?version=0&end_token=true", "", "s1", ""); !rc.endToken.Load() {
+			t.Error("the removal is not told to end the token")
+		}
 		a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
+		if rc.endToken.Load() {
+			t.Error("the removal is told to end the token, and nobody asked for it")
+		}
 		var got forgewire.RemoveResult
 		if err := json.Unmarshal(a.body, &got); a.status != http.StatusOK || err != nil || got.Revoked {
 			t.Errorf("forge.delete = %d %s, want removed, not revoked", a.status, a.body)

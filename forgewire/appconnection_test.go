@@ -463,7 +463,7 @@ func TestARemovalRevokesWithinItsReach(t *testing.T) {
 			conn := forgeapi.Connection{WebBaseURL: srv.URL, Family: forgeapi.FamilyGitLab}
 			rec := saveToken(t, store, "home", conn, c.options(Reach{PrivateAddresses: true, PlaintextHTTP: true}), "glpat-home")
 			removed, err := c.Remove(t.Context(), person, "home", VersionOf(rec.Binding), func(ctx context.Context, r *Removing) error {
-				r.Connection, r.Reach = conn, tc.reach
+				r.Connection, r.Reach, r.EndToken = conn, tc.reach, true
 				return store.remove(ctx, r)
 			})
 			if err != nil || removed.Revoked != tc.want || (ended.Load() == 1) != tc.want {

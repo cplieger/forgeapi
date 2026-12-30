@@ -62,8 +62,10 @@ type revokeCase struct {
 	logs *strings.Builder
 	rec  creds.Record
 	app  *app
-	// conn is what the consumer's removal answers.
-	conn forgeapi.Connection
+	// conn is what the consumer's removal answers, and endToken whether it ends a
+	// token that a person made.
+	conn     forgeapi.Connection
+	endToken bool
 }
 
 func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection) *revokeCase {
@@ -90,7 +92,7 @@ func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection) *revok
 
 // run is the consumer's removal, answering where the credential was used.
 func (rc *revokeCase) run(ctx context.Context, r *Removing) error {
-	r.Connection = rc.conn
+	r.Connection, r.EndToken = rc.conn, rc.endToken
 	return rc.app.remove(ctx, r)
 }
 
@@ -223,6 +225,7 @@ func TestRemoveRevokesAStaticToken(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rc := newRevokeCase(t, &issuerWire{status: test.status, secret: static(test.token)}, test.conn)
+			rc.endToken = true
 			if removed := rc.remove(t); removed.Revoked != test.revoked {
 				t.Errorf("Remove = %+v, want revoked %v", removed, test.revoked)
 			}
@@ -234,5 +237,12 @@ func TestRemoveRevokesAStaticToken(t *testing.T) {
 			}
 			rc.noSecretLogged(t)
 		})
+	}
+}
+
+func TestATokenAPersonMadeStays(t *testing.T) {
+	rc := newRevokeCase(t, &issuerWire{status: http.StatusNoContent, secret: &creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("glpat-saved")}}, gitlabRevokeConn())
+	if removed := rc.remove(t); removed.Revoked || len(rc.wire.sent()) != 0 || rc.logs.Len() != 0 {
+		t.Errorf("Remove = %+v after %q, logs %q; want the token left alone", removed, rc.wire.sent(), rc.logs.String())
 	}
 }

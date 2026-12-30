@@ -11,7 +11,7 @@ Each path is relative to the table's `Prefix`, `/api` for a product table.
 | `forge.detect` | `POST /forges/detect` | `Rows.Access` | the forge's family, product, version and canonical bases, read anonymously |
 | `forge.check` | `POST /forges/check` | `Rows.Access` | `CheckResult`: the account's owners, every grant verdict, the probe's reach and permissions, your checks, the token's facts and a `check_ticket` |
 | `forge.connect` | `POST /forges/connect` | `Rows.Change` | the saved connection's `version` |
-| `forge.delete` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
+| `forge.delete` | `DELETE /forges/{key}?version=&end_token=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
 | `forge.device.begin` | `POST /forges/devices/begin` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
 | `forge.device.read` | `GET /forges/devices/{handle}/read` | `Rows.Access` | the same sign-in, as far as it got: `polling`, `granted`, `saved` with the version, or `ended` with the code that ended it |
 | `forge.device.cancel` | `POST /forges/devices/{handle}/cancel` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
@@ -73,7 +73,7 @@ A connection's version is the `Binding` of its row in decimal, `forgewire.Versio
 | the key's version, a token refresh landed since | success | the removal |
 | any version of a key with no row | success | your removal runs, for what is left of the connection |
 
-After your removal returned, forgewire asks the forge once to end the token, and `revoked` says whether it did. The removal stands whatever the forge answers, and nothing is kept to try the revoke again, so a removal sent again after its answer was lost answers success with `revoked` false, whatever the first attempt's revoke did. The README's scope limits list the credentials no remove can end.
+After your removal returned, forgewire asks the forge once to end the token, and `revoked` says whether it did. It does so for a token that a sign-in brought. A token that a person made and pasted stays, since other programs may use it: `end_token=true` ends it too, and `Removing.EndToken` does the same for a removal of your own. Leave that choice to the person, and link to the page of the forge where they can end it later. The removal stands whatever the forge answers, and nothing is kept to try the revoke again, so a removal sent again after its answer was lost answers success with `revoked` false, whatever the first attempt's revoke did. The README's scope limits list the credentials no remove can end.
 
 Set `Removing.Connection` and `Removing.Reach` in your removal, so that a revoke reaches a forge behind a gateway header, a client certificate or a proxy. Without it, forgewire revokes at the record's web base and family alone.
 
