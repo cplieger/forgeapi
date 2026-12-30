@@ -2,7 +2,9 @@ package forgeapi
 
 import (
 	"errors"
+	"net/http"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -73,6 +75,14 @@ func ownersAfterFailure(rows []Owner, resume Cursor, err error, partial func(Par
 func lacksScope(err error) bool {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	return ok && !fe.Source && fe.Code == CodeScopeInsufficient
+}
+
+// forbidden reports a 403 of the forge itself that is no throttle. It is what the
+// Gitea family answers a token without the scope for organizations: it names that
+// scope in words alone.
+func forbidden(err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && !fe.Source && fe.Kind == codes.KindForbidden && fe.Status == http.StatusForbidden
 }
 
 // ownAlone is the first page of a token that reads its account and that the

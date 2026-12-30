@@ -491,7 +491,8 @@ func TestGitLabListOwnersListsTheGroupsTheAccountBelongsTo(t *testing.T) {
 // the organizations or groups to a token that may read its account, for the scope
 // and for other reasons.
 func TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace(t *testing.T) {
-	github := http.Header{"X-Oauth-Scopes": {"repo"}, "X-Accepted-Oauth-Scopes": {"admin:org, read:org, user, write:org"}}
+	// What github.com accepted for this route on 30 December 2026.
+	github := http.Header{"X-Oauth-Scopes": {"gist, read:user"}, "X-Accepted-Oauth-Scopes": {"admin:org, read:org, repo, user, write:org"}}
 	for name, tc := range map[string]struct {
 		product, route, body string
 		open                 func() *ownerForge
@@ -499,7 +500,7 @@ func TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace(t *testing.T)
 		status               int
 		kept                 bool
 	}{
-		"github, without read:org": {
+		"github, without a scope for it": {
 			product: "github", route: githubOrgsRoute, open: githubOwnerForge, status: 403, header: github, kept: true,
 			body: `{"message":"You need at least read:org scope or user scope to list your organizations."}`,
 		},
@@ -543,10 +544,42 @@ func TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace(t *testing.T)
 			if err != nil || alone.Next == "" {
 				t.Fatalf("Setup: ListOwners of one row = %+v, %v", alone, err)
 			}
-			if next, err := c.ListOwners(t.Context(), WithPageBound(1), WithAfter(alone.Next)); err == nil {
-				t.Errorf("the second page = %+v, want the refusal", next)
+			before := f.count(tc.route)
+			next, err := c.ListOwners(t.Context(), WithPageBound(1), WithAfter(alone.Next))
+			if fe := asError(t, err); fe.Status != http.StatusForbidden || f.count(tc.route) != before+1 {
+				t.Errorf("the second page = %+v, %v, want the forge's refusal", next, err)
 			}
 		})
+	}
+}
+
+// TestAGiteaFamilyThatHoldsTheListBackIsNoMissingScope answers the organizations with
+// a throttle that Gitea sends as a 403, refuses the settings that the list needs first,
+// and has the credential's own source refuse.
+func TestAGiteaFamilyThatHoldsTheListBackIsNoMissingScope(t *testing.T) {
+	throttled := giteaOwnerForge()
+	throttled.fixed[giteaOrgsRoute], throttled.status[giteaOrgsRoute] = `{"message":"no"}`, http.StatusForbidden
+	throttled.headers[giteaOrgsRoute] = http.Header{"Ratelimit": {"r=0;t=10"}}
+	page, err := ownerClient(t, "gitea", throttled, tokens("unit-placeholder"), WithRetries(0)).ListOwners(t.Context())
+	if err != nil || page.Partial == nil || page.Partial.Reason != PartialRateLimited || page.Next == "" {
+		t.Errorf("under a throttle ListOwners = %+v (partial %+v), %v, want %v and a Next", page, page.Partial, err, PartialRateLimited)
+	}
+	const settings = "GET /api/v1/settings/api"
+	refused := giteaOwnerForge()
+	refused.fixed[settings], refused.status[settings] = `{"message":"no"}`, http.StatusForbidden
+	c := ownerClient(t, "gitea", refused, tokens("unit-placeholder"), WithRetries(0))
+	c.d.(*giteaClient).maxItems = 0
+	page, err = c.ListOwners(t.Context())
+	if fe := asError(t, err); fe.Status != http.StatusForbidden || refused.count(settings) != 1 || refused.count(giteaOrgsRoute) != 0 {
+		t.Errorf("without the settings ListOwners = %+v, %v after %v, want their refusal and no request for the list", page, err, refused.arrived())
+	}
+	src := &heldSource{err: &Error{Kind: KindForbidden, Status: http.StatusForbidden}}
+	src.calls.Store(1) // the account is this family's only read before the list
+	own := giteaOwnerForge()
+	own.set(giteaOrgsRoute, giteaOrgs(7))
+	page, err = ownerClient(t, "gitea", own, src, WithRetries(0)).ListOwners(t.Context())
+	if err == nil || own.count(giteaUserRoute) != 1 || own.count(giteaOrgsRoute) != 0 {
+		t.Errorf("under a source that refuses ListOwners = %+v after %v, want its error", page, own.arrived())
 	}
 }
 
@@ -555,7 +588,7 @@ func TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace(t *testing.T)
 func TestAnAppUserTokenWithoutItsOrganizationsIsRefused(t *testing.T) {
 	f := githubOwnerForge()
 	f.fixed[githubOrgsRoute], f.status[githubOrgsRoute] = `{"message":"no"}`, http.StatusForbidden
-	f.headers[githubOrgsRoute] = http.Header{"X-Oauth-Scopes": {"repo"}, "X-Accepted-Oauth-Scopes": {"read:org"}}
+	f.headers[githubOrgsRoute] = http.Header{"X-Oauth-Scopes": {"gist"}, "X-Accepted-Oauth-Scopes": {"read:org"}}
 	f.fixed[githubInstallsRoute] = githubInstallsBody
 	page, err := ownerClient(t, "github", f, tokens("ghu_placeholder"), WithRetries(0)).ListOwners(t.Context())
 	if fe := asError(t, err); fe.Status != http.StatusForbidden {

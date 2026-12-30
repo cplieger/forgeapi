@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 
@@ -45,9 +44,7 @@ func (c *giteaClient) listOwners(ctx context.Context, opts ...ListOption) (Page[
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}
 	resp, err := c.get(ctx, op, "GET /user/orgs", "/user/orgs", query, 0, &rows)
-	// The Gitea family names no scope a program could read: its 403 here says it
-	// in words alone, and has no other cause for an account that may be read.
-	if fe, ok := errors.AsType[*transport.Failure](err); ok && !fe.Source && fe.Status == http.StatusForbidden && len(items) > 0 {
+	if forbidden(err) && len(items) > 0 {
 		return ownAlone(items, c.partial)
 	}
 	if err != nil {
