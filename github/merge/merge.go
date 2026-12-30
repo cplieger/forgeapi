@@ -15,6 +15,7 @@
 package merge
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -78,6 +79,14 @@ const (
 	// EntryLocked is LOCKED, which GitHub defines no further.
 	EntryLocked
 )
+
+// String returns the member's spelling: "unknown", "none", "waiting", "checking", "mergeable", "unmergeable" or
+// "locked".
+func (s EntryState) String() string {
+	return seam.NameOf([]string{"unknown", "none", "waiting", "checking", "mergeable", "unmergeable", "locked"}, s)
+}
+
+var _ fmt.Stringer = EntryState(0)
 
 // Entry is a pull request's merge queue entry.
 type Entry struct {

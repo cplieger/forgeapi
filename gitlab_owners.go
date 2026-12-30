@@ -53,6 +53,9 @@ func (c *gitlabClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 	}
 	var rows []gitlabwire.RestNamespace
 	resp, err := c.readListed(ctx, op, "GET /groups", []transport.Part{transport.Literal("/groups")}, query, nil, &rows)
+	if lacksScope(err) && len(items) > 0 {
+		return ownAlone(items, c.partial)
+	}
 	if err != nil {
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}

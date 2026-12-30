@@ -97,6 +97,9 @@ func (c *githubClient) memberOwners(ctx context.Context, op string, walk githubR
 		}
 	}
 	orgs, resp, err := c.orgPage(ctx, op, walk.page, ownersPerPage(set.PageBound))
+	if lacksScope(err) && len(items) > 0 {
+		return ownAlone(items, c.partial)
+	}
 	if err != nil {
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}

@@ -2,7 +2,9 @@ package forgeapi
 
 import (
 	"errors"
+	"net/http"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -66,6 +68,30 @@ func ownersAfterFailure(rows []Owner, resume Cursor, err error, partial func(Par
 	p := partial(reason, len(rows))
 	p.Pool = pool
 	return Page[Owner]{Items: rows, Next: resume, Partial: p}, nil
+}
+
+// lacksScope reports a read the forge refused the credential for a scope it
+// names.
+func lacksScope(err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && !fe.Source && fe.Code == CodeScopeInsufficient
+}
+
+// forbidden reports a 403 of the forge itself that is no throttle. It is what the
+// Gitea family answers a token without the scope for organizations: it names that
+// scope in words alone.
+func forbidden(err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && !fe.Source && fe.Kind == codes.KindForbidden && fe.Status == http.StatusForbidden
+}
+
+// ownAlone is the first page of a token that reads its account and that the
+// forge refuses the list of the others: the own namespace, and no Next, since
+// another try changes nothing.
+func ownAlone(own []Owner, partial func(PartialReason, int) *Partial) (Page[Owner], error) {
+	p := partial(PartialTokenScoped, len(own))
+	p.OmittedAtLeast = 0
+	return Page[Owner]{Items: own, Partial: p}, nil
 }
 
 // ownerRowOK reports whether a listed owner can be addressed.

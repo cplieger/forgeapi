@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -48,6 +49,14 @@ const (
 	// [Outcome.Refusal].
 	OutcomeRefused
 )
+
+// String returns the member's spelling: "unknown", "merged", "enqueued", "armed", "not_queued" or
+// "refused".
+func (s OutcomeState) String() string {
+	return seam.NameOf([]string{"unknown", "merged", "enqueued", "armed", "not_queued", "refused"}, s)
+}
+
+var _ fmt.Stringer = OutcomeState(0)
 
 // Outcome is what [Merge] and [Status] answer. Attributed, Followup and
 // Observed follow [forgeapi.MergeOutcome]'s rules.

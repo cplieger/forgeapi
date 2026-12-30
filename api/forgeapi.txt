@@ -2637,6 +2637,7 @@ const EntryLocked EntryState = iota + 6
 const EntryMergeable EntryState = iota + 4
 const EntryNone EntryState = iota + 1
 type EntryState int
+func (s EntryState) String() string
 const EntryUnknown EntryState = iota
 const EntryUnmergeable EntryState = iota + 5
 const EntryWaiting EntryState = iota + 2
@@ -2667,6 +2668,7 @@ const OutcomeMerged OutcomeState = iota + 1
 const OutcomeNotQueued OutcomeState = iota + 5
 const OutcomeRefused OutcomeState = iota + 6
 type OutcomeState int
+func (s OutcomeState) String() string
 const OutcomeUnknown OutcomeState = iota
 const PositionUnknown = -1
 type Queue struct {
@@ -3379,6 +3381,7 @@ const EntryMergeable EntryState = iota + 4
 const EntryMerging EntryState = iota + 6
 const EntryNone EntryState = iota + 1
 type EntryState int
+func (s EntryState) String() string
 const EntryUnknown EntryState = iota
 const EntryUnmergeable EntryState = iota + 5
 const EntryWaiting EntryState = iota + 2
@@ -3403,6 +3406,7 @@ const OutcomeMerged OutcomeState = iota + 1
 const OutcomeNotQueued OutcomeState = iota + 4
 const OutcomeRefused OutcomeState = iota + 5
 type OutcomeState int
+func (s OutcomeState) String() string
 const OutcomeUnknown OutcomeState = iota
 const PositionUnknown = -1
 func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int) (_ Target, err error)

@@ -39,7 +39,14 @@ func (c *giteaClient) listOwners(ctx context.Context, opts ...ListOption) (Page[
 	}
 	var rows []giteawire.Org
 	query := url.Values{}
-	resp, err := c.readPageResponse(ctx, op, "GET /user/orgs", "/user/orgs", query, 0, &walk, ownersPerPage(set.PageBound), &rows)
+	err = c.pageQuery(ctx, op, query, &walk, ownersPerPage(set.PageBound))
+	if err != nil {
+		return ownersAfterFailure(items, walk.here(), err, c.partial)
+	}
+	resp, err := c.get(ctx, op, "GET /user/orgs", "/user/orgs", query, 0, &rows)
+	if forbidden(err) && len(items) > 0 {
+		return ownAlone(items, c.partial)
+	}
 	if err != nil {
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}

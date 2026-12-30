@@ -154,7 +154,9 @@ func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) 
 // ListOwners answers the account's own namespace, alone on the first page,
 // then every organization or group it belongs to. It takes [WithAfter] and
 // [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid].
-// [PartialTokenScoped] marks a page the credential reaches only in part, and
+// [PartialTokenScoped] marks a page the credential reaches only in part, the
+// own namespace alone where the forge refuses the token the list of the others
+// for a scope it lacks, and
 // [PartialReserveHeld] or [PartialRateLimited] a read held after the own
 // namespace; an App user token's walk answers [CodeListChanged] where its
 // organizations change between its two lists.
