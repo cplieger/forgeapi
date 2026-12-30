@@ -100,7 +100,7 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/for
 
 ## Scope limits
 
-- A remove ends a token at the forge that a sign-in brought. A token that a person made stays, since other programs may use it, unless the removal asks for its end with `end_token`.
+- A remove asks the forge to end a token that a sign-in brought. A token that a person made stays, since other programs may use it, unless the removal asks for its end with `end_token`.
 - A remove can end only a token that can end itself with what forgewire holds: a GitLab device sign-in, a static GitLab token, and a static Gitea token on Gitea 1.27.0 or later. `revoked` is false for every other credential, and the person ends it in the forge's settings:
   - a GitHub personal access token, fine-grained or classic;
   - a GitHub OAuth token from a device sign-in, since GitHub's revoke takes the OAuth application's client secret;

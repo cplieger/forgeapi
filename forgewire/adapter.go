@@ -153,7 +153,7 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowDelete, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
 			Summary:     "Remove a connection",
-			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end the token that a sign-in brought. One that a person made stays, since other programs may use it, unless end_token is true. revoked says whether a token was ended. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
+			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once and where it can end a token at all, to end one that a sign-in brought. A token that a person made stays, since other programs may use it, unless end_token is true. revoked says whether the token is ended: the forge ended it, or said that it was no longer valid. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
 			Params:      reflect.TypeFor[KeyParams](), Query: reflect.TypeFor[RemoveQuery](), Response: reflect.TypeFor[RemoveResult](),
 			Codes: slices.Concat(removeCodes, rows.RemoveCodes), Reasons: reasons(removeCodes),
 		},

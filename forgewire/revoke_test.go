@@ -240,9 +240,13 @@ func TestRemoveRevokesAStaticToken(t *testing.T) {
 	}
 }
 
+// TestATokenAPersonMadeStays holds a pasted token against one of a sign-in that does
+// not rotate, which names its application.
 func TestATokenAPersonMadeStays(t *testing.T) {
-	rc := newRevokeCase(t, &issuerWire{status: http.StatusNoContent, secret: &creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("glpat-saved")}}, gitlabRevokeConn())
-	if removed := rc.remove(t); removed.Revoked || len(rc.wire.sent()) != 0 || rc.logs.Len() != 0 {
-		t.Errorf("Remove = %+v after %q, logs %q; want the token left alone", removed, rc.wire.sent(), rc.logs.String())
+	for client, want := range map[string]int{"": 0, "client-1": 1} {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusNoContent, secret: &creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("glpat-saved"), ClientID: client}}, gitlabRevokeConn())
+		if removed := rc.remove(t); removed.Revoked != (want > 0) || len(rc.wire.sent()) != want || rc.logs.Len() != 0 {
+			t.Errorf("of the application %q: Remove = %+v after %q, logs %q; want %d revoke(s)", client, removed, rc.wire.sent(), rc.logs.String(), want)
+		}
 	}
 }

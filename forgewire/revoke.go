@@ -14,7 +14,8 @@ import (
 // false with one Warn line naming the family, the code and a DiagID. Nothing is kept to
 // retry it.
 func (c *Connector) revoke(ctx context.Context, r *Removing) bool {
-	if r.Record.Kind == forgeapi.CredKindStatic && !r.EndToken {
+	// A sign-in whose token does not rotate is static too, and names its application.
+	if r.Record.Kind == forgeapi.CredKindStatic && r.Record.ClientID == "" && !r.EndToken {
 		return false
 	}
 	err := creds.RevokeRecord(ctx, revokeAt(r), r.Record, c.options(r.Reach)...)

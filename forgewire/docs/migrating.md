@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## A removal leaves a token that a person made alone
+
+`forge.delete` and `Connector.Remove` ended a pasted GitLab or Gitea token at the forge. Now they end by themselves only what a sign-in brought, because other programs may use a token that a person made.
+
+### Edits, in order
+
+1. If your page says that a removal ends the token, say it only for a sign-in. For a pasted token, link to the page of the forge where a person can end it.
+2. To go on offering its end, ask the person, and then send `end_token=true` with `forge.delete`. If you call `Connector.Remove` yourself, set `Removing.EndToken` in your removal.
+3. Regenerate your document, reference and client.
+
 ## Secrets come from core
 
 forgewire stands on `github.com/cplieger/go/core` `v1.0.0-dev.4` and on forgeapi `v3.0.0-dev.133`, so a `masked.Secret` that your app gets from it or hands to it is the one of `core/masked`. The rows, their paths and their codes are the same.
