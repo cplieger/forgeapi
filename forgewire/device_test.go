@@ -772,3 +772,32 @@ func TestCloseEndsEverySignInAndWaitsForItsPoller(t *testing.T) {
 		})
 	})
 }
+
+// A connection that goes while the forge answers the start takes the sign-in along,
+// which nobody could end before.
+func TestAStartEndsWithTheConnectionItIsFor(t *testing.T) {
+	for _, removed := range []bool{true, false} {
+		a := testStore(t)
+		w := newDeviceWire(codesOf(dotCom+"/login/device", 1, 900), pendingPoll)
+		w.hold, w.entered = make(chan struct{}), make(chan struct{}, 1)
+		c := deviceConnector(t, a, w, nil)
+		started := make(chan error, 1)
+		go func() {
+			_, err := c.StartDevice(context.Background(), person, deviceDraft("forge"), deviceRequest)
+			started <- err
+		}()
+		<-w.entered
+		key := "other"
+		if removed {
+			key = "forge"
+		}
+		if _, err := c.Remove(t.Context(), person, key, Version{}, a.remove); err != nil {
+			t.Fatalf("Remove = %v", err)
+		}
+		close(w.hold)
+		if err := <-started; errors.Is(err, ErrConnectionChanged) != removed || !removed && err != nil {
+			t.Errorf("StartDevice = %v; want it refused: %v", err, removed)
+		}
+		c.Close()
+	}
+}

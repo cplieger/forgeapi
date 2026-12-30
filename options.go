@@ -167,8 +167,8 @@ type Counters struct {
 	RefreshOutcome func(family Family, state CredState)
 	// HelperDecline fires for each get the git credential helper declines, by
 	// reason: unowned_origin, input_invalid, path_required, ambiguous_owner,
-	// expired, refreshing, reconnect_required, spent, no_account or
-	// store_unreadable. It names no family: an unowned remote has none.
+	// reconnect_required, unavailable, no_account or store_unreadable. It names
+	// no family: an unowned remote has none.
 	HelperDecline func(reason string)
 	// HelperErase fires for each erase git sends the credential helper for a
 	// remote a record owns, by that record's family. git sends one after any

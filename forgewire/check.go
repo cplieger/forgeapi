@@ -170,6 +170,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		}
 		defer release()
 	}
+	removals := c.removed.last()
 	e, err := c.load(ctx, opCheck, d.Key, cand.target.family)
 	if err != nil {
 		c.report(err)
@@ -191,7 +192,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		return Checked{}, err
 	}
 	t := ticket{
-		expected: bindingOf(&e), next: bindingOf(&e), who: cand.who, dest: cand.target.live,
+		expected: bindingOf(&e), next: bindingOf(&e), removals: removals, who: cand.who, dest: cand.target.live,
 		cred: cand.cred, account: accountDigest(&account), probe: cand.probe, kept: cand.kept,
 	}
 	if cand.from != fromStore || !cand.target.heldBy(&e.Record) || !accountSaved(&e.Record, &account) {

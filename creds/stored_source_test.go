@@ -257,6 +257,7 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 		}},
 		{name: "another CA", edit: func(c *forgeapi.Connection, _ *creds.Record, _ *forge) { c.CABytes = anotherCA(t) }},
 		{name: "another binding", shift: 1},
+		{name: "a record of another family", edit: func(_ *forgeapi.Connection, r *creds.Record, _ *forge) { r.Family = forgeapi.FamilyGitea }},
 		{name: "a record naming another web base", edit: func(_ *forgeapi.Connection, r *creds.Record, other *forge) { r.WebBaseURL = other.srv.URL }},
 	}
 	for _, tc := range cases {

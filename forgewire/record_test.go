@@ -42,6 +42,19 @@ func TestTargetOfNamesTheStoredDestination(t *testing.T) {
 			t.Error("WithPrivateAddresses left the destination digest unchanged")
 		}
 	})
+	t.Run("the same address as another family's is another destination", func(t *testing.T) {
+		conn := githubConn
+		conn.APIBaseURL = "https://github.com/api"
+		own := mustTarget(t, conn)
+		rec := creds.Record{Family: conn.Family, Destination: own.dest}
+		if !own.heldBy(&rec) {
+			t.Fatal("Setup: a record is not held by its own destination")
+		}
+		conn.Family = forgeapi.FamilyGitea
+		if other := mustTarget(t, conn); other.heldBy(&rec) {
+			t.Error("a Gitea draft holds a GitHub record")
+		}
+	})
 	t.Run("no family", func(t *testing.T) {
 		conn := githubConn
 		conn.Family = forgeapi.FamilyUnknown
