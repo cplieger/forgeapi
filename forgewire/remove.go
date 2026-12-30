@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -21,7 +22,8 @@ type Removed struct {
 
 // Remove hands the connection at key to run, the consumer's own removal, where
 // its version is still v, as the person confirmed it; it then revokes the
-// removed token at the forge, once, best effort. A key with no row is handed
+// removed token at the forge, once, best effort. A ticket that was checked
+// before it no longer saves a connection there. A key with no row is handed
 // to run too, so a retry completes and a connection that lost its credential
 // can go. A row of another version is [ErrConnectionChanged], an invalid key
 // [ErrDraftInvalid]; else the authority hook's error, or what [Saving] says of
@@ -30,9 +32,15 @@ func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Ver
 	r := &removal{c: c, run: run}
 	r.Key, r.Caller = key, caller
 	revoked, err := r.remove(ctx, v)
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.written.has(removalOf(key, v)) {
+		err = outcomeUnknown(opRemove, fe.Family, err)
+	}
 	c.report(err)
 	return Removed{Revoked: revoked}, err
 }
+
+// removalOf names the removal of v at key among the requests that wrote.
+func removalOf(key string, v Version) string { return strconv.FormatInt(v.binding, 10) + " " + key }
 
 // removal is one Remove request.
 type removal struct {
@@ -61,6 +69,10 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	if r.Expected = bindingOf(&e); e.Present && r.Expected != v.binding {
 		return false, ErrConnectionChanged
 	}
+	if e.Present {
+		// The row shows that no earlier attempt landed.
+		c.written.drop(removalOf(r.Key, v))
+	}
 	if e.Present && !e.Unopenable {
 		r.Record = e.Record
 	}
@@ -68,7 +80,9 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 		return false, refused
 	}
 	handed := r.Removing
-	if err := r.settled(ctx, e.Present, r.run(ctx, &handed)); err != nil {
+	err = r.settled(ctx, e.Present, r.run(ctx, &handed))
+	r.note(e.Present, v, err)
+	if err != nil {
 		return false, err
 	}
 	c.devices.endKey(r.Key)
@@ -81,6 +95,20 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
 	return c.revoke(ending, &r.Removing), nil
+}
+
+// note remembers a removal of v that went through or may have.
+func (r *removal) note(present bool, v Version, err error) {
+	if err != nil && !errors.Is(err, ErrOutcomeUnknown) {
+		return
+	}
+	now := r.c.now()
+	r.c.written.add(removalOf(r.Key, v), now)
+	// Without a row, the connection of a version that had one is gone already, so
+	// the request was sent again.
+	if present || v.binding == 0 {
+		r.c.removed.add(r.Key, now)
+	}
 }
 
 // settled answers err, the consumer's, as its class. A removal of unknown

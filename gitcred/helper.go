@@ -44,6 +44,11 @@ var (
 // remote's path starts with. It is decided before any credential is read, so
 // one that cannot be used is declined and never replaced by another's.
 type Helper struct {
+	// PassOn lets git ask its next helper, or the person, where the owner's
+	// credential needs a new sign-in or names no account. git's other helpers
+	// may hold another account for the same remote. Without it a declined
+	// remote is asked of nobody else. Set it before the first Serve.
+	PassOn   bool
 	sources  func(ctx context.Context) ([]*creds.StoredSource, error)
 	logger   *slog.Logger
 	counters transport.Counters
@@ -66,7 +71,7 @@ func New(sources func(ctx context.Context) ([]*creds.StoredSource, error), opts 
 // declined.
 // A decline writes no password, is counted through
 // [forgeapi.Counters.HelperDecline] and writes quit=1 unless the input was
-// refused or no connection owns the remote. An erase is
+// refused, no connection owns the remote or [Helper.PassOn] says so. An erase is
 // counted through [forgeapi.Counters.HelperErase]. Serve fails only where in
 // exceeds 64 KiB or cannot be read, ctx is done, or a write to out or diag fails.
 func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error {
@@ -129,7 +134,7 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 	if reason != "" {
 		h.logger.WarnContext(ctx, "forgeapi git credential declined",
 			"family", o.source.Family().String(), "instance", o.base.instance, "reason", reason)
-		return h.decline(reason, declineLine(reason, o.base.instance), out, diag)
+		return h.decline(reason, declineLine(reason, o.base.instance), h.quits(reason, out), diag)
 	}
 	lines := "username=" + username + "\npassword=" + rec.Token.Reveal() + "\n"
 	if !rec.Expiry.IsZero() {
@@ -139,6 +144,15 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 		return errAnswerUnwritten
 	}
 	return nil
+}
+
+// quits is where a decline for reason tells git to ask nobody else, or nil where
+// [Helper.PassOn] lets it.
+func (h *Helper) quits(reason string, out io.Writer) io.Writer {
+	if h.PassOn && (reason == reasonReconnectRequired || reason == reasonNoAccount) {
+		return nil
+	}
+	return out
 }
 
 func (h *Helper) erase(ctx context.Context, attrs attributes) error {
@@ -207,20 +221,21 @@ func ownerOf(sources []*creds.StoredSource, r *remote) owner {
 	return best
 }
 
-// decline counts one decline, writes line to diag where diag is not nil and
-// quit=1 to out where out is not nil.
+// decline counts one decline, writes quit=1 to out where out is not nil, and then
+// line to diag where diag is not nil: a person's line that cannot be written still
+// leaves git told.
 func (h *Helper) decline(reason, line string, out, diag io.Writer) error {
 	if h.counters.HelperDecline != nil {
 		h.counters.HelperDecline(transport.Own(reason))
 	}
-	if diag != nil {
-		if _, err := io.WriteString(diag, line+"\n"); err != nil {
-			return errDiagUnwritten
-		}
-	}
 	if out != nil {
 		if _, err := io.WriteString(out, "quit=1\n"); err != nil {
 			return errAnswerUnwritten
+		}
+	}
+	if diag != nil {
+		if _, err := io.WriteString(diag, line+"\n"); err != nil {
+			return errDiagUnwritten
 		}
 	}
 	return nil

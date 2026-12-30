@@ -133,7 +133,8 @@ type devices struct {
 // poller polls the grant until it ends; [Connector.ReadDevice] reads its
 // state, and the handle stands in Credential.Device for the check and the
 // save. A refusal is [ErrDraftInvalid], a store failure, the gate's,
-// Authorize's, [ErrDeviceBusy], or the base's of the connection or grant.
+// Authorize's, [ErrDeviceBusy], [ErrConnectionChanged] where the connection was
+// removed meanwhile, or the base's of the connection or grant.
 func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, req creds.GrantRequest) (Device, error) {
 	if err := c.open(); err != nil {
 		return Device{}, err
@@ -148,6 +149,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err != nil {
 		return Device{}, err
 	}
+	removals := c.removed.last()
 	e, err := c.load(ctx, opStartDevice, d.Key, t.family)
 	if err != nil {
 		c.report(err)
@@ -181,6 +183,13 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 		defer c.devices.pollers.Done()
 		h.poll(pctx)
 	}()
+	if h.expected == 0 && c.removed.since(d.Key, removals) {
+		// The connection went while the forge answered, when nobody knew of h.
+		h.mu.Lock()
+		h.endLocked(ErrConnectionChanged)
+		h.mu.Unlock()
+		return Device{}, ErrConnectionChanged
+	}
 	return h.view(), nil
 }
 

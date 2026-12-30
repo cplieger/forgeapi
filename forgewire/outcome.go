@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	textStoreFailed    = "the store failed; nothing was written"
+	textStoreFailed    = "the store failed; this request wrote nothing"
 	textOutcomeUnknown = "the write may or may not have landed; send the same request again"
 	textUnusable       = "the saved token can no longer be used; connect the account again"
 	// reasonUnrefreshed is the log reason of a token past its expiry that a

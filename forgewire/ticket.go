@@ -14,9 +14,9 @@ const ticketTTL = 15 * time.Minute
 
 const ticketPurpose sealed.Purpose = "github.com/cplieger/forgeapi/forgewire check ticket"
 
-// ticketLen is the payload's fixed length: three 8-byte numbers and six
+// ticketLen is the payload's fixed length: four 8-byte numbers and six
 // digests.
-const ticketLen = 3*8 + 6*32
+const ticketLen = 4*8 + 6*32
 
 // ticket is what a check binds for the save that follows it.
 type ticket struct {
@@ -25,6 +25,8 @@ type ticket struct {
 	// destination, so a save sent again finds its own.
 	expected int64
 	next     int64
+	// removals is the number of the last removal when the row was read.
+	removals int64
 	// expires is the Unix second the ticket stops opening.
 	expires int64
 	who     [32]byte
@@ -48,7 +50,7 @@ func (t *ticket) digests() []*[32]byte {
 // encode answers t's payload.
 func (t *ticket) encode() []byte {
 	b := make([]byte, 0, ticketLen)
-	for _, n := range []int64{t.expected, t.next, t.expires} {
+	for _, n := range []int64{t.expected, t.next, t.removals, t.expires} {
 		b = binary.BigEndian.AppendUint64(b, uint64(n)) //nolint:gosec // G115: decodeTicket reads it back as the same int64
 	}
 	for _, d := range t.digests() {
@@ -63,7 +65,7 @@ func decodeTicket(b []byte) (ticket, bool) {
 		return ticket{}, false
 	}
 	var t ticket
-	for _, n := range []*int64{&t.expected, &t.next, &t.expires} {
+	for _, n := range []*int64{&t.expected, &t.next, &t.removals, &t.expires} {
 		*n = int64(binary.BigEndian.Uint64(b)) //nolint:gosec // G115: encode wrote an int64
 		b = b[8:]
 	}

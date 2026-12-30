@@ -24,6 +24,12 @@ type Connector struct {
 	now     func() time.Time
 	cfg     Config
 	devices devices
+	// removed are the keys whose connection was removed, so a ticket from before
+	// that brings none back.
+	removed lately
+	// written are the requests that wrote or may have, a save by its ticket and a
+	// removal by [removalOf], so one sent again never says that nothing was written.
+	written lately
 	k       [32]byte
 }
 

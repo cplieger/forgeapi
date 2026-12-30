@@ -24,6 +24,7 @@ const (
 	plantedRefresh    = "planted-refresh-token-value"
 	plantedDeviceCode = "planted-device-code-value"
 	plantedMinted     = "ghs_minted"
+	plantedProxy      = "planted-proxy-password"
 )
 
 // renderings is v through every printer a caller or a log line reaches.
@@ -96,8 +97,9 @@ func TestTheRecordTypesPrintNoSecret(t *testing.T) {
 }
 
 // TestTheSourceTypesPrintNoSecret reads every printer of a device grant
-// holding its device code, an App key, an App source holding a minted token
-// and the token it mints.
+// holding its device code, an App key, an App source holding a minted token,
+// the token it mints, and a stored source with its custody, none of which may
+// show the digest that confirms a guessed proxy password either.
 func TestTheSourceTypesPrintNoSecret(t *testing.T) {
 	w := newGrantWire(`{"device_code":"` + plantedDeviceCode + `","user_code":"WDJB-MJHT","verification_uri":"` + grantWeb +
 		`/login/device","expires_in":900,"interval":5}`)
@@ -124,11 +126,24 @@ func TestTheSourceTypesPrintNoSecret(t *testing.T) {
 		t.Fatalf("Setup: Mint = %v, want the minted token", err)
 	}
 
+	conn := forgeapi.Connection{WebBaseURL: "https://gitlab.example.com", Family: forgeapi.FamilyGitLab, Proxy: "http://proxy.example:8080", ProxyUsername: "proxy", ProxyPassword: masked.NewSecret(plantedProxy)}
+	rows := newStore()
+	draft := due(t, conn, quiet()...)
+	draft.Token, draft.RefreshToken = masked.NewSecret(plantedToken), masked.NewSecret(plantedRefresh)
+	stored := source(t, conn, rows, rows.Seed(t, "k", draft).Binding, quiet()...)
+	digest, err := creds.DigestDestination(conn, quiet()...)
+	if err != nil {
+		t.Fatalf("Setup: DigestDestination = %v", err)
+	}
+	sum := reflect.ValueOf(digest).Field(0)
+	confirms := fmt.Sprintf("%d %d %d", sum.Index(0).Uint(), sum.Index(1).Uint(), sum.Index(2).Uint())
+
 	values := map[string]any{
+		"stored_source": stored, "stored_source_value": *stored, "stored_source_in_a_struct": struct{ src *creds.StoredSource }{stored}, "committed_source": stored.Committed(), "custody": rows.custody,
 		"device_grant": grant, "app_key": key, "app_source": src, "installation_token": minted,
 		"installation_token_pointer": &minted,
 	}
-	secrets := append([]string{plantedDeviceCode, plantedMinted}, keySecrets...)
+	secrets := append([]string{plantedDeviceCode, plantedMinted, plantedToken, plantedRefresh, plantedProxy, confirms}, keySecrets...)
 	for name, v := range values {
 		checkPrintsNone(t, name, v, secrets...)
 	}

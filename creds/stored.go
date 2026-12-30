@@ -3,6 +3,8 @@ package creds
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"runtime"
 	"time"
 
@@ -48,7 +50,19 @@ type StoredSource struct {
 	issuer      *issuer
 	identity    string
 	destination string
-	row         place
+	// row holds the destination's digest, so it stands behind a pointer: fmt
+	// prints that as an address where the source is a part of something else.
+	row *place
+}
+
+// Format writes the family alone, for every verb: a source's destination can
+// confirm a guessed proxy password.
+func (s StoredSource) Format(f fmt.State, _ rune) {
+	family := forgeapi.FamilyUnknown
+	if s.row != nil {
+		family = s.row.family
+	}
+	_, _ = io.WriteString(f, "creds.StoredSource("+family.String()+")")
 }
 
 var (
@@ -79,7 +93,7 @@ func (c *Custody) Source(conn forgeapi.Connection, key string, binding int64, op
 		return nil, err
 	}
 	sum := at.want.Digest()
-	s := &StoredSource{row: at, identity: storedIdentity(key, binding, sum), destination: string(sum[:])}
+	s := &StoredSource{row: &at, identity: storedIdentity(key, binding, sum), destination: string(sum[:])}
 	if err := s.openIssuer(&conn, opts); err != nil {
 		return nil, err
 	}
