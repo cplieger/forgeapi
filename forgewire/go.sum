@@ -18,8 +18,8 @@ github.com/cplieger/go/keyenc v1.4.0-dev.4 h1:Wytfw/RLXEnLo5VZhiY2G7NVgeP4My58a4
 github.com/cplieger/go/keyenc v1.4.0-dev.4/go.mod h1:F4G3o+fODH4nV5WoPqz33eXxQYN0DJhpRDQsuWRZL9E=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4 h1:mhhQ31OTDZ/XhY/z+pepKWC8QNLAUsvLiO3VBbFcNPw=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4/go.mod h1:6kvFtOfgxOIicJN5KVXHPhiNZkIGzOVCkYhJaFJkPAc=
-github.com/cplieger/go/sse/v3 v3.0.0-dev.51.0.20261230000413-4739d149b2c6 h1:p1zGEuWGxFcd4AG1LIy73HrGAYyBx3l2MtAI7lY0tSE=
-github.com/cplieger/go/sse/v3 v3.0.0-dev.51.0.20261230000413-4739d149b2c6/go.mod h1:VXixapnLL37JGTi04CQxQWfKOX5VqRQLiy7Sk+F9hPk=
+github.com/cplieger/go/sse/v3 v3.0.0-dev.52 h1:BfVcUo2Ih1uaQ3OMtLr2OIpjK/NT1MR1U6m416CzsY4=
+github.com/cplieger/go/sse/v3 v3.0.0-dev.52/go.mod h1:N633lTbttI4MfrmKc5k866abLOAvtGAGaYQK9iBt/pc=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27 h1:JMM3l102ckVKrdcvwaVDwbkWU7xaEV+6eN9wMbXMrlo=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27/go.mod h1:T2Sf1vrn1ttglJlZRi2WBLJ2gEYXGFAg55kZeEmo2Rw=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.103.0.20261230000413-4739d149b2c6 h1:iSKQUxVCAaSCSE9EV4ONp0Ook8E//TRSnmU72OiaxNQ=
