@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 	"sync"
 
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed/v2"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // fileKeeper keeps an app's credentials in one private file, for an app with
@@ -43,7 +44,14 @@ var (
 
 // openFileKeeper opens dir's file as its only writer, until ctx ends.
 func openFileKeeper(ctx context.Context, dir string, s *sealed.Sealer) (*fileKeeper, error) {
-	if _, err := filesafe.EnsurePrivateDir(dir); err != nil {
+	root, reach, err := filesafe.OpenPrivateDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if reach != nil {
+		slog.Warn("others may reach the folder of the credentials", "reach", reach.String())
+	}
+	if err := root.Close(); err != nil {
 		return nil, err
 	}
 	lease, err := filesafe.AcquireLease(ctx, filepath.Join(dir, "credentials.lock"))

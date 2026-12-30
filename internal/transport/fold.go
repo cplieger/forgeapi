@@ -1,6 +1,6 @@
 package transport
 
-import "github.com/cplieger/go/urlform"
+import "github.com/cplieger/go/core/urlform"
 
 // The ASCII-only case rule every value from outside is folded and compared
 // under, urlform's, which the packages outside internal/ reach here because

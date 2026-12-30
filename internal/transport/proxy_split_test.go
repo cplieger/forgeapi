@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/ssrf/v2"
 )
 

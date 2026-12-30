@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/jsonx/v2"
-	"github.com/cplieger/go/urlform"
 )
 
 // Product is the product an answer came from. Its members are in the

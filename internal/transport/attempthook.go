@@ -14,8 +14,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/jsonx/v2"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a

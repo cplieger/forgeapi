@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/go/core/masked/maskedtest"
 )
 
 // TestWhatAConnectionRedactsWithIsHeldMasked holds the secrets a connection keeps

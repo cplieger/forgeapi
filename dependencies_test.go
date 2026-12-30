@@ -9,27 +9,19 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
-// admitted is every module this library's dependency set may contain: the six the
-// transport is assembled from, the secret type every secret is held in, the sealer
-// the credential store keeps its secrets under, and the transitive closure those
-// bring with them.
+// admitted is every module this library's dependency set may contain: the four the
+// transport is assembled from and the transitive closure those bring with them.
 //
 // It is an ALLOWLIST with a reason per row, so a new module fails by name: a
 // dependency type on the exported surface ties this library's next major to that
-// module's, and no release tool reports it. Only [surfaceTypes] modules may appear there.
+// module's, and no release tool reports it. Only [surfaceTypes] packages may appear there.
 var admitted = map[string]string{
 	"github.com/cplieger/forgeapi/v3":      "the main module",
 	"github.com/cplieger/go/httpclient/v2": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
 	"github.com/cplieger/go/httpcache/v2":  "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
 	"github.com/cplieger/go/keyenc":        "a requirement of httpcache, which names a kept answer by its request with it, linked into every build through it",
 	"github.com/cplieger/go/ssrf/v2":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
-	"github.com/cplieger/go/jsonx/v2":      "bounding what an untrusted response costs to decode",
-	"github.com/cplieger/go/textsafe":      "sanitizing and bounding untrusted upstream text at the emit site",
-	"github.com/cplieger/go/urlform":       "one refusal at entry, a pasted instance URL whose browser reading differs from net/url's, and the ASCII-only host gate and case fold an identifier from outside is compared under",
-	"github.com/cplieger/go/masked":        "the secret type every connection and credential secret is kept in",
-	"github.com/cplieger/go/sealed/v2":     "the example of a keeper over a private file, which seals its texts, in tests alone",
-	"github.com/cplieger/go/filesafe":      "a requirement of sealed, and the example keeper's private directory, atomic replace and lease, in tests alone",
-	"github.com/cplieger/go/slogx":         "a requirement of sealed, in no build of this library",
+	"github.com/cplieger/go/core":          "the small packages the transport stands on: jsonx bounds what an untrusted response costs to decode, textsafe bounds untrusted upstream text at the emit site, urlform refuses once at entry and compares hosts, masked is the type of every secret; sealed and filesafe hold the example of a keeper over a private file, in tests alone",
 	"github.com/cplieger/go/proxyrule":     "a requirement of httpclient, which checks a proxy URL and tells the statuses worth a retry with it, linked into every build through it",
 	"pgregory.net/rapid":                   "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
 	"golang.org/x/net":                     "httpclient's proxy-function parser (http/httpproxy) and the IDNA mapping it reads hosts with, linked into every build through httpclient",
@@ -46,7 +38,7 @@ var admitted = map[string]string{
 // why its type belongs on this library's surface: its major is adopted on purpose,
 // because translating it at the boundary would defeat what it is for.
 var surfaceTypes = map[string]string{
-	"github.com/cplieger/go/masked": "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
+	"github.com/cplieger/go/core/masked": "a secret crosses this surface still masked in both directions, a connection's key, proxy password and header values in and a credential out, so neither side reveals it to hand it over",
 }
 
 // TestDependencySetIsTheAdmittedOne holds the module graph to the allowlist above,
@@ -70,7 +62,7 @@ func TestDependencySetIsTheAdmittedOne(t *testing.T) {
 // TestNoDependencyIsLinkedOutsideTheTransport walks the direct imports of every
 // consumer-facing package over every module path, golang.org/x included, and admits
 // only stdlib, this module's own packages (internal/ is where a dependency is named)
-// and the [surfaceTypes] modules; a surfaceTypes row no package imports fails as stale.
+// and the [surfaceTypes] packages; a surfaceTypes row no package imports fails as stale.
 // The packages are DERIVED rather than listed, so one added later is covered the day
 // it lands, with no row for its author to remember.
 func TestNoDependencyIsLinkedOutsideTheTransport(t *testing.T) {

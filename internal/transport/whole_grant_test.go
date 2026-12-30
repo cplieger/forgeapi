@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // factsSource answers one token with facts, counting its Token calls.

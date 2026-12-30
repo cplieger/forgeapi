@@ -18,7 +18,7 @@ import (
 	"testing/synctest"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // heldCredential is a credential source holding one given token.

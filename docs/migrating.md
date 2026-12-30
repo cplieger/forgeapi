@@ -2,6 +2,19 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## Secrets come from core
+
+`masked.Secret`, the type of every token, key and password forgeapi takes or gives, is the one of `github.com/cplieger/go/core/masked` now. It was the one of `github.com/cplieger/go/masked`. The package is the same, but Go takes the two for different types, so a secret of the old module does not compile here.
+
+`core` is one module for the small packages of `cplieger/go`. forgeapi takes `jsonx`, `textsafe` and `urlform` from it too, which changes nothing for you.
+
+### Edits, in order
+
+1. If your app uses `forgewire`, take a version after `v1.0.0-dev.5` in the same step. An older one hands forgeapi a secret of the old type.
+2. Raise every other library of yours that takes a `masked.Secret` to a version that stands on `core`, in the same step.
+3. If your app calls `httpclient` itself, do [its own steps](https://github.com/cplieger/go/blob/dev/httpclient/docs/migrating.md) up to `v2.0.0-dev.45`, the version forgeapi brings with it.
+4. Follow the [upgrading page of `core`](https://github.com/cplieger/go/blob/dev/core/docs/migrating.md) for your own code. It lists the packages that moved, the few calls that changed, and a command that rewrites the imports.
+
 ## A write is called unsent only with proof
 
 forgeapi says of a failed write that it never left only when `httpclient` can prove it. Over HTTP/2 a call cancelled at the wrong moment could be called unsent although the forge ran it. That is `CodeOutcomeUnknown` and `DispatchPossible` now.
@@ -38,7 +51,7 @@ A change sent as a GraphQL document whose answer does not decode reaches your at
 
 ### Edits, in order
 
-1. If your app calls `github.com/cplieger/go/jsonx/v2` itself, do [its own steps](https://github.com/cplieger/go/blob/dev/jsonx/docs/migrating.md). forgeapi brings `v2.0.0-dev.3` with it.
+1. If your app calls `github.com/cplieger/go/jsonx/v2` itself, do [its own steps](https://github.com/cplieger/go/blob/jsonx/v2.0.0-dev.3/jsonx/docs/migrating.md). forgeapi brings `v2.0.0-dev.3` with it.
 2. If your tests serve forge answers of their own, write each name as the forge does.
 3. If your attempt hook counts results or alerts on them, expect such an answer among the unknown ones.
 

@@ -22,7 +22,7 @@ A source of kind `CredKindAppInstallation` or `CredKindAppJWT` needs `Family: Fa
 
 ## The static source
 
-`forgeapi.NewStaticSource(conn, token, opts...)` builds the source of one token that never changes, for the connection and options the client will be opened with. The token is a `masked.Secret` from [`github.com/cplieger/go/masked`](https://pkg.go.dev/github.com/cplieger/go/masked), built with `masked.NewSecret(token)`.
+`forgeapi.NewStaticSource(conn, token, opts...)` builds the source of one token that never changes, for the connection and options the client will be opened with. The token is a `masked.Secret` from [`github.com/cplieger/go/core/masked`](https://pkg.go.dev/github.com/cplieger/go/core/masked), built with `masked.NewSecret(token)`.
 
 - It refuses a zero token, and a `conn` that already sets `Credential` or `Anonymous`, with `CodeConnectionInvalid` and nothing sent. It refuses what `DestinationOf` refuses for the connection.
 - Its kind is `CredKindStatic` and its state `CredValid`. It has no `Discard`, so a 401 answers after one send.
@@ -80,7 +80,7 @@ rec := creds.Record{
 stored, err := rec.Stored()
 ```
 
-Seal the text for its own row, for example with [`github.com/cplieger/go/sealed/v2`](https://pkg.go.dev/github.com/cplieger/go/sealed/v2) under a purpose that names the key and the binding. A connection's other secrets, such as header values, a client key or a proxy password, are yours to seal too.
+Seal the text for its own row, for example with [`github.com/cplieger/go/core/sealed`](https://pkg.go.dev/github.com/cplieger/go/core/sealed) under a purpose that names the key and the binding. A connection's other secrets, such as header values, a client key or a proxy password, are yours to seal too.
 
 ### The two functions
 

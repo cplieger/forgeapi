@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // dotcomHost is github.com, whose API and web bases are two different hosts.

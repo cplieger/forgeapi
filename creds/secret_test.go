@@ -15,8 +15,8 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/masked/maskedtest"
 )
 
 const (
