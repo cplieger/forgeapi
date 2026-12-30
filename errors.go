@@ -206,15 +206,22 @@ func (e *Error) Describe() string {
 		return e.origin.Why
 	}
 	status := e.Status
-	switch e.Kind { // a forge can answer these with another status
+	if status == 0 {
+		return ""
+	}
+	switch e.Kind { // a forge can answer these with another status, a document with 200
 	case KindUnauthorized:
 		status = http.StatusUnauthorized
 	case KindRateLimited:
 		status = http.StatusTooManyRequests
+	case KindForbidden:
+		status = http.StatusForbidden
+	case KindNotFound:
+		status = http.StatusNotFound
 	default:
-	}
-	if status == 0 {
-		return ""
+		if status < http.StatusMultipleChoices {
+			status = http.StatusBadRequest // which says that the request was refused
+		}
 	}
 	return transport.StatusWhy(status)
 }

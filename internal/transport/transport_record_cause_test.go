@@ -145,6 +145,9 @@ func TestARecordNeverCarriesTheURLATransportErrorNames(t *testing.T) {
 					t.Errorf("a transport failure naming a URL = %v, want a failure whose message leaves the URL out", err)
 				}
 				line := onlyRecord(t, &buf)
+				if line["cause"] != "unreachable" || line["retried_on"] != "unreachable" {
+					t.Errorf("the record says cause %v and retried_on %v, want the one word for no way there", line["cause"], line["retried_on"])
+				}
 				for _, key := range []string{"error", "retried_on"} {
 					got, _ := line[key].(string)
 					if got == "" {

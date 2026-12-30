@@ -594,9 +594,9 @@ IssueTypeTicket: forgeapi.gitlabIssueTypes
 IssueTypeUnknown: forgeapi.TestGitLabAnUnknownIssueTypeIsCountedAndReadUnknown (test)
 KindConflict: actions.TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole (test)
 KindDeferred: forgeapi.endsDetection
-KindForbidden: giteatest.LimitCases
+KindForbidden: forgeapi.Error.Describe
 KindMoved: conformance.staleCode (test)
-KindNotFound: githubtest.restCases
+KindNotFound: forgeapi.Error.Describe
 KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
 KindRateLimited: forgeapi.Error.Describe
 KindTransient: forgeapi.sourceRefusal

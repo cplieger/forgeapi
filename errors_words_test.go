@@ -52,6 +52,16 @@ func TestAFailedCallHasTheSharedWords(t *testing.T) {
 			}
 		})
 	}
+	for kind, want := range map[forgeapi.ErrorKind]string{
+		forgeapi.KindForbidden: "The server does not allow this.", forgeapi.KindNotFound: "The server does not have what was asked for.", forgeapi.KindConflict: "The server refused the request.",
+	} {
+		if got := (&forgeapi.Error{Kind: kind, Status: http.StatusOK}).Describe(); got != want {
+			t.Errorf("a document that refuses with %v says %q, want %q", kind, got, want)
+		}
+	}
+	if got := (&forgeapi.Error{Kind: forgeapi.KindUnauthorized, Code: forgeapi.CodeReconnectRequired}).Describe(); got != "" {
+		t.Errorf("a saved token that is over, with nothing sent, says %q", got)
+	}
 	local := &forgeapi.Error{Code: forgeapi.CodeCapabilityUnsupported}
 	if local.Describe() != "" || local.CauseWord() != local.Code {
 		t.Errorf("a refusal of the library's own says %q, %q, want its code alone", local.Describe(), local.CauseWord())

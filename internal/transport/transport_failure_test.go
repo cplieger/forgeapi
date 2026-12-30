@@ -398,6 +398,9 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 			if !strings.Contains(buf.String(), test.message) {
 				t.Errorf("the log = %s, want a line carrying %q", buf.String(), test.message)
 			}
+			if got := strings.Contains(buf.String(), `"cause":"`+fe.Word+`"`); got != (fe.Word != "") {
+				t.Errorf("the log = %s, want the cause %q", buf.String(), fe.Word)
+			}
 			for _, end := range []string{"10.9.8.7", "41234", "140.82.112.3"} {
 				if strings.Contains(buf.String(), end) {
 					t.Errorf("the log = %s, want no %q", buf.String(), end)
