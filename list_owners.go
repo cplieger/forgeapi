@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"errors"
 
-	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -40,9 +39,8 @@ func ownerListing(opts []ListOption) (transport.ListSettings, error) {
 func ownersPerPage(n int) int { return max(n-1, 1) }
 
 // ownersHeld is the reason a read that failed with err marks the rows a call
-// already has: the governor's hold, with the held pool, the instance's
-// throttle, or a refusal of this one list to the credential. Any other failure
-// is the call's answer.
+// already has: the governor's hold, with the held pool, or the instance's
+// throttle. Any other failure is the call's answer.
 func ownersHeld(err error) (PartialReason, string, bool) {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	switch {
@@ -52,16 +50,14 @@ func ownersHeld(err error) (PartialReason, string, bool) {
 		return PartialReserveHeld, fe.Pool.String(), true
 	case transport.IsThrottled(err):
 		return PartialRateLimited, "", true
-	case fe.Kind == codes.KindForbidden || fe.Kind == codes.KindNotFound:
-		return PartialTokenScoped, "", true
 	}
 	return PartialUnknown, "", false
 }
 
 // ownersAfterFailure is the page a ListOwners read that failed with err
 // answers once the call holds rows: those rows, marked by the family's
-// partial, and resume naming the read that did not run, where another try can
-// answer it. With no rows, or a failure [ownersHeld] does not read, it is err.
+// partial, and resume naming the read that did not run. With no rows, or a
+// failure [ownersHeld] does not read, it is err.
 func ownersAfterFailure(rows []Owner, resume Cursor, err error, partial func(PartialReason, int) *Partial) (Page[Owner], error) {
 	reason, pool, ok := ownersHeld(err)
 	if len(rows) == 0 || !ok {
@@ -69,10 +65,23 @@ func ownersAfterFailure(rows []Owner, resume Cursor, err error, partial func(Par
 	}
 	p := partial(reason, len(rows))
 	p.Pool = pool
-	if reason == PartialTokenScoped {
-		p.OmittedAtLeast, resume = 0, ""
-	}
 	return Page[Owner]{Items: rows, Next: resume, Partial: p}, nil
+}
+
+// lacksScope reports a read the forge refused the credential for a scope it
+// names.
+func lacksScope(err error) bool {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	return ok && !fe.Source && fe.Code == CodeScopeInsufficient
+}
+
+// ownAlone is the first page of a token that reads its account and that the
+// forge refuses the list of the others: the own namespace, and no Next, since
+// another try changes nothing.
+func ownAlone(own []Owner, partial func(PartialReason, int) *Partial) (Page[Owner], error) {
+	p := partial(PartialTokenScoped, len(own))
+	p.OmittedAtLeast = 0
+	return Page[Owner]{Items: own, Partial: p}, nil
 }
 
 // ownerRowOK reports whether a listed owner can be addressed.

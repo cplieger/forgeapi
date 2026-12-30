@@ -440,6 +440,24 @@ func TestAContinuationNamesTheVisibilityItWasMintedUnder(t *testing.T) {
 
 // An owner-repository continuation is the caller's to hand back, so one
 // naming a page whose end an int cannot hold ends the walk.
+// TestARepositoryWhoseOwnerIsHiddenIsTheCallsError lists a repository of an owner that
+// both reads answer 404 for, as Forgejo does for a private organization whose
+// repository the account works on. A page that marks it and goes on at itself never ends.
+func TestARepositoryWhoseOwnerIsHiddenIsTheCallsError(t *testing.T) {
+	hidden := repoListAnswer{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
+	f := newRepoListForge(map[string]repoListAnswer{
+		repoListGitea:               {body: repoRows(`{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example"}}`)},
+		"GET /api/v1/orgs/example":  hidden,
+		"GET /api/v1/users/example": hidden,
+	})
+	c := repoListClient(t, "gitea", f, "16.0.5+gitea-1.22.0")
+	c.d.(*giteaClient).named(true)
+	page, err := c.ListRepos(t.Context())
+	if fe := asError(t, err); fe.Code != CodeOwnerUnresolved {
+		t.Errorf("ListRepos = %+v, %v, want %s", page, err, CodeOwnerUnresolved)
+	}
+}
+
 func TestAGiteaOwnerPageFarPastTheStatedCountEndsTheWalk(t *testing.T) {
 	f := newRepoListForge(map[string]repoListAnswer{repoListGiteaOwner: {header: http.Header{"X-Total-Count": {"4"}}, body: repoRows(giteaListRow(3, false))}})
 	c := repoListClient(t, "gitea", f, "28.0.0")

@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## A token that may not list organizations can sign in
 
-`ListOwners` answers the account's own namespace, marked `PartialTokenScoped` and with no `Next`, where the forge refuses the credential the list of organizations or groups. It was an error, so `forgewire` let nobody sign in with such a token, for example a classic GitHub token without `read:org`. A failed connection, a throttle, a 401 and a refused read of the account itself are errors as before, and `ListAll` still refuses with `CodeListIncomplete`.
+`ListOwners` answers the account's own namespace, marked `PartialTokenScoped` and with no `Next`, where the token lacks the scope for organizations or groups: `read:org` or `user` of a classic GitHub token, `read_api` at GitLab, `read:organization` at Gitea and Forgejo. It was an error, so `forgewire` let nobody sign in with such a token. Every other refusal is an error as before, single sign-on and a 404 among them. So is this one where the call has not read the account itself, as on a later page. `ListAll` still refuses with `CodeListIncomplete`.
 
 ### Edits, in order
 

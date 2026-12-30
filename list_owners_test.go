@@ -487,37 +487,79 @@ func TestGitLabListOwnersListsTheGroupsTheAccountBelongsTo(t *testing.T) {
 	}
 }
 
-// TestARefusedListOfOwnersLeavesTheOwnNamespace has each forge refuse the
-// organizations or groups to a token that may read its account.
-func TestARefusedListOfOwnersLeavesTheOwnNamespace(t *testing.T) {
-	for _, forge := range []struct {
-		product, route string
-		open           func() *ownerForge
-	}{{"github", githubOrgsRoute, githubOwnerForge}, {"gitlab", gitlabGroupsRoute, gitlabOwnerForge}, {"gitea", giteaOrgsRoute, giteaOwnerForge}} {
-		for status, kept := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: true, http.StatusUnauthorized: false, http.StatusInternalServerError: false} {
-			t.Run(forge.product+"_"+strconv.Itoa(status), func(t *testing.T) {
-				f := forge.open()
-				f.fixed[forge.route], f.status[forge.route] = `{"message":"no"}`, status
-				c := ownerClient(t, forge.product, f, tokens("unit-placeholder"), WithRetries(0))
-				page, err := c.ListOwners(t.Context())
-				if !kept {
-					if err == nil {
-						t.Errorf("ListOwners = %+v, want the failure", page)
-					}
-					return
+// TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace has each forge refuse
+// the organizations or groups to a token that may read its account, for the scope
+// and for other reasons.
+func TestATokenWithoutTheScopeForOrganizationsKeepsItsOwnNamespace(t *testing.T) {
+	github := http.Header{"X-Oauth-Scopes": {"repo"}, "X-Accepted-Oauth-Scopes": {"admin:org, read:org, user, write:org"}}
+	for name, tc := range map[string]struct {
+		product, route, body string
+		open                 func() *ownerForge
+		header               http.Header
+		status               int
+		kept                 bool
+	}{
+		"github, without read:org": {
+			product: "github", route: githubOrgsRoute, open: githubOwnerForge, status: 403, header: github, kept: true,
+			body: `{"message":"You need at least read:org scope or user scope to list your organizations."}`,
+		},
+		"github, single sign-on":   {product: "github", route: githubOrgsRoute, open: githubOwnerForge, status: 403, header: http.Header{"X-Github-Sso": {"required; url=https://github.com/orgs/a/sso"}}, body: `{"message":"Resource protected by organization SAML enforcement."}`},
+		"github, no such route":    {product: "github", route: githubOrgsRoute, open: githubOwnerForge, status: 404, body: `{"message":"Not Found"}`},
+		"gitlab, without read_api": {product: "gitlab", route: gitlabGroupsRoute, open: gitlabOwnerForge, status: 403, body: `{"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token.","scope":"api read_api"}`, kept: true},
+		"gitlab, a plain refusal":  {product: "gitlab", route: gitlabGroupsRoute, open: gitlabOwnerForge, status: 403, body: `{"message":"403 Forbidden"}`},
+		"gitlab, no such route":    {product: "gitlab", route: gitlabGroupsRoute, open: gitlabOwnerForge, status: 404, body: `{"message":"404 Not Found"}`},
+		"gitea, without read:organization": {
+			product: "gitea", route: giteaOrgsRoute, open: giteaOwnerForge, status: 403, kept: true,
+			body: `{"message":"token does not have at least one of required scope(s), required=[read:organization], token scope=read:user"}`,
+		},
+		"gitea, no such route": {product: "gitea", route: giteaOrgsRoute, open: giteaOwnerForge, status: 404, body: `{"message":"Not Found"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := tc.open()
+			f.fixed[tc.route], f.status[tc.route], f.headers[tc.route] = tc.body, tc.status, tc.header
+			c := ownerClient(t, tc.product, f, tokens("unit-placeholder"), WithRetries(0))
+			page, err := c.ListOwners(t.Context())
+			if n := f.count(tc.route); n != 1 {
+				t.Fatalf("Setup: the list was asked for %d times, want once", n)
+			}
+			if !tc.kept {
+				if fe := asError(t, err); fe.Status != tc.status {
+					t.Errorf("ListOwners = %+v, %v, want the forge's %d", page, err, tc.status)
 				}
-				if err != nil {
-					t.Fatalf("ListOwners = %v, want the own namespace", err)
-				}
-				if p := page.Partial; p == nil || p.Reason != PartialTokenScoped || p.OmittedAtLeast != 0 || page.Next != "" || !slices.Equal(ownerIDs(page), []int64{42}) {
-					t.Errorf("ListOwners = %+v (partial %+v), want the own namespace marked %v and no Next", page, p, PartialTokenScoped)
-				}
-				rows, err := ListAll(t.Context(), c.ListOwners, func(o Owner) int64 { return o.ForgeID })
-				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeListIncomplete || fe.Kind != KindForbidden {
-					t.Errorf("ListAll = %+v, %v, want %s: nobody takes one owner for all", rows, err, CodeListIncomplete)
-				}
-			})
-		}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ListOwners = %v, want the own namespace", err)
+			}
+			if p := page.Partial; p == nil || p.Reason != PartialTokenScoped || p.OmittedAtLeast != 0 || page.Next != "" || !slices.Equal(ownerIDs(page), []int64{42}) {
+				t.Errorf("ListOwners = %+v (partial %+v), want the own namespace marked %v and no Next", page, p, PartialTokenScoped)
+			}
+			rows, err := ListAll(t.Context(), c.ListOwners, func(o Owner) int64 { return o.ForgeID })
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeListIncomplete || fe.Kind != KindForbidden {
+				t.Errorf("ListAll = %+v, %v, want %s: one owner is not taken for all", rows, err, CodeListIncomplete)
+			}
+			// The call that holds no namespace of its own has nothing to answer.
+			alone, err := c.ListOwners(t.Context(), WithPageBound(1))
+			if err != nil || alone.Next == "" {
+				t.Fatalf("Setup: ListOwners of one row = %+v, %v", alone, err)
+			}
+			if next, err := c.ListOwners(t.Context(), WithPageBound(1), WithAfter(alone.Next)); err == nil {
+				t.Errorf("the second page = %+v, want the refusal", next)
+			}
+		})
+	}
+}
+
+// TestAnAppUserTokenWithoutItsOrganizationsIsRefused keeps the walk over the
+// installations from ending before it began.
+func TestAnAppUserTokenWithoutItsOrganizationsIsRefused(t *testing.T) {
+	f := githubOwnerForge()
+	f.fixed[githubOrgsRoute], f.status[githubOrgsRoute] = `{"message":"no"}`, http.StatusForbidden
+	f.headers[githubOrgsRoute] = http.Header{"X-Oauth-Scopes": {"repo"}, "X-Accepted-Oauth-Scopes": {"read:org"}}
+	f.fixed[githubInstallsRoute] = githubInstallsBody
+	page, err := ownerClient(t, "github", f, tokens("ghu_placeholder"), WithRetries(0)).ListOwners(t.Context())
+	if fe := asError(t, err); fe.Status != http.StatusForbidden {
+		t.Errorf("ListOwners = %+v, %v, want the refusal", page, err)
 	}
 }
 
@@ -601,6 +643,7 @@ func TestASourcesHoldAfterTheOwnNamespaceIsTheCallsError(t *testing.T) {
 		"an_inner_clients_reserve": errorOf(&transport.Failure{
 			Code: codes.ReserveHeld, Kind: codes.KindDeferred, Pool: transport.Own("core"), Message: transport.Own("held"),
 		}, nil),
+		"a_missing_scope": &Error{Code: CodeScopeInsufficient, Kind: KindForbidden, Status: http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := githubOwnerForge()

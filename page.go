@@ -337,8 +337,8 @@ const (
 	PartialSSOWithheld
 	// PartialTokenScoped means the credential reaches only part of what the
 	// account belongs to, so the list cannot be whole for it: a fine-grained
-	// token or an App's user token listing owners, or any token the forge
-	// refuses the organizations or groups. A retry does not change it.
+	// token or an App's user token listing owners, or a token without the scope
+	// for organizations or groups. A retry does not change it.
 	PartialTokenScoped
 	// PartialReserveHeld means the governor held a read inside a call that
 	// already had rows, rather than spend the reserve [WithMutationReserve]
