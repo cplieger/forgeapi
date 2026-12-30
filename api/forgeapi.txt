@@ -503,6 +503,8 @@ type Error struct {
 	Refusal error `json:"-"`
 	// contains unexported members
 }
+func (e *Error) CauseWord() string
+func (e *Error) Describe() string
 func (e *Error) Error() string
 func (e *Error) Unwrap() error
 type ErrorKind int

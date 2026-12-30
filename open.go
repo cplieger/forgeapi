@@ -209,6 +209,8 @@ func undetected(err error, anonymous bool) error {
 		Secondary:  o.Secondary,
 		DiagID:     o.DiagID,
 		Refusal:    o.Refusal,
+		Why:        o.Why,
+		Word:       o.Word,
 	}, nil)
 }
 

@@ -48,7 +48,7 @@ func TestAFailureIsUnsentOnlyWhereNoRequestCouldHaveReachedTheInstance(t *testin
 		{name: "an_unnamed_failure", err: wrap(errors.New("something else"))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			code, _, _ := failureOf(test.err)
+			code := failureOf(test.err).code
 			if got := unsentCause(test.err, code, test.wrote); got != test.unsent {
 				t.Errorf("unsentCause(%v, wrote %t) = %t, want %t", test.err, test.wrote, got, test.unsent)
 			}

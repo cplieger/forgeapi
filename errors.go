@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -195,6 +196,47 @@ func (e *Error) Error() string {
 // and errors.As reaches the context's error on [CodeOutcomeUnknown] and on a
 // lost revoke from creds.RevokeRecord.
 func (e *Error) Unwrap() error { return e.Refusal }
+
+// Describe is one sentence for a person on what went wrong with the call, as
+// [httpclient.Describe] has it for every other server: what the network did, or
+// what the forge's status means. It names no host and quotes nothing the forge
+// sent. It is empty for a refusal of the library's own, where Code says more.
+func (e *Error) Describe() string {
+	if e.origin != nil && e.origin.Why != "" {
+		return e.origin.Why
+	}
+	status := e.Status
+	if status == 0 {
+		return ""
+	}
+	switch e.Kind { // a forge can answer these with another status, a document with 200
+	case KindUnauthorized:
+		status = http.StatusUnauthorized
+	case KindRateLimited:
+		status = http.StatusTooManyRequests
+	case KindForbidden:
+		status = http.StatusForbidden
+	case KindNotFound:
+		status = http.StatusNotFound
+	default:
+		if status < http.StatusMultipleChoices {
+			status = http.StatusBadRequest // which says that the request was refused
+		}
+	}
+	return transport.StatusWhy(status)
+}
+
+// CauseWord is one word for a log line beside that sentence: what the network
+// did, else Code, else Kind.
+func (e *Error) CauseWord() string {
+	if e.origin != nil && e.origin.Word != "" {
+		return e.origin.Word
+	}
+	if e.Code == "" && e.Kind != KindUnknown {
+		return e.Kind.String()
+	}
+	return e.Code
+}
 
 // of is e as a client of posture anonymous answers it, built again from its
 // origin, so it shares nothing a caller can edit.
