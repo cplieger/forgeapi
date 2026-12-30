@@ -336,13 +336,22 @@ func TestATestNamesItsServerInTheLog(t *testing.T) {
 		t.Errorf("a test that waits for the person logs %q", got)
 	}
 	bad := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
-	for address, server := range map[string]string{
-		"https://user:a-password@git.example:8443/a-secret-path?token=x#a-word": "https://git.example:8443",
-		"//git.example/a-secret-path":                                           `""`, "a-secret-word": `""`, "https://%zz": `""`,
-	} {
+	for _, address := range []string{"https://user:a-password@git.example:8443/a-secret-path?token=x#a-word", "https://ghp_a-token?x@git.example", "//git.example/a-secret-path", "a-secret-word"} {
 		bad.Connection.WebBaseURL = address
-		if got, want := line(bad), "forgewire.connection.tested server="+server+" ok=false code=connection_invalid"; got != want {
+		if got, want := line(bad), `forgewire.connection.tested server="" ok=false code=connection_invalid`; got != want {
 			t.Errorf("a test of %s logs %q, want %q", address, got, want)
 		}
+	}
+	good.Connection.APIBaseURL = strings.Replace(a.conn.WebBaseURL, "127.0.0.1", "localhost", 1) + "/api/v3"
+	if got := line(good); !strings.Contains(got, " server="+server+" ") || !strings.HasSuffix(got, " api_server="+strings.Replace(server, "127.0.0.1", "localhost", 1)) {
+		t.Errorf("a test with an address for programs logs %q, want both servers", got)
+	}
+	good.Connection.APIBaseURL = ""
+	a.Answer("GET /user", http.StatusUnauthorized, nil, `{"message":"Bad credentials"}`)
+	if got, want := line(good), "forgewire.connection.tested server="+server+" ok=false code=unauthorized"; got != want {
+		t.Errorf("a refused token logs %q, want %q", got, want)
+	}
+	if got := codeOf(&authorityError{err: &forgeapi.Error{Code: "a_word_of_the_app"}}); got != "connection_forbidden" {
+		t.Errorf("what the app does not allow has the code %q", got)
 	}
 }

@@ -10,7 +10,7 @@ This page lists, newest first, what each breaking change of forgewire asks you t
 
 1. Call `POST /forges/test` where you called `POST /forges/check`. Its answer has the ticket as `test_ticket`, and `forge.connect` takes it under that name.
 2. In Go, `forgewire.RowCheck` is now `forgewire.RowTest`, and `forgewire.CheckResult` is `forgewire.TestResult`. `Connector.Check` keeps its name.
-3. If you match log lines or alert on them, use the new messages: `forgewire.token.refused`, `forgewire.store.failed`, `forgewire.outcome.unknown` and `forgewire.revoke.failed`. New is `forgewire.connection.tested` at Info, with `server`, `ok` and `code`.
+3. If you match log lines or alert on them, use the new messages: `forgewire.token.refused`, `forgewire.store.failed`, `forgewire.outcome.unknown` and `forgewire.revoke.failed`. New is `forgewire.connection.tested` at Info, with `server`, `ok`, `code` and, where programs have another address, `api_server`.
 4. If your `Rows.Draft` answers an `*httpwire.Error` of your own, list its code in `Rows.DraftCodes`.
 5. If you set `Rows.Grant`, it gets the key and your own data of the connection in place of the `Draft`, so it can choose the application by them. An answer without a `ClientID` is a site that has none.
 6. Regenerate your document, reference and client, and deploy the client with the server.

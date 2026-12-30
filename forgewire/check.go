@@ -1,6 +1,7 @@
 package forgewire
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -159,9 +160,23 @@ type SupportEntry struct {
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
 	ck, err := c.check(ctx, &caller, d)
 	if !errors.Is(err, ErrSecretRetarget) {
-		c.logger().Info("forgewire.connection.tested", "server", serverOf(d.Connection.WebBaseURL), "ok", err == nil, "code", codeOf(err))
+		c.tested(d, codeOf(err), err == nil)
 	}
 	return ck, err
+}
+
+// tested writes the line of a test: which server it asked, with the one for
+// programs where that is another. An address that was refused is not one yet, and
+// may be anything a person typed.
+func (c *Connector) tested(d *Draft, code string, ok bool) {
+	at := []any{"server", "", "ok", ok, "code", code}
+	if code != string(codeInvalid) {
+		at[1] = serverOf(d.Connection.WebBaseURL)
+		if api := serverOf(d.Connection.APIBaseURL); api != "" && api != at[1] {
+			at = append(at, "api_server", api)
+		}
+	}
+	c.logger().Info("forgewire.connection.tested", at...)
 }
 
 // serverOf is the scheme, the name and the port of an address, and nothing
@@ -176,11 +191,14 @@ func serverOf(address string) string {
 
 // codeOf is err in one word, empty for none and for one that has no code.
 func codeOf(err error) string {
+	if _, ok := errors.AsType[*authorityError](err); ok {
+		return string(codeForbidden)
+	}
 	if refused, ok := errors.AsType[*RefusedError](err); ok {
 		return refused.Reason
 	}
 	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
-		return fe.Code
+		return cmp.Or(fe.Code, fe.Kind.String())
 	}
 	if _, ok := errors.AsType[*AccountChangedError](err); ok {
 		return string(codeAccountChanged)
