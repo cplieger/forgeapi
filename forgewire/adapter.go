@@ -336,7 +336,7 @@ func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, from supplied
 	if err != nil {
 		return nil, err
 	}
-	d.Key = string(key)
+	d.Key, d.OtherAccount = string(key), false
 	d.Credential = Credential{}
 	if from.token != nil {
 		d.Credential.Token = masked.NewSecret(string(*from.token))

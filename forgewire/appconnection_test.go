@@ -196,8 +196,13 @@ func TestAPersonWantsAnotherAccount(t *testing.T) {
 	}
 	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
 	a.connect(t, d)
-	if now := mustLoad(t, a.store, "k").Record; now.AccountID != 8 || now.Account != "somebody" || now.Binding == before.Binding {
+	if now := mustLoad(t, a.store, "k").Record; now.AccountID != 8 || now.Account != "somebody" || now.Binding == before.Binding || !now.Token.Equal(masked.NewSecret("ghp_two")) {
 		t.Errorf("the saved record = %+v, want the other account under a new version", now)
+	}
+	kept := a.draft(Credential{})
+	kept.Keep.Credential, kept.OtherAccount = true, true
+	if _, err := a.c.Check(t.Context(), person, kept); !errors.Is(err, ErrDraftInvalid) {
+		t.Errorf("another account by the saved token = %v, want ErrDraftInvalid", err)
 	}
 }
 
