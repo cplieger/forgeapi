@@ -173,6 +173,34 @@ func TestAConnectionKeepsItsAccount(t *testing.T) {
 	})
 }
 
+// TestAPersonWantsAnotherAccount signs somebody else in where a person is connected.
+func TestAPersonWantsAnotherAccount(t *testing.T) {
+	a := newAppForge(t)
+	a.connect(t, a.draft(Credential{Token: masked.NewSecret("ghp_one")}))
+	before := mustLoad(t, a.store, "k").Record
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	d := a.draft(Credential{Token: masked.NewSecret("ghp_two")})
+	d.OtherAccount = true
+	ck := mustCheck(t, a.c, person, d)
+	if now := mustLoad(t, a.store, "k").Record; ck.Account != "somebody" || !now.Equal(&before) {
+		t.Errorf("the check names %q, and the saved record is %+v, want it as before", ck.Account, now)
+	}
+	d.OtherAccount = false
+	if _, err := a.c.Save(t.Context(), person, d, ck.Ticket, noSave); !errors.As(err, new(*AccountChangedError)) {
+		t.Errorf("Save without the word = %v, want the change refused", err)
+	}
+	d.OtherAccount = true
+	a.SetUser(&githubtest.User{Login: "a third", ID: 9})
+	if _, err := a.c.Save(t.Context(), person, d, ck.Ticket, noSave); !errors.Is(err, ErrConnectionChanged) {
+		t.Errorf("Save of an account that nobody checked = %v, want ErrConnectionChanged", err)
+	}
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	a.connect(t, d)
+	if now := mustLoad(t, a.store, "k").Record; now.AccountID != 8 || now.Account != "somebody" || now.Binding == before.Binding {
+		t.Errorf("the saved record = %+v, want the other account under a new version", now)
+	}
+}
+
 // unnumbered saves person's token at k as a version did that kept no number.
 func (a *appForge) unnumbered(t *testing.T) {
 	t.Helper()

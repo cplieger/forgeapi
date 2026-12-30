@@ -45,6 +45,12 @@ type Draft struct {
 	// supplies anew. A draft keeping any is held to the saved record's
 	// destination before anything is sent.
 	Keep Keep
+	// OtherAccount says that the person wants the account of Credential in place of
+	// the saved one, as in an app where a sign-in replaces whoever was signed in. Left
+	// false, [Connector.Check] and [Connector.Save] refuse another account with an
+	// [AccountChangedError]. What the app keeps of the account before is its own to
+	// clear; the check's Account and the save's Record name the new one.
+	OtherAccount bool
 }
 
 // Credential is a draft's candidate: a pasted Token, a GitHub App key, a
