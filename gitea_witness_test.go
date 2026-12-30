@@ -754,6 +754,9 @@ func TestA404ReadShortOfWholeNamesNoProduct(t *testing.T) {
 			if ok && tc.family != forgeapi.FamilyUnknown && (fe.Code == forgeapi.CodeFamilyMismatch || fe.Code == forgeapi.CodeFamilyUndetected) {
 				t.Errorf("Open's code = %q, want the read's own failure, not a family verdict", fe.Code)
 			}
+			if ok && strings.HasSuffix(tc.name, "cut_short") && (fe.Describe() != "The connection ended before the answer was complete." || fe.CauseWord() != "reset") {
+				t.Errorf("Open's failure says %q, %q, want what the network did", fe.Describe(), fe.CauseWord())
+			}
 		})
 	}
 }

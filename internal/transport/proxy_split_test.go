@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/ssrf/v2"
 )
 
@@ -106,7 +107,7 @@ func TestADirectDialIsRefusedAtThePrivateAddressItDialed(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("a dial to a loopback address on a public connection = connected, want it refused")
 	}
-	if code, _, _ := failureOf(err); code != codes.PrivateAddressRefused {
+	if code := failureOf(err).code; code != codes.PrivateAddressRefused {
 		t.Errorf("the refused dial = %v, read as %q, want %q", err, code, codes.PrivateAddressRefused)
 	}
 	if got := spy.times("AddressRefusal:dial"); got != 1 {
@@ -295,8 +296,8 @@ func TestANameTheClientCannotResolveIsUnreachableThroughAProxy(t *testing.T) {
 		for _, test := range []struct {
 			name, unresolved, said string
 		}{
-			{name: "the_forge", unresolved: "forge.example.com", said: "cannot reach the forge: the host name did not resolve"},
-			{name: "the_proxy", unresolved: proxyName, said: "cannot reach the forge: the proxy's host name did not resolve"},
+			{name: "the_forge", unresolved: "forge.example.com", said: "cannot reach the forge: The server's name leads to no address."},
+			{name: "the_proxy", unresolved: proxyName, said: "cannot reach the forge: " + saysProxy(ssrf.ProxyLookupFailed)},
 		} {
 			t.Run(scheme+"_"+test.name, func(t *testing.T) {
 				p := refusingProxy(t, scheme, ca)
@@ -352,21 +353,21 @@ func TestAFixedHostIsTunnelledByName(t *testing.T) {
 func TestAProxyAnswerNoRetryChangesIsSentOnce(t *testing.T) {
 	ca := newTestCA(t)
 	untrusted := newTestCA(t).leaf(t, proxyName)
-	const asked = "the proxy asked for credentials or refused the ones sent"
+	asked := saysProxy(ssrf.ProxyAuthRequired)
 	for _, test := range []struct {
 		spec       proxySpec
 		name, said string
 		login      bool
 	}{
-		{name: "an_http_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 403 Forbidden\r\n\r\n"}, said: "the proxy refused the tunnel"},
+		{name: "an_http_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 403 Forbidden\r\n\r\n"}, said: saysProxy(ssrf.ProxyRefused)},
 		{name: "an_http_proxy_asking_for_credentials", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"}, said: asked},
 		{name: "an_http_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"}, said: asked, login: true},
-		{name: "an_http_proxy_answering_malformed", spec: proxySpec{scheme: schemeHTTP, refuse: "SMTP ready\r\n\r\n"}, said: "the proxy's answer to the tunnel request was malformed"},
-		{name: "an_https_proxy_signed_by_another_ca", spec: proxySpec{scheme: schemeHTTPS, leaf: &untrusted}, said: "the proxy's TLS handshake failed"},
-		{name: "an_http_proxy_redirecting_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.example\r\n\r\n"}, said: "the proxy refused the tunnel"},
-		{name: "a_socks5_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused"}, said: "the proxy refused the tunnel"},
-		{name: "a_socks5_proxy_not_supporting_the_command", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 7}, said: "the proxy refused the tunnel"},
-		{name: "a_socks5_proxy_not_supporting_the_address_type", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 8}, said: "the proxy refused the tunnel"},
+		{name: "an_http_proxy_answering_malformed", spec: proxySpec{scheme: schemeHTTP, refuse: "SMTP ready\r\n\r\n"}, said: saysProxy(ssrf.ProxyBadResponse)},
+		{name: "an_https_proxy_signed_by_another_ca", spec: proxySpec{scheme: schemeHTTPS, leaf: &untrusted}, said: saysProxy(ssrf.ProxyTLSFailed)},
+		{name: "an_http_proxy_redirecting_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.example\r\n\r\n"}, said: saysProxy(ssrf.ProxyRefused)},
+		{name: "a_socks5_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused"}, said: saysProxy(ssrf.ProxyRefused)},
+		{name: "a_socks5_proxy_not_supporting_the_command", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 7}, said: saysProxy(ssrf.ProxyRefused)},
+		{name: "a_socks5_proxy_not_supporting_the_address_type", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 8}, said: saysProxy(ssrf.ProxyRefused)},
 		{name: "a_socks5_proxy_asking_for_credentials", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked},
 		{name: "a_socks5_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked, login: true},
 	} {
@@ -406,12 +407,12 @@ func TestAShortConnectionSecretLeavesTheLibrarysWordsWhole(t *testing.T) {
 		header, said   string
 		retriedOn      string
 	}{
-		{name: "a_proxy_password_naming_the_proxy", spec: refuse, password: "proxy", said: "the proxy refused the tunnel"},
-		{name: "a_proxy_password_naming_the_tunnel", spec: refuse, password: "tunnel", said: "the proxy refused the tunnel"},
-		{name: "a_header_value_naming_the_proxy", spec: refuse, header: "proxy", said: "the proxy refused the tunnel"},
+		{name: "a_proxy_password_naming_the_proxy", spec: refuse, password: "proxy", said: saysProxy(ssrf.ProxyRefused)},
+		{name: "a_proxy_password_naming_the_tunnel", spec: refuse, password: "tunnel", said: saysProxy(ssrf.ProxyRefused)},
+		{name: "a_header_value_naming_the_proxy", spec: refuse, header: "proxy", said: saysProxy(ssrf.ProxyRefused)},
 		{
 			name: "a_proxy_password_naming_the_proxy_on_a_retried_failure", spec: hangUp, password: "proxy",
-			said: "cannot reach the forge: the proxy closed the connection", retriedOn: "the proxy closed the connection",
+			said: "cannot reach the forge: " + saysProxy(ssrf.ProxyClosed), retriedOn: "proxy_closed",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -457,7 +458,7 @@ func TestAProxyFailureARetryCanChangeIsRetried(t *testing.T) {
 			if !asError(err, &fe) {
 				t.Fatalf("a read through a proxy that hangs up = %v, want a *Failure", err)
 			}
-			const said = "cannot reach the forge: the proxy closed the connection"
+			said := "cannot reach the forge: " + saysProxy(ssrf.ProxyClosed)
 			if fe.Code != codes.Unreachable || fe.Kind != codes.KindTransient || !fe.Retryable || fe.Message.String() != said {
 				t.Errorf("a read through a proxy that hangs up = %q, %v, retryable %t, saying %q; want %q, %v, retryable, saying %q",
 					fe.Code, fe.Kind, fe.Retryable, fe.Message, codes.Unreachable, codes.KindTransient, said)
@@ -492,7 +493,7 @@ func TestAProxyThatFailedOnItsSideIsRetried(t *testing.T) {
 			if !asError(err, &fe) {
 				t.Fatalf("a read through a failing proxy = %v, want a *Failure", err)
 			}
-			const said = "cannot reach the forge: the proxy could not reach the forge"
+			said := "cannot reach the forge: " + saysProxy(ssrf.ProxyUnavailable)
 			if fe.Code != codes.Unreachable || fe.Kind != codes.KindTransient || !fe.Retryable || fe.Message.String() != said {
 				t.Errorf("a read through a failing proxy = %q, %v, retryable %t, saying %q; want %q, %v, retryable, saying %q",
 					fe.Code, fe.Kind, fe.Retryable, fe.Message, codes.Unreachable, codes.KindTransient, said)
@@ -512,24 +513,25 @@ func TestEachProxyReasonIsAnsweredByWhatARetryCanChange(t *testing.T) {
 		name, code, said string
 		reason           ssrf.ProxyReason
 	}{
-		{name: "func_failed", reason: ssrf.ProxyFuncFailed, code: codes.ProxyRefused, said: "the proxy URL could not be built"},
-		{name: "invalid_url", reason: ssrf.ProxyInvalidURL, code: codes.ProxyRefused, said: "the proxy URL is malformed"},
-		{name: "scheme_refused", reason: ssrf.ProxySchemeRefused, code: codes.ProxyRefused, said: "the proxy URL's scheme is refused"},
-		{name: "fixed_host_invalid", reason: ssrf.ProxyFixedHostInvalid, code: codes.ProxyRefused, said: "a host the proxy is asked for by name is refused"},
-		{name: "auth_required", reason: ssrf.ProxyAuthRequired, code: codes.ProxyRefused, said: "the proxy asked for credentials or refused the ones sent"},
-		{name: "refused", reason: ssrf.ProxyRefused, code: codes.ProxyRefused, said: "the proxy refused the tunnel"},
-		{name: "bad_response", reason: ssrf.ProxyBadResponse, code: codes.ProxyRefused, said: "the proxy's answer to the tunnel request was malformed"},
-		{name: "lookup_failed", reason: ssrf.ProxyLookupFailed, code: codes.Unreachable, said: "the proxy's host name did not resolve"},
-		{name: "dial_failed", reason: ssrf.ProxyDialFailed, code: codes.Unreachable, said: "nothing accepted the connection at the proxy"},
-		{name: "timeout", reason: ssrf.ProxyTimeout, code: codes.Unreachable, said: "the proxy did not answer in time"},
-		{name: "closed", reason: ssrf.ProxyClosed, code: codes.Unreachable, said: "the proxy closed the connection"},
-		{name: "unavailable", reason: ssrf.ProxyUnavailable, code: codes.Unreachable, said: "the proxy could not reach the forge"},
-		{name: "tls_failed_with_no_tls_verdict", reason: ssrf.ProxyTLSFailed, code: codes.Unreachable, said: "the proxy closed the connection"},
-		{name: "the_zero_reason", reason: 0, code: codes.Unreachable, said: transportFailure},
-		{name: "a_reason_ssrf_does_not_name", reason: 1 << 20, code: codes.Unreachable, said: transportFailure},
+		{name: "func_failed", reason: ssrf.ProxyFuncFailed, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyFuncFailed)},
+		{name: "invalid_url", reason: ssrf.ProxyInvalidURL, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyInvalidURL)},
+		{name: "scheme_refused", reason: ssrf.ProxySchemeRefused, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxySchemeRefused)},
+		{name: "fixed_host_invalid", reason: ssrf.ProxyFixedHostInvalid, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyFixedHostInvalid)},
+		{name: "auth_required", reason: ssrf.ProxyAuthRequired, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyAuthRequired)},
+		{name: "refused", reason: ssrf.ProxyRefused, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyRefused)},
+		{name: "bad_response", reason: ssrf.ProxyBadResponse, code: codes.ProxyRefused, said: saysProxy(ssrf.ProxyBadResponse)},
+		{name: "lookup_failed", reason: ssrf.ProxyLookupFailed, code: codes.Unreachable, said: saysProxy(ssrf.ProxyLookupFailed)},
+		{name: "dial_failed", reason: ssrf.ProxyDialFailed, code: codes.Unreachable, said: saysProxy(ssrf.ProxyDialFailed)},
+		{name: "timeout", reason: ssrf.ProxyTimeout, code: codes.Unreachable, said: saysProxy(ssrf.ProxyTimeout)},
+		{name: "closed", reason: ssrf.ProxyClosed, code: codes.Unreachable, said: saysProxy(ssrf.ProxyClosed)},
+		{name: "unavailable", reason: ssrf.ProxyUnavailable, code: codes.Unreachable, said: saysProxy(ssrf.ProxyUnavailable)},
+		{name: "tls_failed_with_no_tls_verdict", reason: ssrf.ProxyTLSFailed, code: codes.Unreachable, said: saysProxy(ssrf.ProxyClosed)},
+		{name: "the_zero_reason", reason: 0, code: codes.Unreachable, said: saysProxy(0)},
+		{name: "a_reason_ssrf_does_not_name", reason: 1 << 20, code: codes.Unreachable, said: saysProxy(0)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			code, kind, said := failureOf(&url.Error{Op: "Get", URL: forgeURL, Err: &ssrf.ProxyError{Reason: test.reason}})
+			v := failureOf(&url.Error{Op: "Get", URL: forgeURL, Err: &ssrf.ProxyError{Reason: test.reason}})
+			code, kind, said := v.code, v.kind, v.why
 			wantKind := codes.KindUpstream
 			if test.code == codes.Unreachable {
 				wantKind = codes.KindTransient
@@ -554,4 +556,9 @@ func TestEachProxyReasonIsAnsweredByWhatARetryCanChange(t *testing.T) {
 			t.Error("ssrf named no proxy reason, want the reasons from 1 up")
 		}
 	})
+}
+
+// saysProxy is what every library of the family says of a proxy's failure.
+func saysProxy(reason ssrf.ProxyReason) string {
+	return httpclient.Describe(&ssrf.ProxyError{Reason: reason})
 }

@@ -114,7 +114,7 @@ func TestADeadlineThatCutsARetryIsRecordedBesideTheCauseOfTheRetry(t *testing.T)
 			t.Errorf("a retry the operation deadline cut = %v, want the bare deadline sentinel", err)
 		}
 		line := onlyRecord(t, &buf)
-		const refused = "nothing accepted the connection"
+		const refused = "refused"
 		if line["attempt"] != float64(2) || line["error"] != context.DeadlineExceeded.Error() || line["retried_on"] != refused {
 			t.Errorf("the record of a retry the deadline cut = attempt %v, error %v, retried_on %v, want 2, %q, %q",
 				line["attempt"], line["error"], line["retried_on"], context.DeadlineExceeded.Error(), refused)
@@ -145,6 +145,9 @@ func TestARecordNeverCarriesTheURLATransportErrorNames(t *testing.T) {
 					t.Errorf("a transport failure naming a URL = %v, want a failure whose message leaves the URL out", err)
 				}
 				line := onlyRecord(t, &buf)
+				if line["cause"] != "unreachable" || line["retried_on"] != "unreachable" {
+					t.Errorf("the record says cause %v and retried_on %v, want the one word for no way there", line["cause"], line["retried_on"])
+				}
 				for _, key := range []string{"error", "retried_on"} {
 					got, _ := line[key].(string)
 					if got == "" {

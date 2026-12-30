@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A failed call speaks in the shared sentences
+
+A call that got no answer said why in words of forgeapi's own, such as `nothing accepted the connection`. It says so in the sentence that `httpclient.Describe` has for every server now: `Nothing answers at the server's address and port.` The codes, the kinds and what is retried are the same. `Error.Describe` and `Error.CauseWord` are new: a sentence for a person, and a word for a log line.
+
+### Edits, in order
+
+1. If you match `Error.Message` or the `error` of a `forgeapi request` line, match the code in its place. The sentences are not fixed.
+2. In the `forgeapi request` line, `retried_on` is a word, such as `refused` or `timeout`, or the code where no word is known. It was a sentence. A status is still its number. The line of a call that the network ended has the same word as `cause`, so match that where you told a failed lookup from a refused connection by the text.
+3. Take `github.com/cplieger/go/httpclient/v2` `v2.0.0-dev.51` and `github.com/cplieger/go/ssrf/v2` `v2.0.0-dev.29` or later, both together.
+4. If you kept a table that turns our codes into sentences for failures of the network, `Error.Describe` or `httpclient.Describe` can take its place.
+
 ## A token that may not list organizations can sign in
 
 `ListOwners` answers the account's own namespace, marked `PartialTokenScoped` and with no `Next`, where the token lacks the scope for organizations or groups: one of `repo`, `read:org` and `user` of a classic GitHub token, `read_api` at GitLab, `read:organization` at Gitea and Forgejo. It was an error, so `forgewire` let nobody sign in with such a token. Every other refusal is an error as before, single sign-on and a 404 among them. So is this one where the call has not read the account itself, as on a later page. A throttle after the account was read marks the page `PartialRateLimited` with a `Next`, as it did. `ListAll` still refuses with `CodeListIncomplete`.
