@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -285,5 +286,18 @@ func TestACheckOfAMoveWaitsForTheRefresh(t *testing.T) {
 	<-refresh
 	if err := <-done; err != nil {
 		t.Errorf("Check after the refresh = %v", err)
+	}
+}
+
+// TestATokenThatMayNotListOrganizationsSignsIn has GitHub refuse that one list, as it
+// does for a token that holds none of the scopes it accepts there.
+func TestATokenThatMayNotListOrganizationsSignsIn(t *testing.T) {
+	f := newForge(t, 2)
+	f.Answer("GET /user/orgs", http.StatusForbidden, http.Header{"X-Oauth-Scopes": {"gist"}, "X-Accepted-Oauth-Scopes": {"admin:org, read:org, repo, user, write:org"}},
+		`{"message":"You need at least read:org scope or user scope to list your organizations."}`)
+	c := forgeConnector(t, testStore(t), nil)
+	ck := mustCheck(t, c, person, patDraft(f, "ghp_one"))
+	if r := ck.Result(); r.Account != "person" || len(r.Owners) != 1 || r.Owners[0].Login != "person" || !r.OwnersPartial {
+		t.Errorf("Result = %+v, want person alone, in part", r)
 	}
 }

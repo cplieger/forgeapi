@@ -3,7 +3,7 @@ module github.com/cplieger/forgeapi/forgewire
 go 1.27.5
 
 require (
-	github.com/cplieger/forgeapi/v3 v3.0.0-dev.133
+	github.com/cplieger/forgeapi/v3 v3.0.0-dev.135
 	github.com/cplieger/go/apptest v1.0.0-dev.31
 	github.com/cplieger/go/core v1.0.0-dev.4
 	github.com/cplieger/go/httpwire v1.0.0-dev.120
