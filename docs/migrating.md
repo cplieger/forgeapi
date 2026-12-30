@@ -10,9 +10,10 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ### Edits, in order
 
-1. Raise every other library of yours that takes a `masked.Secret` to a version that stands on `core`, in the same step as forgeapi.
-2. Replace `github.com/cplieger/go/masked` with `github.com/cplieger/go/core/masked` in your imports, and do the same for each other package that moved. The [upgrading page of `core`](https://github.com/cplieger/go/blob/dev/core/docs/migrating.md) lists them.
-3. Run `go mod tidy`.
+1. If your app uses `forgewire`, take a version after `v1.0.0-dev.5` in the same step. An older one hands forgeapi a secret of the old type.
+2. Raise every other library of yours that takes a `masked.Secret` to a version that stands on `core`, in the same step.
+3. If your app calls `httpclient` itself, do [its own steps](https://github.com/cplieger/go/blob/dev/httpclient/docs/migrating.md) up to `v2.0.0-dev.45`, the version forgeapi brings with it.
+4. Follow the [upgrading page of `core`](https://github.com/cplieger/go/blob/dev/core/docs/migrating.md) for your own code. It lists the packages that moved, the few calls that changed, and a command that rewrites the imports.
 
 ## A write is called unsent only with proof
 

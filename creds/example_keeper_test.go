@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -43,9 +44,12 @@ var (
 
 // openFileKeeper opens dir's file as its only writer, until ctx ends.
 func openFileKeeper(ctx context.Context, dir string, s *sealed.Sealer) (*fileKeeper, error) {
-	root, _, err := filesafe.OpenPrivateDir(dir)
+	root, reach, err := filesafe.OpenPrivateDir(dir)
 	if err != nil {
 		return nil, err
+	}
+	if reach != nil {
+		slog.Warn("others may reach the folder of the credentials", "reach", reach.String())
 	}
 	if err := root.Close(); err != nil {
 		return nil, err
