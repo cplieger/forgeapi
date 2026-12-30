@@ -14,7 +14,7 @@ forgewire is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner con
 - The credential and your own data of the connection go into your store in one transaction of yours, so they never disagree. While you save, no refresh of the token runs, so what you save is the last token the forge gave.
 - A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
 - A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since forgewire keeps nothing about the first attempt's revoke.
-- A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end the token where the token can end itself.
+- A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end a token that a sign-in brought, where the forge can do that. A token that a person made stays, unless the removal asks for its end.
 - A connection keeps its account. A token or App of another account is refused, with both names, so a wrong paste never swaps an account under the data your app holds for it.
 - The check answers the account, every grant verdict with its evidence, the owners the account reaches, and whether that list is whole.
 

@@ -196,7 +196,10 @@ func TestRemoveDoesNotRevokeAKindThatCannotEndItself(t *testing.T) {
 	store := testStore(t)
 	c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(logs, nil)) })
 	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	removed, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge"), store.remove)
+	removed, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge"), func(ctx context.Context, r *Removing) error {
+		r.EndToken = true
+		return store.remove(ctx, r)
+	})
 	if err != nil || removed.Revoked || len(f.Requests()) != 0 || logs.Len() != 0 {
 		t.Errorf("Remove of a GitHub token = %+v, %v after %d request(s), logs %q; want removed, not revoked, nothing sent or logged",
 			removed, err, len(f.Requests()), logs.String())

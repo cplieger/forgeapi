@@ -8,7 +8,7 @@ This page lists, newest first, what each breaking change of forgewire asks you t
 
 ### Edits, in order
 
-1. If your page says that a removal ends the token, say it only for a sign-in. For a pasted token, link to the page of the forge where a person can end it.
+1. After a removal, say that the token is ended only where `revoked` is true. Before it, promise that only for a GitLab sign-in, because no removal can end a GitHub one. For every other token, link to the page of the forge where a person can end it.
 2. To go on offering its end, ask the person, and then send `end_token=true` with `forge.delete`. If you call `Connector.Remove` yourself, set `Removing.EndToken` in your removal.
 3. Regenerate your document, reference and client.
 
