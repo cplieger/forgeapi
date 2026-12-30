@@ -29,9 +29,11 @@ type save struct {
 	// refused is why the draft's device sign-in cannot be saved now, which an
 	// earlier attempt that landed outlives.
 	refused error
-	cand    candidate
-	caller  Caller
-	ticket  ticket
+	// sent is the ticket as the request has it, and ticket what it holds.
+	sent   string
+	cand   candidate
+	caller Caller
+	ticket ticket
 }
 
 // Save checks d again and hands it to run, the consumer's own save, where
@@ -43,9 +45,9 @@ type save struct {
 // refusal is Check's, [ErrCapsInsufficient], [ErrGrantConsumed] for another
 // request on a saved device sign-in, or what [Saving] says of run's error.
 func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket string, run func(ctx context.Context, s *Saving) error) (Version, error) {
-	s := &save{c: c, d: d, run: run, caller: caller}
+	s := &save{c: c, d: d, run: run, caller: caller, sent: ticket}
 	v, err := s.save(ctx, ticket)
-	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.written.since(s.ticket.next, 0) {
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.written.has(ticket) {
 		err = outcomeUnknown(opSave, s.cand.target.family, err)
 	}
 	c.report(err)
@@ -125,6 +127,10 @@ func (s *save) held(ctx context.Context) (Version, error) {
 		}
 		return versionIf(err, in)
 	}
+	if s.ticket.next != s.ticket.expected {
+		// The row shows that no earlier attempt landed.
+		s.c.written.drop(s.sent)
+	}
 	if s.refused != nil {
 		return Version{}, s.refused
 	}
@@ -201,7 +207,7 @@ func (s *save) write(ctx context.Context, in *Saving) error {
 	in.Key, in.Caller, in.Connection, in.Reach = s.d.Key, s.caller, s.d.Connection, s.d.Reach
 	err := consumerError(opSave, s.cand.target.family, s.run(ctx, in))
 	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
-		s.c.written.add(s.ticket.next, s.c.now())
+		s.c.written.add(s.sent, s.c.now())
 	}
 	if err == nil && in.Stored != nil {
 		s.c.devices.endKey(s.d.Key)

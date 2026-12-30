@@ -111,6 +111,10 @@ func TestARemovalOfUnknownOutcomeIsLookedUp(t *testing.T) {
 		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !errors.Is(err, ErrOutcomeUnknown) || fe.Op != opRemove || fe.Family != forgeapi.FamilyGitLab || len(rc.wire.sent()) != 0 {
 			t.Fatalf("Remove = %v after %d request(s); want ErrOutcomeUnknown of Remove for gitlab and none", err, len(rc.wire.sent()))
 		}
+		rc.app.failSave = ErrNothingSaved
+		if _, err := rc.c.Remove(t.Context(), person, "forge", VersionOf(rc.rec.Binding), rc.run); err == nil || errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("Remove once the row shows that nothing landed = %v; want a store failure", err)
+		}
 		if removed := rc.remove(t); !removed.Revoked {
 			t.Errorf("Remove again = %+v; want it removed and revoked", removed)
 		}

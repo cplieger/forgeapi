@@ -57,7 +57,7 @@ A refusal of your own is an `*httpwire.Error` whose code stands in your table's 
 
 `Rows.Remove` gets a `Removing`. Compare `Expected` in the same way, remove the row and your own data, and set `Connection` and `Reach` to where the credential was used. forgewire ends the credential there after your removal returned. A connection that is gone already is no error.
 
-Answer an error that wraps `forgewire.ErrNothingSaved` where you know that nothing was written. Every other error answers `outcome_unknown`. Never call the custody, or forgewire itself, inside either function, and never your own source of the connection inside a `Config.Checks` entry: forgewire holds the key.
+Answer an error that wraps `forgewire.ErrNothingSaved` where you know that nothing was written. Every other error answers `outcome_unknown`. Let every removal of a connection go through `forge.delete` or `Connector.Remove`, one that comes with the deletion of a user or a project too: forgewire refuses an old save only after a removal it did itself. Never call the custody, or forgewire itself, inside either function, and never your own source of the connection inside a `Config.Checks` entry: forgewire holds the key.
 
 ## Remove and its version
 
@@ -107,7 +107,7 @@ Every code but httpwire's own comes from forgewire's adapter, so it is in the ca
 | `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.connect`, `forge.delete`, or a `forge.check` or `forge.device.begin` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |
 | `connection_account_changed` | 409 | the credential belongs to another account than the saved connection; `detail.saved` and `detail.found` name both |
 | `connection_refused` | 422 | your own `RefusedError`, whose `reason` is yours, or a GitHub App without `Config.Apps`, whose `reason` is `app_unsupported` |
-| `store_failed` | 503 | your store failed and nothing was written, and the app is stopping; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
+| `store_failed` | 503 | your store failed and this request wrote nothing, and the app is stopping; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
 | `outcome_unknown` | 502 | on `forge.connect` and `forge.delete`, the write may have landed. Read what is there now, or send the same request again: a save that landed finds itself, and a removal that landed answers success |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |

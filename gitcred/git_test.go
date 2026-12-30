@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +51,8 @@ func TestHelperProcess(t *testing.T) {
 type gitRun struct {
 	*store
 	git, home, app string
+	// served counts what git asked the app.
+	served atomic.Int64
 }
 
 func newGitRun(t *testing.T, passOn bool) *gitRun {
@@ -66,6 +69,7 @@ func newGitRun(t *testing.T, passOn bool) *gitRun {
 	h := gitcred.New(g.all, forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 	h.PassOn = passOn
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.served.Add(1)
 		var out bytes.Buffer
 		if err := h.Serve(r.Context(), strings.TrimPrefix(r.URL.Path, "/"), r.Body, &out, io.Discard); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -159,8 +163,9 @@ func TestGitsDecodingOfARefusedRemoteServesNothing(t *testing.T) {
 		"https://host.example/gitlab%252F/x",
 		"https://a.example%2Fb/x",
 	} {
-		if got := g.fill(t, url); got["password"] != "" {
-			t.Errorf("fill for %s = %v, want no password", url, got)
+		before := g.served.Load()
+		if got := g.fill(t, url); got["password"] != "" || g.served.Load() == before {
+			t.Errorf("fill for %s = %v after %d questions to the app, want it asked and no password", url, got, g.served.Load()-before)
 		}
 	}
 }
@@ -188,8 +193,9 @@ func TestWhomGitAsksAfterADecline(t *testing.T) {
 			tc.setup(t, g.store)
 			asked := g.next(t)
 			got := g.fill(t, own)
-			if ran := asked(); ran != tc.asked || (got["password"] == "fallback-token") != tc.asked {
-				t.Errorf("fill = %v and the second helper ran: %v, want %v", got, ran, tc.asked)
+			want := map[bool]string{true: "fallback-token"}[tc.asked]
+			if ran := asked(); ran != tc.asked || got["password"] != want || g.served.Load() == 0 {
+				t.Errorf("fill = %v and the second helper ran: %v, want %v and the password %q", got, ran, tc.asked, want)
 			}
 			if got := g.fill(t, others); got["password"] != "fallback-token" || !asked() {
 				t.Errorf("fill for a remote no connection owns = %v, want the second helper's answer", got)

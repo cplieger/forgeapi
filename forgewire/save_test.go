@@ -309,10 +309,19 @@ func TestASaveFromBeforeARemovalIsRefused(t *testing.T) {
 	c := forgeConnector(t, a, nil)
 	d, other := patDraft(f, "ghp_one"), patDraft(f, "ghp_two")
 	other.Key = "other"
-	first, unused, elsewhere := mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, other).Ticket
+	first, unused := mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, d).Ticket
 	v := mustSave(t, c, a, d, first, "x")
-	if _, err := c.Remove(t.Context(), person, "forge", v, a.remove); err != nil {
-		t.Fatalf("Remove = %v", err)
+	w := mustSave(t, c, a, other, mustCheck(t, c, person, other).Ticket, "y")
+	for key, at := range map[string]Version{"forge": v, "other": w} {
+		if _, err := c.Remove(t.Context(), person, key, at, a.remove); err != nil {
+			t.Fatalf("Remove of %s = %v", key, err)
+		}
+	}
+	third := patDraft(f, "ghp_three")
+	third.Key = "third"
+	elsewhere := mustCheck(t, c, person, third).Ticket
+	if _, err := c.Remove(t.Context(), person, "fourth", Version{}, a.remove); err != nil {
+		t.Fatalf("Remove of a connection without a credential = %v", err)
 	}
 	for name, ticket := range map[string]string{"the one that saved it": first, "one never used": unused} {
 		if _, err := c.Save(t.Context(), person, d, ticket, noSave); !errors.Is(err, ErrConnectionChanged) {
@@ -322,8 +331,46 @@ func TestASaveFromBeforeARemovalIsRefused(t *testing.T) {
 	if mustLoad(t, a, "forge").Present {
 		t.Error("the removed connection is back")
 	}
-	mustSave(t, c, a, other, elsewhere, "another key is not concerned")
-	mustSave(t, c, a, d, mustCheck(t, c, person, d).Ticket, "a check after the removal")
+	mustSave(t, c, a, third, elsewhere, "another key is not concerned")
+	fresh := mustCheck(t, c, person, d).Ticket
+	if _, err := c.Remove(t.Context(), person, "forge", v, a.remove); err != nil {
+		t.Fatalf("Remove sent again = %v", err)
+	}
+	mustSave(t, c, a, d, fresh, "a check after the removal")
+}
+
+// A connection that lost its credential has no row either: its removal counts.
+func TestASaveFromBeforeTheRemovalOfAnEmptyConnection(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	c := forgeConnector(t, a, nil)
+	d := patDraft(f, "ghp_one")
+	ticket := mustCheck(t, c, person, d).Ticket
+	if _, err := c.Remove(t.Context(), person, "forge", Version{}, a.remove); err != nil {
+		t.Fatalf("Remove = %v", err)
+	}
+	if _, err := c.Save(t.Context(), person, d, ticket, noSave); !errors.Is(err, ErrConnectionChanged) {
+		t.Errorf("Save = %v; want ErrConnectionChanged", err)
+	}
+}
+
+// A check can take long, and its ticket opens for its whole time after that.
+func TestARemovalIsRememberedLongerThanATicketOpens(t *testing.T) {
+	var l lately
+	start := time.Now()
+	before := l.last()
+	l.add("forge", start)
+	l.add("other", start.Add(ticketTTL+10*time.Minute))
+	if !l.since("forge", before) || l.since("forge", l.last()) {
+		t.Error("a removal 25 minutes ago is forgotten, or counts for a check after it")
+	}
+	l.add("other", start.Add(2*ticketTTL+time.Second))
+	if len(l.at) != 1 {
+		t.Errorf("%d removals are kept for good", len(l.at))
+	}
+	if !l.since("forge", before) || l.since("forge", l.last()) {
+		t.Error("a ticket from before a forgotten removal passes, which a clock set back lets open, or one from now does not")
+	}
 }
 
 // A removal that may have landed counts as one, and one that did not takes no
@@ -375,12 +422,37 @@ func TestASaveSentAgainOverAStoreThatCannotReadIsUnknown(t *testing.T) {
 	if _, err := c.Save(t.Context(), person, d, ticket, noSave); !errors.Is(err, ErrOutcomeUnknown) || wireCode(err) != "outcome_unknown" {
 		t.Errorf("Save again = %v; want ErrOutcomeUnknown", err)
 	}
+	a.Remove("forge") // as if it had not landed
+	a.setLoadErr(nil)
+	a.failSave, a.landed = ErrNothingSaved, false
+	if _, err := c.Save(t.Context(), person, d, ticket, a.save("x")); err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("Save once the row shows that nothing landed = %v; want a store failure", err)
+	}
+	a.setLoadErr(errStoreFault)
 	fresh := mustCheckLater(t, a, func() string { return mustCheck(t, c, person, d).Ticket })
 	if _, err := c.Save(t.Context(), person, d, fresh, noSave); errors.Is(err, ErrOutcomeUnknown) {
 		t.Errorf("a save of another check = %v; want a store failure", err)
 	}
 	a.setLoadErr(nil)
 	mustSave(t, c, a, d, ticket, "x")
+}
+
+// Two checks that keep the same token leave the same Binding: only the request that
+// landed is one nobody knows the end of.
+func TestAnUnknownOutcomeIsItsRequestsOwn(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	saveToken(t, a, "forge", f.conn(), forgeOptions, "ghp_one")
+	c := forgeConnector(t, a, nil)
+	d := &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}
+	first, second := mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, d).Ticket
+	mustSave(t, c, a, d, first, "x")
+	a.setLoadErr(errStoreFault)
+	for ticket, unknown := range map[string]bool{first: true, second: false} {
+		if _, err := c.Save(t.Context(), person, d, ticket, noSave); err == nil || errors.Is(err, ErrOutcomeUnknown) != unknown {
+			t.Errorf("Save over a store that cannot read = %v; want an unknown outcome: %v", err, unknown)
+		}
+	}
 }
 
 // mustCheckLater runs check over a store that reads for its time.

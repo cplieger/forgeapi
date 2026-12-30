@@ -10,7 +10,8 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ### Edits, in order
 
-1. If your page tells people that git uses their other helpers once a connection needs a new sign-in, set `PassOn` before the first `Serve`. Tell them too that another helper may hold another account for the same address.
+1. If your app deletes a connection's row by itself, do that through `Connector.Remove`. An old save is refused only after a removal forgewire did.
+2. If your page tells people that git uses their other helpers once a connection needs a new sign-in, set `PassOn` before the first `Serve`. Tell them too that another helper may hold another account for the same address.
 
 ## Secrets come from core
 

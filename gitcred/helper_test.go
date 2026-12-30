@@ -756,6 +756,10 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 			t.Errorf("Serve with %s unwritable = %v, want an error %v", name, err, want)
 		}
 	}
+	var out bytes.Buffer
+	if err := h.Serve(t.Context(), "get", strings.NewReader(spent), &out, failing{}); err == nil || out.String() != "quit=1\n" {
+		t.Errorf("a decline whose diagnostic is unwritable = %v and wrote %q, want git told to ask nobody else", err, out.String())
+	}
 }
 
 // grantIssuer is a GitLab token endpoint whose every refresh is answered by
@@ -848,7 +852,7 @@ func TestServeDeclinesAtItsContextsEndDuringARenewal(t *testing.T) {
 		var out bytes.Buffer
 		err := h.Serve(ctx, "get", strings.NewReader(block("protocol=https", "host="+host, "path=group/repo.git")), &out, &out)
 		cancel()
-		if err != nil || strings.Contains(out.String(), "password=") || !strings.HasSuffix(out.String(), "quit=1\n") {
+		if err != nil || strings.Contains(out.String(), "password=") || !strings.HasPrefix(out.String(), "quit=1\n") {
 			t.Errorf("Serve for %s = %v, %q, want a decline and no password", who, err, out.String())
 		}
 	}

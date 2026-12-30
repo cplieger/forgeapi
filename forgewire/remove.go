@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -31,12 +32,15 @@ func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Ver
 	r := &removal{c: c, run: run}
 	r.Key, r.Caller = key, caller
 	revoked, err := r.remove(ctx, v)
-	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.removed.since(key, 0) {
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.written.has(removalOf(key, v)) {
 		err = outcomeUnknown(opRemove, fe.Family, err)
 	}
 	c.report(err)
 	return Removed{Revoked: revoked}, err
 }
+
+// removalOf names the removal of v at key among the requests that wrote.
+func removalOf(key string, v Version) string { return strconv.FormatInt(v.binding, 10) + " " + key }
 
 // removal is one Remove request.
 type removal struct {
@@ -65,6 +69,10 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	if r.Expected = bindingOf(&e); e.Present && r.Expected != v.binding {
 		return false, ErrConnectionChanged
 	}
+	if e.Present {
+		// The row shows that no earlier attempt landed.
+		c.written.drop(removalOf(r.Key, v))
+	}
 	if e.Present && !e.Unopenable {
 		r.Record = e.Record
 	}
@@ -73,9 +81,7 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	}
 	handed := r.Removing
 	err = r.settled(ctx, e.Present, r.run(ctx, &handed))
-	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
-		c.removed.add(r.Key, c.now())
-	}
+	r.note(e.Present, v, err)
 	if err != nil {
 		return false, err
 	}
@@ -89,6 +95,20 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
 	return c.revoke(ending, &r.Removing), nil
+}
+
+// note remembers a removal of v that went through or may have.
+func (r *removal) note(present bool, v Version, err error) {
+	if err != nil && !errors.Is(err, ErrOutcomeUnknown) {
+		return
+	}
+	now := r.c.now()
+	r.c.written.add(removalOf(r.Key, v), now)
+	// Without a row, the connection of a version that had one is gone already, so
+	// the request was sent again.
+	if present || v.binding == 0 {
+		r.c.removed.add(r.Key, now)
+	}
 }
 
 // settled answers err, the consumer's, as its class. A removal of unknown

@@ -221,20 +221,21 @@ func ownerOf(sources []*creds.StoredSource, r *remote) owner {
 	return best
 }
 
-// decline counts one decline, writes line to diag where diag is not nil and
-// quit=1 to out where out is not nil.
+// decline counts one decline, writes quit=1 to out where out is not nil, and then
+// line to diag where diag is not nil: a person's line that cannot be written still
+// leaves git told.
 func (h *Helper) decline(reason, line string, out, diag io.Writer) error {
 	if h.counters.HelperDecline != nil {
 		h.counters.HelperDecline(transport.Own(reason))
 	}
-	if diag != nil {
-		if _, err := io.WriteString(diag, line+"\n"); err != nil {
-			return errDiagUnwritten
-		}
-	}
 	if out != nil {
 		if _, err := io.WriteString(out, "quit=1\n"); err != nil {
 			return errAnswerUnwritten
+		}
+	}
+	if diag != nil {
+		if _, err := io.WriteString(diag, line+"\n"); err != nil {
+			return errDiagUnwritten
 		}
 	}
 	return nil
