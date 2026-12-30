@@ -16,6 +16,7 @@
 package merge
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -78,6 +79,14 @@ const (
 	// EntryMerging is a car GitLab is merging; it has left the active list.
 	EntryMerging
 )
+
+// String returns the member's spelling: "unknown", "none", "waiting", "checking", "mergeable", "unmergeable" or
+// "merging".
+func (s EntryState) String() string {
+	return seam.NameOf([]string{"unknown", "none", "waiting", "checking", "mergeable", "unmergeable", "merging"}, s)
+}
+
+var _ fmt.Stringer = EntryState(0)
 
 // Entry is a merge request's car on its project's merge train. A row read
 // from no car carries EntryNone and every other field empty.

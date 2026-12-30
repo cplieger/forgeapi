@@ -1803,6 +1803,7 @@ EntryLocked: merge.entryStates
 EntryMergeable: merge.entryStates
 EntryNone: merge.CancelAutoMerge
 EntryState: merge.Entry
+EntryState.String: merge.TestTheStatesHaveNames (test)
 EntryUnknown: merge.outcomeOf
 EntryUnmergeable: merge.entryStates
 EntryWaiting: merge.entryStates
@@ -1833,6 +1834,7 @@ OutcomeMerged: merge.Merge
 OutcomeNotQueued: merge.state.outcome
 OutcomeRefused: merge.outcomeOf
 OutcomeState: merge.Outcome
+OutcomeState.String: merge.TestTheStatesHaveNames (test)
 OutcomeUnknown: merge.TestAMutationsErrorsAnswerByWhetherDataCame (test)
 PositionUnknown: merge.entry
 Queue: merge.ReadQueue
@@ -2183,6 +2185,7 @@ EntryMergeable: merge.train.fresh
 EntryMerging: merge.ListTargets
 EntryNone: merge.none
 EntryState: merge.Entry
+EntryState.String: merge.TestTheStatesHaveNames (test)
 EntryUnknown: merge.train.fresh
 EntryUnmergeable: merge.train.fresh
 EntryWaiting: merge.train.entry
@@ -2207,6 +2210,7 @@ OutcomeMerged: merge.Status
 OutcomeNotQueued: merge.Status
 OutcomeRefused: merge.refused
 OutcomeState: merge.Outcome
+OutcomeState.String: merge.TestTheStatesHaveNames (test)
 OutcomeUnknown: merge.TestMergeMapsTheAddsRefusals (test)
 PositionUnknown: merge.none
 ReadTarget: merge.TestACarStatusOutsideTheTableIsUnknown (test)

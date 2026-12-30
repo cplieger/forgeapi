@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A token that may not list organizations can sign in
+
+`ListOwners` answers the account's own namespace, marked `PartialTokenScoped` and with no `Next`, where the forge refuses the credential the list of organizations or groups. It was an error, so `forgewire` let nobody sign in with such a token, for example a classic GitHub token without `read:org`. A failed connection, a throttle, a 401 and a refused read of the account itself are errors as before, and `ListAll` still refuses with `CodeListIncomplete`.
+
+### Edits, in order
+
+1. If your code tells a missing permission by the error of `ListOwners`, look at `Page.Partial` in place of it.
+2. If your page lets people choose among the owners of a check, let them also type one in where `owners_partial` is true.
+
 ## A save from before a removal brings nothing back
 
 `forgewire` refuses a save whose check was made before somebody removed that connection, with `connection_changed`. Since `forgewire/v1.0.0-dev.1` the same save sent again within 15 minutes stored the token anew. A save or a removal whose earlier try may have landed answers `outcome_unknown` where the store cannot be read, and no longer that nothing was written. Nothing in your code changes.

@@ -487,6 +487,40 @@ func TestGitLabListOwnersListsTheGroupsTheAccountBelongsTo(t *testing.T) {
 	}
 }
 
+// TestARefusedListOfOwnersLeavesTheOwnNamespace has each forge refuse the
+// organizations or groups to a token that may read its account.
+func TestARefusedListOfOwnersLeavesTheOwnNamespace(t *testing.T) {
+	for _, forge := range []struct {
+		product, route string
+		open           func() *ownerForge
+	}{{"github", githubOrgsRoute, githubOwnerForge}, {"gitlab", gitlabGroupsRoute, gitlabOwnerForge}, {"gitea", giteaOrgsRoute, giteaOwnerForge}} {
+		for status, kept := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: true, http.StatusUnauthorized: false, http.StatusInternalServerError: false} {
+			t.Run(forge.product+"_"+strconv.Itoa(status), func(t *testing.T) {
+				f := forge.open()
+				f.fixed[forge.route], f.status[forge.route] = `{"message":"no"}`, status
+				c := ownerClient(t, forge.product, f, tokens("unit-placeholder"), WithRetries(0))
+				page, err := c.ListOwners(t.Context())
+				if !kept {
+					if err == nil {
+						t.Errorf("ListOwners = %+v, want the failure", page)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("ListOwners = %v, want the own namespace", err)
+				}
+				if p := page.Partial; p == nil || p.Reason != PartialTokenScoped || p.OmittedAtLeast != 0 || page.Next != "" || !slices.Equal(ownerIDs(page), []int64{42}) {
+					t.Errorf("ListOwners = %+v (partial %+v), want the own namespace marked %v and no Next", page, p, PartialTokenScoped)
+				}
+				rows, err := ListAll(t.Context(), c.ListOwners, func(o Owner) int64 { return o.ForgeID })
+				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeListIncomplete || fe.Kind != KindForbidden {
+					t.Errorf("ListAll = %+v, %v, want %s: nobody takes one owner for all", rows, err, CodeListIncomplete)
+				}
+			})
+		}
+	}
+}
+
 // TestAHeldInCallReadMarksTheRowsReserveHeld is UG-7's pair on the one in-call
 // read a base list makes, the owner list after the own namespace: held at the
 // reserve, the rows are marked PartialReserveHeld with the pool and nothing is

@@ -3,6 +3,7 @@ package merge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -77,6 +78,14 @@ const (
 	// [Outcome.Refusal].
 	OutcomeRefused
 )
+
+// String returns the member's spelling: "unknown", "merged", "enqueued", "accepted", "armed", "not_queued" or
+// "refused".
+func (s OutcomeState) String() string {
+	return seam.NameOf([]string{"unknown", "merged", "enqueued", "accepted", "armed", "not_queued", "refused"}, s)
+}
+
+var _ fmt.Stringer = OutcomeState(0)
 
 // Outcome is what [Merge] and [Status] answer. Its Ticket, Attributed,
 // Followup and Observed follow [forgeapi.MergeOutcome]'s rules: the caller
