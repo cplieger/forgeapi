@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/go/core/masked"
 )
 
@@ -254,5 +255,21 @@ func TestADeviceSaveAsksTheRetargetAgain(t *testing.T) {
 	}
 	if _, err := a.c.Save(t.Context(), retarget, a.d, a.ticket, store.save("x")); err != nil {
 		t.Errorf("Save with it = %v; want success", err)
+	}
+}
+
+func TestASignInReplacesAnotherAccounts(t *testing.T) {
+	store := testStore(t)
+	a := newApproved(t, store, nil)
+	mustSave(t, a.c, store, a.d, a.ticket, "x")
+	a.f.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	a.d.Credential.Device = a.approve(t, person, a.d)
+	if _, err := a.c.Check(t.Context(), person, a.d); !errors.As(err, new(*AccountChangedError)) {
+		t.Errorf("Check without the word = %v, want the change refused", err)
+	}
+	a.d.OtherAccount = true
+	mustSave(t, a.c, store, a.d, mustCheck(t, a.c, person, a.d).Ticket, "x")
+	if r := mustLoad(t, store, "forge").Record; r.AccountID != 8 || r.Account != "somebody" || r.RefreshToken.Reveal() != "ghr_device" {
+		t.Errorf("the saved record = %+v, want the second sign-in's", r)
 	}
 }
