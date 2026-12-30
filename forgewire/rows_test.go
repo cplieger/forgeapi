@@ -105,7 +105,10 @@ func rowsFor() forgewire.Rows[wirefixture.Conn] {
 				OtherAccount: true,
 			}, nil
 		},
-		Grant: func(context.Context, *forgewire.Draft) (creds.GrantRequest, error) {
+		Grant: func(_ context.Context, key string, _ *wirefixture.Conn) (creds.GrantRequest, error) {
+			if key == "no-app" {
+				return creds.GrantRequest{}, nil
+			}
 			return creds.GrantRequest{ClientID: "client-1", Scopes: []string{"repo"}}, nil
 		},
 		SaveCodes: []errcode.Code{wirefixture.CodeNameTaken}, DraftCodes: []errcode.Code{httpwire.CodeStoreFull},
@@ -713,6 +716,13 @@ func TestTheDeviceRows(t *testing.T) {
 	t.Run("no_oauth_application", func(t *testing.T) {
 		rc := newRowsCase(t, func(r *forgewire.Rows[wirefixture.Conn]) { r.Grant = nil })
 		a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
+		if a.status != http.StatusBadRequest || a.env.Code != "forge_device_unsupported" {
+			t.Errorf("forge.device.begin = %d %s, want forge_device_unsupported", a.status, a.body)
+		}
+	})
+	t.Run("a_site_without_an_application", func(t *testing.T) {
+		rc := newRowsCase(t, nil)
+		a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", `{"key":"no-app","connection":`+rc.conn("")+`}`, "s1", "")
 		if a.status != http.StatusBadRequest || a.env.Code != "forge_device_unsupported" {
 			t.Errorf("forge.device.begin = %d %s, want forge_device_unsupported", a.status, a.body)
 		}

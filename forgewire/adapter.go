@@ -58,9 +58,10 @@ type Rows[D any] struct {
 	// that Save and Remove answer in an *httpwire.Error, such as a name that
 	// is taken. A code not listed answers internal_error.
 	SaveCodes, RemoveCodes []errcode.Code
-	// Grant answers the OAuth application a device sign-in of draft asks
-	// for; nil answers forge.device.begin forge_device_unsupported.
-	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
+	// Grant answers the OAuth application, or the GitHub App, that a device
+	// sign-in of d under key asks for. Without it, or where it answers no
+	// ClientID, forge.device.begin answers forge_device_unsupported.
+	Grant func(ctx context.Context, key string, d *D) (creds.GrantRequest, error)
 	// Access admits forge.detect, forge.test and the device rows, and
 	// Change admits forge.connect and forge.delete, the two that change a
 	// stored credential. A check or device start sending a kept secret to a
@@ -271,9 +272,12 @@ func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ
 	if err != nil {
 		return DeviceResult{}, err
 	}
-	req, err := h.rows.Grant(ctx, d)
+	req, err := h.rows.Grant(ctx, d.Key, &call.Body.Connection)
 	if err != nil {
 		return DeviceResult{}, err
+	}
+	if req.ClientID == "" {
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
 	}
 	var dev Device
 	err = h.asPerson(ctx, func(caller Caller) (err error) {
