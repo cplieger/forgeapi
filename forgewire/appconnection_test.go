@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 	"github.com/cplieger/go/core/masked"
@@ -171,6 +172,39 @@ func TestAConnectionKeepsItsAccount(t *testing.T) {
 			t.Errorf("Save = %v, want the change refused", err)
 		}
 	})
+}
+
+// TestAPersonWantsAnotherAccount signs somebody else in where a person is connected.
+func TestAPersonWantsAnotherAccount(t *testing.T) {
+	a := newAppForge(t)
+	a.store.seedSecret(t, "k", a.conn, a.opts, creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("gho_one"), ClientID: "client-1"})
+	before := mustLoad(t, a.store, "k").Record
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	d := a.draft(Credential{Token: masked.NewSecret("ghp_two")})
+	d.OtherAccount = true
+	ck := mustCheck(t, a.c, person, d)
+	if now := mustLoad(t, a.store, "k").Record; ck.Account != "somebody" || !now.Equal(&before) {
+		t.Errorf("the check names %q, and the saved record is %+v, want it as before", ck.Account, now)
+	}
+	d.OtherAccount = false
+	if _, err := a.c.Save(t.Context(), person, d, ck.Ticket, noSave); !errors.As(err, new(*AccountChangedError)) {
+		t.Errorf("Save without the word = %v, want the change refused", err)
+	}
+	d.OtherAccount = true
+	a.SetUser(&githubtest.User{Login: "a third", ID: 9})
+	if _, err := a.c.Save(t.Context(), person, d, ck.Ticket, noSave); !errors.Is(err, ErrConnectionChanged) {
+		t.Errorf("Save of an account that nobody checked = %v, want ErrConnectionChanged", err)
+	}
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	a.connect(t, d)
+	if now := mustLoad(t, a.store, "k").Record; now.AccountID != 8 || now.Account != "somebody" || now.Binding == before.Binding || now.ClientID != "" || !now.Token.Equal(masked.NewSecret("ghp_two")) {
+		t.Errorf("the saved record = %+v, want the other account under a new version, with nothing of the sign-in before", now)
+	}
+	kept := a.draft(Credential{})
+	kept.Keep.Credential, kept.OtherAccount = true, true
+	if _, err := a.c.Check(t.Context(), person, kept); !errors.Is(err, ErrDraftInvalid) {
+		t.Errorf("another account by the saved token = %v, want ErrDraftInvalid", err)
+	}
 }
 
 // unnumbered saves person's token at k as a version did that kept no number.

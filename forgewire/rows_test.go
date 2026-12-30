@@ -101,6 +101,8 @@ func rowsFor() forgewire.Rows[wirefixture.Conn] {
 			return &forgewire.Draft{
 				Connection: forgeapi.Connection{WebBaseURL: string(c.WebBaseURL), Family: fam},
 				Keep:       forgewire.Keep{Credential: c.KeepToken},
+				// The rows take no notice of it.
+				OtherAccount: true,
 			}, nil
 		},
 		Grant: func(context.Context, *forgewire.Draft) (creds.GrantRequest, error) {

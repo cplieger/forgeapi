@@ -45,6 +45,13 @@ type Draft struct {
 	// supplies anew. A draft keeping any is held to the saved record's
 	// destination before anything is sent.
 	Keep Keep
+	// OtherAccount says that the person wants the account of Credential in place of
+	// the saved one, as in an app where a sign-in replaces whoever was signed in. Left
+	// false, [Connector.Check] and [Connector.Save] refuse another account with an
+	// [AccountChangedError]. It needs a credential of its own, never Keep.Credential.
+	// What the app keeps of the account before is its own to clear; the check's Account
+	// and the save's Record name the new one.
+	OtherAccount bool
 }
 
 // Credential is a draft's candidate: a pasted Token, a GitHub App key, a
@@ -151,6 +158,8 @@ func (d *Draft) provenance() (provenance, error) {
 		return 0, fmt.Errorf("%w: the connection names its own credential", ErrDraftInvalid)
 	case d.Probe != nil && d.Probe.Owner == "":
 		return 0, fmt.Errorf("%w: a probe with no owner", ErrDraftInvalid)
+	case d.OtherAccount && d.Keep.Credential:
+		return 0, fmt.Errorf("%w: another account with the saved credential", ErrDraftInvalid)
 	case d.Probe != nil && d.Credential.App != nil:
 		return 0, errAppProbed
 	}

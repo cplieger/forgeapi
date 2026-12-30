@@ -221,7 +221,7 @@ func (c *Connector) keep(ctx context.Context, d *Draft, cand *candidate) (releas
 // named, a GitHub App under its own key. An App has no owners and no
 // permissions of its own, since those are its installations', so neither is
 // read. A row at the key that holds another account's credential is refused
-// before anything else is read.
+// before anything else is read, unless d wants the other account.
 func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
 	conn := d.Connection
 	src, err := c.source(op, d, cand, e)
@@ -238,7 +238,9 @@ func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candida
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
-	err = sameAccount(e, cand, &account)
+	if !d.OtherAccount {
+		err = sameAccount(e, cand, &account)
+	}
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
