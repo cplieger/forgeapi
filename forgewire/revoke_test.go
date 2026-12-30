@@ -62,8 +62,10 @@ type revokeCase struct {
 	logs *strings.Builder
 	rec  creds.Record
 	app  *app
-	// conn is what the consumer's removal answers.
-	conn forgeapi.Connection
+	// conn is what the consumer's removal answers, and endToken whether it ends a
+	// token that a person made.
+	conn     forgeapi.Connection
+	endToken bool
 }
 
 func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection) *revokeCase {
@@ -90,7 +92,7 @@ func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection) *revok
 
 // run is the consumer's removal, answering where the credential was used.
 func (rc *revokeCase) run(ctx context.Context, r *Removing) error {
-	r.Connection = rc.conn
+	r.Connection, r.EndToken = rc.conn, rc.endToken
 	return rc.app.remove(ctx, r)
 }
 
@@ -194,7 +196,10 @@ func TestRemoveDoesNotRevokeAKindThatCannotEndItself(t *testing.T) {
 	store := testStore(t)
 	c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(logs, nil)) })
 	saveToken(t, store, "forge", f.conn(), forgeOptions, "ghp_saved")
-	removed, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge"), store.remove)
+	removed, err := c.Remove(t.Context(), person, "forge", mustVersion(t, c, "forge"), func(ctx context.Context, r *Removing) error {
+		r.EndToken = true
+		return store.remove(ctx, r)
+	})
 	if err != nil || removed.Revoked || len(f.Requests()) != 0 || logs.Len() != 0 {
 		t.Errorf("Remove of a GitHub token = %+v, %v after %d request(s), logs %q; want removed, not revoked, nothing sent or logged",
 			removed, err, len(f.Requests()), logs.String())
@@ -223,6 +228,7 @@ func TestRemoveRevokesAStaticToken(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rc := newRevokeCase(t, &issuerWire{status: test.status, secret: static(test.token)}, test.conn)
+			rc.endToken = true
 			if removed := rc.remove(t); removed.Revoked != test.revoked {
 				t.Errorf("Remove = %+v, want revoked %v", removed, test.revoked)
 			}
@@ -234,5 +240,16 @@ func TestRemoveRevokesAStaticToken(t *testing.T) {
 			}
 			rc.noSecretLogged(t)
 		})
+	}
+}
+
+// TestATokenAPersonMadeStays holds a pasted token against one of a sign-in that does
+// not rotate, which names its application.
+func TestATokenAPersonMadeStays(t *testing.T) {
+	for client, want := range map[string]int{"": 0, "client-1": 1} {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusNoContent, secret: &creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("glpat-saved"), ClientID: client}}, gitlabRevokeConn())
+		if removed := rc.remove(t); removed.Revoked != (want > 0) || len(rc.wire.sent()) != want || rc.logs.Len() != 0 {
+			t.Errorf("of the application %q: Remove = %+v after %q, logs %q; want %d revoke(s)", client, removed, rc.wire.sent(), rc.logs.String(), want)
+		}
 	}
 }

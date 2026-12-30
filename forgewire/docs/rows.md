@@ -11,7 +11,7 @@ Each path is relative to the table's `Prefix`, `/api` for a product table.
 | `forge.detect` | `POST /forges/detect` | `Rows.Access` | the forge's family, product, version and canonical bases, read anonymously |
 | `forge.check` | `POST /forges/check` | `Rows.Access` | `CheckResult`: the account's owners, every grant verdict, the probe's reach and permissions, your checks, the token's facts and a `check_ticket` |
 | `forge.connect` | `POST /forges/connect` | `Rows.Change` | the saved connection's `version` |
-| `forge.delete` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
+| `forge.delete` | `DELETE /forges/{key}?version=&end_token=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
 | `forge.device.begin` | `POST /forges/devices/begin` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
 | `forge.device.read` | `GET /forges/devices/{handle}/read` | `Rows.Access` | the same sign-in, as far as it got: `polling`, `granted`, `saved` with the version, or `ended` with the code that ended it |
 | `forge.device.cancel` | `POST /forges/devices/{handle}/cancel` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
@@ -55,7 +55,7 @@ A kept token that stays at its address and is due for a refresh is refreshed bef
 
 A refusal of your own is an `*httpwire.Error` whose code stands in your table's catalog and in `Rows.SaveCodes`, or `Rows.RemoveCodes` for a removal.
 
-`Rows.Remove` gets a `Removing`. Compare `Expected` in the same way, remove the row and your own data, and set `Connection` and `Reach` to where the credential was used. forgewire ends the credential there after your removal returned. A connection that is gone already is no error.
+`Rows.Remove` gets a `Removing`. Compare `Expected` in the same way, remove the row and your own data, and set `Connection` and `Reach` to where the credential was used. forgewire ends the credential there after your removal returned. Which ones it ends stands under "Remove and its version". A connection that is gone already is no error.
 
 Answer an error that wraps `forgewire.ErrNothingSaved` where you know that nothing was written. Every other error answers `outcome_unknown`. Let every removal of a connection go through `forge.delete` or `Connector.Remove`, one that comes with the deletion of a user or a project too: forgewire refuses an old save only after a removal it did itself. Never call the custody, or forgewire itself, inside either function, and never your own source of the connection inside a `Config.Checks` entry: forgewire holds the key.
 
@@ -73,7 +73,7 @@ A connection's version is the `Binding` of its row in decimal, `forgewire.Versio
 | the key's version, a token refresh landed since | success | the removal |
 | any version of a key with no row | success | your removal runs, for what is left of the connection |
 
-After your removal returned, forgewire asks the forge once to end the token, and `revoked` says whether it did. The removal stands whatever the forge answers, and nothing is kept to try the revoke again, so a removal sent again after its answer was lost answers success with `revoked` false, whatever the first attempt's revoke did. The README's scope limits list the credentials no remove can end.
+After your removal returned, forgewire asks the forge once to end the token, where the forge can do that. `revoked` is true when the forge ended it, or said that it was no longer valid. forgewire does so for a token that a sign-in brought. A token that a person made and pasted stays, since other programs may use it: `end_token=true` ends it too, and `Removing.EndToken` does the same for a removal of your own. Leave that choice to the person, and link to the page of the forge where they can end it later. The removal stands whatever the forge answers, and nothing is kept to try the revoke again, so a removal sent again after its answer was lost answers success with `revoked` false, whatever the first attempt's revoke did. The README's scope limits list the credentials no remove can end.
 
 Set `Removing.Connection` and `Removing.Reach` in your removal, so that a revoke reaches a forge behind a gateway header, a client certificate or a proxy. Without it, forgewire revokes at the record's web base and family alone.
 

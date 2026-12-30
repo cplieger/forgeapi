@@ -22,7 +22,8 @@ type Removed struct {
 
 // Remove hands the connection at key to run, the consumer's own removal, where
 // its version is still v, as the person confirmed it; it then revokes the
-// removed token at the forge, once, best effort. A ticket that was checked
+// removed token at the forge, once, best effort: what a sign-in brought, and what a
+// person made only where run set [Removing.EndToken]. A ticket that was checked
 // before it no longer saves a connection there. A key with no row is handed
 // to run too, so a retry completes and a connection that lost its credential
 // can go. A row of another version is [ErrConnectionChanged], an invalid key
@@ -89,7 +90,7 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 	if r.Record.Kind == forgeapi.CredKindUnknown {
 		return false, nil
 	}
-	r.Connection, r.Reach = handed.Connection, handed.Reach
+	r.Connection, r.Reach, r.EndToken = handed.Connection, handed.Reach, handed.EndToken
 	// The key stays held, so a token saved again meanwhile is not the one
 	// this ends.
 	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)

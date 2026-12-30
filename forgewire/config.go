@@ -95,4 +95,9 @@ type Removing struct {
 	Record creds.Record
 	// Expected is the Binding the row at Key has now, 0 where there is none.
 	Expected int64
+	// EndToken is whether a token that a person made and gave is ended at its forge
+	// too, where other programs may use it. forge.delete sets it from end_token, and
+	// the consumer may set it in its removal. For what a sign-in brought the forge is
+	// always asked, where it can end a token.
+	EndToken bool
 }

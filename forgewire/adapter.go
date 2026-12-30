@@ -153,7 +153,7 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowDelete, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
 			Summary:     "Remove a connection",
-			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end its token; revoked says whether it did. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
+			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once and where it can end a token at all, to end one that a sign-in brought. A token that a person made stays, since other programs may use it, unless end_token is true. revoked says whether the token is ended: the forge ended it, or said that it was no longer valid. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
 			Params:      reflect.TypeFor[KeyParams](), Query: reflect.TypeFor[RemoveQuery](), Response: reflect.TypeFor[RemoveResult](),
 			Codes: slices.Concat(removeCodes, rows.RemoveCodes), Reasons: reasons(removeCodes),
 		},
@@ -249,7 +249,10 @@ func (h *handlers[D]) remove(ctx context.Context, call httpwire.Call[KeyParams, 
 	if err != nil {
 		return RemoveResult{}, err
 	}
-	removed, err := h.c.Remove(ctx, caller, string(call.Params.Key), call.Query.Version, h.rows.Remove)
+	removed, err := h.c.Remove(ctx, caller, string(call.Params.Key), call.Query.Version, func(ctx context.Context, r *Removing) error {
+		r.EndToken = call.Query.EndToken
+		return h.rows.Remove(ctx, r)
+	})
 	if err != nil {
 		return RemoveResult{}, wireError(err)
 	}

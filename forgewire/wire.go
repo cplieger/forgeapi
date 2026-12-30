@@ -259,6 +259,8 @@ type HandleParams struct {
 // RemoveQuery is forge.delete's query: the version the person confirmed.
 type RemoveQuery struct {
 	Version Version `json:"version"`
+	// EndToken ends a token that a person made at the forge too.
+	EndToken bool `json:"end_token,omitempty"`
 }
 
 // DetectResult is forge.detect's answer.
