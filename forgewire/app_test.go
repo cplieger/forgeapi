@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/creds/credstest"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // app is a consumer: a row for each connection's credential, its own name for

@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below the first one call it by that name.
 
+## Secrets come from core
+
+forgewire stands on `github.com/cplieger/go/core` `v1.0.0-dev.4` and on forgeapi `v3.0.0-dev.133`, so a `masked.Secret` that your app gets from it or hands to it is the one of `core/masked`. The rows, their paths and their codes are the same.
+
+### Edits, in order
+
+1. Take forgewire and forgeapi in one step, with [forgeapi's steps](https://github.com/cplieger/forgeapi/blob/dev/docs/migrating.md#secrets-come-from-core).
+2. Take httpwire, wiregen, httpserver and sse in versions that stand on `core`, with the steps of [httpwire](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) and [wiregen](https://github.com/cplieger/go/blob/dev/wiregen/docs/migrating.md).
+3. Regenerate your document, reference and client.
+
 ## The API's version is a number of yours
 
 forgewire is built on httpwire `v1.0.0-dev.107`, wiregen `v3.0.0-dev.95`, httpserver `v3.0.0-dev.80`, sse `v3.0.0-dev.46` and jsonx `v2.0.0-dev.3`, and on forgeapi `v3.0.0-dev.119`. Your table names the API's version, and a page is asked to load again only when your server no longer serves its version. forgewire's own rows are the same as before.

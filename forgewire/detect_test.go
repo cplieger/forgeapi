@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 func TestDetectNamesTheForge(t *testing.T) {
