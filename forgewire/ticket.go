@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cplieger/go/sealed/v2"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // ticketTTL is how long a check's ticket opens.

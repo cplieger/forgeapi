@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 func TestATicketOpensOnlyForTheDraftItChecked(t *testing.T) {

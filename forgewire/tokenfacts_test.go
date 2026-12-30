@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // gitlabWire is a GitLab instance in process answering "METHOD path" from
