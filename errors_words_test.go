@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -46,7 +47,7 @@ func TestAFailedCallHasTheSharedWords(t *testing.T) {
 			if got := fe.Describe(); got != tc.sentence {
 				t.Errorf("Describe = %q, want %q", got, tc.sentence)
 			}
-			if got := fe.CauseWord(); got == "" || tc.word != "" && got != tc.word || !oneWord.MatchString(got) {
+			if got := fe.CauseWord(); got != cmp.Or(tc.word, fe.Code, fe.Kind.String()) || !oneWord.MatchString(got) {
 				t.Errorf("CauseWord = %q of %v, want a word such as %q", got, fe, tc.word)
 			}
 		})

@@ -2993,6 +2993,15 @@ func (c *Conn) log(ctx context.Context, req *Request, ex Exchange, status int, c
 	})
 }
 
+// logNetwork writes the line of fe, a call the network ended, with its one word
+// as cause.
+func (c *Conn) logNetwork(ctx context.Context, req *Request, fe *Failure, status int, started time.Time) {
+	c.emit(ctx, req, &entry{
+		ex: ExchangeOf(req), code: fe.Code, diag: fe.DiagID, cause: fe.Message, word: fe.Word,
+		sent: requestSlot(ctx).since(started), status: status, kind: fe.Kind, failed: true,
+	})
+}
+
 // entry is one per-request line. answer is the answer it records, nil for none,
 // whose headers name the request id. operation adds
 // the operation's own elapsed time, and undecoded the size and type of a body that
@@ -3003,6 +3012,7 @@ type entry struct {
 	code      string
 	diag      string
 	cause     Quoted
+	word      string
 	sent      tally
 	status    int
 	kind      codes.Kind
@@ -3067,6 +3077,9 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	)
 	if e.cause.String() != "" {
 		attrs = append(attrs, "error", e.cause)
+	}
+	if e.word != "" {
+		attrs = append(attrs, "cause", e.word)
 	}
 	if e.sent.retriedOn.String() != "" {
 		attrs = append(attrs, "retried_on", e.sent.retriedOn)

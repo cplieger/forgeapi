@@ -116,7 +116,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	if lost {
 		outcomeUnknown(fe)
 	}
-	c.log(ctx, req, ExchangeOf(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
+	c.logNetwork(ctx, req, fe, 0, started)
 	return fe
 }
 
@@ -274,6 +274,6 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	case code == codes.ResponseTooLarge:
 		fe.Retryable = false
 	}
-	c.log(ctx, req, ExchangeOf(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
+	c.logNetwork(ctx, req, fe, answer.Status, started)
 	return fe
 }

@@ -455,9 +455,9 @@ EntrySymlink: forgeapi.entryKinds
 Error: creds.StoredSource.openIssuer
 Error.Anonymous: forgeapi.errorOf
 Error.Capability: forgeapi.errorOf
-Error.CauseWord: forgeapi.TestAFailedCallHasTheSharedWords (test)
+Error.CauseWord: forgeapi.TestA404ReadShortOfWholeNamesNoProduct (test)
 Error.Code: creds.StoredSource.openIssuer
-Error.Describe: forgeapi.TestAFailedCallHasTheSharedWords (test)
+Error.Describe: forgeapi.TestA404ReadShortOfWholeNamesNoProduct (test)
 Error.DiagID: forgeapi.errorOf
 Error.Error: conformance.TestARefusalEchoingTheCredentialCarriesNoneOfIt (test)
 Error.Evidence: forgeapi.errorOf

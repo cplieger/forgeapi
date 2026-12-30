@@ -9,7 +9,7 @@ A call that got no answer said why in words of forgeapi's own, such as `nothing 
 ### Edits, in order
 
 1. If you match `Error.Message` or the `error` of a `forgeapi request` line, match the code in its place. The sentences are not fixed.
-2. In the `forgeapi request` line, `retried_on` is a word, such as `refused` or `timeout`, or the code where no word is known. It was a sentence. A status is still its number.
+2. In the `forgeapi request` line, `retried_on` is a word, such as `refused` or `timeout`, or the code where no word is known. It was a sentence. A status is still its number. The line of a call that the network ended has the same word as `cause`, so match that where you told a failed lookup from a refused connection by the text.
 3. Take `github.com/cplieger/go/httpclient/v2` `v2.0.0-dev.51` and `github.com/cplieger/go/ssrf/v2` `v2.0.0-dev.29` or later, both together.
 4. If you kept a table that turns our codes into sentences for failures of the network, `Error.Describe` or `httpclient.Describe` can take its place.
 
