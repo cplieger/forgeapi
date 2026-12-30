@@ -168,7 +168,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 // where it is none: what else a person typed there stays out of the log.
 func serverOf(address string) string {
 	u, err := url.Parse(address)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host

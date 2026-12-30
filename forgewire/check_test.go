@@ -336,8 +336,13 @@ func TestATestNamesItsServerInTheLog(t *testing.T) {
 		t.Errorf("a test that waits for the person logs %q", got)
 	}
 	bad := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
-	bad.Connection.WebBaseURL = "https://user:a-password@git.example/a-secret-path?token=x"
-	if got := line(bad); strings.Contains(got, "secret") || strings.Contains(got, "password") || strings.Contains(got, "token=") {
-		t.Errorf("a test logs %q, want the server alone", got)
+	for address, server := range map[string]string{
+		"https://user:a-password@git.example:8443/a-secret-path?token=x#a-word": "https://git.example:8443",
+		"//git.example/a-secret-path":                                           `""`, "a-secret-word": `""`, "https://%zz": `""`,
+	} {
+		bad.Connection.WebBaseURL = address
+		if got, want := line(bad), "forgewire.connection.tested server="+server+" ok=false code=connection_invalid"; got != want {
+			t.Errorf("a test of %s logs %q, want %q", address, got, want)
+		}
 	}
 }
