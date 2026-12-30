@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## A save from before a removal brings nothing back
+
+`forgewire` refuses a save whose check was made before somebody removed that connection, with `connection_changed`. Since `forgewire/v1.0.0-dev.1` the same save sent again within 15 minutes stored the token anew. A save or a removal whose earlier try may have landed answers `outcome_unknown` where the store cannot be read, and no longer that nothing was written. Nothing in your code changes.
+
+`gitcred.Helper` has a new field, `PassOn`. With it, git goes on to its next helper, or asks the person, where a connection needs a new sign-in or names no account. Without it git asks nobody else, as before.
+
+### Edits, in order
+
+1. If your page tells people that git uses their other helpers once a connection needs a new sign-in, set `PassOn` before the first `Serve`. Tell them too that another helper may hold another account for the same address.
+
 ## Secrets come from core
 
 `masked.Secret`, the type of every token, key and password forgeapi takes or gives, is the one of `github.com/cplieger/go/core/masked` now. It was the one of `github.com/cplieger/go/masked`. The package is the same, but Go takes the two for different types, so a secret of the old module does not compile here.

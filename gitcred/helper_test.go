@@ -3,6 +3,7 @@ package gitcred_test
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -573,6 +574,67 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 				t.Errorf("the log = %q carries the token", l.String())
 			}
 		})
+	}
+}
+
+// TestWhatPassOnLetsGitAskElsewhere declines for every reason with PassOn set: only
+// where the person has to sign in again or name the account may git go on.
+func TestWhatPassOnLetsGitAskElsewhere(t *testing.T) {
+	for reason, tc := range map[string]struct {
+		setup func(t *testing.T, s *store)
+		path  string
+		goes  bool
+	}{
+		"reconnect_required": {goes: true, setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) { r.Usability = creds.UsabilityReconnectRequired })
+		}},
+		"no_account": {goes: true, setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1", func(r *creds.Record) { r.Family, r.Account = forgeapi.FamilyGitea, "" })
+		}},
+		"unavailable": {setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1")
+			s.rows.Close()
+		}},
+		"store_unreadable": {setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1")
+			s.broken = errors.New("disk I/O error")
+		}},
+		"ambiguous_owner": {setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://forge.example", "token-1")
+			s.save(t, "l", "https://forge.example", "token-2")
+		}},
+		"path_required": {path: "-", setup: func(t *testing.T, s *store) { s.save(t, "k", "https://forge.example/gitlab", "token-1") }},
+	} {
+		t.Run(reason, func(t *testing.T) {
+			s := newStore(t)
+			tc.setup(t, s)
+			c := &tally{}
+			h := s.helper(t, c, nil)
+			h.PassOn = true
+			got := get(t, h, "forge.example", cmp.Or(tc.path, "group/repo.git"))
+			if d := c.declined(); !slices.Equal(d, []string{reason}) || got.err != nil || got.attrs["password"] != "" {
+				t.Fatalf("get = %q, %v, counted %v, want it declined for %s", got.lines, got.err, d, reason)
+			}
+			if quit := got.attrs["quit"] == "1"; quit == tc.goes || strings.Count(got.diag, "\n") != 1 {
+				t.Errorf("get = %q with %q for the person, want git to go on: %v", got.lines, got.diag, tc.goes)
+			}
+		})
+	}
+}
+
+// TestAConnectionUnderAnEscapedPathOwnsNothing saves a connection whose path no
+// remote can name, beside one for the whole host.
+func TestAConnectionUnderAnEscapedPathOwnsNothing(t *testing.T) {
+	for _, path := range []string{"/a%20b", "/caf%C3%A9"} {
+		s := newStore(t)
+		s.save(t, "escaped", "https://forge.example"+path, "escaped-token")
+		for _, asked := range []string{"group/repo.git", "a b/repo.git", "caf\u00e9/repo.git"} {
+			if got := get(t, s.helper(t, &tally{}, nil), "forge.example", asked); got.attrs["password"] != "" {
+				t.Errorf("%s hands its token to %s", path, asked)
+			}
+		}
+		s.save(t, "root", "https://forge.example", "root-token")
+		checkServed(t, get(t, s.helper(t, &tally{}, nil), "forge.example", "group/repo.git"), "root-token")
 	}
 }
 

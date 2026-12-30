@@ -1416,6 +1416,7 @@ StoredSource.Committed: creds.TestACommittedSourcePassesTheBoundaryAcrossARefres
 StoredSource.Current: gitcred.Helper.get
 StoredSource.Destination: gitcred.ownerOf
 StoredSource.Family: gitcred.Helper.erase
+StoredSource.Format: the standard library's Format
 StoredSource.Kind: creds.CommittedSource.Kind
 StoredSource.State: creds.CommittedSource.State
 StoredSource.StoredToken: creds.CommittedSource.Acquire
@@ -1444,6 +1445,7 @@ storedIdentity: creds.Custody.Source
 ## package gitcred (github.com/cplieger/forgeapi/v3/gitcred)
 
 Helper: gitcred.New
+Helper.PassOn: gitcred.Helper.quits
 Helper.Serve: creds.TestAStoreErrorsTextReachesNoSurface (test)
 New: creds.TestAStoreErrorsTextReachesNoSurface (test)
 baseOf: gitcred.ownerOf

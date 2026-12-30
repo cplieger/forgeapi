@@ -1458,6 +1458,7 @@ func (s *StoredSource) Committed() *CommittedSource
 func (s *StoredSource) Current(ctx context.Context) (Record, error)
 func (s *StoredSource) Destination() forgeapi.Destination
 func (s *StoredSource) Family() forgeapi.Family
+func (s StoredSource) Format(f fmt.State, _ rune)
 func (s *StoredSource) Kind() forgeapi.CredKind
 func (s *StoredSource) State() forgeapi.CredState
 func (s *StoredSource) StoredToken(ctx context.Context) (token masked.Secret, state forgeapi.CredState, err error)
@@ -1496,6 +1497,7 @@ func TestKeeper(t *testing.T, open func(t *testing.T) Subject)
 ## package gitcred (./gitcred)
 
 type Helper struct {
+	PassOn bool
 	// contains unexported members
 }
 func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error

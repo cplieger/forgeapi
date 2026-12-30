@@ -24,7 +24,7 @@ No row takes an `If-Match`. `forge.connect` takes the `check_ticket` its check a
 
 `forge.check` opens a client with the draft's credential, reads the account, its first page of owners and every grant key's verdict through forgeapi's accessors, runs the probe and your `Config.Checks`, and seals a ticket for 15 minutes. `owners_partial` is true where the forge marked the owner page partial, another page follows, or the credential is a GitHub App. `account` is the login the credential acts as. `token` carries what GitLab states about a personal token: `created_at`, `last_used_at` and `expires_at` (`null` where never used or never expiring) and `last_used_ips`; it is absent on every other forge.
 
-`forge.connect` opens the ticket, refusing `connection_changed` for another caller, key, destination, credential, probe or kept secret, and for a credential that changed since the check, with nothing sent to the forge. It then checks the credential again, refuses a missing `Config.Require` grant with `forge_caps_insufficient`, whose detail names each grant, and runs your `Rows.Save`. A save sent again after its answer was lost answers the version it landed.
+`forge.connect` opens the ticket, refusing `connection_changed` for another caller, key, destination, credential, probe or kept secret, for a credential that changed since the check, and for a connection somebody removed since, with nothing sent to the forge. It then checks the credential again, refuses a missing `Config.Require` grant with `forge_caps_insufficient`, whose detail names each grant, and runs your `Rows.Save`. A save sent again after its answer was lost answers the version it landed.
 
 **One connection acts as one account.** If the key's saved credential belongs to another account than the new one, the check and the save answer `connection_account_changed`, with both logins in the detail. The other account is a connection of its own. At a new address a new credential's login has to be the same too, since every forge counts its accounts from 1. If the forge names another account between the check and the save, the save answers `connection_changed`.
 
@@ -101,7 +101,7 @@ Every code but httpwire's own comes from forgewire's adapter, so it is in the ca
 
 | Code | Status | When |
 | --- | --- | --- |
-| `connection_changed` | 409 | the ticket does not open or names something else, the credential changed since the check, or a remove's version is stale |
+| `connection_changed` | 409 | the ticket does not open or names something else, the credential changed or the connection was removed since the check, or a remove's version is stale |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
 | `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.connect`, `forge.delete`, or a `forge.check` or `forge.device.begin` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |

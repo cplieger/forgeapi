@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
@@ -251,3 +252,38 @@ type staticToken string
 func (s staticToken) Token(context.Context) (string, error) { return string(s), nil }
 func (staticToken) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
 func (staticToken) State() forgeapi.CredState               { return forgeapi.CredValid }
+
+// A check that moves a saved token waits for a refresh of it, and sends the token
+// that came of that.
+func TestACheckOfAMoveWaitsForTheRefresh(t *testing.T) {
+	saved := newRefreshingForge(t)
+	moved := newForge(t, 0)
+	a := testStore(t)
+	rec := dueToken(t, a, saved)
+	c := forgeConnector(t, a, nil)
+	saved.reached, saved.stall = make(chan struct{}, 1), make(chan struct{})
+	src, err := a.custody.Source(saved.conn(), "forge", rec.Binding, forgeOptions...)
+	if err != nil {
+		t.Fatalf("Setup: Source = %v", err)
+	}
+	refresh := make(chan struct{})
+	go func() { defer close(refresh); _, _ = src.Token(context.Background()) }()
+	<-saved.reached
+	retarget := person
+	retarget.Retarget = true
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Check(context.Background(), retarget, &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("Check = %v during the refresh; want it to wait", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(saved.stall)
+	<-refresh
+	if err := <-done; err != nil {
+		t.Errorf("Check after the refresh = %v", err)
+	}
+}

@@ -138,7 +138,7 @@ func TestATicketExpiresAtItsSecond(t *testing.T) {
 
 func TestTicketPayloadRoundTrips(t *testing.T) {
 	want := ticket{
-		expected: 7, next: 1<<63 - 1, expires: 1_900_000_000, who: [32]byte{1}, dest: [32]byte{2}, cred: [32]byte{3},
+		expected: 7, next: 1<<63 - 1, removals: 9, expires: 1_900_000_000, who: [32]byte{1}, dest: [32]byte{2}, cred: [32]byte{3},
 		account: [32]byte{5}, probe: [32]byte{6}, kept: [32]byte{7},
 	}
 	b := want.encode()

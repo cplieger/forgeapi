@@ -301,6 +301,96 @@ func TestALandedSaveNeverReadsAsNothingSaved(t *testing.T) {
 	mustSave(t, c, a, d, ticket, "x")
 }
 
+// A save sent again after somebody removed the connection brings nothing back,
+// whichever check it carries, and a new check saves again.
+func TestASaveFromBeforeARemovalIsRefused(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	c := forgeConnector(t, a, nil)
+	d, other := patDraft(f, "ghp_one"), patDraft(f, "ghp_two")
+	other.Key = "other"
+	first, unused, elsewhere := mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, d).Ticket, mustCheck(t, c, person, other).Ticket
+	v := mustSave(t, c, a, d, first, "x")
+	if _, err := c.Remove(t.Context(), person, "forge", v, a.remove); err != nil {
+		t.Fatalf("Remove = %v", err)
+	}
+	for name, ticket := range map[string]string{"the one that saved it": first, "one never used": unused} {
+		if _, err := c.Save(t.Context(), person, d, ticket, noSave); !errors.Is(err, ErrConnectionChanged) {
+			t.Errorf("Save with %s = %v; want ErrConnectionChanged", name, err)
+		}
+	}
+	if mustLoad(t, a, "forge").Present {
+		t.Error("the removed connection is back")
+	}
+	mustSave(t, c, a, other, elsewhere, "another key is not concerned")
+	mustSave(t, c, a, d, mustCheck(t, c, person, d).Ticket, "a check after the removal")
+}
+
+// A removal that may have landed counts as one, and one that did not takes no
+// ticket along.
+func TestATicketAfterARemovalNobodyKnowsTheEndOf(t *testing.T) {
+	for _, landed := range []bool{true, false} {
+		f := newForge(t, 0)
+		a := testStore(t)
+		c := forgeConnector(t, a, nil)
+		d := patDraft(f, "ghp_one")
+		ticket := mustCheck(t, c, person, d).Ticket
+		v := mustSave(t, c, a, d, ticket, "x")
+		if landed {
+			a.failSave, a.landed = errStoreFault, true
+			a.inSave = func() { a.setLoadErr(errStoreFault) }
+		} else {
+			a.failSave = ErrNothingSaved
+		}
+		_, err := c.Remove(t.Context(), person, "forge", v, a.remove)
+		if err == nil || errors.Is(err, ErrOutcomeUnknown) != landed {
+			t.Fatalf("Remove = %v; want an unknown outcome: %v", err, landed)
+		}
+		a.setLoadErr(nil)
+		a.inSave = nil
+		if _, err := c.Save(t.Context(), person, d, ticket, a.save("x")); errors.Is(err, ErrConnectionChanged) != landed {
+			t.Errorf("landed %v: Save = %v", landed, err)
+		}
+	}
+}
+
+// Where an earlier try of the same save may have landed, a store that cannot be
+// read does not say that nothing was written.
+func TestASaveSentAgainOverAStoreThatCannotReadIsUnknown(t *testing.T) {
+	f := newForge(t, 0)
+	a := testStore(t)
+	c := forgeConnector(t, a, nil)
+	d := patDraft(f, "ghp_one")
+	ticket := mustCheck(t, c, person, d).Ticket
+	a.setLoadErr(errStoreFault)
+	if _, err := c.Save(t.Context(), person, d, ticket, noSave); errors.Is(err, ErrOutcomeUnknown) || wireCode(err) == "outcome_unknown" {
+		t.Errorf("the first Save = %v; want a store failure, since nothing was sent before", err)
+	}
+	a.setLoadErr(nil)
+	a.failSave, a.landed = errStoreFault, true
+	if _, err := c.Save(t.Context(), person, d, ticket, a.save("x")); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("Save = %v; want ErrOutcomeUnknown", err)
+	}
+	a.setLoadErr(errStoreFault)
+	if _, err := c.Save(t.Context(), person, d, ticket, noSave); !errors.Is(err, ErrOutcomeUnknown) || wireCode(err) != "outcome_unknown" {
+		t.Errorf("Save again = %v; want ErrOutcomeUnknown", err)
+	}
+	fresh := mustCheckLater(t, a, func() string { return mustCheck(t, c, person, d).Ticket })
+	if _, err := c.Save(t.Context(), person, d, fresh, noSave); errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("a save of another check = %v; want a store failure", err)
+	}
+	a.setLoadErr(nil)
+	mustSave(t, c, a, d, ticket, "x")
+}
+
+// mustCheckLater runs check over a store that reads for its time.
+func mustCheckLater(t *testing.T, a *app, check func() string) string {
+	t.Helper()
+	a.setLoadErr(nil)
+	defer a.setLoadErr(errStoreFault)
+	return check()
+}
+
 // The authority is asked again after the wait for a refresh, before the kept
 // token goes to a new address.
 func TestAMoveAsksTheAuthorityAgainBeforeItSends(t *testing.T) {

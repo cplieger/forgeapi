@@ -45,6 +45,9 @@ type save struct {
 func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket string, run func(ctx context.Context, s *Saving) error) (Version, error) {
 	s := &save{c: c, d: d, run: run, caller: caller}
 	v, err := s.save(ctx, ticket)
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.written.since(s.ticket.next, 0) {
+		err = outcomeUnknown(opSave, s.cand.target.family, err)
+	}
 	c.report(err)
 	return v, err
 }
@@ -149,7 +152,7 @@ func (s *save) check(ctx context.Context, e *creds.Entry, in *Saving) error {
 		}
 		s.cand.granted = &rec
 	}
-	if in.Expected != s.ticket.expected {
+	if in.Expected != s.ticket.expected || in.Expected == 0 && s.c.removed.since(s.d.Key, s.ticket.removals) {
 		return ErrConnectionChanged
 	}
 	if err := s.c.retargetGate(ctx, &s.caller, s.d, &s.cand.target, e); err != nil {
@@ -197,6 +200,9 @@ func (s *save) write(ctx context.Context, in *Saving) error {
 	}
 	in.Key, in.Caller, in.Connection, in.Reach = s.d.Key, s.caller, s.d.Connection, s.d.Reach
 	err := consumerError(opSave, s.cand.target.family, s.run(ctx, in))
+	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		s.c.written.add(s.ticket.next, s.c.now())
+	}
 	if err == nil && in.Stored != nil {
 		s.c.devices.endKey(s.d.Key)
 	}

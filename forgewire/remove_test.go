@@ -93,6 +93,17 @@ func TestARemovalOfUnknownOutcomeIsLookedUp(t *testing.T) {
 			t.Errorf("Remove = %+v; want the token of a removal that landed revoked", removed)
 		}
 	})
+	t.Run("not to be looked up", func(t *testing.T) {
+		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
+		rc.app.failSave, rc.app.landed = errStoreFault, true
+		rc.app.inSave = func() { rc.app.setLoadErr(errStoreFault) }
+		for _, try := range []string{"the first try", "a second one"} {
+			_, err := rc.c.Remove(t.Context(), person, "forge", VersionOf(rc.rec.Binding), rc.run)
+			if !errors.Is(err, ErrOutcomeUnknown) || wireCode(err) != "outcome_unknown" || len(rc.wire.sent()) != 0 {
+				t.Errorf("%s = %v after %d request(s); want ErrOutcomeUnknown and the token left alone", try, err, len(rc.wire.sent()))
+			}
+		}
+	})
 	t.Run("not landed", func(t *testing.T) {
 		rc := newRevokeCase(t, &issuerWire{status: http.StatusOK}, gitlabRevokeConn())
 		rc.app.failSave = errStoreFault

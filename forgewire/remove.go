@@ -21,7 +21,8 @@ type Removed struct {
 
 // Remove hands the connection at key to run, the consumer's own removal, where
 // its version is still v, as the person confirmed it; it then revokes the
-// removed token at the forge, once, best effort. A key with no row is handed
+// removed token at the forge, once, best effort. A ticket that was checked
+// before it no longer saves a connection there. A key with no row is handed
 // to run too, so a retry completes and a connection that lost its credential
 // can go. A row of another version is [ErrConnectionChanged], an invalid key
 // [ErrDraftInvalid]; else the authority hook's error, or what [Saving] says of
@@ -30,6 +31,9 @@ func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Ver
 	r := &removal{c: c, run: run}
 	r.Key, r.Caller = key, caller
 	revoked, err := r.remove(ctx, v)
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == forgeapi.CodeStoreFailed && c.removed.since(key, 0) {
+		err = outcomeUnknown(opRemove, fe.Family, err)
+	}
 	c.report(err)
 	return Removed{Revoked: revoked}, err
 }
@@ -68,7 +72,11 @@ func (r *removal) remove(ctx context.Context, v Version) (revoked bool, err erro
 		return false, refused
 	}
 	handed := r.Removing
-	if err := r.settled(ctx, e.Present, r.run(ctx, &handed)); err != nil {
+	err = r.settled(ctx, e.Present, r.run(ctx, &handed))
+	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		c.removed.add(r.Key, c.now())
+	}
+	if err != nil {
 		return false, err
 	}
 	c.devices.endKey(r.Key)

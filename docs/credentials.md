@@ -205,6 +205,7 @@ The helper runs inside your app, because only your app may renew a token. Git st
 - A connection saved under a path (`https://host/gitlab`) needs git to send the path, which it does under `credential.useHttpPath` for that origin. Save an internationalized host in its punycode form, such as `https://xn--bcher-kva.example`.
 - The helper refuses, before it asks for your connections, a remote whose attributes are not plain: a host outside letters, digits, `-`, `.` and `_` or a bracketed address, or a path segment that is empty, `.`, `..` or holds `\`, `%` or a control byte.
 - A decline for a remote a connection owns writes `quit=1`, so git asks no later helper for that remote's credential. Connections that cannot be read write `quit=1` for every remote, since no owner can be decided.
+- Set `Helper.PassOn` to let git go on to its next helper, or ask the person, where the connection needs a new sign-in or names no account. Every other decline keeps its `quit=1`. Another helper may hold another account for the same address, so say so where your app offers it.
 - `Counters.HelperDecline` counts each decline by reason: `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `reconnect_required`, `unavailable`, `no_account` or `store_unreadable`. `unavailable` is a token that could not be renewed or read just now.
 - `erase` and `store` write nothing, so a connection stays after git reports a failed authentication. `Counters.HelperErase` counts an erase for a remote a connection owns.
 
