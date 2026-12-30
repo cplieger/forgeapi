@@ -146,8 +146,8 @@ func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 	}
 	ref := sv.RequestBody.Content["application/json"].Schema.Ref
 	name := ref[len("#/components/schemas/"):]
-	if !slices.Contains(d.Components.Schemas[name].Required, "check_ticket") {
-		t.Errorf("forge.connect's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
+	if !slices.Contains(d.Components.Schemas[name].Required, "test_ticket") {
+		t.Errorf("forge.connect's body %s requires %q, want test_ticket among them", name, d.Components.Schemas[name].Required)
 	}
 }
 

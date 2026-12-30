@@ -34,7 +34,7 @@ func (c *Connector) revoke(ctx context.Context, r *Removing) bool {
 			id = fe.DiagID
 		}
 	}
-	c.logger().Warn("forgewire revoke failed", "op", opRemove, "family", r.Record.Family.String(),
+	c.logger().Warn("forgewire.revoke.failed", "op", opRemove, "family", r.Record.Family.String(),
 		"code", code, "kind", kind.String(), "diag_id", id)
 	return false
 }

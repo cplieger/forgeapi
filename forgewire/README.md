@@ -10,7 +10,7 @@ It is its own module beside forgeapi, so an app that does not serve these rows n
 
 forgewire is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner connects a forge account from a settings screen.
 
-- A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a credential someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
+- A save stores exactly the credential that was checked. The check answers a sealed `test_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a credential someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
 - The credential and your own data of the connection go into your store in one transaction of yours, so they never disagree. While you save, no refresh of the token runs, so what you save is the last token the forge gave.
 - A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
 - A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since forgewire keeps nothing about the first attempt's revoke.
@@ -49,7 +49,7 @@ if err != nil {
     return err
 }
 table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mount: []string{
-    forgewire.RowDetect, forgewire.RowCheck, forgewire.RowConnect, forgewire.RowDelete,
+    forgewire.RowDetect, forgewire.RowTest, forgewire.RowConnect, forgewire.RowDelete,
     forgewire.RowDeviceBegin, forgewire.RowDeviceRead, forgewire.RowDeviceCancel,
 }})
 ```
@@ -94,7 +94,7 @@ An app that saves connections through its own settings screen skips `forge.delet
 - `Connector.Detect`, `Check`, `Save` and `Remove` are the rows' work in Go; `StartDevice`, `ReadDevice` and `CancelDevice` run a device sign-in.
 - `Connector.Close` ends every device sign-in and waits for its poller to return; every later call answers `ErrClosed`.
 - `Connector.Version` answers a saved connection's `Version`, whose text form `forge.delete` takes back.
-- `Checked.Result` answers a check as its wire record, `CheckResult`.
+- `Checked.Result` answers a check as its wire record, `TestResult`.
 
 The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/forgewire).
 

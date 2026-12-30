@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -299,5 +300,44 @@ func TestATokenThatMayNotListOrganizationsSignsIn(t *testing.T) {
 	ck := mustCheck(t, c, person, patDraft(f, "ghp_one"))
 	if r := ck.Result(); r.Account != "person" || len(r.Owners) != 1 || r.Owners[0].Login != "person" || !r.OwnersPartial {
 		t.Errorf("Result = %+v, want person alone, in part", r)
+	}
+}
+
+// TestATestNamesItsServerInTheLog tests connections that work, that the forge
+// refuses, and that wait for the person: each that asks leaves one line.
+func TestATestNamesItsServerInTheLog(t *testing.T) {
+	a := newAppForge(t)
+	var logs strings.Builder
+	a.c.cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	line := func(d *Draft) string {
+		t.Helper()
+		logs.Reset()
+		_, _ = a.c.Check(t.Context(), person, d)
+		_, text, _ := strings.Cut(strings.TrimSpace(logs.String()), "msg=")
+		return text
+	}
+	at, err := url.Parse(a.conn.WebBaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := at.Scheme + "://" + at.Host
+	good := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
+	if got, want := line(good), "forgewire.connection.tested server="+server+" ok=true code=\"\""; got != want {
+		t.Errorf("a test that works logs %q, want %q", got, want)
+	}
+	a.connect(t, good)
+	a.SetUser(&githubtest.User{Login: "somebody", ID: 8})
+	if got := line(good); got != "forgewire.connection.tested server="+server+" ok=false code=connection_account_changed" {
+		t.Errorf("a test of another account logs %q, want one line with its code", got)
+	}
+	moved := a.draft(Credential{})
+	moved.Keep.Credential, moved.Connection.WebBaseURL = true, "https://git.example"
+	if got := line(moved); got != "" {
+		t.Errorf("a test that waits for the person logs %q", got)
+	}
+	bad := a.draft(Credential{Token: masked.NewSecret("ghp_a-token")})
+	bad.Connection.WebBaseURL = "https://user:a-password@git.example/a-secret-path?token=x"
+	if got := line(bad); strings.Contains(got, "secret") || strings.Contains(got, "password") || strings.Contains(got, "token=") {
+		t.Errorf("a test logs %q, want the server alone", got)
 	}
 }

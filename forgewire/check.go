@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -46,16 +48,16 @@ type Checked struct {
 	Caps    Caps
 }
 
-// CheckResult is the check's wire answer. It is built from [Checked] through
+// TestResult is the check's wire answer. It is built from [Checked] through
 // GrantCaps' accessors, because GrantCaps keeps its verdicts unexported and
 // encoding it directly would write an empty object.
-type CheckResult struct {
+type TestResult struct {
 	// Reach is the probed owner's entry; absent where nothing was probed.
 	Reach *SupportEntry `json:"reach,omitempty"`
 	// Token is what the forge states about the token itself; absent where it
 	// states nothing, as every family but GitLab does.
 	Token  *TokenResult `json:"token,omitempty"`
-	Ticket string       `json:"check_ticket"`
+	Ticket string       `json:"test_ticket"`
 	// Account is the login the credential acts as, a GitHub App's short name
 	// for an App.
 	Account    string    `json:"account"`
@@ -72,7 +74,7 @@ type CheckResult struct {
 // LogValue renders r with its token as a placeholder and without its
 // ticket, so a logged answer carries neither the account's addresses nor
 // what a save takes back.
-func (r CheckResult) LogValue() slog.Value {
+func (r TestResult) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("account", r.Account), slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),
 		slog.Any("permissions", r.Permissions), slog.Any("checks", r.Checks),
@@ -151,14 +153,49 @@ type SupportEntry struct {
 // for a kept secret whose connection is gone, or a device sign-in's:
 // [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end, or
 // [ErrConnectionChanged], ending it, for another key, destination or row than the start's.
+//
+// It leaves one line in the log that names the server, and none while it waits
+// for the person to approve a new destination.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
+	ck, err := c.check(ctx, &caller, d)
+	if !errors.Is(err, ErrSecretRetarget) {
+		c.logger().Info("forgewire.connection.tested", "server", serverOf(d.Connection.WebBaseURL), "ok", err == nil, "code", codeOf(err))
+	}
+	return ck, err
+}
+
+// serverOf is the scheme, the name and the port of an address, and nothing
+// where it is none: what else a person typed there stays out of the log.
+func serverOf(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// codeOf is err in one word, empty for none and for one that has no code.
+func codeOf(err error) string {
+	if refused, ok := errors.AsType[*RefusedError](err); ok {
+		return refused.Reason
+	}
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
+		return fe.Code
+	}
+	if _, ok := errors.AsType[*AccountChangedError](err); ok {
+		return string(codeAccountChanged)
+	}
+	return string(sentinelCode(err))
+}
+
+func (c *Connector) check(ctx context.Context, caller *Caller, d *Draft) (Checked, error) {
 	if err := c.open(); err != nil {
 		return Checked{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return Checked{}, err
 	}
-	cand, err := c.candidateOf(&caller, d)
+	cand, err := c.candidateOf(caller, d)
 	if err != nil {
 		return Checked{}, err
 	}
@@ -176,12 +213,12 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		c.report(err)
 		return Checked{}, err
 	}
-	err = c.retargetGate(ctx, &caller, d, &cand.target, &e)
+	err = c.retargetGate(ctx, caller, d, &cand.target, &e)
 	if err != nil {
 		return Checked{}, err
 	}
 	if cand.from == fromDevice {
-		err = c.grantedFor(opCheck, &caller, d, &cand, &e)
+		err = c.grantedFor(opCheck, caller, d, &cand, &e)
 		if err != nil {
 			return Checked{}, err
 		}
@@ -397,7 +434,7 @@ func (c *Connector) usable(op string, rec *creds.Record) error {
 	default:
 		return nil
 	}
-	c.logger().Warn("forgewire refused the saved token", "op", op, "family", rec.Family.String(), "reason", reason)
+	c.logger().Warn("forgewire.token.refused", "op", op, "family", rec.Family.String(), "reason", reason)
 	return &forgeapi.Error{
 		Op: op, Code: forgeapi.CodeReconnectRequired, Family: rec.Family, Kind: forgeapi.KindUnauthorized,
 		Message: textUnusable,
@@ -429,9 +466,9 @@ func (c *Connector) runChecks(ctx context.Context, cl *forgeapi.Client, caps *Ca
 // GrantCaps' accessors: one entry per grant key in
 // [forgeapi.GrantCapabilities] order, the probed owner's reach where one
 // was probed, and one entry per probed permission in request order.
-func (ck *Checked) Result() CheckResult {
+func (ck *Checked) Result() TestResult {
 	g := ck.Caps.Grant
-	r := CheckResult{
+	r := TestResult{
 		Ticket: ck.Ticket, Account: ck.Account, Owners: ownersOf(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
 		Credential: enumOf[TokenKind](ck.Caps.Credential.String()), OwnersPartial: ck.Caps.OwnersPartial,
 		Grant: []SupportEntry{}, Permissions: []SupportEntry{}, Token: tokenResult(ck.Caps.TokenFacts),

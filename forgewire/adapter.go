@@ -16,7 +16,7 @@ import (
 // The rows [Adapter] answers, by name, for an AdapterUse's Mount and Skip.
 const (
 	RowDetect       = "forge.detect"
-	RowCheck        = "forge.check"
+	RowTest         = "forge.test"
 	RowConnect      = "forge.connect"
 	RowDelete       = "forge.delete"
 	RowDeviceBegin  = "forge.device.begin"
@@ -50,6 +50,10 @@ type Rows[D any] struct {
 	// one transaction, and Remove removes both; see [Saving] and [Removing].
 	Save   func(ctx context.Context, s *Saving, d *D) error
 	Remove func(ctx context.Context, r *Removing) error
+	// DraftCodes are the codes of the consumer's own that Draft answers in an
+	// *httpwire.Error, on every row that has a draft: such as a right that only
+	// the draft shows to be needed.
+	DraftCodes []errcode.Code
 	// SaveCodes and RemoveCodes are the codes of the consumer's own catalog
 	// that Save and Remove answer in an *httpwire.Error, such as a name that
 	// is taken. A code not listed answers internal_error.
@@ -57,7 +61,7 @@ type Rows[D any] struct {
 	// Grant answers the OAuth application a device sign-in of draft asks
 	// for; nil answers forge.device.begin forge_device_unsupported.
 	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
-	// Access admits forge.detect, forge.check and the device rows, and
+	// Access admits forge.detect, forge.test and the device rows, and
 	// Change admits forge.connect and forge.delete, the two that change a
 	// stored credential. A check or device start sending a kept secret to a
 	// new destination also needs [Config].Authorize.
@@ -88,7 +92,7 @@ func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
 		}},
 		Endpoints: endpoints[D](&rows),
 		Bindings: []httpwire.Binding{
-			httpwire.Bind(RowDetect, h.detect), httpwire.Bind(RowCheck, h.check),
+			httpwire.Bind(RowDetect, h.detect), httpwire.Bind(RowTest, h.check),
 			httpwire.Bind(RowConnect, h.save), httpwire.Bind(RowDelete, h.remove),
 			httpwire.Bind(RowDeviceBegin, h.start), httpwire.Bind(RowDeviceRead, h.read),
 			httpwire.Bind(RowDeviceCancel, h.cancel),
@@ -132,23 +136,23 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowDetect, Method: http.MethodPost, Path: "/forges/detect", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Detect a forge",
-			Description: "Reads, anonymously, which forge the connection's web base names, and answers its family, product, version and bases. A connection carrying a header, client certificate or proxy login is refused connection_invalid with nothing sent: check it instead.",
+			Description: "Reads, anonymously, which forge the connection's web base names, and answers its family, product, version and bases. A connection carrying a header, client certificate or proxy login is refused connection_invalid with nothing sent: test it instead.",
 			Request:     reflect.TypeFor[DetectRequest[D]](), Response: reflect.TypeFor[DetectResult](),
-			Codes: forgeCodes, Reasons: reasons(forgeCodes), MaxBody: draftBody,
+			Codes: slices.Concat(forgeCodes, rows.DraftCodes), Reasons: reasons(forgeCodes), MaxBody: draftBody,
 		},
 		{
-			Name: RowCheck, Method: http.MethodPost, Path: "/forges/check", Access: rows.Access, Adapter: adapterName,
-			Summary:     "Check a connection's credential",
-			Description: "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
-			Request:     reflect.TypeFor[DraftRequest[D]](), Response: reflect.TypeFor[CheckResult](),
-			Codes: draftCodes, Reasons: reasons(draftCodes), MaxBody: draftBody, PersonActions: retarget,
+			Name: RowTest, Method: http.MethodPost, Path: "/forges/test", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Test a connection",
+			Description: "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the test_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+			Request:     reflect.TypeFor[DraftRequest[D]](), Response: reflect.TypeFor[TestResult](),
+			Codes: slices.Concat(draftCodes, rows.DraftCodes), Reasons: reasons(draftCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
 			Name: RowConnect, Method: http.MethodPost, Path: "/forges/connect", Access: rows.Change, Adapter: adapterName,
-			Summary:     "Save a checked connection",
-			Description: "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a credential changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
+			Summary:     "Save a tested connection",
+			Description: "Checks the draft again and saves it with the app's own data where the key still holds the credential forge.test saw, answering the saved connection's version. The test_ticket is the precondition: a credential changed since the test answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
 			Request:     reflect.TypeFor[SaveRequest[D]](), Response: reflect.TypeFor[SaveResult](),
-			Codes: slices.Concat(saveCodes, rows.SaveCodes), Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
+			Codes: slices.Concat(saveCodes, rows.DraftCodes, rows.SaveCodes), Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
 			Name: RowDelete, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
@@ -160,9 +164,9 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowDeviceBegin, Method: http.MethodPost, Path: "/forges/devices/begin", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Start a device sign-in",
-			Description: "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.check and forge.connect take the handle as the draft's device.",
+			Description: "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.test and forge.connect take the handle as the draft's device.",
 			Request:     reflect.TypeFor[StartRequest[D]](), Response: reflect.TypeFor[DeviceResult](),
-			Codes: startCodes, Reasons: reasons(startCodes), MaxBody: draftBody, PersonActions: retarget,
+			Codes: slices.Concat(startCodes, rows.DraftCodes), Reasons: reasons(startCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
 			Name: RowDeviceRead, Method: http.MethodGet, Path: "/forges/devices/{handle}/read", Access: rows.Access, Adapter: adapterName,
@@ -208,11 +212,11 @@ func (h *handlers[D]) detect(ctx context.Context, call httpwire.Call[noneP, none
 	}, nil
 }
 
-func (h *handlers[D]) check(ctx context.Context, call httpwire.Call[noneP, noneQ, DraftRequest[D], noneH]) (CheckResult, error) {
+func (h *handlers[D]) check(ctx context.Context, call httpwire.Call[noneP, noneQ, DraftRequest[D], noneH]) (TestResult, error) {
 	b := &call.Body
 	d, err := h.draft(ctx, b.Key, &b.Connection, supplied{token: b.Token, app: b.App, device: b.Device}, b.Probe)
 	if err != nil {
-		return CheckResult{}, err
+		return TestResult{}, err
 	}
 	var ck Checked
 	err = h.asPerson(ctx, func(caller Caller) (err error) {
@@ -220,7 +224,7 @@ func (h *handlers[D]) check(ctx context.Context, call httpwire.Call[noneP, noneQ
 		return err
 	})
 	if err != nil {
-		return CheckResult{}, err
+		return TestResult{}, err
 	}
 	return ck.Result(), nil
 }

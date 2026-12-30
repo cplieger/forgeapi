@@ -517,10 +517,10 @@ func TestTheConsumersErrorIsAnsweredAsItsClass(t *testing.T) {
 		line string
 	}{
 		"changed":       {fail: ErrConnectionChanged, is: ErrConnectionChanged, wire: "connection_changed"},
-		"nothing saved": {fail: fmt.Errorf("%w: %w", ErrNothingSaved, errStoreFault), code: forgeapi.CodeStoreFailed, is: errStoreFault, wire: "store_unavailable", line: "WARN forgewire credential store failed op=Save"},
+		"nothing saved": {fail: fmt.Errorf("%w: %w", ErrNothingSaved, errStoreFault), code: forgeapi.CodeStoreFailed, is: errStoreFault, wire: "store_unavailable", line: "WARN forgewire.store.failed op=Save"},
 		"its own error": {fail: own, is: own, wire: "name_taken"},
 		"its refusal":   {fail: refused, is: refused, wire: "connection_refused"},
-		"any other":     {fail: errStoreFault, code: forgeapi.CodeOutcomeUnknown, is: ErrOutcomeUnknown, wire: "outcome_unknown", line: "WARN forgewire write outcome unknown op=Save"},
+		"any other":     {fail: errStoreFault, code: forgeapi.CodeOutcomeUnknown, is: ErrOutcomeUnknown, wire: "outcome_unknown", line: "WARN forgewire.outcome.unknown op=Save"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newForge(t, 0)

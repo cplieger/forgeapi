@@ -179,7 +179,7 @@ type Handle string
 // Bytes bounds a Handle.
 func (Handle) Bytes() (lo, hi int) { return 1, 64 }
 
-// Ticket is forge.check's sealed ticket, which forge.connect takes back.
+// Ticket is forge.test's sealed ticket, which forge.connect takes back.
 type Ticket string
 
 // Bytes bounds a Ticket.
@@ -215,7 +215,7 @@ type DetectRequest[D any] struct {
 	Connection D `json:"connection"`
 }
 
-// DraftRequest is forge.check's body: the connection, the credential it
+// DraftRequest is forge.test's body: the connection, the credential it
 // carries and the probe. A draft with no token, no App and no device sign-in
 // keeps the saved credential.
 type DraftRequest[D any] struct {
@@ -227,7 +227,7 @@ type DraftRequest[D any] struct {
 	Key        Key           `json:"key"`
 }
 
-// SaveRequest is forge.connect's body: the draft forge.check was answered for,
+// SaveRequest is forge.connect's body: the draft forge.test was answered for,
 // with the ticket it answered.
 type SaveRequest[D any] struct {
 	Connection D             `json:"connection"`
@@ -236,7 +236,7 @@ type SaveRequest[D any] struct {
 	App        *AppRequest   `json:"app,omitempty"`
 	Device     *Handle       `json:"device,omitempty"`
 	Key        Key           `json:"key"`
-	Ticket     Ticket        `json:"check_ticket"`
+	Ticket     Ticket        `json:"test_ticket"`
 }
 
 // StartRequest is forge.device.begin's body: the connection a device

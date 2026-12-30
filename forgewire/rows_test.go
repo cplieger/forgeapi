@@ -108,9 +108,9 @@ func rowsFor() forgewire.Rows[wirefixture.Conn] {
 		Grant: func(context.Context, *forgewire.Draft) (creds.GrantRequest, error) {
 			return creds.GrantRequest{ClientID: "client-1", Scopes: []string{"repo"}}, nil
 		},
-		SaveCodes: []errcode.Code{wirefixture.CodeNameTaken},
-		Save:      func(context.Context, *forgewire.Saving, *wirefixture.Conn) error { return nil },
-		Remove:    func(context.Context, *forgewire.Removing) error { return nil },
+		SaveCodes: []errcode.Code{wirefixture.CodeNameTaken}, DraftCodes: []errcode.Code{httpwire.CodeStoreFull},
+		Save:   func(context.Context, *forgewire.Saving, *wirefixture.Conn) error { return nil },
+		Remove: func(context.Context, *forgewire.Removing) error { return nil },
 	}
 }
 
@@ -264,17 +264,17 @@ func (rc *rowsCase) conn(extra string) string {
 func (rc *rowsCase) checkAndSave(t *testing.T, token string) string {
 	t.Helper()
 	draft := `"key":"forge","connection":` + rc.conn(`,"note":"n"`) + `,"token":"` + token + `"`
-	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	ck := rc.send(t, http.MethodPost, "/api/forges/test", `{`+draft+`}`, "s1", "")
 	if ck.status != http.StatusOK {
-		t.Fatalf("forge.check = %d %s", ck.status, ck.body)
+		t.Fatalf("forge.test = %d %s", ck.status, ck.body)
 	}
 	var res struct {
-		Ticket string `json:"check_ticket"`
+		Ticket string `json:"test_ticket"`
 	}
 	if err := json.Unmarshal(ck.body, &res); err != nil {
-		t.Fatalf("forge.check body = %v", err)
+		t.Fatalf("forge.test body = %v", err)
 	}
-	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"test_ticket":"`+res.Ticket+`"}`, "s1", "")
 	if sv.status != http.StatusOK {
 		t.Fatalf("forge.connect = %d %s", sv.status, sv.body)
 	}
@@ -295,7 +295,7 @@ func TestTheAdapterMountsSevenForgeRows(t *testing.T) {
 			names = append(names, ep.Name)
 		}
 	}
-	want := []string{forgewire.RowDetect, forgewire.RowCheck, forgewire.RowConnect, forgewire.RowDelete, forgewire.RowDeviceBegin, forgewire.RowDeviceRead, forgewire.RowDeviceCancel}
+	want := []string{forgewire.RowDetect, forgewire.RowTest, forgewire.RowConnect, forgewire.RowDelete, forgewire.RowDeviceBegin, forgewire.RowDeviceRead, forgewire.RowDeviceCancel}
 	if !slices.Equal(names, want) {
 		t.Errorf("rows = %q, want %q", names, want)
 	}
@@ -327,9 +327,9 @@ func TestARowAnswersTheTypedRefusals(t *testing.T) {
 		rc := newRowsCase(t, nil)
 		rc.checkAndSave(t, "ghp_one")
 		rc.fake.SetUser(&githubtest.User{Login: "somebody", ID: 8})
-		a := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_two"}`, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/test", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_two"}`, "s1", "")
 		if a.status != http.StatusConflict || a.env.Code != "connection_account_changed" || !strings.Contains(string(a.body), `"saved":"person"`) || !strings.Contains(string(a.body), `"found":"somebody"`) {
-			t.Errorf("forge.check = %d %s, want both logins", a.status, a.body)
+			t.Errorf("forge.test = %d %s, want both logins", a.status, a.body)
 		}
 	})
 	t.Run("the app's own refusal", func(t *testing.T) {
@@ -338,7 +338,7 @@ func TestARowAnswersTheTypedRefusals(t *testing.T) {
 				return nil, &forgewire.RefusedError{Reason: "one_host_only"}
 			}
 		})
-		for _, target := range []string{"/api/forges/detect", "/api/forges/check", "/api/forges/devices/begin"} {
+		for _, target := range []string{"/api/forges/detect", "/api/forges/test", "/api/forges/devices/begin"} {
 			body := `{"key":"forge","connection":` + rc.conn("") + `}`
 			if strings.HasSuffix(target, "detect") {
 				body = `{"connection":` + rc.conn("") + `}`
@@ -358,7 +358,7 @@ func TestARowAnswersTheTypedRefusals(t *testing.T) {
 				return own(ctx, key, c)
 			}
 		})
-		body := `{"key":"forge","connection":` + rc.conn(`,"note":"no"`) + `,"token":"ghp_one","check_ticket":"x"}`
+		body := `{"key":"forge","connection":` + rc.conn(`,"note":"no"`) + `,"token":"ghp_one","test_ticket":"x"}`
 		if a := rc.send(t, http.MethodPost, "/api/forges/connect", body, "s1", ""); a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_refused" || a.env.Reason != "not_that_one" {
 			t.Errorf("forge.connect = %d %s, want the app's reason", a.status, a.body)
 		}
@@ -387,17 +387,17 @@ func TestAnAppGoesThroughTheRows(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 	draft := `"key":"forge","connection":` + rc.conn("") + `,"app":{"issuer":"123456","private_key":` + string(file) + `}`
-	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	ck := rc.send(t, http.MethodPost, "/api/forges/test", `{`+draft+`}`, "s1", "")
 	var res struct {
-		Ticket  string `json:"check_ticket"`
+		Ticket  string `json:"test_ticket"`
 		Account string `json:"account"`
 	}
 	if err := json.Unmarshal(ck.body, &res); err != nil || ck.status != http.StatusOK || res.Account != "an-app" {
-		t.Fatalf("forge.check = %d %s, want the App", ck.status, ck.body)
+		t.Fatalf("forge.test = %d %s, want the App", ck.status, ck.body)
 	}
 	var first string
 	for try := range 2 {
-		sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"test_ticket":"`+res.Ticket+`"}`, "s1", "")
 		if sv.status != http.StatusOK || try == 1 && string(sv.body) != first {
 			t.Fatalf("forge.connect, try %d = %d %s, want the same answer twice (%s)", try+1, sv.status, sv.body, first)
 		}
@@ -410,9 +410,9 @@ func TestAnAppGoesThroughTheRows(t *testing.T) {
 	if rec, err := st.Record(); err != nil || rec.AccountID != 123456 || rec.Kind != forgeapi.CredKindAppJWT || rec.AppKey.Reveal() != string(x509.MarshalPKCS1PrivateKey(key)) {
 		t.Errorf("the saved record = %+v, %v, want the App with its key", rec, err)
 	}
-	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn("")+`,"app":{"issuer":"1","private_key":"no key at all"}}`, "s1", "")
+	bad := rc.send(t, http.MethodPost, "/api/forges/test", `{"key":"forge","connection":`+rc.conn("")+`,"app":{"issuer":"1","private_key":"no key at all"}}`, "s1", "")
 	if bad.status != http.StatusBadRequest || bad.env.Code != "forge_app_key_invalid" || bad.env.Reason != forgeapi.CodeAppKeyInvalid || strings.Contains(string(bad.body), "no key at all") {
-		t.Errorf("forge.check of a bad key = %d %s, want forge_app_key_invalid without its text", bad.status, bad.body)
+		t.Errorf("forge.test of a bad key = %d %s, want forge_app_key_invalid without its text", bad.status, bad.body)
 	}
 }
 
@@ -525,14 +525,14 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 	}
 	t.Run("a_ticket_for_another_token", func(t *testing.T) {
 		draft := `"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"`
-		ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+		ck := rc.send(t, http.MethodPost, "/api/forges/test", `{`+draft+`}`, "s1", "")
 		var res struct {
-			Ticket string `json:"check_ticket"`
+			Ticket string `json:"test_ticket"`
 		}
 		_ = json.Unmarshal(ck.body, &res)
 		before, commits := len(rc.fake.Requests()), rc.commits.Load()
 		other := `"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_two"`
-		a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+other+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+other+`,"test_ticket":"`+res.Ticket+`"}`, "s1", "")
 		if a.status != http.StatusConflict || a.env.Code != "connection_changed" {
 			t.Errorf("forge.connect = %d %s, want connection_changed", a.status, a.body)
 		}
@@ -546,14 +546,14 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 func TestAConsumersOwnRefusalReachesThePage(t *testing.T) {
 	rc := newRowsCase(t, nil)
 	draft := `"key":"forge","connection":` + rc.conn(`,"note":"taken"`) + `,"token":"ghp_one"`
-	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	ck := rc.send(t, http.MethodPost, "/api/forges/test", `{`+draft+`}`, "s1", "")
 	var res struct {
-		Ticket string `json:"check_ticket"`
+		Ticket string `json:"test_ticket"`
 	}
 	if err := json.Unmarshal(ck.body, &res); ck.status != http.StatusOK || err != nil {
-		t.Fatalf("Setup: forge.check = %d %s", ck.status, ck.body)
+		t.Fatalf("Setup: forge.test = %d %s", ck.status, ck.body)
 	}
-	a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+	a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"test_ticket":"`+res.Ticket+`"}`, "s1", "")
 	if a.status != http.StatusConflict || a.env.Code != wirefixture.CodeNameTaken {
 		t.Errorf("forge.connect = %d %s, want the consumer's name_taken", a.status, a.body)
 	}
@@ -570,25 +570,25 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 	web := strings.TrimSuffix(other.APIURL(), "/api/v3")
 	body := `{"key":"forge","connection":{"web_base_url":"` + web + `","family":"github","keep_token":true}}`
 	t.Run("a_key", func(t *testing.T) {
-		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "", "k1")
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "", "k1")
 		if a.status != http.StatusForbidden || a.env.Code != "person_required" || a.env.Reason != "secret_retarget" || len(other.Requests()) != 0 {
-			t.Errorf("forge.check by a key = %d %s after %d request(s), want person_required for secret_retarget and none", a.status, a.body, len(other.Requests()))
+			t.Errorf("forge.test by a key = %d %s after %d request(s), want person_required for secret_retarget and none", a.status, a.body, len(other.Requests()))
 		}
 	})
 	t.Run("a_session_asked_to_step_up", func(t *testing.T) {
 		rc.step.Store(true)
 		defer rc.step.Store(false)
-		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 		if a.status != http.StatusForbidden || a.env.Code != wirefixture.CodeStepUp || len(other.Requests()) != 0 {
-			t.Errorf("forge.check = %d %s after %d request(s), want the step-up refusal and none", a.status, a.body, len(other.Requests()))
+			t.Errorf("forge.test = %d %s after %d request(s), want the step-up refusal and none", a.status, a.body, len(other.Requests()))
 		}
 	})
 	t.Run("a_session_without_save_authority", func(t *testing.T) {
 		rc.deny = fmt.Errorf("%w: a viewer", forgewire.ErrNotAuthorized)
 		defer func() { rc.deny = nil }()
-		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 		if a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" || len(other.Requests()) != 0 {
-			t.Errorf("forge.check = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
+			t.Errorf("forge.test = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
 		}
 	})
 	for name, deny := range map[string]error{
@@ -600,16 +600,16 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rc.deny = deny
 			defer func() { rc.deny = nil }()
-			a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+			a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 			if a.status != http.StatusInternalServerError || a.env.Code != "internal_error" || len(other.Requests()) != 0 {
-				t.Errorf("forge.check = %d %s after %d request(s), want internal_error and none", a.status, a.body, len(other.Requests()))
+				t.Errorf("forge.test = %d %s after %d request(s), want internal_error and none", a.status, a.body, len(other.Requests()))
 			}
 		})
 	}
 	t.Run("a_session_that_may_act", func(t *testing.T) {
-		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 		if a.status != http.StatusOK || len(other.Requests()) == 0 {
-			t.Errorf("forge.check = %d %s after %d request(s), want the check at the new base", a.status, a.body, len(other.Requests()))
+			t.Errorf("forge.test = %d %s after %d request(s), want the check at the new base", a.status, a.body, len(other.Requests()))
 		}
 	})
 }
@@ -647,18 +647,18 @@ func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 	rc := newRowsCase(t, nil)
 	v := rc.checkAndSave(t, "ghp_saved")
 	draft := `"key":"forge","connection":` + rc.conn(`,"note":"n"`) + `,"token":"ghp_next"`
-	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	ck := rc.send(t, http.MethodPost, "/api/forges/test", `{`+draft+`}`, "s1", "")
 	var res struct {
-		Ticket string `json:"check_ticket"`
+		Ticket string `json:"test_ticket"`
 	}
 	if err := json.Unmarshal(ck.body, &res); ck.status != http.StatusOK || err != nil {
-		t.Fatalf("Setup: forge.check = %d %s", ck.status, ck.body)
+		t.Fatalf("Setup: forge.test = %d %s", ck.status, ck.body)
 	}
 	rc.deny = fmt.Errorf("%w: a viewer", forgewire.ErrNotAuthorized)
 	before, commits := len(rc.fake.Requests()), rc.commits.Load()
 	for row, send := range map[string]func() answer{
 		"forge.connect": func() answer {
-			return rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+			return rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"test_ticket":"`+res.Ticket+`"}`, "s1", "")
 		},
 		"forge.delete": func() answer {
 			return rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
@@ -682,7 +682,7 @@ func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 // which the wire's bounds admit and the store refuses.
 func TestAKeyTheStoreRefusesIsTheDrafts(t *testing.T) {
 	rc := newRowsCase(t, nil)
-	for row, extra := range map[string]string{"/api/forges/check": `,"token":"ghp_one"`, "/api/forges/devices/begin": ""} {
+	for row, extra := range map[string]string{"/api/forges/test": `,"token":"ghp_one"`, "/api/forges/devices/begin": ""} {
 		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
 			a := rc.send(t, http.MethodPost, row, `{"key":"a\u0001b","connection":`+rc.conn("")+extra+`}`, "s1", "")
 			if a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_invalid" || a.env.Reason != "draft" {
@@ -732,7 +732,7 @@ func TestEveryDraftRowRefusesANilDraft(t *testing.T) {
 	})
 	for row, body := range map[string]string{
 		"/api/forges/detect":        `{"connection":` + rc.conn("") + `}`,
-		"/api/forges/check":         `{"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"}`,
+		"/api/forges/test":          `{"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"}`,
 		"/api/forges/devices/begin": `{"key":"forge","connection":` + rc.conn("") + `}`,
 	} {
 		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
@@ -879,5 +879,21 @@ func TestCancelHasTheStartsAccess(t *testing.T) {
 	}
 	if got, want := access[forgewire.RowDeviceCancel], access[forgewire.RowDeviceBegin]; got.Scope != want.Scope || got.Class != want.Class {
 		t.Errorf("forge.device.cancel's access = %+v, want forge.device.begin's %+v", got, want)
+	}
+}
+
+// TestADraftsOwnCodesStandAtItsRows holds the codes that a consumer's draft
+// answers to the rows that have one.
+func TestADraftsOwnCodesStandAtItsRows(t *testing.T) {
+	a, err := forgewire.Adapter(&forgewire.Connector{}, rowsFor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	drafts := []string{forgewire.RowDetect, forgewire.RowTest, forgewire.RowConnect, forgewire.RowDeviceBegin}
+	for i := range a.Endpoints {
+		e := &a.Endpoints[i]
+		if got, want := slices.Contains(e.Codes, httpwire.CodeStoreFull), slices.Contains(drafts, e.Name); got != want {
+			t.Errorf("%s lists the draft's code: %v, want %v", e.Name, got, want)
+		}
 	}
 }

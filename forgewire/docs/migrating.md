@@ -2,6 +2,18 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## The test of a connection is called forge.test
+
+`forge.check` is now `forge.test`, because `check` says in every other part of an API what a save would refuse. Each test leaves one line in the log that names the server it asked, and the lines of forgewire have fixed names.
+
+### Edits, in order
+
+1. Call `POST /forges/test` where you called `POST /forges/check`. Its answer has the ticket as `test_ticket`, and `forge.connect` takes it under that name.
+2. In Go, `forgewire.RowCheck` is now `forgewire.RowTest`, and `forgewire.CheckResult` is `forgewire.TestResult`. `Connector.Check` keeps its name.
+3. If you match log lines or alert on them, use the new messages: `forgewire.token.refused`, `forgewire.store.failed`, `forgewire.outcome.unknown` and `forgewire.revoke.failed`. New is `forgewire.connection.tested` at Info, with `server`, `ok` and `code`.
+4. If your `Rows.Draft` answers an `*httpwire.Error` of your own, list its code in `Rows.DraftCodes`.
+5. Regenerate your document, reference and client, and deploy the client with the server.
+
 ## A removal leaves a token that a person made alone
 
 `forge.delete` and `Connector.Remove` ended a pasted GitLab or Gitea token at the forge. Now they end by themselves only what a sign-in brought, because other programs may use a token that a person made.

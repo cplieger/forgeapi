@@ -188,7 +188,9 @@ func TestCheckAnswersTheStoresRefusal(t *testing.T) {
 	t.Run("a store that does not read", func(t *testing.T) {
 		store := testStore(t)
 		var logs strings.Builder
-		c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
+		c := forgeConnector(t, store, func(cfg *Config) {
+			cfg.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		})
 		store.setLoadErr(errStoreFault)
 		_, err := c.Check(t.Context(), person, patDraft(f, "ghp_one"))
 		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opCheck || !fe.Retryable {
@@ -312,7 +314,7 @@ func TestUsableRefusesATokenThatIsOver(t *testing.T) {
 			}
 			want := ""
 			if test.reason != "" {
-				want = "level=WARN msg=\"forgewire refused the saved token\" op=Save family=gitlab reason=" + test.reason + "\n"
+				want = "level=WARN msg=forgewire.token.refused op=Save family=gitlab reason=" + test.reason + "\n"
 			}
 			if logs.String() != want {
 				t.Errorf("logs = %q; want %q", logs.String(), want)

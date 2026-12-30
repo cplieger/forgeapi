@@ -73,10 +73,10 @@ func (c *Connector) report(err error) {
 	}
 	switch fe.Code {
 	case forgeapi.CodeStoreFailed:
-		c.logger().Warn("forgewire credential store failed", "op", fe.Op, "family", fe.Family.String(),
+		c.logger().Warn("forgewire.store.failed", "op", fe.Op, "family", fe.Family.String(),
 			"code", fe.Code, "retryable", fe.Retryable, "diag_id", fe.DiagID)
 	case forgeapi.CodeOutcomeUnknown:
-		c.logger().Warn("forgewire write outcome unknown", "op", fe.Op, "family", fe.Family.String(),
+		c.logger().Warn("forgewire.outcome.unknown", "op", fe.Op, "family", fe.Family.String(),
 			"code", fe.Code, "diag_id", fe.DiagID)
 	}
 }
