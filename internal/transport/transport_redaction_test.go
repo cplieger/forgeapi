@@ -326,7 +326,7 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if strings.Contains(buf.String(), `"retried_on"`) {
 		t.Errorf("the log = %s, want no retry of a proxy's refusal", buf.String())
 	}
-	assertNoProxyCredential(t, fe, &buf, "the proxy refused the tunnel")
+	assertNoProxyCredential(t, fe, &buf, proxyRefused)
 }
 
 // TestALostAnswerCarriesNoSecretTheRequestHeld holds the failure of an answer
@@ -364,7 +364,7 @@ func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("Do against an answer with a malformed trailer = %v, want a *forgeapi.Error", err)
 	}
-	assertNoProxyCredential(t, fe, &buf, "lost the answer from the forge: malformed response header")
+	assertNoProxyCredential(t, fe, &buf, "lost the answer from the forge: "+notHTTP)
 	assertAbsent(t, fe, &buf, token, gateway)
 }
 
@@ -386,12 +386,12 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 			head: func(req *http.Request) string {
 				return "HTTP/1.1 200 OK\r\nrefused " + req.Header.Get("Authorization") + " " + req.Header.Get("X-Gateway-Key") + "\r\n\r\n"
 			},
-			kept: "malformed response header", absent: []string{token, gateway},
+			kept: notHTTP, absent: []string{token, gateway},
 		},
 		{
 			name: "status_code_not_three_digits",
 			head: func(*http.Request) string { return "HTTP/1.1 " + token + "\r\n\r\n" },
-			kept: "transport failure", absent: []string{token},
+			kept: notHTTP, absent: []string{token},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -417,7 +417,7 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 			if !asError(err, &fe) {
 				t.Fatalf("Do against a malformed head = %v, want a *forgeapi.Error", err)
 			}
-			if retried := `"retried_on":"` + test.kept + `"`; !strings.Contains(buf.String(), retried) {
+			if retried := `"retried_on":"instance_unreachable"`; !strings.Contains(buf.String(), retried) {
 				t.Fatalf("the log = %s, want a line with %s", buf.String(), retried)
 			}
 			if !strings.Contains(fe.Message.String(), test.kept) {

@@ -455,12 +455,14 @@ EntrySymlink: forgeapi.entryKinds
 Error: creds.StoredSource.openIssuer
 Error.Anonymous: forgeapi.errorOf
 Error.Capability: forgeapi.errorOf
+Error.CauseWord: forgeapi.TestAFailedCallHasTheSharedWords (test)
 Error.Code: creds.StoredSource.openIssuer
+Error.Describe: forgeapi.TestAFailedCallHasTheSharedWords (test)
 Error.DiagID: forgeapi.errorOf
 Error.Error: conformance.TestARefusalEchoingTheCredentialCarriesNoneOfIt (test)
 Error.Evidence: forgeapi.errorOf
 Error.Family: forgeapi.errorOf
-Error.Kind: forgeapi.endsDetection
+Error.Kind: forgeapi.Error.CauseWord
 Error.Message: forgeapi.Error.Error
 Error.Moved: forgeapi.Error.of
 Error.Needs: forgeapi.errorOf
@@ -473,11 +475,11 @@ Error.RetryAfter: forgeapi.errorOf
 Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
-Error.Status: forgeapi.Error.Error
+Error.Status: forgeapi.Error.Describe
 Error.Unwrap: an interface's Unwrap
 Error.of: forgeapi.Client.errOf
 ErrorKind: forgeapi.Error
-ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
+ErrorKind.String: forgeapi.Error.CauseWord
 Evidence: actions.Offered
 Evidence.Detail: actions.Offered
 Evidence.Floor: forgeapi.capRefused
@@ -596,10 +598,10 @@ KindForbidden: giteatest.LimitCases
 KindMoved: conformance.staleCode (test)
 KindNotFound: githubtest.restCases
 KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
-KindRateLimited: giteatest.LimitCases
+KindRateLimited: forgeapi.Error.Describe
 KindTransient: forgeapi.sourceRefusal
-KindUnauthorized: forgeapi.errTokenChanged
-KindUnknown: apps.TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicRepository (test)
+KindUnauthorized: forgeapi.Error.Describe
+KindUnknown: forgeapi.Error.CauseWord
 KindUnsupported: actions.ExampleListWorkflowRuns (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Label: forgeapi.Client.CreateLabel

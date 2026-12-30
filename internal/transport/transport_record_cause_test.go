@@ -114,7 +114,7 @@ func TestADeadlineThatCutsARetryIsRecordedBesideTheCauseOfTheRetry(t *testing.T)
 			t.Errorf("a retry the operation deadline cut = %v, want the bare deadline sentinel", err)
 		}
 		line := onlyRecord(t, &buf)
-		const refused = "nothing accepted the connection"
+		const refused = "refused"
 		if line["attempt"] != float64(2) || line["error"] != context.DeadlineExceeded.Error() || line["retried_on"] != refused {
 			t.Errorf("the record of a retry the deadline cut = attempt %v, error %v, retried_on %v, want 2, %q, %q",
 				line["attempt"], line["error"], line["retried_on"], context.DeadlineExceeded.Error(), refused)

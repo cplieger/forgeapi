@@ -403,6 +403,9 @@ type Failure struct { //nolint:errname // a Failure reaches a caller only as the
 	// ended at its own time bound (a dial, a handshake, a read), which a
 	// caller pacing its resends reads apart from a refusal.
 	TimedOut bool
+	// Why is one sentence for a person on what the network did, and Word one word
+	// for a log line, both empty for a failure the forge answered.
+	Why, Word string
 	// Unacted marks a 2xx answer whose body says the forge refused the
 	// write before it changed anything, so the outcome is known.
 	Unacted bool

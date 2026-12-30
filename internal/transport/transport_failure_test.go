@@ -23,7 +23,17 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/ssrf/v2"
+)
+
+// What every library of the family says of these.
+const (
+	noRoute          = "The server's machine cannot be reached over the network."
+	unknownAuthority = "The server's certificate comes from an authority that this app does not trust."
+	notAllowed       = "The address leads to a place that is not allowed."
+	notHTTP          = "The server's answer is not valid HTTP."
+	proxyRefused     = "The proxy refused to connect to the server."
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
@@ -98,30 +108,29 @@ func failureCases(t *testing.T) []failureCase {
 	refused := func(name string, err error, code, reason string) failureCase {
 		return failureCase{name: name, err: err, code: code, reason: reason, kind: codes.KindUpstream}
 	}
-	timedOut := unreachable("a_live_operations_dial_timeout", &dialFailed{err: dialTimeoutError(t)}, "the attempt timed out")
+	timedOut := unreachable("a_live_operations_dial_timeout", &dialFailed{err: dialTimeoutError(t)}, httpclient.CauseTimeout.Describe())
 	timedOut.notRetried, timedOut.timedOut = true, true
 	lookup := &net.DNSError{Err: "no such host", Name: "forge.example", IsNotFound: true}
 	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
-	const outsidePolicy = "the address dialled is outside this connection's address policy"
 	return []failureCase{
-		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), "transport failure"),
-		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), "transport failure"),
-		unreachable("nothing_listening", unroutable(syscall.ECONNREFUSED), "nothing accepted the connection"),
-		unreachable("a_reset_connection", unroutable(syscall.ECONNRESET), "the connection was closed or reset"),
-		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", lookup), "the host name did not resolve"),
+		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), noRoute),
+		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), noRoute),
+		unreachable("nothing_listening", unroutable(syscall.ECONNREFUSED), httpclient.CauseRefused.Describe()),
+		unreachable("a_reset_connection", unroutable(syscall.ECONNRESET), httpclient.CauseReset.Describe()),
+		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", lookup), "The server's name leads to no address."),
 		timedOut,
-		refused("a_policy_refusal", denied, codes.PrivateAddressRefused, outsidePolicy),
-		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused, outsidePolicy),
-		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused, outsidePolicy),
-		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused, "the port dialled is outside this connection's allowlist"),
-		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), "", "the address check refused the address dialled"),
-		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
-		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused, "transport failure"),
-		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, "http: server gave HTTP response to HTTPS client"),
-		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused, "transport failure"),
-		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
-		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused, "tls: certificate is not valid for the host"),
-		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused, "tls: certificate is not valid"),
+		refused("a_policy_refusal", denied, codes.PrivateAddressRefused, notAllowed),
+		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused, notAllowed),
+		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused, "The address is not public, and only public ones are allowed."),
+		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused, "The address uses a port that is not allowed."),
+		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), "", "The address is not a valid web address."),
+		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused, unknownAuthority),
+		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused, "The secure connection to the server failed."),
+		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, "The server answers in plain HTTP where HTTPS is expected."),
+		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused, "The server ended the secure connection: certificate required."),
+		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused, unknownAuthority),
+		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused, "The server's certificate has no list of names (SAN), and needs one."),
+		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused, "The server's certificate has expired, or is not valid yet."),
 	}
 }
 
@@ -303,7 +312,7 @@ func TestABlackholedDialAnswersUnreachable(t *testing.T) {
 		if !asError(err, &fe) || fe.Code != codes.Unreachable || !fe.Retryable {
 			t.Fatalf("a read whose every dial timed out = %v, want code %q, retryable", err, codes.Unreachable)
 		}
-		if got, want := fe.Message.String(), "cannot reach the forge: the attempt timed out"; got != want {
+		if got, want := fe.Message.String(), "cannot reach the forge: "+httpclient.CauseTimeout.Describe(); got != want {
 			t.Errorf("the failure = message %q, want %q", got, want)
 		}
 		if got := dials.Load(); got != 1 {
@@ -368,8 +377,8 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 		retryable bool
 	}{
 		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: codes.ResponseTooLarge, message: "response body exceeds 16 bytes", kind: codes.KindUpstream},
-		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), message: "lost the answer from the forge: the connection was closed or reset", kind: codes.KindTransient, retryable: true},
-		{name: "an_api_answer_whose_route_went", wire: bodyAnswer(http.StatusOK, unrouted), message: "lost the answer from the forge: transport failure", kind: codes.KindTransient, retryable: true},
+		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), message: "lost the answer from the forge: " + httpclient.CauseReset.Describe(), kind: codes.KindTransient, retryable: true},
+		{name: "an_api_answer_whose_route_went", wire: bodyAnswer(http.StatusOK, unrouted), message: "lost the answer from the forge: " + noRoute, kind: codes.KindTransient, retryable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var buf bytes.Buffer

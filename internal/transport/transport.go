@@ -367,11 +367,11 @@ func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err 
 }
 
 // retriedOn names what an attempt the retry seam retried failed on: its status, or
-// its transport error in [failureOf]'s own words.
+// its transport error's one word, or where that has none its code.
 func retriedOn(resp *http.Response, err error) Quoted {
 	if err != nil {
-		_, _, reason := failureOf(err)
-		return own(reason)
+		v := failureOf(err)
+		return own(cmp.Or(v.word, v.code))
 	}
 	return own(strconv.Itoa(resp.StatusCode))
 }
@@ -690,7 +690,7 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		if contextSentinel(err) != nil {
 			return false, nil
 		}
-		_, kind, _ := failureOf(err)
+		kind := failureOf(err).kind
 		return Retryable(kind, 0), nil
 	}
 	if check := bodyCheckOn(ctx); check.cause() != nil || check.tooLarge() {

@@ -109,14 +109,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 200 OK\r\n" + planted("line") + "\r\n\r\n"
 			},
-			kept: []string{"malformed response header", "retried_on=malformed response header"}, failure: true,
+			kept: []string{notHTTP, "retried_on=instance_unreachable"}, failure: true,
 		},
 		{
 			name: "status_code_net_http_cannot_parse",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 " + sinkToken + "\r\n\r\n"
 			},
-			kept: []string{"transport failure"}, failure: true,
+			kept: []string{notHTTP}, failure: true,
 		},
 		{
 			name: "trailer_net_http_cannot_parse",
@@ -124,12 +124,12 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 				return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
 					"2\r\n{}\r\n0\r\n" + planted("trailer") + "\r\n\r\n"
 			},
-			kept: []string{"lost the answer from the forge: malformed response header"}, failure: true,
+			kept: []string{"lost the answer from the forge: " + notHTTP}, failure: true,
 		},
 		{
 			name: "proxy_refusing_connect", web: "https://forge.example.com",
 			refuse: "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n",
-			kept:   []string{"the proxy refused the tunnel"}, failure: true,
+			kept:   []string{proxyRefused}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

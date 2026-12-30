@@ -56,7 +56,7 @@ func TestOpenAnswersAProxysRefusalUnchanged(t *testing.T) {
 	if !ok || fe.Code != forgeapi.CodeProxyRefused || fe.Kind != forgeapi.KindUpstream || fe.Retryable {
 		t.Fatalf("Open through a refusing proxy = %v, want code %q, %v, not retryable", err, forgeapi.CodeProxyRefused, forgeapi.KindUpstream)
 	}
-	if want := "the proxy asked for credentials or refused the ones sent"; fe.Message != want {
+	if want := "The proxy wants a login, or did not accept the one it got."; fe.Message != want {
 		t.Errorf("Open through a refusing proxy says %q, want %q", fe.Message, want)
 	}
 	if got := proxy.targets(); !slices.Equal(got, []string{"93.184.216.34:443"}) {
