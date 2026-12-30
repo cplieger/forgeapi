@@ -239,9 +239,10 @@ func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candida
 		return Checked{}, forgeapi.Account{}, err
 	}
 	if !d.OtherAccount {
-		if err := sameAccount(e, cand, &account); err != nil {
-			return Checked{}, forgeapi.Account{}, err
-		}
+		err = sameAccount(e, cand, &account)
+	}
+	if err != nil {
+		return Checked{}, forgeapi.Account{}, err
 	}
 	caps := Caps{
 		OwnersPartial: true, Credential: account.Credential, TokenFacts: account.TokenFacts,
