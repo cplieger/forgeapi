@@ -453,6 +453,29 @@ func TestAdapterRefusesAMissingPart(t *testing.T) {
 	}
 }
 
+// TestASecretOfARequestHasItsBounds sends a token and a key of no length and of one byte too
+// many: each is refused at its place, before anything is asked of the forge.
+func TestASecretOfARequestHasItsBounds(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	for path, send := range map[string]struct {
+		body func(secret string) string
+		most int
+	}{
+		"token":           {body: func(s string) string { return `"token":"` + s + `"` }, most: 8 << 10},
+		"app.private_key": {body: func(s string) string { return `"app":{"issuer":"Iv1.one","private_key":"` + s + `"}` }, most: 16 << 10},
+	} {
+		for _, n := range []int{0, send.most + 1} {
+			a := rc.send(t, http.MethodPost, "/api/forges/test", `{"key":"forge","connection":`+rc.conn("")+`,`+send.body(strings.Repeat("a", n))+`}`, "s1", "")
+			if a.status != http.StatusUnprocessableEntity && a.status != http.StatusBadRequest || len(a.env.Fields) != 1 || a.env.Fields[0].Path != path {
+				t.Errorf("%s of %d bytes = %d %s, want it refused there", path, n, a.status, a.body)
+			}
+		}
+	}
+	if n := len(rc.fake.Requests()); n != 0 {
+		t.Errorf("the forge saw %d request(s), want none", n)
+	}
+}
+
 // TestRemoveTakesItsVersionFromTheQuery runs forge.delete's version cases:
 // the binder refuses a missing, body-only or malformed version before the
 // handler, a stale one answers connection_changed, and the current one

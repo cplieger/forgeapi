@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/go/core/errcode"
-	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -347,10 +346,10 @@ func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, from supplied
 	d.Key, d.OtherAccount = string(key), false
 	d.Credential = Credential{}
 	if from.token != nil {
-		d.Credential.Token = masked.NewSecret(string(*from.token))
+		d.Credential.Token = from.token.Secret.Secret
 	}
 	if from.app != nil {
-		d.Credential.App = &AppKey{Issuer: string(from.app.Issuer), PEM: masked.NewSecret(string(from.app.PrivateKey))}
+		d.Credential.App = &AppKey{Issuer: string(from.app.Issuer), PEM: from.app.PrivateKey.Secret.Secret}
 	}
 	if from.device != nil {
 		d.Credential.Device = string(*from.device)

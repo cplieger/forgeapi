@@ -109,7 +109,7 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/for
 - A failed revoke is not tried again. The removal stands, `revoked` is false, and one Warn line names the family, the code and a diagnostic id.
 - An OAuth issuer's `error_description` and `error_uri` are dropped: no answer or log line carries an issuer's free text.
 - A check ticket opens for 15 minutes and only in the process that sealed it, so a restart asks the person to check again.
-- A GitLab token's last-used addresses are personal data. The check answers them to the account's own caller, and every log rendering of a check prints a placeholder in their place.
+- A GitLab token's last-used addresses are personal data. The check answers them to the account's own caller. A check that you log as a value of its own has a placeholder in their place. Inside another value a JSON log shows them, so log the check itself.
 
 ## Documentation
 
