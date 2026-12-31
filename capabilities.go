@@ -44,5 +44,6 @@ func Fields() []Field {
 		FieldChangesAtHead,
 		FieldMergeBlocked,
 		FieldArmPinsHead,
+		FieldMergeStrategy,
 	}
 }

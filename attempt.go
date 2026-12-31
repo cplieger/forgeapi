@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -198,7 +199,7 @@ func WithAttemptHook(h AttemptHook) Option {
 		}
 		if h.After != nil {
 			hook.After = func(ctx context.Context, a transport.Attempt, ans transport.Answered) {
-				h.After(ctx, attemptOf(&a), answerOf(&ans))
+				h.After(ctx, attemptOf(&a), answerOf(&a, &ans))
 			}
 		}
 		s.AttemptHook = hook
@@ -218,11 +219,15 @@ func quotaOf(q transport.Quota) Quota {
 }
 
 // answerOf is the only builder of an [Answer] from the transport's.
-func answerOf(ans *transport.Answered) Answer {
+func answerOf(a *transport.Attempt, ans *transport.Answered) Answer {
+	var per time.Duration
+	if ans.Reading.Limit > 0 {
+		per = perOf(Family(a.Family), cmp.Or(ans.Pool.String(), a.Pool))
+	}
 	return Answer{
 		Limit: Limit{
 			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter, PollInterval: ans.Reading.PollInterval,
-			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Limited: ans.Reading.Limited,
+			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Per: per, Limited: ans.Reading.Limited,
 			Secondary: ans.Reading.Secondary,
 		},
 		Elapsed: ans.Elapsed, Status: ans.Status, NotModified: ans.NotModified,

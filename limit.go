@@ -29,6 +29,13 @@ type Limit struct {
 	Remaining int
 	// Limit is the pool's whole limit, zero where absent.
 	Limit int
+	// Per is how long Limit counts, as the product documents it: an hour for
+	// GitHub's REST and GraphQL requests and a minute for its search, and a
+	// minute at GitLab, which answers its quota for each minute whatever
+	// period its administrator set. Zero where Limit is, or where the product
+	// documents none. The limit can renew at another time than Per after the
+	// last: Reset says when.
+	Per time.Duration
 	// Limited reports a rate limit: a 429 on every product; on GitHub a 403
 	// carrying Retry-After, a remaining figure of 0 or the secondary-limit
 	// message, and a GraphQL document's limit, at 200 too ([ReadLimit]); on
@@ -38,6 +45,20 @@ type Limit struct {
 	// message member, or a GraphQL document's error, names a secondary rate
 	// limit or the answer carries Retry-After.
 	Secondary bool
+}
+
+// perOf is [Limit.Per] of a limit that family answers for pool
+// (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api,
+// https://docs.github.com/en/rest/search/search#rate-limit,
+// https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers).
+func perOf(family Family, pool string) time.Duration {
+	switch {
+	case family == FamilyGitLab, family == FamilyGitHub && (pool == "search" || pool == "code_search"):
+		return time.Minute
+	case family == FamilyGitHub && (pool == "core" || pool == "graphql"):
+		return time.Hour
+	}
+	return 0
 }
 
 // ReadLimit reads one answer of product p from its status, header and body,

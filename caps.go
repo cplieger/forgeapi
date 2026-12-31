@@ -112,6 +112,12 @@ const (
 	// Forgejo, whose scheduled merge stores no head. Where it is not yes an
 	// arm needs [MergeRequest.ArmLatestHead].
 	FieldArmPinsHead Field = "arm_pins_head"
+	// FieldMergeStrategy is whether [MergeRequest.Strategy] can choose among
+	// the strategies a repository allows: no on GitLab, whose project and
+	// merge request say how it is merged, so its
+	// [RepoAffordances.MergeStrategies] tell and offer nothing to choose; yes
+	// on every other product.
+	FieldMergeStrategy Field = "merge_strategy"
 )
 
 // GrantCap names one thing a credential may be able to do on its instance.
@@ -485,6 +491,13 @@ func withFields(caps *ConnectionCaps) {
 		FieldChangesAtHead:   changesAtHeadOn(caps.Product),
 		FieldMergeBlocked:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: mergeBlockedDetail[caps.Product == ProductGitea || caps.Product == ProductForgejo]}},
 		FieldArmPinsHead:     armPinsHead(caps.Product),
+		FieldMergeStrategy:   {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "a merge names one of the strategies the repository allows"}},
+	}
+	if caps.Product == ProductGitLab {
+		caps.fields[FieldMergeStrategy] = verdict{s: SupportNo, ev: Evidence{
+			Source: EvidenceDefault,
+			Detail: "the project's merge method and the merge request's squash setting decide, and the merge takes neither (https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request)",
+		}}
 	}
 	if caps.Product != ProductGitea {
 		return
