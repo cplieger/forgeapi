@@ -155,8 +155,9 @@ type SupportEntry struct {
 // [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end, or
 // [ErrConnectionChanged], ending it, for another key, destination or row than the start's.
 //
-// It takes 45 seconds at most, and leaves one line in the log that names the
-// server, and none while it waits for the person to approve a new destination.
+// It asks the forge for 45 seconds at most, and leaves one line in the log that
+// names the server, and none while it waits for the person to approve a new
+// destination.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.within)
 	defer cancel()
