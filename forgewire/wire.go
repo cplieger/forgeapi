@@ -146,6 +146,12 @@ const secretText = "[redacted]"
 // LogValue renders t as a placeholder.
 func (Token) LogValue() slog.Value { return slog.StringValue(secretText) }
 
+// MarshalText renders t as a placeholder too, for a request that is logged whole as JSON.
+func (Token) MarshalText() ([]byte, error) { return []byte(secretText), nil }
+
+// UnmarshalText takes t as a request carries it.
+func (t *Token) UnmarshalText(text []byte) error { *t = Token(text); return nil }
+
 // Format renders t as a placeholder, for every verb.
 func (Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }
 
@@ -163,6 +169,12 @@ func (PrivateKey) Bytes() (lo, hi int) { return 1, 16384 }
 
 // LogValue renders k as a placeholder.
 func (PrivateKey) LogValue() slog.Value { return slog.StringValue(secretText) }
+
+// MarshalText renders k as a placeholder too, for a request that is logged whole as JSON.
+func (PrivateKey) MarshalText() ([]byte, error) { return []byte(secretText), nil }
+
+// UnmarshalText takes k as a request carries it.
+func (k *PrivateKey) UnmarshalText(text []byte) error { *k = PrivateKey(text); return nil }
 
 // Format renders k as a placeholder, for every verb.
 func (PrivateKey) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }

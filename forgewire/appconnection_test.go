@@ -342,7 +342,9 @@ func TestABadAppKeyShowsNothingOfItself(t *testing.T) {
 	body := DraftRequest[string]{Token: new(Token), App: &AppRequest{Issuer: "Iv1.one", PrivateKey: planted}}
 	*body.Token = planted
 	var log strings.Builder
-	slog.New(slog.NewTextHandler(&log, nil)).Info("x", "token", *body.Token, "key", body.App.PrivateKey, "app", *body.App)
+	for _, h := range []slog.Handler{slog.NewTextHandler(&log, nil), slog.NewJSONHandler(&log, nil)} {
+		slog.New(h).Info("x", "token", *body.Token, "key", body.App.PrivateKey, "app", *body.App, "request", body, "several", []any{body.Token, &body})
+	}
 	if s := fmt.Sprintf("%v %+v %#v %s %q", *body.App, *body.App, *body.App, body.App.PrivateKey, *body.Token) + log.String(); strings.Contains(s, planted) {
 		t.Errorf("a printed request shows a secret: %s", s)
 	}
