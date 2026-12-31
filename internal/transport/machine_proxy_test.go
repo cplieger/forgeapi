@@ -55,6 +55,57 @@ func TestTheMachinesProxy(t *testing.T) {
 	}
 }
 
+// TestTheMachinesProxyToTheStore reads a file from the host the forge keeps files on through
+// the machine's proxy, with its login.
+func TestTheMachinesProxyToTheStore(t *testing.T) {
+	const store = "store.example.com"
+	ca := newTestCA(t)
+	files := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("file")) }))
+	files.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{ca.leaf(t, store)}}
+	files.StartTLS()
+	t.Cleanup(files.Close)
+	machine := startProxy(t, proxySpec{scheme: schemeHTTP, forge: files.Listener.Addr().String()})
+	at, err := url.Parse(machine.url())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at.User = url.UserPassword("machine", "way-out")
+	opts := resolvedBy(testDNS())
+	opts.StoreHost = store
+	c := openConnWith(t, Config{WebBaseURL: forgeURL, CABytes: ca.pem}, opts, withWireTransport(nil), func(s *Settings) { s.Proxy = http.ProxyURL(at) })
+	if got, err := c.ReadStored(t.Context(), "op", "https://"+store+"/a", 1<<10); err != nil || string(got) != "file" {
+		t.Errorf("ReadStored = (%q, %v), want the file", got, err)
+	}
+	if asks := machine.observed(); len(asks) != 1 || asks[0].auth != "Basic "+base64.StdEncoding.EncodeToString([]byte("machine:way-out")) {
+		t.Errorf("the machine's proxy was asked %+v, want once, with its login", asks)
+	}
+}
+
+// TestTheMachinesProxyNamedLater has it name none for a server over plain http when the
+// connection opens and one when it dials: nothing goes to that proxy.
+func TestTheMachinesProxyNamedLater(t *testing.T) {
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }))
+	t.Cleanup(forge.Close)
+	machine := startProxy(t, proxySpec{scheme: schemeHTTP, forge: forge.Listener.Addr().String()})
+	at, err := url.Parse(machine.url())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := false
+	c := openConnWith(t, Config{WebBaseURL: "http://forge.example.com"}, resolvedBy(testDNS()), withWireTransport(nil), func(s *Settings) {
+		s.Proxy = func(*http.Request) (*url.URL, error) {
+			if opened {
+				return at, nil
+			}
+			return nil, nil
+		}
+	})
+	opened = true
+	if err := readRepo(t, c); err == nil || len(machine.observed()) != 0 {
+		t.Errorf("the read = %v, and the proxy was asked %+v, want a failure and nothing asked", err, machine.observed())
+	}
+}
+
 // TestTheMachinesProxyThatCannotBe is refused before anything is sent, and in words that name
 // neither the proxy nor its login.
 func TestTheMachinesProxyThatCannotBe(t *testing.T) {
@@ -73,6 +124,8 @@ func TestTheMachinesProxyThatCannotBe(t *testing.T) {
 		refused bool
 		// nobody has the connection carry no credential, which may have no login of its own.
 		nobody bool
+		// replaced has the wire replaced, which then has a way of its own.
+		replaced bool
 	}{
 		"one with a login, for nobody":   {ask: answers("http://machine:way-out@proxy.example.com:3128", nil), web: forgeURL, nobody: true},
 		"none for the server":            {ask: answers("", nil), web: forgeURL},
@@ -80,11 +133,15 @@ func TestTheMachinesProxyThatCannotBe(t *testing.T) {
 		"one for one over plain http":    {ask: answers("http://machine:way-out@proxy.example.com:3128", nil), web: "http://forge.example.com", refused: true},
 		"one that resolves names itself": {ask: answers("socks5h://machine:way-out@proxy.example.com:1080", nil), web: forgeURL, refused: true},
 		"one without a host":             {ask: answers("http://", nil), web: forgeURL, refused: true},
+		"one that no wire of ours uses":  {ask: answers("socks5h://proxy.example.com:1080", nil), web: "http://forge.example.com", replaced: true},
 		"a failure":                      {ask: answers("", errors.New("way-out")), web: forgeURL, refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set := settingsFor(loopbackOptions(func(s *Settings) {
 				s.Proxy = tc.ask
+				if !tc.replaced {
+					s.WireTransport = nil
+				}
 				if tc.nobody {
 					s.Credential, s.Anonymous = nil, true
 				}

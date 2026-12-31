@@ -26,10 +26,13 @@ A self-hosted forge is usually on a private network. A connection refuses a priv
 
 ## The proxy of the whole machine
 
-A machine behind a company's proxy reaches everything through it, and says so in `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. Your app reads these once at its start and hands them over beside the connection:
+A machine behind a company's proxy reaches everything through it, and says so in `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in capital letters or small ones. Your app reads these once at its start and hands them over beside the connection:
 
 ```go
-proxy, err := httpclient.ProxyFunc(os.Getenv("HTTP_PROXY"), os.Getenv("HTTPS_PROXY"), os.Getenv("NO_PROXY"))
+proxy, err := envx.Proxy(httpclient.ProxyFunc) // github.com/cplieger/go/core/envx
+if err != nil {
+	return err // names the variable, never its value
+}
 client, err := forgeapi.Open(ctx, conn, forgeapi.WithProxy(proxy))
 ```
 

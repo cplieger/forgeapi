@@ -271,12 +271,12 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err != nil {
 		return nil, nil, err
 	}
-	proxy, conn, err := wayOut(conn, set, tlsCfg.RootCAs, web, apiBase)
+	// The store finds its own way out of what the caller stated, so it comes first.
+	store, err := openStore(conn, set, opts)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	store, err := openStore(conn, set, opts)
+	proxy, conn, err := wayOut(conn, set, tlsCfg.RootCAs, web, apiBase)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -947,15 +947,26 @@ func proxyFor(conn *Config) (func(*http.Request) (*url.URL, error), error) {
 	}, nil
 }
 
+// errPlaintextProxied fails a dial whose proxy would read what it carries.
+var errPlaintextProxied = errors.New("forgeapi: a proxy for a server over plain http")
+
 // wayOut is the proxy of conn: its own, verified against roots, its anchors, or else the
 // machine's, verified against the machine's. It answers conn with the login of that one.
+// A replaced wire has a way of its own.
 func wayOut(conn *Config, set *Settings, roots *x509.CertPool, bases ...*url.URL) (proxyWay, *Config, error) {
 	ask, err := proxyFor(conn)
-	if err != nil || ask != nil || set.Proxy == nil {
+	if err != nil || ask != nil || set.Proxy == nil || set.WireTransport != nil {
 		return proxyWay{ask: ask, roots: roots}, conn, err
 	}
 	conn, err = behindProxy(conn, set.Proxy, bases...)
-	return proxyWay{ask: set.Proxy}, conn, err
+	return proxyWay{ask: func(r *http.Request) (*url.URL, error) {
+		// Asked again for each dial, it may answer other than it did at Open.
+		u, err := set.Proxy(r)
+		if err == nil && u != nil && r.URL.Scheme != schemeHTTPS {
+			return nil, errPlaintextProxied
+		}
+		return u, err
+	}}, conn, err
 }
 
 // behindProxy is conn with the login of the machine's proxy, which ask names for the bases, so
@@ -965,9 +976,6 @@ func wayOut(conn *Config, set *Settings, roots *x509.CertPool, bases ...*url.URL
 func behindProxy(conn *Config, ask func(*http.Request) (*url.URL, error), bases ...*url.URL) (*Config, error) {
 	with := *conn
 	for _, base := range bases {
-		if base == nil {
-			continue
-		}
 		u, err := ask(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/"}, Host: base.Host, Header: http.Header{}})
 		switch {
 		case err != nil || u != nil && u.Host == "":
