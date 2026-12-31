@@ -44,8 +44,8 @@ type Stored struct {
 func NewBinding() int64 {
 	var b [8]byte
 	for {
-		_, _ = rand.Read(b[:])                                     // crypto/rand.Read never answers an error
-		if n := int64(binary.BigEndian.Uint64(b[:]) >> 1); n > 0 { //nolint:gosec // G115: 63 bits fit an int64
+		_, _ = rand.Read(b[:]) // crypto/rand.Read never answers an error
+		if n := int64(binary.BigEndian.Uint64(b[:]) >> 1); n > 0 {
 			return n
 		}
 	}
