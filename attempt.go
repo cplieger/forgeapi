@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"cmp"
 	"context"
 	"time"
 
@@ -220,14 +219,10 @@ func quotaOf(q transport.Quota) Quota {
 
 // answerOf is the only builder of an [Answer] from the transport's.
 func answerOf(a *transport.Attempt, ans *transport.Answered) Answer {
-	var per time.Duration
-	if ans.Reading.Limit > 0 {
-		per = perOf(Family(a.Family), cmp.Or(ans.Pool.String(), a.Pool))
-	}
 	return Answer{
 		Limit: Limit{
 			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter, PollInterval: ans.Reading.PollInterval,
-			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Per: per, Limited: ans.Reading.Limited,
+			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Per: perOf(limits.Product(a.Family), ans.Pool.String(), ans.Reading.Limit), Limited: ans.Reading.Limited,
 			Secondary: ans.Reading.Secondary,
 		},
 		Elapsed: ans.Elapsed, Status: ans.Status, NotModified: ans.NotModified,

@@ -25,16 +25,19 @@ type Limit struct {
 	// [CodePollIntervalHeld].
 	PollInterval time.Duration
 	// Remaining is the pool's remaining figure; [BudgetRemainingUnknown]
-	// where absent or unreadable.
+	// where absent or unreadable. GitLab counts it for the whole period that its
+	// administrator set, and Limit for a minute of it, so it can be above Limit
+	// there: hold a count of your own against Limit, and not this one.
 	Remaining int
 	// Limit is the pool's whole limit, zero where absent.
 	Limit int
 	// Per is how long Limit counts, as the product documents it: an hour for
-	// GitHub's REST and GraphQL requests and a minute for its search, and a
-	// minute at GitLab, which answers its quota for each minute whatever
-	// period its administrator set. Zero where Limit is, or where the product
-	// documents none. The limit can renew at another time than Per after the
-	// last: Reset says when.
+	// GitHub's REST and GraphQL requests and its audit log, a minute for its
+	// search, and a minute at GitLab, which answers its quota for each minute
+	// whatever period its administrator set. It is zero where Limit is, where
+	// the answer names no pool the library lists, and where the product
+	// documents no time, so look at it before you divide by it. Reset says when
+	// the limit renews, which can be another time than Per after the last.
 	Per time.Duration
 	// Limited reports a rate limit: a 429 on every product; on GitHub a 403
 	// carrying Retry-After, a remaining figure of 0 or the secondary-limit
@@ -47,15 +50,16 @@ type Limit struct {
 	Secondary bool
 }
 
-// perOf is [Limit.Per] of a limit that family answers for pool
+// perOf is [Limit.Per] of a limit that p answers for pool
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api,
 // https://docs.github.com/en/rest/search/search#rate-limit,
 // https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers).
-func perOf(family Family, pool string) time.Duration {
+func perOf(p limits.Product, pool string, limit int) time.Duration {
 	switch {
-	case family == FamilyGitLab, family == FamilyGitHub && (pool == "search" || pool == "code_search"):
+	case limit <= 0:
+	case p == limits.ProductGitLab, p == limits.ProductGitHub && (pool == "search" || pool == "code_search"):
 		return time.Minute
-	case family == FamilyGitHub && (pool == "core" || pool == "graphql"):
+	case p == limits.ProductGitHub && (pool == "core" || pool == limits.PoolGraphQL || pool == "audit_log"):
 		return time.Hour
 	}
 	return 0
@@ -80,7 +84,7 @@ func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
 	}
 	return Limit{
 		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, PollInterval: r.PollInterval, Remaining: r.Remaining,
-		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,
+		Limit: r.Limit, Per: perOf(lp, pool, r.Limit), Limited: r.Limited, Secondary: r.Secondary,
 	}
 }
 

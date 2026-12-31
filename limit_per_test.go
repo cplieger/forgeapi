@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -22,7 +23,7 @@ func TestHowLongALimitCounts(t *testing.T) {
 	for _, tc := range []struct {
 		pool string
 		per  time.Duration
-	}{{"core", time.Hour}, {"graphql", time.Hour}, {"search", time.Minute}, {"code_search", time.Minute}, {"audit_log", 0}} {
+	}{{"core", time.Hour}, {"graphql", time.Hour}, {"search", time.Minute}, {"code_search", time.Minute}, {"audit_log", time.Hour}, {"scim", 0}, {"a name of tomorrow", 0}} {
 		hub.instance.answerHeader("X-RateLimit-Limit", "30")
 		hub.instance.answerHeader("X-RateLimit-Resource", tc.pool)
 		if _, err := hub.client.ListRepos(t.Context()); err != nil {
@@ -35,4 +36,13 @@ func TestHowLongALimitCounts(t *testing.T) {
 	lab.instance.answerHeader("RateLimit-Limit", "2000")
 	_, _ = detect(t.Context(), lab.client)
 	last("GitLab", 2000, time.Minute)
+
+	// The function for an answer that an app reads itself says the same.
+	h := http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Resource": {"core"}}
+	if l := ReadLimit(ProductGitHubCom, http.StatusOK, h, nil); l.Limit != 5000 || l.Per != time.Hour {
+		t.Errorf("ReadLimit = %+v, want 5000 an hour", l)
+	}
+	if l := ReadLimit(ProductGitHubCom, http.StatusOK, http.Header{}, nil); l.Limit != 0 || l.Per != 0 {
+		t.Errorf("ReadLimit of an answer that says nothing = %+v", l)
+	}
 }

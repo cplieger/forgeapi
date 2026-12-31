@@ -233,7 +233,7 @@ func header(pool string, remaining int, reset time.Time, retryAfter int) http.He
 // read is what an answer at pool reads as.
 func read(pool string, limited, secondary bool, remaining int, reset time.Time, retryAfter time.Duration) forgeapi.Limit {
 	return forgeapi.Limit{
-		Limited: limited, Secondary: secondary, Remaining: remaining, Limit: poolLimit,
+		Limited: limited, Secondary: secondary, Remaining: remaining, Limit: poolLimit, Per: time.Hour,
 		Reset: reset, Pool: pool, RetryAfter: retryAfter,
 	}
 }

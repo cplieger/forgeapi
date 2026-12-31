@@ -636,7 +636,7 @@ LatestYes: forgeapi.githubLatestSent
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
-Limit.Per: forgeapi.answerOf
+Limit.Per: forgeapi.ReadLimit
 Limit.PollInterval: forgeapi.ReadLimit
 Limit.Pool: forgeapi.ReadLimit
 Limit.Remaining: forgeapi.ReadLimit

@@ -496,7 +496,7 @@ func withFields(caps *ConnectionCaps) {
 	if caps.Product == ProductGitLab {
 		caps.fields[FieldMergeStrategy] = verdict{s: SupportNo, ev: Evidence{
 			Source: EvidenceDefault,
-			Detail: "the project's merge method and the merge request's squash setting decide, and the merge takes neither (https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request)",
+			Detail: "the project's merge method decides, and a merge says only whether to squash, which MergeRequest.Intent asks for (https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request)",
 		}}
 	}
 	if caps.Product != ProductGitea {
