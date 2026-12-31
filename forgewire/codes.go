@@ -1,6 +1,7 @@
 package forgewire
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"reflect"
@@ -133,6 +134,27 @@ func owner() *httpwire.Owner {
 	}
 }
 
+// messages is what each answer built here says to a person. A sentinel of
+// [ownerCodes] with no Answer says its own text.
+var messages = map[errcode.Code]string{ //nolint:gosec // G101: sentences for a person, no credential
+	codeInvalid:                   "The connection is not valid.",
+	codeReconnect:                 "The saved sign-in can no longer be used.",
+	codeStoreFailed:               "The store failed, and nothing was written.",
+	httpwire.CodeStoreUnavailable: "The store failed, and nothing was written.",
+	codeDeviceUnsupported:         "This forge offers no device sign-in here.",
+	codeDeviceExpired:             "The sign-in expired before it was approved.",
+	codeDeviceDenied:              "The sign-in was denied on the forge.",
+	codeCaps:                      "The credential lacks a grant that this app needs.",
+	codeTokenInvalid:              "The forge does not accept the token.",
+	codeAppKeyInvalid:             "The App key or its App id is not valid.",
+	codeUnknownProduct:            "The address names no forge that this app can connect.",
+	codeUnreachable:               "The forge could not be reached.",
+	codeRateLimited:               "The forge takes no more requests from this app for now.",
+	codeRefused:                   "The forge refused the request.",
+	codeAccountChanged:            "The credential belongs to another account.",
+	codeRefusedByApp:              "This app does not take the connection.",
+}
+
 // ownerCodes is the one table of what each sentinel answers; endedCode reads
 // it too.
 var ownerCodes = []httpwire.OwnerCode{
@@ -142,20 +164,23 @@ var ownerCodes = []httpwire.OwnerCode{
 		for _, g := range m.Grants {
 			d.Missing = append(d.Missing, string(g))
 		}
-		return &httpwire.Error{Code: codeCaps, Detail: d}
+		return &httpwire.Error{Code: codeCaps, Message: messages[codeCaps], Detail: d}
 	}},
 	{Type: reflect.TypeFor[*AccountChangedError](), Code: codeAccountChanged, Answer: func(err error, _ time.Time) *httpwire.Error {
 		a, _ := errors.AsType[*AccountChangedError](err)
-		return &httpwire.Error{Code: codeAccountChanged, Detail: AccountDetail{Saved: a.Saved, Found: a.Found}}
+		return &httpwire.Error{
+			Code: codeAccountChanged, Message: messages[codeAccountChanged],
+			Detail: AccountDetail{Saved: a.Saved, Found: a.Found},
+		}
 	}},
 	{Type: reflect.TypeFor[*RefusedError](), Code: codeRefusedByApp, Answer: func(err error, _ time.Time) *httpwire.Error {
 		r, _ := errors.AsType[*RefusedError](err)
-		return &httpwire.Error{Code: codeRefusedByApp, Reason: r.Reason}
+		return &httpwire.Error{Code: codeRefusedByApp, Message: messages[codeRefusedByApp], Reason: r.Reason}
 	}},
 	{Err: ErrNotAuthorized, Code: codeForbidden},
 	{Err: ErrConnectionChanged, Code: codeChanged},
 	{Err: ErrDraftInvalid, Code: codeInvalid, Answer: func(error, time.Time) *httpwire.Error {
-		return &httpwire.Error{Code: codeInvalid, Reason: reasonDraft}
+		return &httpwire.Error{Code: codeInvalid, Message: messages[codeInvalid], Reason: reasonDraft}
 	}},
 	{Err: ErrReconnectRequired, Code: codeReconnect},
 	{Err: ErrOutcomeUnknown, Code: httpwire.CodeOutcomeUnknown},
@@ -184,8 +209,8 @@ var (
 // [ErrNotAuthorized] where it wraps it, else as one that answers
 // internal_error; a consumer's [RefusedError] as itself, whatever it is joined
 // with; a forgewire sentinel as itself, for the owner to map; a
-// base error as forgewire's code for it, with the base's code as its reason and
-// the wait it states;
+// base error as forgewire's code for it, with the base's code as its reason, the
+// wait it states and a sentence that quotes nothing of the forge;
 // any other error as itself, which answers internal_error unless it is an
 // *httpwire.Error the row lists.
 func wireError(err error) error {
@@ -209,11 +234,15 @@ func wireError(err error) error {
 		}
 		e.Reason = ""
 	}
+	e.Message = messages[e.Code]
 	switch e.Code {
 	case codeRateLimited:
 		e.RetryAfter = max(fe.RetryAfter, time.Second)
 	case codeUnreachable:
 		e.RetryAfter = fe.RetryAfter
+		e.Message = cmp.Or(fe.Describe(), e.Message)
+	case codeRefused:
+		e.Message = cmp.Or(fe.Describe(), e.Message)
 	}
 	return e
 }

@@ -266,7 +266,7 @@ func (h *handlers[D]) remove(ctx context.Context, call httpwire.Call[KeyParams, 
 
 func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ, StartRequest[D], noneH]) (DeviceResult, error) {
 	if h.rows.Grant == nil {
-		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported, Message: messages[codeDeviceUnsupported]}
 	}
 	d, err := h.draft(ctx, call.Body.Key, &call.Body.Connection, supplied{}, nil)
 	if err != nil {
@@ -277,7 +277,7 @@ func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ
 		return DeviceResult{}, err
 	}
 	if req.ClientID == "" {
-		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported, Message: messages[codeDeviceUnsupported]}
 	}
 	var dev Device
 	err = h.asPerson(ctx, func(caller Caller) (err error) {

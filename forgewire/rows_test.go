@@ -56,7 +56,7 @@ func (rowsGuard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) htt
 	case a.Class == httpwire.Public:
 		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
 	case s == "":
-		return httpwire.Refuse(httpwire.Anonymous(), &httpwire.Error{Code: wirefixture.CodeSignIn}, signIn)
+		return httpwire.Refuse(httpwire.Anonymous(), &httpwire.Error{Code: wirefixture.CodeSignIn, Message: "sign in first"}, signIn)
 	default:
 		return httpwire.Admitted(r.Context(), httpwire.SessionPrincipal("session:"+s, hint, nil), wirefixture.SessionScheme)
 	}
@@ -66,7 +66,7 @@ func (rowsGuard) Codes(a httpwire.Access) []errcode.Code { return wirefixture.Gu
 
 func (g rowsGuard) Person(context.Context, string) error {
 	if g.step.Load() {
-		return &httpwire.Error{Code: wirefixture.CodeStepUp}
+		return &httpwire.Error{Code: wirefixture.CodeStepUp, Message: "sign in again"}
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (rc *rowsCase) save(_ context.Context, s *forgewire.Saving, c *wirefixture.
 		return fmt.Errorf("%w: the app's locks are unavailable", forgewire.ErrNothingSaved)
 	}
 	if c.Note == "taken" {
-		return &httpwire.Error{Code: wirefixture.CodeNameTaken}
+		return &httpwire.Error{Code: wirefixture.CodeNameTaken, Message: "the name is taken"}
 	}
 	if s.Stored != nil {
 		rc.store.Put(s.Key, *s.Stored)
@@ -252,6 +252,9 @@ func (rc *rowsCase) send(t *testing.T, method, target, body, s, k string) answer
 		env, err := httpwire.DecodeEnvelope(a.body)
 		if err != nil {
 			t.Fatalf("%s %s answered %d with no envelope: %v (%s)", method, target, rec.Code, err, a.body)
+		}
+		if env.Message == "" {
+			t.Errorf("%s %s answered %d %s with no message", method, target, rec.Code, env.Code)
 		}
 		a.env = env
 	}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,6 +65,9 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 			if !errors.As(got, &e) || e.Code != test.code || e.Reason != test.reason || e.RetryAfter != test.wait {
 				t.Errorf("wireError = %+v, want code %q, reason %q, wait %v", got, test.code, test.reason, test.wait)
 			}
+			if e != nil && e.Message == "" {
+				t.Error("the answer has no message")
+			}
 		})
 	}
 	t.Run("nil", func(t *testing.T) {
@@ -76,6 +81,31 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 			t.Errorf("wireError = %v, want it unchanged, which answers internal_error", got)
 		}
 	})
+}
+
+// TestEveryCodeHasAMessage holds each code of forgewire to a sentence of its
+// own or a sentinel's text, so no answer leaves the message empty.
+func TestEveryCodeHasAMessage(t *testing.T) {
+	for code := range specs() {
+		byText := slices.ContainsFunc(ownerCodes, func(oc httpwire.OwnerCode) bool {
+			return oc.Code == code && oc.Err != nil && oc.Answer == nil
+		})
+		if messages[code] == "" && !byText {
+			t.Errorf("%s has no message", code)
+		}
+	}
+	for _, oc := range ownerCodes {
+		if oc.Answer == nil {
+			continue
+		}
+		err := oc.Err
+		if err == nil {
+			err, _ = reflect.TypeAssert[error](reflect.New(oc.Type.Elem()))
+		}
+		if e := oc.Answer(err, time.Now()); e.Message == "" {
+			t.Errorf("the answer to %v has no message", err)
+		}
+	}
 }
 
 func TestEndedCodeNamesWhySignInEnded(t *testing.T) {
