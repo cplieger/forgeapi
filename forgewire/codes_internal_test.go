@@ -1,6 +1,7 @@
 package forgewire
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,7 +29,9 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 		name   string
 		code   errcode.Code
 		reason string
-		wait   time.Duration
+		// message is the sentence, where the row holds it to one.
+		message string
+		wait    time.Duration
 		// owner marks a forgewire sentinel, passed through for the owner.
 		owner bool
 	}{
@@ -39,10 +42,15 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 		{name: "a_store_that_may_recover", err: storeFailed(opSave, forgeapi.FamilyGitHub, errStoreFault, true), code: httpwire.CodeStoreUnavailable},
 		{name: "an_invalid_connection", err: base(forgeapi.CodeConnectionInvalid, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodeConnectionInvalid},
 		{name: "plain_http", err: base(forgeapi.CodePlaintextRefused, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodePlaintextRefused},
+		{name: "a_redirect", err: base(forgeapi.CodeRedirectRefused, forgeapi.KindUpstream), code: codeInvalid, reason: forgeapi.CodeRedirectRefused, message: textLeadsOn},
+		{name: "another_kind_of_forge", err: base(forgeapi.CodeFamilyMismatch, forgeapi.KindUnknown), code: codeUnknownProduct, reason: forgeapi.CodeFamilyMismatch, message: "The site at this address is not the kind of forge that was chosen."},
+		{name: "a_forge_that_is_down_while_it_is_looked_for", err: &forgeapi.Error{Code: forgeapi.CodeFamilyUndetected, Kind: forgeapi.KindUpstream, Status: http.StatusServiceUnavailable}, code: codeUnreachable, reason: forgeapi.CodeFamilyUndetected, message: "The server is not available at the moment."},
+		{name: "a_call_out_of_time", err: fmt.Errorf("detect: %w", context.DeadlineExceeded), code: codeUnreachable, message: textNoAnswer},
 		{name: "no_forge_at_the_address", err: base(forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown), code: codeUnknownProduct, reason: forgeapi.CodeFamilyUndetected},
 		{name: "a_refused_token", err: base("", forgeapi.KindUnauthorized), code: codeTokenInvalid},
 		{name: "an_unreachable_forge", err: base(forgeapi.CodeUnreachable, forgeapi.KindTransient), code: codeUnreachable, reason: forgeapi.CodeUnreachable},
 		{name: "an_unreachable_forge_stating_a_wait", err: &forgeapi.Error{Kind: forgeapi.KindTransient, RetryAfter: 30 * time.Second}, code: codeUnreachable, wait: 30 * time.Second},
+		{name: "a_forge_with_a_fault_of_its_own", err: &forgeapi.Error{Kind: forgeapi.KindUpstream, Status: http.StatusBadGateway}, code: codeUnreachable},
 		{name: "a_rate_limit", err: &forgeapi.Error{Kind: forgeapi.KindRateLimited, RetryAfter: 30 * time.Second}, code: codeRateLimited, wait: 30 * time.Second},
 		{name: "a_hold_with_no_wait", err: base(forgeapi.CodeReserveHeld, forgeapi.KindDeferred), code: codeRateLimited, reason: forgeapi.CodeReserveHeld, wait: time.Second},
 		{name: "a_scope_refusal", err: base(forgeapi.CodeScopeInsufficient, forgeapi.KindForbidden), code: codeRefused, reason: forgeapi.CodeScopeInsufficient},
@@ -65,8 +73,8 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 			if !errors.As(got, &e) || e.Code != test.code || e.Reason != test.reason || e.RetryAfter != test.wait {
 				t.Errorf("wireError = %+v, want code %q, reason %q, wait %v", got, test.code, test.reason, test.wait)
 			}
-			if e != nil && e.Message == "" {
-				t.Error("the answer has no message")
+			if e != nil && (e.Message == "" || test.message != "" && e.Message != test.message) {
+				t.Errorf("the message is %q, want %q or any other sentence", e.Message, test.message)
 			}
 		})
 	}
