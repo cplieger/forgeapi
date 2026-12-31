@@ -56,7 +56,7 @@ func (rowsGuard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) htt
 	case a.Class == httpwire.Public:
 		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
 	case s == "":
-		return httpwire.Refuse(httpwire.Anonymous(), &httpwire.Error{Code: wirefixture.CodeSignIn}, signIn)
+		return httpwire.Refuse(httpwire.Anonymous(), &httpwire.Error{Code: wirefixture.CodeSignIn, Message: "sign in first"}, signIn)
 	default:
 		return httpwire.Admitted(r.Context(), httpwire.SessionPrincipal("session:"+s, hint, nil), wirefixture.SessionScheme)
 	}
@@ -66,7 +66,7 @@ func (rowsGuard) Codes(a httpwire.Access) []errcode.Code { return wirefixture.Gu
 
 func (g rowsGuard) Person(context.Context, string) error {
 	if g.step.Load() {
-		return &httpwire.Error{Code: wirefixture.CodeStepUp}
+		return &httpwire.Error{Code: wirefixture.CodeStepUp, Message: "sign in again"}
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (rc *rowsCase) save(_ context.Context, s *forgewire.Saving, c *wirefixture.
 		return fmt.Errorf("%w: the app's locks are unavailable", forgewire.ErrNothingSaved)
 	}
 	if c.Note == "taken" {
-		return &httpwire.Error{Code: wirefixture.CodeNameTaken}
+		return &httpwire.Error{Code: wirefixture.CodeNameTaken, Message: "the name is taken"}
 	}
 	if s.Stored != nil {
 		rc.store.Put(s.Key, *s.Stored)
@@ -252,6 +252,9 @@ func (rc *rowsCase) send(t *testing.T, method, target, body, s, k string) answer
 		env, err := httpwire.DecodeEnvelope(a.body)
 		if err != nil {
 			t.Fatalf("%s %s answered %d with no envelope: %v (%s)", method, target, rec.Code, err, a.body)
+		}
+		if env.Message == "" {
+			t.Errorf("%s %s answered %d %s with no message", method, target, rec.Code, env.Code)
 		}
 		a.env = env
 	}
@@ -802,6 +805,57 @@ func TestARemovalTheAppRefuses(t *testing.T) {
 	v := rc.checkAndSave(t, "ghp_one")
 	if a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", ""); a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_refused" || a.env.Reason != "still_used" {
 		t.Errorf("forge.delete = %d %s, want the app's reason", a.status, a.body)
+	}
+}
+
+// TestATestSaysWhatWentWrong tests connections that fail before a forge has
+// judged the credential, and holds each to the code and the sentence that lead a
+// person to the cause.
+func TestATestSaysWhatWentWrong(t *testing.T) {
+	site := func(status int, header ...string) string {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			for i := 0; i+1 < len(header); i += 2 {
+				w.Header().Set(header[i], header[i+1])
+			}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"message":"words of the site"}`)
+		}))
+		t.Cleanup(s.Close)
+		return s.URL
+	}
+	untrusted := httptest.NewUnstartedServer(http.NotFoundHandler())
+	untrusted.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+	untrusted.StartTLS()
+	t.Cleanup(untrusted.Close)
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(silent.Close)
+	for name, c := range map[string]struct {
+		web, proxy, code, message string
+		status                    int
+	}{
+		"a_site_that_is_down":        {web: site(http.StatusServiceUnavailable), status: http.StatusBadGateway, code: "forge_unreachable", message: "The server is not available at the moment."},
+		"a_site_that_never_answers":  {web: silent.URL, status: http.StatusBadGateway, code: "forge_unreachable", message: "No answer came in time."},
+		"a_certificate_nobody_knows": {web: untrusted.URL, status: http.StatusUnprocessableEntity, code: "connection_invalid", message: "The server's certificate comes from an authority that this app does not trust."},
+		"an_address_that_leads_on":   {web: site(http.StatusFound, "Location", "http://other.example/x"), status: http.StatusUnprocessableEntity, code: "connection_invalid", message: "The address leads to another address, which this app does not follow."},
+		"a_proxy_that_wants_a_login": {web: untrusted.URL, proxy: site(http.StatusProxyAuthRequired), status: http.StatusUnprocessableEntity, code: "connection_invalid", message: "The proxy wants a login, or did not accept the one it got."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts := append(slices.Clone(forgeOptions), forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(3*time.Second))
+			rc := newRowsCaseOn(t, githubtest.New(t, forgeapi.ProductGHES), opts, nil, func(r *forgewire.Rows[wirefixture.Conn]) {
+				draft := r.Draft
+				r.Draft = func(ctx context.Context, key string, conn *wirefixture.Conn) (*forgewire.Draft, error) {
+					d, err := draft(ctx, key, conn)
+					if d != nil {
+						d.Connection.Proxy = c.proxy
+					}
+					return d, err
+				}
+			})
+			a := rc.send(t, http.MethodPost, "/api/forges/test", `{"key":"forge","connection":{"web_base_url":"`+c.web+`","family":"gitea"},"token":"made-up"}`, "s1", "")
+			if a.status != c.status || string(a.env.Code) != c.code || a.env.Message != c.message {
+				t.Errorf("forge.test = %d %s, want %d %s with %q", a.status, a.body, c.status, c.code, c.message)
+			}
+		})
 	}
 }
 

@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## A site that is down is no longer called a refusal
+
+Some failures were answered with a code that sent people to the wrong place. Every error answer now also has one sentence for a person in `message`.
+
+### Edits, in order
+
+1. If you act on the code of a failed row, expect `forge_unreachable` (502) for a site that answers with a fault of its own (5xx) or not in time. Before, that was `forge_refused` (422), `forge_unknown_product` (400) or `internal_error` (500).
+2. Expect `connection_invalid` for a proxy that refuses and for an address that leads to another one, where it was `forge_refused`. The `reason` is the same.
+3. Give each `*httpwire.Error` of your own a `Message`, because it reaches the page as you built it.
+4. Regenerate your document, reference and client: some remediations have new words.
+
 ## The test of a connection is called forge.test
 
 `forge.check` is now `forge.test`, because `check` says in every other part of an API what a save would refuse. Each test leaves one line in the log that names the server it asked, and the lines of forgewire have fixed names.
