@@ -961,11 +961,11 @@ func wayOut(conn *Config, set *Settings, roots *x509.CertPool, bases ...*url.URL
 	conn, err = behindProxy(conn, set.Proxy, bases...)
 	return proxyWay{ask: func(r *http.Request) (*url.URL, error) {
 		// Asked again for each dial, it may answer other than it did at Open.
-		u, err := set.Proxy(r)
-		if err == nil && u != nil && r.URL.Scheme != schemeHTTPS {
+		u, failed := set.Proxy(r)
+		if failed == nil && u != nil && r.URL.Scheme != schemeHTTPS {
 			return nil, errPlaintextProxied
 		}
-		return u, err
+		return u, failed
 	}}, conn, err
 }
 
