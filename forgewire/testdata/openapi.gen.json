@@ -27,8 +27,10 @@
             "x-min-bytes": 1
           },
           "private_key": {
+            "format": "password",
             "maxLength": 16384,
             "type": "string",
+            "writeOnly": true,
             "x-max-bytes": 16384,
             "x-min-bytes": 1
           }
@@ -221,8 +223,10 @@
             "$ref": "#/components/schemas/ProbeRequest"
           },
           "token": {
+            "format": "password",
             "maxLength": 8192,
             "type": "string",
+            "writeOnly": true,
             "x-max-bytes": 8192,
             "x-min-bytes": 1
           }
@@ -1089,8 +1093,10 @@
             "x-min-bytes": 1
           },
           "token": {
+            "format": "password",
             "maxLength": 8192,
             "type": "string",
+            "writeOnly": true,
             "x-max-bytes": 8192,
             "x-min-bytes": 1
           }

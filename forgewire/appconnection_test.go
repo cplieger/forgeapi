@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/httpwire"
 )
 
 // appForge is a GitHub serving the App 123456 and the account person, and a
@@ -339,11 +340,10 @@ func TestABadAppKeyShowsNothingOfItself(t *testing.T) {
 	if !ok || fe.Code != forgeapi.CodeAppKeyInvalid || strings.Contains(fmt.Sprintf("%v %+v", err, *fe), planted) {
 		t.Errorf("Check = %v, want %s without the key's text", err, forgeapi.CodeAppKeyInvalid)
 	}
-	body := DraftRequest[string]{Token: new(Token), App: &AppRequest{Issuer: "Iv1.one", PrivateKey: planted}}
-	*body.Token = planted
+	body := DraftRequest[string]{Token: &Token{httpwire.NewSecret(planted)}, App: &AppRequest{Issuer: "Iv1.one", PrivateKey: PrivateKey{httpwire.NewSecret(planted)}}}
 	var log strings.Builder
 	for _, h := range []slog.Handler{slog.NewTextHandler(&log, nil), slog.NewJSONHandler(&log, nil)} {
-		slog.New(h).Info("x", "token", *body.Token, "key", body.App.PrivateKey, "app", *body.App, "request", body, "several", []any{body.Token, &body})
+		slog.New(h).Info("x", "token", *body.Token, "key", body.App.PrivateKey, "app", *body.App, "request", body, "several", []any{body.Token, &body}, "inside", struct{ app AppRequest }{*body.App})
 	}
 	if s := fmt.Sprintf("%v %+v %#v %s %q", *body.App, *body.App, *body.App, body.App.PrivateKey, *body.Token) + log.String(); strings.Contains(s, planted) {
 		t.Errorf("a printed request shows a secret: %s", s)

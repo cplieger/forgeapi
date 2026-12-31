@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## A pasted token and an App's key are secrets by their type
+
+`forgewire.Token` and `forgewire.PrivateKey` were strings that hid themselves in a text log alone. A request that an app logged whole as JSON showed them. Now both hold a `httpwire.Secret`, which no log and no error shows.
+
+### Edits, in order
+
+1. If you build a request in Go, write `forgewire.Token{Secret: httpwire.NewSecret(text)}` where you wrote `forgewire.Token(text)`, and the same for `forgewire.PrivateKey`. Such a request encodes a placeholder, so a Go program that sends one writes the token into the body itself.
+2. Regenerate your document, reference and client: both fields are marked as passwords that only a request carries.
+
 ## A site that is down is no longer called a refusal
 
 Some failures were answered with a code that sent people to the wrong place. Every error answer now also has one sentence for a person in `message`.

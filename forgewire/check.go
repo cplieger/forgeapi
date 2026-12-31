@@ -97,8 +97,9 @@ type TokenResult struct {
 	LastUsedIPs Addresses  `json:"last_used_ips"`
 }
 
-// tokenResultText is what a rendering of a [TokenResult] or [Addresses]
-// prints in fmt and slog.
+// tokenResultText is what fmt, and slog for a value of its own, print of a [TokenResult] or
+// [Addresses]. Inside another value a JSON log shows them, since the answer to the account's
+// owner is made the same way.
 const tokenResultText = "[token facts]"
 
 // LogValue renders t as a placeholder.
@@ -108,8 +109,7 @@ func (*TokenResult) LogValue() slog.Value { return slog.StringValue(tokenResultT
 func (*TokenResult) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenResultText) }
 
 // Addresses are the addresses that used the checked token, the account
-// holder's personal data: JSON carries them to the account's own answer, and
-// fmt and slog print a placeholder.
+// holder's personal data: JSON carries them to the account's own answer.
 type Addresses []string
 
 // LogValue renders a as a placeholder.
