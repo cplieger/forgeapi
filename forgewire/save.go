@@ -70,8 +70,11 @@ func (s *save) save(ctx context.Context, value string) (Version, error) {
 	if refused := c.authorize(ctx, &s.caller); refused != nil {
 		return Version{}, refused
 	}
+	// What asks the forge ends in time, and the write never does by this limit.
+	asking, cancel := context.WithTimeout(ctx, c.within)
+	defer cancel()
 	if cand.from == fromDevice {
-		leave, ended := s.enterDevice(ctx)
+		leave, ended := s.enterDevice(asking)
 		if ended != nil {
 			return Version{}, ended
 		}
@@ -80,15 +83,15 @@ func (s *save) save(ctx context.Context, value string) (Version, error) {
 	if s.ticket, err = c.openTicket(value, &s.cand); err != nil {
 		return Version{}, cmp.Or(s.refused, err)
 	}
-	if failed := c.renew(ctx, opSave, s.d, &s.cand, &s.ticket); failed != nil {
+	if failed := c.renew(asking, opSave, s.d, &s.cand, &s.ticket); failed != nil {
 		return Version{}, failed
 	}
-	release, err := c.cfg.Custody.Hold(ctx, s.d.Key)
+	release, err := c.cfg.Custody.Hold(asking, s.d.Key)
 	if err != nil {
-		return Version{}, readError(ctx, opSave, cand.target.family, err)
+		return Version{}, readError(asking, opSave, cand.target.family, err)
 	}
 	defer release()
-	v, err := s.held(ctx)
+	v, err := s.held(ctx, asking)
 	s.device.settle(v, err)
 	return v, err
 }
@@ -113,8 +116,8 @@ func (s *save) enterDevice(ctx context.Context) (leave func(), err error) {
 
 // held is the save while no refresh of its key runs. A row the save's own
 // ticket names was written by an earlier attempt of the same request.
-func (s *save) held(ctx context.Context) (Version, error) {
-	e, err := s.c.load(ctx, opSave, s.d.Key, s.cand.target.family)
+func (s *save) held(ctx, asking context.Context) (Version, error) {
+	e, err := s.c.load(asking, opSave, s.d.Key, s.cand.target.family)
 	if err != nil {
 		return Version{}, err
 	}
@@ -134,7 +137,7 @@ func (s *save) held(ctx context.Context) (Version, error) {
 	if s.refused != nil {
 		return Version{}, s.refused
 	}
-	if err := s.check(ctx, &e, in); err != nil {
+	if err := s.check(asking, &e, in); err != nil {
 		return Version{}, err
 	}
 	return versionIf(s.write(ctx, in), in)
