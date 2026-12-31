@@ -71,7 +71,10 @@ func TestTheMachinesProxyThatCannotBe(t *testing.T) {
 		ask     func(*http.Request) (*url.URL, error)
 		web     string
 		refused bool
+		// nobody has the connection carry no credential, which may have no login of its own.
+		nobody bool
 	}{
+		"one with a login, for nobody":   {ask: answers("http://machine:way-out@proxy.example.com:3128", nil), web: forgeURL, nobody: true},
 		"none for the server":            {ask: answers("", nil), web: forgeURL},
 		"none for one over plain http":   {ask: answers("", nil), web: "http://forge.example.com"},
 		"one for one over plain http":    {ask: answers("http://machine:way-out@proxy.example.com:3128", nil), web: "http://forge.example.com", refused: true},
@@ -80,7 +83,12 @@ func TestTheMachinesProxyThatCannotBe(t *testing.T) {
 		"a failure":                      {ask: answers("", errors.New("way-out")), web: forgeURL, refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			set := settingsFor(loopbackOptions(func(s *Settings) { s.Proxy = tc.ask })...)
+			set := settingsFor(loopbackOptions(func(s *Settings) {
+				s.Proxy = tc.ask
+				if tc.nobody {
+					s.Credential, s.Anonymous = nil, true
+				}
+			})...)
 			_, err := Open(&Config{WebBaseURL: tc.web}, set, testOptions())
 			if !tc.refused {
 				if err != nil {
