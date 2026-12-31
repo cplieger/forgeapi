@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -380,6 +381,24 @@ func WithPrivateAddresses(allowed bool) Option {
 // Default: false.
 func WithPlaintextHTTP(allowed bool) Option {
 	return optionFunc(func(s *transport.Settings) { s.PlaintextHTTP = allowed })
+}
+
+// WithProxy sends a connection that names no [Connection.Proxy] of its own through the proxy
+// that fn answers for the scheme and host of each server, or direct where it answers nil. It
+// is the way out of the machine and no property of the connection: a stored credential is not
+// bound to it, so another proxy or another login asks nobody to sign in again. fn has the form
+// of httpclient.ProxyFunc (github.com/cplieger/go/httpclient/v2), which makes it of the app's
+// HTTPS_PROXY, HTTP_PROXY and NO_PROXY: this library reads no environment. fn depends on the
+// address alone.
+//
+// Over https the proxy learns the server's name and nothing else. A server over plain http is
+// refused with [CodeConnectionInvalid] where fn answers a proxy for it, since that one would
+// read the token. The addresses are checked as without a proxy, and an https proxy is verified
+// against the system's certificates.
+//
+// Default: none, so every server is reached direct.
+func WithProxy(fn func(*http.Request) (*url.URL, error)) Option {
+	return optionFunc(func(s *transport.Settings) { s.Proxy = fn })
 }
 
 // ListOption configures one list call. Like [Option] it cannot be implemented

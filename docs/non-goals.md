@@ -28,7 +28,7 @@ A difference between products is per field, and it is stated on the field it aff
 
 ## Reading a proxy from the environment
 
-The person connecting states a proxy on each connection. A proxy read from the environment would apply to every connection at once, and nothing in the connection would show where its traffic goes.
+A library that reads the environment does so behind its app's back. The app reads `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` itself and hands them over with `WithProxy`, or the person who connects states a proxy on the connection.
 
 ## A polling loop in the API
 

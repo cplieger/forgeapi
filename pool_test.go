@@ -107,7 +107,7 @@ var localNames = []string{
 	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval", "WithStatusTimePerInterval", "WithRotationCursor", "WithMergeState", "WithReviews", "WithReviewRequested", "WithAssigned", "WithLastWords", "WithBranch", "WithWorkflow", "WithWaitReasons",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithMutationInterval", "WithMutationReserve",
-	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
+	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters", "WithProxy",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
 	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithUpdatedSince", "WithState", "WithLabels", "WithTagPrefix", "WithPath", "WithMaxBytes", "ValidateCursor", "DecodeRepoRef", "RepoAt", "ValidateSelector", "ValidateRef", "ParseRemote",
 	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",

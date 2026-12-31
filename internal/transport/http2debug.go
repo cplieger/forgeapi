@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -78,7 +77,7 @@ type wires struct {
 	once    sync.Once
 }
 
-func newWires(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *wires {
+func newWires(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy proxyWay) *wires {
 	bearing := secretBearing(conn, set, opts)
 	w := &wires{open: newWire(set, opts, ports, tlsCfg, proxy, set.WireTransport == nil && bearing)}
 	if set.WireTransport == nil && !bearing {
