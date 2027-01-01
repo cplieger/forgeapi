@@ -123,7 +123,7 @@ func owner() *httpwire.Owner {
 			"RefusedError": reflect.TypeFor[*RefusedError](),
 		},
 		Outside: map[string]string{
-			"ErrSecretRetarget":   "a row answers it as the person action secret_retarget, through RequirePerson",
+			"ErrSecretRetarget":   "a row answers it as the action secret_retarget, through RequirePersonOrKey",
 			"ErrNothingSaved":     "a save or removal answers it as a store failure",
 			"ErrConfigInvalid":    "New answers it at start, before any row is built",
 			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.delete's handler",
