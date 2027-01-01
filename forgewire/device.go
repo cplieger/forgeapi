@@ -134,7 +134,8 @@ type devices struct {
 // state, and the handle stands in Credential.Device for the check and the
 // save. A refusal is [ErrDraftInvalid], a store failure, the gate's,
 // Authorize's, [ErrDeviceBusy], [ErrConnectionChanged] where the connection was
-// removed meanwhile, or the base's of the connection or grant.
+// removed meanwhile, or the base's of the connection or grant. It asks
+// the forge for 45 seconds at most, and the poller goes on.
 func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, req creds.GrantRequest) (Device, error) {
 	if err := c.open(); err != nil {
 		return Device{}, err
@@ -145,6 +146,8 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err := d.startable(); err != nil {
 		return Device{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, c.within)
+	defer cancel()
 	t, err := targetOf(d.Connection, c.options(d.Reach))
 	if err != nil {
 		return Device{}, err

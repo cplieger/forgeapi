@@ -229,9 +229,6 @@ func baseOf(raw string) (base, bool) {
 	return base{origin: o, instance: u.Host, path: path, served: served}, true
 }
 
-// basePath is b's path as a log line and a decline name it.
-func (b *base) basePath() string { return "/" + strings.Join(b.path, "/") }
-
 // scoped reports whether b names a path below its origin's root.
 func (b *base) scoped() bool { return !b.served || len(b.path) > 0 }
 

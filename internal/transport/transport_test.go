@@ -547,7 +547,7 @@ func TestADialFailureIsLoggedThroughTheConnectionsLogger(t *testing.T) {
 		t.Fatal("a read from a name that cannot resolve = nil, want a dial failure")
 	}
 	got := buf.String()
-	if !strings.Contains(got, `"msg":"ssrf dial failed"`) || !strings.Contains(got, `"connection":"hub"`) {
+	if !strings.Contains(got, `"msg":"ssrf.dial.failed"`) || !strings.Contains(got, `"connection":"hub"`) {
 		t.Errorf("the connection's logger got %q, want the dial failure carrying connection=hub", got)
 	}
 }

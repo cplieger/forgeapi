@@ -9,7 +9,7 @@ import (
 
 // drainFailure is the Debug line httpclient.Drain logs through slog's default logger
 // when the body it drains cannot be read, as a body already closed cannot.
-const drainFailure = "failed to drain response body"
+const drainFailure = "httpclient.body.drain_failed"
 
 // processLog captures slog's default logger at Debug for the test. Serial: the
 // default is process-wide.

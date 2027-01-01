@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/go/core/errcode"
-	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -266,7 +265,7 @@ func (h *handlers[D]) remove(ctx context.Context, call httpwire.Call[KeyParams, 
 
 func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ, StartRequest[D], noneH]) (DeviceResult, error) {
 	if h.rows.Grant == nil {
-		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported, Message: messages[codeDeviceUnsupported]}
 	}
 	d, err := h.draft(ctx, call.Body.Key, &call.Body.Connection, supplied{}, nil)
 	if err != nil {
@@ -277,7 +276,7 @@ func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ
 		return DeviceResult{}, err
 	}
 	if req.ClientID == "" {
-		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported, Message: messages[codeDeviceUnsupported]}
 	}
 	var dev Device
 	err = h.asPerson(ctx, func(caller Caller) (err error) {
@@ -347,10 +346,10 @@ func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, from supplied
 	d.Key, d.OtherAccount = string(key), false
 	d.Credential = Credential{}
 	if from.token != nil {
-		d.Credential.Token = masked.NewSecret(string(*from.token))
+		d.Credential.Token = from.token.Secret.Secret
 	}
 	if from.app != nil {
-		d.Credential.App = &AppKey{Issuer: string(from.app.Issuer), PEM: masked.NewSecret(string(from.app.PrivateKey))}
+		d.Credential.App = &AppKey{Issuer: string(from.app.Issuer), PEM: from.app.PrivateKey.Secret.Secret}
 	}
 	if from.device != nil {
 		d.Credential.Device = string(*from.device)

@@ -1,14 +1,12 @@
 package forgewire
 
 import (
-	"fmt"
-	"io"
-	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/httpwire"
 )
 
 const (
@@ -134,20 +132,11 @@ type Key string
 // Bytes bounds a Key.
 func (Key) Bytes() (lo, hi int) { return 1, 256 }
 
-// Token is a token the person pastes, 1 to 8 KiB.
-type Token string
+// Token is a token the person pastes, 1 to 8 KiB. No log and no error shows it.
+type Token struct{ httpwire.Secret }
 
 // Bytes bounds a Token.
 func (Token) Bytes() (lo, hi int) { return 1, 8192 }
-
-// secretText is what fmt and slog print of a secret a request carries.
-const secretText = "[redacted]"
-
-// LogValue renders t as a placeholder.
-func (Token) LogValue() slog.Value { return slog.StringValue(secretText) }
-
-// Format renders t as a placeholder, for every verb.
-func (Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }
 
 // Issuer is a GitHub App's client id, or its app id in digits.
 type Issuer string
@@ -155,17 +144,11 @@ type Issuer string
 // Bytes bounds an Issuer.
 func (Issuer) Bytes() (lo, hi int) { return 1, 128 }
 
-// PrivateKey is the key file GitHub issued an App, in PEM.
-type PrivateKey string
+// PrivateKey is the key file GitHub issued an App, in PEM. No log and no error shows it.
+type PrivateKey struct{ httpwire.Secret }
 
 // Bytes bounds a PrivateKey.
 func (PrivateKey) Bytes() (lo, hi int) { return 1, 16384 }
-
-// LogValue renders k as a placeholder.
-func (PrivateKey) LogValue() slog.Value { return slog.StringValue(secretText) }
-
-// Format renders k as a placeholder, for every verb.
-func (PrivateKey) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, secretText) }
 
 // AppRequest is a GitHub App a person connects.
 type AppRequest struct {

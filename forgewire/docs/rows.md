@@ -22,7 +22,7 @@ No row takes an `If-Match`. `forge.connect` takes the `test_ticket` its check an
 
 ## The check and the save
 
-`forge.test` opens a client with the draft's credential, reads the account, its first page of owners and every grant key's verdict through forgeapi's accessors, runs the probe and your `Config.Checks`, and seals a ticket for 15 minutes. `owners_partial` is true where the forge marked the owner page partial, another page follows, or the credential is a GitHub App. `account` is the login the credential acts as. `token` carries what GitLab states about a personal token: `created_at`, `last_used_at` and `expires_at` (`null` where never used or never expiring) and `last_used_ips`; it is absent on every other forge. It leaves one line in the log, `forgewire.connection.tested`, with the scheme, name and port of the server, whether it went well, and the code if it did not. `api_server` is there where the address for programs is another server. An address that was refused is left out.
+`forge.test` opens a client with the draft's credential, reads the account, its first page of owners and every grant key's verdict through forgeapi's accessors, runs the probe and your `Config.Checks`, and seals a ticket for 15 minutes. `owners_partial` is true where the forge marked the owner page partial, another page follows, or the credential is a GitHub App. `account` is the login the credential acts as. `token` carries what GitLab states about a personal token: `created_at`, `last_used_at` and `expires_at` (`null` where never used or never expiring) and `last_used_ips`; it is absent on every other forge. It leaves one line in the log, `forgewire.connection.tested`, with the scheme, name and port of the server, whether it went well, and the code if it did not. `api_server` is there where the address for programs is another server. An address that was refused is left out. `forge.detect`, `forge.test`, `forge.connect` and `forge.device.begin` ask the forge for 45 seconds at most, all their requests together, so a proxy in front of your app that waits a minute does not answer in their place. The time of your own `Rows.Save` comes on top.
 
 `forge.connect` opens the ticket, refusing `connection_changed` for another caller, key, destination, credential, probe or kept secret, for a credential that changed since the check, and for a connection somebody removed since, with nothing sent to the forge. It then checks the credential again, refuses a missing `Config.Require` grant with `forge_caps_insufficient`, whose detail names each grant, and runs your `Rows.Save`. A save sent again after its answer was lost answers the version it landed.
 
@@ -102,7 +102,7 @@ Every code but httpwire's own comes from forgewire's adapter, so it is in the ca
 | Code | Status | When |
 | --- | --- | --- |
 | `connection_changed` | 409 | the ticket does not open or names something else, the credential changed or the connection was removed since the check, or a remove's version is stale |
-| `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
+| `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft`. A certificate the app does not trust, a proxy that refuses and an address that leads to another one are among them |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
 | `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.connect`, `forge.delete`, or a `forge.test` or `forge.device.begin` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |
 | `connection_account_changed` | 409 | the credential belongs to another account than the saved connection; `detail.saved` and `detail.found` name both |
@@ -116,12 +116,12 @@ Every code but httpwire's own comes from forgewire's adapter, so it is in the ca
 | `forge_device_expired` | 410 | the sign-in expired |
 | `forge_device_denied` | 409 | the person declined the sign-in |
 | `forge_caps_insufficient` | 422 | the credential lacks a grant `Config.Require` names; `detail.missing` lists them |
-| `forge_token_invalid` | 400 | the forge answered the token as not signed in |
+| `forge_token_invalid` | 400 | the forge answered the credential as not signed in |
 | `forge_app_key_invalid` | 400 | the App key or its id was refused |
-| `forge_unknown_product` | 400 | the address names no forge forgewire can connect |
-| `forge_unreachable` | 502 | the forge did not answer; `Retry-After` where a wait is stated, such as the 30 s after a refresh that got no answer |
+| `forge_unknown_product` | 400 | forgewire found no forge it can connect at the address, or another kind than the one chosen |
+| `forge_unreachable` | 502 | the forge did not answer in time or at all, or answered with a fault of its own (5xx); `Retry-After` where a wait is stated, such as the 30 s after a refresh that got no answer |
 | `forge_rate_limited` | 429 | the forge or a hold limits the credential's requests; `Retry-After` is the stated wait, at least 1 s |
 | `forge_refused` | 422 | the forge refused a request the check needs; `reason` is forgeapi's code |
 | `not_found` | 404 | no device sign-in of this caller has the handle |
 
-A forge's refusal reaches the wire as forgewire's code with forgeapi's code as its `reason`, never the forge's own text.
+A forge's refusal reaches the wire as forgewire's code with forgeapi's code as its `reason` and one sentence for a person as its `message`, never the forge's own text. An `*httpwire.Error` of your own reaches the page as you built it, so give it a `Message`.

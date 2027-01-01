@@ -97,8 +97,9 @@ type TokenResult struct {
 	LastUsedIPs Addresses  `json:"last_used_ips"`
 }
 
-// tokenResultText is what a rendering of a [TokenResult] or [Addresses]
-// prints in fmt and slog.
+// tokenResultText is what fmt, and slog for a value of its own, print of a [TokenResult] or
+// [Addresses]. Inside another value a JSON log shows them, since the answer to the account's
+// owner is made the same way.
 const tokenResultText = "[token facts]"
 
 // LogValue renders t as a placeholder.
@@ -108,8 +109,7 @@ func (*TokenResult) LogValue() slog.Value { return slog.StringValue(tokenResultT
 func (*TokenResult) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenResultText) }
 
 // Addresses are the addresses that used the checked token, the account
-// holder's personal data: JSON carries them to the account's own answer, and
-// fmt and slog print a placeholder.
+// holder's personal data: JSON carries them to the account's own answer.
 type Addresses []string
 
 // LogValue renders a as a placeholder.
@@ -155,9 +155,12 @@ type SupportEntry struct {
 // [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end, or
 // [ErrConnectionChanged], ending it, for another key, destination or row than the start's.
 //
-// It leaves one line in the log that names the server, and none while it waits
-// for the person to approve a new destination.
+// It asks the forge for 45 seconds at most, and leaves one line in the log that
+// names the server, and none while it waits for the person to approve a new
+// destination.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.within)
+	defer cancel()
 	ck, err := c.check(ctx, &caller, d)
 	if !errors.Is(err, ErrSecretRetarget) {
 		c.tested(d, codeOf(err), err == nil)
@@ -202,6 +205,9 @@ func codeOf(err error) string {
 	}
 	if _, ok := errors.AsType[*AccountChangedError](err); ok {
 		return string(codeAccountChanged)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return string(codeUnreachable)
 	}
 	return string(sentinelCode(err))
 }

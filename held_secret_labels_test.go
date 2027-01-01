@@ -60,7 +60,7 @@ func TestAnUnmappedValueHoldingTheTokenIsLoggedAsOther(t *testing.T) {
 		t.Fatalf("ListRepos = %v, want the listing", err)
 	}
 	logs := h.logs.String()
-	if !strings.Contains(logs, "forgeapi unmapped enumeration value") {
+	if !strings.Contains(logs, "forgeapi.value.unknown") {
 		t.Fatalf("logs = %q, want the unmapped value's line", logs)
 	}
 	if strings.Contains(logs, githubTestToken) {

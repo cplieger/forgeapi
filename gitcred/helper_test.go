@@ -338,7 +338,7 @@ func TestARefusedInputDeclinesBeforeAnyRecordIsRead(t *testing.T) {
 			s.broken = errors.New("the connections were read")
 			got := serve(t, h, "get", block(lines...))
 			checkDeclined(t, got, c, "input_invalid")
-			if !strings.Contains(l.String(), "forgeapi git credential input refused") || !strings.Contains(l.String(), "attribute=") {
+			if !strings.Contains(l.String(), "gitcred.input.refused") || !strings.Contains(l.String(), "attribute=") {
 				t.Errorf("the log = %q, want the refusal naming the attribute", l.String())
 			}
 			for _, line := range lines {
@@ -446,8 +446,8 @@ func TestEqualBasesAreAmbiguous(t *testing.T) {
 		orders(t, map[string]string{"one": "https://forge.example/gitlab", "two": "https://forge.example/gitlab/"}, func(t *testing.T, s *store) {
 			c, l := &tally{}, &logs{}
 			checkDeclined(t, get(t, s.helper(t, c, l), "forge.example", "gitlab/x.git"), c, "ambiguous_owner")
-			if !strings.Contains(l.String(), "instance=forge.example base_path=/gitlab") || strings.Contains(l.String(), "a-one") || strings.Contains(l.String(), "b-one") {
-				t.Errorf("the log = %q, want the base and no key", l.String())
+			if !strings.Contains(l.String(), "instance=forge.example ") || strings.Contains(l.String(), "/gitlab") || strings.Contains(l.String(), "a-one") || strings.Contains(l.String(), "b-one") {
+				t.Errorf("the log = %q, want the server, and neither its path nor a key", l.String())
 			}
 		})
 	})
@@ -696,7 +696,7 @@ func TestEraseAndStoreWriteNothing(t *testing.T) {
 	if got := c.erased(); !slices.Equal(got, []string{"gitlab"}) {
 		t.Errorf("HelperErase reported %v, want one erase of the owned remote", got)
 	}
-	if !strings.Contains(l.String(), "forgeapi git credential erase kept the connection") {
+	if !strings.Contains(l.String(), "gitcred.connection.kept") {
 		t.Errorf("the log = %q, want the erase's Info line", l.String())
 	}
 	if e, err := s.custody.Load(t.Context(), "k"); err != nil || !e.Record.Equal(&made) {
