@@ -49,9 +49,14 @@ type Rows[D any] struct {
 	// one transaction, and Remove removes both; see [Saving] and [Removing].
 	Save   func(ctx context.Context, s *Saving, d *D) error
 	Remove func(ctx context.Context, r *Removing) error
-	// DraftCodes are the codes of the consumer's own that Draft answers in an
-	// *httpwire.Error, on every row that has a draft: such as a right that only
-	// the draft shows to be needed.
+	// MayRetarget refuses who may not send a saved secret to a new destination,
+	// in an *httpwire.Error: whoever can, can read the secret there. Admit an
+	// owner of the app alone. It is asked after the person has proved that they
+	// are there, and before anything is sent.
+	MayRetarget func(ctx context.Context) error
+	// DraftCodes are the codes of the consumer's own that Draft and MayRetarget
+	// answer in an *httpwire.Error, on every row that has a draft: such as a
+	// right that only the draft shows to be needed.
 	DraftCodes []errcode.Code
 	// SaveCodes and RemoveCodes are the codes of the consumer's own catalog
 	// that Save and Remove answer in an *httpwire.Error, such as a name that
@@ -71,12 +76,12 @@ type Rows[D any] struct {
 // Adapter answers forgewire's rows over c as one httpwire adapter, with their
 // bindings, codes and forgewire's owner; a table lists it in one AdapterUse
 // naming each row in Mount or Skip. It refuses a nil Connector, Caller,
-// Draft, Save or Remove with [ErrConfigInvalid], and an Access that differs
+// Draft, Save, Remove or MayRetarget with [ErrConfigInvalid], and an Access that differs
 // from Change without a [Config].Authorize, since a check may send a kept
 // secret to a new destination.
 func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
-	if c == nil || rows.Caller == nil || rows.Draft == nil || rows.Save == nil || rows.Remove == nil {
-		return nil, errors.Join(ErrConfigInvalid, errors.New("forgewire: Adapter needs a Connector, Caller, Draft, Save and Remove"))
+	if c == nil || rows.Caller == nil || rows.Draft == nil || rows.Save == nil || rows.Remove == nil || rows.MayRetarget == nil {
+		return nil, errors.Join(ErrConfigInvalid, errors.New("forgewire: Adapter needs a Connector, Caller, Draft, Save, Remove and MayRetarget"))
 	}
 	if c.cfg.Authorize == nil && !reflect.DeepEqual(rows.Access, rows.Change) {
 		return nil, errors.Join(ErrConfigInvalid, errors.New("forgewire: rows with an Access of their own need Config.Authorize"))
@@ -367,7 +372,7 @@ func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, from supplied
 // asPerson runs fn as the caller, and once more with Retarget set where it
 // refused a kept secret's new destination and the person may authorise
 // that: a key is refused person_required, a session past its step-up
-// window the guard's step-up code. fn's gate refuses before anything is
+// window the guard's step-up code, and anybody else MayRetarget's. fn's gate refuses before anything is
 // sent or written, so the first run left nothing to undo.
 func (h *handlers[D]) asPerson(ctx context.Context, fn func(Caller) error) error {
 	caller, err := h.caller(ctx)
@@ -380,6 +385,9 @@ func (h *handlers[D]) asPerson(ctx context.Context, fn func(Caller) error) error
 	}
 	if err := httpwire.RequirePerson(ctx, actionRetarget); err != nil {
 		return err
+	}
+	if err := h.rows.MayRetarget(ctx); err != nil {
+		return wireError(err)
 	}
 	caller.Retarget = true
 	return wireError(fn(caller))

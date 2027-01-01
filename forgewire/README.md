@@ -43,6 +43,7 @@ adapter, err := forgewire.Adapter(c, forgewire.Rows[ConnectionWire]{
     Draft:  draftOf,  // your connection type to a forgewire.Draft
     Save:   save,     // your save: the credential's row and your own data
     Remove: remove,   // your removal of both
+    MayRetarget: ownerAlone, // who may send a saved secret to a new address
     Grant:  oauthApp, // the OAuth application a device sign-in asks for; nil for none
 })
 if err != nil {

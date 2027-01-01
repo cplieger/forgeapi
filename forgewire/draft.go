@@ -23,7 +23,8 @@ type Caller struct {
 	Session string
 	// Retarget is true where the person, in this request, authorised sending
 	// the draft's kept secrets to a destination the saved connection does not
-	// name: an action of the person alone, under recent authentication.
+	// name: an action of a person who owns the app, under recent
+	// authentication, since whoever can do it can read the secrets there.
 	Retarget bool
 }
 

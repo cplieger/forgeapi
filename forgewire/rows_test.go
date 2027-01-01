@@ -84,6 +84,7 @@ func fixtureDoc() ([]byte, error) { return os.ReadFile(fixturePath) }
 func rowsFor() forgewire.Rows[wirefixture.Conn] {
 	return forgewire.Rows[wirefixture.Conn]{
 		Access: wirefixture.Access, Change: wirefixture.Access,
+		MayRetarget: func(context.Context) error { return nil },
 		Caller: func(ctx context.Context) (forgewire.Caller, error) {
 			p := httpwire.PrincipalOf(ctx)
 			return forgewire.Caller{Principal: "owner", Session: p.Credential()}, nil
@@ -441,6 +442,7 @@ func TestAdapterRefusesAMissingPart(t *testing.T) {
 		{name: "no_draft", c: &forgewire.Connector{}, edit: func(r *forgewire.Rows[wirefixture.Conn]) { r.Draft = nil }},
 		{name: "no_save", c: &forgewire.Connector{}, edit: func(r *forgewire.Rows[wirefixture.Conn]) { r.Save = nil }},
 		{name: "no_remove", c: &forgewire.Connector{}, edit: func(r *forgewire.Rows[wirefixture.Conn]) { r.Remove = nil }},
+		{name: "nobody_says_who_may_retarget", c: &forgewire.Connector{}, edit: func(r *forgewire.Rows[wirefixture.Conn]) { r.MayRetarget = nil }},
 		{name: "an_access_of_its_own_without_Authorize", c: &forgewire.Connector{}, edit: func(r *forgewire.Rows[wirefixture.Conn]) { r.Access.Scope = "viewer" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -592,7 +594,16 @@ func TestAConsumersOwnRefusalReachesThePage(t *testing.T) {
 // base: a key is refused person_required, a session the guard asks to step
 // up is refused, and a session that may act has the check run.
 func TestARetargetIsThePersonsAction(t *testing.T) {
-	rc := newRowsCase(t, nil)
+	var owner atomic.Bool
+	rc := newRowsCase(t, func(r *forgewire.Rows[wirefixture.Conn]) {
+		r.DraftCodes = []errcode.Code{wirefixture.CodeNameTaken}
+		r.MayRetarget = func(context.Context) error {
+			if owner.Load() {
+				return nil
+			}
+			return &httpwire.Error{Code: wirefixture.CodeNameTaken, Message: "an owner does that"}
+		}
+	})
 	rc.checkAndSave(t, "ghp_saved")
 	other := githubtest.New(t, forgeapi.ProductGHES)
 	other.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo"}})
@@ -612,6 +623,13 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 			t.Errorf("forge.test = %d %s after %d request(s), want the step-up refusal and none", a.status, a.body, len(other.Requests()))
 		}
 	})
+	t.Run("a_session_of_no_owner", func(t *testing.T) {
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
+		if a.status != http.StatusConflict || a.env.Code != wirefixture.CodeNameTaken || len(other.Requests()) != 0 {
+			t.Errorf("forge.test = %d %s after %d request(s), want the app's refusal and none", a.status, a.body, len(other.Requests()))
+		}
+	})
+	owner.Store(true)
 	t.Run("a_session_without_save_authority", func(t *testing.T) {
 		rc.deny = fmt.Errorf("%w: a viewer", forgewire.ErrNotAuthorized)
 		defer func() { rc.deny = nil }()
@@ -639,6 +657,21 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
 		if a.status != http.StatusOK || len(other.Requests()) == 0 {
 			t.Errorf("forge.test = %d %s after %d request(s), want the check at the new base", a.status, a.body, len(other.Requests()))
+		}
+	})
+	t.Run("a_session_of_no_owner_any_more_at_the_save", func(t *testing.T) {
+		owner.Store(true)
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "s1", "")
+		owner.Store(false)
+		var did struct {
+			Ticket string `json:"test_ticket"`
+		}
+		if err := json.Unmarshal([]byte(a.body), &did); err != nil || did.Ticket == "" {
+			t.Fatalf("forge.test by an owner = %d %s", a.status, a.body)
+		}
+		a = rc.send(t, http.MethodPost, "/api/forges/connect", strings.TrimSuffix(body, "}")+`,"test_ticket":"`+did.Ticket+`"}`, "s1", "")
+		if a.status != http.StatusConflict || a.env.Code != wirefixture.CodeNameTaken {
+			t.Errorf("forge.connect = %d %s, want the app's refusal", a.status, a.body)
 		}
 	})
 }

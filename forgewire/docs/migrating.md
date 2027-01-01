@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## Only whom your app names sends a saved secret to a new address
+
+Somebody who may change connections could give a connection an address of their own, keep its saved token, and read the token there. `Rows.MayRetarget` is new and says who may. `forgewire.Adapter` refuses `Rows` without it.
+
+### Edits, in order
+
+1. Set `Rows.MayRetarget` to a function that answers nil for an owner of your app, and for everybody else an `*httpwire.Error` of your own, such as `access.RightRequired(access.RightOwner, nil)` gives you the code and the sentence for.
+2. List that code in `Rows.DraftCodes`.
+3. On your page, let whoever is no owner enter the token again when they change the address.
+4. Regenerate your document, reference and client.
+
 ## A pasted token and an App's key are secrets by their type
 
 `forgewire.Token` and `forgewire.PrivateKey` were strings that hid themselves in a text log alone. A request that an app logged whole as JSON showed them. Now both hold a `httpwire.Secret`, which no log and no error shows.
