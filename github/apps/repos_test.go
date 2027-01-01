@@ -301,7 +301,7 @@ func lookupCache(t *testing.T, logs *bytes.Buffer) []string {
 		if err := json.Unmarshal(line, &rec); err != nil {
 			t.Fatalf("a log line = %q: %v", line, err)
 		}
-		if rec.Msg == "forgeapi request" && rec.Op == "apps.ReadInstallationRepo" && rec.Method == http.MethodGet {
+		if rec.Msg == "forgeapi.request.ended" && rec.Op == "apps.ReadInstallationRepo" && rec.Method == http.MethodGet {
 			out = append(out, rec.Cache)
 		}
 	}

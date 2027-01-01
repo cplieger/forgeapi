@@ -334,7 +334,7 @@ func TestOffOriginVerificationURIsEndTheGrant(t *testing.T) {
 			_, err := startGitLab(t, w, forgeapi.WithLogger(slog.New(slog.NewTextHandler(&buf, nil))))
 			grantErr(t, err, forgeapi.CodeGrantUnsupported, http.StatusOK)
 			line := buf.String()
-			if !strings.Contains(line, "forgeapi device grant refused") || !strings.Contains(line, "family=gitlab") ||
+			if !strings.Contains(line, "forgeapi.device_grant.refused") || !strings.Contains(line, "family=gitlab") ||
 				!strings.Contains(line, "instance="+gitlabWeb) || strings.Contains(line, "oauth/device") || strings.Contains(line, "other.example") {
 				t.Errorf("the log = %q, want the refusal with family and instance and no page", line)
 			}

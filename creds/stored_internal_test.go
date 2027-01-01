@@ -477,7 +477,7 @@ func TestARowChangedDuringItsRefreshKeepsTheChange(t *testing.T) {
 			if tok, err := s.src.Token(t.Context()); tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
 				t.Errorf("Token = %q, %v, want no token and CodeReconnectRequired", tok, err)
 			}
-			if out := logged.String(); !strings.Contains(out, "refreshed credential dropped") || strings.Contains(out, "access-2") || strings.Contains(out, "refresh-2") {
+			if out := logged.String(); !strings.Contains(out, "forgeapi.renewal.dropped") || strings.Contains(out, "access-2") || strings.Contains(out, "refresh-2") {
 				t.Errorf("the log = %q, want the dropped line and no token", out)
 			}
 			if r := s.Saved(t, "k"); name == "removed" && r.Kind != forgeapi.CredKindUnknown || name == "replaced" && r.Token.Reveal() != "access-1" {

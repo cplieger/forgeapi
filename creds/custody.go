@@ -290,8 +290,8 @@ func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, 
 	if !ok && owed.Usability == UsabilityUnmarked {
 		family, instance := owed.Family.String(), owed.WebBaseURL
 		c.log(b, func(log *slog.Logger) {
-			log.Warn("forgeapi refreshed credential dropped: its connection was replaced during the refresh",
-				"family", family, "instance", instance)
+			log.Warn("forgeapi.renewal.dropped", "family", family, "instance", instance,
+				"detail", "the connection was replaced while its credential was renewed, so the renewed one was not kept")
 		})
 	}
 	return ok, nil
@@ -309,7 +309,7 @@ func (c *Custody) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredSt
 		level = slog.LevelInfo
 	}
 	c.log(b, func(log *slog.Logger) {
-		log.Log(context.Background(), level, "forgeapi credential refresh", "family", family.String(), "instance", instance,
+		log.Log(context.Background(), level, "forgeapi.renewal.ended", "family", family.String(), "instance", instance,
 			"state", reached.String(), "status", status, "failure", failure)
 	})
 }

@@ -338,7 +338,7 @@ func TestARefusedInputDeclinesBeforeAnyRecordIsRead(t *testing.T) {
 			s.broken = errors.New("the connections were read")
 			got := serve(t, h, "get", block(lines...))
 			checkDeclined(t, got, c, "input_invalid")
-			if !strings.Contains(l.String(), "forgeapi git credential input refused") || !strings.Contains(l.String(), "attribute=") {
+			if !strings.Contains(l.String(), "gitcred.input.refused") || !strings.Contains(l.String(), "attribute=") {
 				t.Errorf("the log = %q, want the refusal naming the attribute", l.String())
 			}
 			for _, line := range lines {
@@ -696,7 +696,7 @@ func TestEraseAndStoreWriteNothing(t *testing.T) {
 	if got := c.erased(); !slices.Equal(got, []string{"gitlab"}) {
 		t.Errorf("HelperErase reported %v, want one erase of the owned remote", got)
 	}
-	if !strings.Contains(l.String(), "forgeapi git credential erase kept the connection") {
+	if !strings.Contains(l.String(), "gitcred.connection.kept") {
 		t.Errorf("the log = %q, want the erase's Info line", l.String())
 	}
 	if e, err := s.custody.Load(t.Context(), "k"); err != nil || !e.Record.Equal(&made) {

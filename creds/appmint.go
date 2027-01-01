@@ -485,12 +485,12 @@ func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, f *app
 			count(transport.ProductGitHub, int(reached))
 		}
 		if found != 0 {
-			logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
+			logger.Log(context.Background(), level, "forgeapi.renewal.ended", "family", forgeapi.FamilyGitHub.String(),
 				"instance", instance, "state", reached.String(), "status", status, "failure", failure,
 				"installation", held, "found", found)
 			return
 		}
-		logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
+		logger.Log(context.Background(), level, "forgeapi.renewal.ended", "family", forgeapi.FamilyGitHub.String(),
 			"instance", instance, "state", reached.String(), "status", status, "failure", failure)
 	})
 }

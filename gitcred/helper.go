@@ -98,7 +98,7 @@ func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, di
 func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer) error {
 	r, refused := remoteOf(attrs)
 	if refused != "" {
-		h.logger.WarnContext(ctx, "forgeapi git credential input refused", "attribute", refused)
+		h.logger.WarnContext(ctx, "gitcred.input.refused", "attribute", refused)
 		return h.decline(reasonInputInvalid, inputLine(refused), nil, diag)
 	}
 	sources, err := h.sources(ctx)
@@ -107,7 +107,7 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 			return ctx.Err()
 		}
 		id := transport.DiagID()
-		h.logger.WarnContext(ctx, "forgeapi git credential helper cannot read the connections",
+		h.logger.WarnContext(ctx, "gitcred.connections.unread",
 			"code", forgeapi.CodeStoreFailed, "diag_id", id)
 		return h.decline(reasonStoreUnreadable, unreadableLine(id), out, diag)
 	}
@@ -116,11 +116,12 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 	case reasonUnownedOrigin:
 		return h.decline(reasonUnownedOrigin, "", nil, nil)
 	case reasonPathRequired:
-		h.logger.WarnContext(ctx, "forgeapi git credential needs the repository path", "instance", o.base.instance)
+		h.logger.WarnContext(ctx, "gitcred.path.missing", "instance", o.base.instance,
+			"detail", "a connection is saved under a path, so git must send the repository's path: set credential.useHttpPath")
 		return h.decline(reasonPathRequired, pathLine(o.base.instance), out, diag)
 	case reasonAmbiguousOwner:
-		h.logger.WarnContext(ctx, "forgeapi git credential owner is ambiguous",
-			"instance", o.base.instance, "base_path", o.base.basePath())
+		h.logger.WarnContext(ctx, "gitcred.owner.ambiguous", "instance", o.base.instance, "base_path", o.base.basePath(),
+			"detail", "two connections are saved for one place, so neither was handed to git: remove one")
 		return h.decline(reasonAmbiguousOwner, ambiguousLine(o.base.instance+o.base.basePath()), out, diag)
 	}
 	rec, err := o.source.Current(ctx)
@@ -132,7 +133,7 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 		username, reason = usernameOf(&rec)
 	}
 	if reason != "" {
-		h.logger.WarnContext(ctx, "forgeapi git credential declined",
+		h.logger.WarnContext(ctx, "gitcred.credential.declined",
 			"family", o.source.Family().String(), "instance", o.base.instance, "reason", reason)
 		return h.decline(reason, declineLine(reason, o.base.instance), h.quits(reason, out), diag)
 	}
@@ -165,7 +166,7 @@ func (h *Helper) erase(ctx context.Context, attrs attributes) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		h.logger.WarnContext(ctx, "forgeapi git credential helper cannot read the connections",
+		h.logger.WarnContext(ctx, "gitcred.connections.unread",
 			"code", forgeapi.CodeStoreFailed, "diag_id", transport.DiagID())
 		return nil
 	}
@@ -177,8 +178,8 @@ func (h *Helper) erase(ctx context.Context, attrs attributes) error {
 	if h.counters.HelperErase != nil {
 		h.counters.HelperErase(transport.Product(family))
 	}
-	h.logger.InfoContext(ctx, "forgeapi git credential erase kept the connection",
-		"family", family.String(), "instance", o.base.instance)
+	h.logger.InfoContext(ctx, "gitcred.connection.kept", "family", family.String(), "instance", o.base.instance,
+		"detail", "git asked to erase the credential, and a connection is removed only in the app")
 	return nil
 }
 

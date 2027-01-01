@@ -783,6 +783,6 @@ func unmappedOn(conn *transport.Conn, field, raw string) {
 	if counters := conn.Counters(); counters.UnknownEnumValue != nil {
 		counters.UnknownEnumValue(conn.Product(), transport.Own(field))
 	}
-	conn.Logger().Warn("forgeapi unmapped enumeration value",
+	conn.Logger().Warn("forgeapi.value.unknown",
 		"family", Family(conn.Product()).String(), "field", field, "value", conn.Enumerated(nil, raw))
 }
