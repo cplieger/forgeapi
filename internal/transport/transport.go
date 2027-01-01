@@ -271,12 +271,12 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err != nil {
 		return nil, nil, err
 	}
-	proxy, err := proxyFor(conn)
+	// The store finds its own way out of what the caller stated, so it comes first.
+	store, err := openStore(conn, set, opts)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	store, err := openStore(conn, set, opts)
+	proxy, conn, err := wayOut(conn, set, tlsCfg.RootCAs, web, apiBase)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -947,6 +947,55 @@ func proxyFor(conn *Config) (func(*http.Request) (*url.URL, error), error) {
 	}, nil
 }
 
+// errPlaintextProxied fails a dial whose proxy would read what it carries.
+var errPlaintextProxied = errors.New("forgeapi: a proxy for a server over plain http")
+
+// wayOut is the proxy of conn: its own, verified against roots, its anchors, or else the
+// machine's, verified against the machine's. It answers conn with the login of that one.
+// A replaced wire has a way of its own.
+func wayOut(conn *Config, set *Settings, roots *x509.CertPool, bases ...*url.URL) (proxyWay, *Config, error) {
+	ask, err := proxyFor(conn)
+	if err != nil || ask != nil || set.Proxy == nil || set.WireTransport != nil {
+		return proxyWay{ask: ask, roots: roots}, conn, err
+	}
+	conn, err = behindProxy(conn, set.Proxy, bases...)
+	return proxyWay{ask: func(r *http.Request) (*url.URL, error) {
+		// Asked again for each dial, it may answer other than it did at Open.
+		u, failed := set.Proxy(r)
+		if failed == nil && u != nil && r.URL.Scheme != schemeHTTPS {
+			return nil, errPlaintextProxied
+		}
+		return u, failed
+	}}, conn, err
+}
+
+// behindProxy is conn with the login of the machine's proxy, which ask names for the bases, so
+// that the login is protected on the wire and quoted in no error. The connection is refused
+// where ask names no proxy the transport can use, and where that proxy would read what goes
+// to a base over plain http.
+func behindProxy(conn *Config, ask func(*http.Request) (*url.URL, error), bases ...*url.URL) (*Config, error) {
+	with := *conn
+	for _, base := range bases {
+		u, err := ask(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/"}, Host: base.Host, Header: http.Header{}})
+		switch {
+		case err != nil || u != nil && u.Host == "":
+			return nil, local(codes.ConnectionInvalid, "the machine's proxy settings name no usable proxy")
+		case u == nil:
+			continue
+		case base.Scheme != schemeHTTPS:
+			return nil, local(codes.ConnectionInvalid, "the machine's proxy would read the token on its way to a server over plain http: use https there, or except the server from the proxy")
+		}
+		if err := ssrf.CheckProxyURL(u); err != nil {
+			return nil, proxyURLRefusal(u.Scheme)
+		}
+		if u.User != nil {
+			password, _ := u.User.Password()
+			with.ProxyUsername, with.ProxyPassword = u.User.Username(), masked.NewSecret(password)
+		}
+	}
+	return &with, nil
+}
+
 // proxyURLRefusal is the refusal of a proxy URL [ssrf.CheckProxyURL] refuses,
 // in words that name the rule and never the URL. A socks5h proxy is named apart
 // because it resolves the forge's name itself, past the address check.
@@ -1004,11 +1053,18 @@ func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	return ssrf.IsPublicAddr
 }
 
+// proxyWay is the proxy of a connection, nil in ask for none: the one ask names for a server,
+// and the anchors an https proxy is verified against, nil for the system's.
+type proxyWay struct {
+	ask   func(*http.Request) (*url.URL, error)
+	roots *x509.CertPool
+}
+
 // newWire is one of the connection's http.Transports: ssrf's dial under this
 // connection's address policy and ports, through its proxy when one is set,
 // with the dial bound on every dial path, and protected where it is to carry
 // a secret ([protectWire]).
-func newWire(set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error), protected bool) *http.Transport {
+func newWire(set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy proxyWay, protected bool) *http.Transport {
 	dialOpts := []ssrf.TransportOption{
 		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
@@ -1016,12 +1072,11 @@ func newWire(set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, p
 		ssrf.WithLogger(dialLogger(set.Logger)),
 		ssrf.WithResolver(opts.Resolver),
 	}
-	if proxy != nil {
-		// The proxy is shown the connection's anchors and no client
-		// certificate, which is the forge's alone.
+	if proxy.ask != nil {
+		// The proxy is shown no client certificate, which is the forge's alone.
 		dialOpts = append(dialOpts,
-			ssrf.WithProxy(proxy),
-			ssrf.WithProxyTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: tlsCfg.RootCAs}),
+			ssrf.WithProxy(proxy.ask),
+			ssrf.WithProxyTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: proxy.roots}),
 			ssrf.WithFixedHosts(opts.FixedHosts...),
 		)
 	}

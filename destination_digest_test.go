@@ -2,6 +2,8 @@ package forgeapi_test
 
 import (
 	"encoding/hex"
+	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -150,6 +152,7 @@ func TestTheAtRestDigestCoversEveryContainmentField(t *testing.T) {
 		{name: "header_value", from: withHeader, to: forgeapi.Connection{WebBaseURL: web, Headers: []forgeapi.Header{{Name: header.Name, Value: masked.NewSecret("two")}}}},
 		{name: "header_name", from: withHeader, to: forgeapi.Connection{WebBaseURL: web, Headers: []forgeapi.Header{{Name: "X-Other", Value: header.Value}}}},
 		{name: "header_name_case", from: withHeader, to: forgeapi.Connection{WebBaseURL: web, Headers: []forgeapi.Header{{Name: "x-gateway", Value: header.Value}}}, equalWants: true},
+		{name: "machines_proxy", from: forgeapi.Connection{WebBaseURL: web}, to: forgeapi.Connection{WebBaseURL: web}, opts: []forgeapi.Option{forgeapi.WithProxy(func(*http.Request) (*url.URL, error) { return url.Parse("http://ada:pw@proxy.example.com:3128") })}, equalWants: true},
 		{name: "private_option", from: forgeapi.Connection{WebBaseURL: web}, to: forgeapi.Connection{WebBaseURL: web}, opts: []forgeapi.Option{forgeapi.WithPrivateAddresses(true)}},
 		{name: "plaintext_option", from: forgeapi.Connection{WebBaseURL: web}, to: forgeapi.Connection{WebBaseURL: web}, opts: []forgeapi.Option{forgeapi.WithPlaintextHTTP(true)}},
 	}

@@ -1265,6 +1265,7 @@ func WithPath(path string) ListOption
 func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
 func WithProbe(owner string, needs ...string) GrantOption
+func WithProxy(fn func(*http.Request) (*url.URL, error)) Option
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
