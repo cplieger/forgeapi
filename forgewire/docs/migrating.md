@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking change of forgewire asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff forgewire/<your tag>..forgewire/<new tag> -- forgewire/docs/migrating.md`, and do the edits it adds oldest first. Until its version `connect/v1.0.0-dev.63` this module was `github.com/cplieger/forgeapi/connect`, and the parts below "The module is called forgewire" call it by that name.
 
+## An API key can move a saved secret, where the app lets it
+
+An API key that kept a saved secret at a new address was always refused with `person_required`. Now forgewire asks the guard about a key too, and a guard that does not know how to answer refuses as before.
+
+### Edits, in order
+
+1. Take `github.com/cplieger/go/httpwire` `v1.0.0-dev.144` or later.
+2. To let somebody give a key this right, answer `secret_retarget` in the `KeyMay` of your guard. With `access` from 4 January on, the tick for the sign-in does it.
+3. Regenerate your document and reference.
+
 ## A pasted token and an App's key are secrets by their type
 
 `forgewire.Token` and `forgewire.PrivateKey` were strings that hid themselves in a text log alone. A request that an app logged whole as JSON showed them. Now both hold a `httpwire.Secret`, which no log and no error shows.
