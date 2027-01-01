@@ -9,6 +9,8 @@ Each message was a sentence. It is a name now, and what the sentence said beyond
 ### Edits, in order
 
 1. If a test, an alert or a log query of yours looks for an old message, look for the name. A test that wants an old message to be absent passes without proving anything, so change it too.
+2. The lines of `ssrf` and `httpclient` have names too. The `docs/migrating.md` of each has its own table.
+3. If you search by `instance` for a whole address, search for its host.
 
 | Old message | Name |
 | --- | --- |
@@ -25,8 +27,6 @@ Each message was a sentence. It is a name now, and what the sentence said beyond
 | `forgeapi git credential owner is ambiguous` | `gitcred.owner.ambiguous` |
 | `forgeapi git credential declined` | `gitcred.credential.declined` |
 | `forgeapi git credential erase kept the connection` | `gitcred.connection.kept` |
-
-2. The lines of `ssrf` and `httpclient` have names too. The `docs/migrating.md` of each has its own table.
 
 ## A failed call speaks in the shared sentences
 
