@@ -143,7 +143,7 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowTest, Method: http.MethodPost, Path: "/forges/test", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Test a connection",
-			Description: "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the test_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+			Description: "Reads what the draft's credential can do at its destination: the account and its owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the test_ticket forge.connect takes back. A draft that keeps a saved secret at another destination is the action secret_retarget, of whom the app lets do that.",
 			Request:     reflect.TypeFor[DraftRequest[D]](), Response: reflect.TypeFor[TestResult](),
 			Codes: slices.Concat(draftCodes, rows.DraftCodes), Reasons: reasons(draftCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
@@ -365,10 +365,11 @@ func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, from supplied
 }
 
 // asPerson runs fn as the caller, and once more with Retarget set where it
-// refused a kept secret's new destination and the person may authorise
-// that: a key is refused person_required, a session past its step-up
-// window the guard's step-up code. fn's gate refuses before anything is
-// sent or written, so the first run left nothing to undo.
+// refused a kept secret's new destination and the guard lets the caller
+// authorise that: a key without the right for it is refused person_required, a
+// session past its step-up window gets the guard's step-up code. fn's gate
+// refuses before anything is sent or written, so the first run left nothing to
+// undo.
 func (h *handlers[D]) asPerson(ctx context.Context, fn func(Caller) error) error {
 	caller, err := h.caller(ctx)
 	if err != nil {
@@ -378,7 +379,7 @@ func (h *handlers[D]) asPerson(ctx context.Context, fn func(Caller) error) error
 	if !errors.Is(err, ErrSecretRetarget) {
 		return wireError(err)
 	}
-	if err := httpwire.RequirePerson(ctx, actionRetarget); err != nil {
+	if err := httpwire.RequirePersonOrKey(ctx, actionRetarget); err != nil {
 		return err
 	}
 	caller.Retarget = true

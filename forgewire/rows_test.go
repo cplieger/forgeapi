@@ -42,7 +42,7 @@ const (
 // rowsGuard admits a key where the request names X-Key, else a session
 // named by X-Session, and asks a request naming neither on a row that is
 // not public to sign in. step, when set, refuses every person action with
-// the fixture's step-up code.
+// the fixture's step-up code. The key "k-may" has the right for them.
 type rowsGuard struct{ step *atomic.Bool }
 
 // signIn is the challenge the fixture guard's 401 carries.
@@ -69,6 +69,10 @@ func (g rowsGuard) Person(context.Context, string) error {
 		return &httpwire.Error{Code: wirefixture.CodeStepUp, Message: "sign in again"}
 	}
 	return nil
+}
+
+func (rowsGuard) KeyMay(ctx context.Context, action string) bool {
+	return action == "secret_retarget" && httpwire.PrincipalOf(ctx).Credential() == "key:k-may"
 }
 
 type unlimited struct{}
@@ -589,7 +593,7 @@ func TestAConsumersOwnRefusalReachesThePage(t *testing.T) {
 }
 
 // TestARetargetIsThePersonsAction keeps the saved token at another web
-// base: a key is refused person_required, a session the guard asks to step
+// base: a key without the right is refused person_required, a session the guard asks to step
 // up is refused, and a session that may act has the check run.
 func TestARetargetIsThePersonsAction(t *testing.T) {
 	rc := newRowsCase(t, nil)
@@ -641,6 +645,13 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 			t.Errorf("forge.test = %d %s after %d request(s), want the check at the new base", a.status, a.body, len(other.Requests()))
 		}
 	})
+	t.Run("a_key_that_may_act", func(t *testing.T) {
+		before := len(other.Requests())
+		a := rc.send(t, http.MethodPost, "/api/forges/test", body, "", "k-may")
+		if a.status != http.StatusOK || len(other.Requests()) == before {
+			t.Errorf("forge.test = %d %s, want the check at the new base", a.status, a.body)
+		}
+	})
 }
 
 // TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
@@ -663,6 +674,9 @@ func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
 	web := strings.TrimSuffix(other.APIURL(), "/api/v3")
 	rc.deny = forgewire.ErrNotAuthorized
 	body := `{"key":"forge","connection":{"web_base_url":"` + web + `","family":"github","note":"gw"}}`
+	if a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", body, "", "k1"); a.status != http.StatusForbidden || a.env.Code != "person_required" || len(other.Requests()) != 0 {
+		t.Errorf("forge.device.begin by a key = %d %s after %d request(s), want person_required and none", a.status, a.body, len(other.Requests()))
+	}
 	a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", body, "s1", "")
 	if a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" || len(other.Requests()) != 0 {
 		t.Errorf("forge.device.begin = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))

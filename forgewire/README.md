@@ -12,7 +12,7 @@ forgewire is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner con
 
 - A save stores exactly the credential that was checked. The check answers a sealed `test_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a credential someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
 - The credential and your own data of the connection go into your store in one transaction of yours, so they never disagree. While you save, no refresh of the token runs, so what you save is the last token the forge gave.
-- A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
+- A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination is refused before anything is sent, until somebody approves it whom your guard lets take the action `secret_retarget`.
 - A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since forgewire keeps nothing about the first attempt's revoke.
 - A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end a token that a sign-in brought, where the forge can do that. A token that a person made stays, unless the removal asks for its end.
 - A connection keeps its account. A token or App of another account is refused, with both names, so a wrong paste never swaps an account under the data your app holds for it. An app where a sign-in replaces whoever was signed in says so with `Draft.OtherAccount`.
@@ -77,7 +77,7 @@ func save(ctx context.Context, s *forgewire.Saving, c *ConnectionWire) error {
             }
         }
         // s.Connection has every kept secret filled in; seal what is secret.
-        return writeConnection(ctx, tx, s.Key, s.Connection, c.Name)
+        return writeConnection(ctx, tx, s.Key, s.Connection, s.Reach, c.Name)
     })
 }
 ```
