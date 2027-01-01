@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -215,6 +216,8 @@ type Settings struct {
 	PrivateAddresses bool
 	PlaintextHTTP    bool
 	ReadCacheBytes   int64
+	// Proxy is the machine's way out, for a connection that names no proxy itself.
+	Proxy func(*http.Request) (*url.URL, error)
 	// WireTap, where set, is told of every invocation of the wire the
 	// transport built, beneath the price counter, the cache guard and the
 	// attempt hook, so containment and the redirect policy still apply to

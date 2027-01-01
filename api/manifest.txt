@@ -1163,6 +1163,7 @@ WithPath: conformance.TestLiveAPathHistoryReadsInOrderAcrossPages (test)
 WithPlaintextHTTP: giteatest.Fake.Connection
 WithPrivateAddresses: giteatest.Fake.Connection
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
+WithProxy: forgeapi.TestTheAtRestDigestCoversEveryContainmentField (test)
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
