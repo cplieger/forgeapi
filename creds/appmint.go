@@ -475,7 +475,7 @@ func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 // never names a token.
 func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, f *appFailure, throttled bool) {
 	status, failure, held, found := f.status, f.text, f.held, f.found
-	logger, count, instance := s.core.Logger(), s.core.Counters().RefreshOutcome, s.instance
+	logger, count, instance := s.core.Logger(), s.core.Counters().RefreshOutcome, serverOf(s.instance)
 	level := slog.LevelWarn
 	if reached == forgeapi.CredValid || throttled {
 		level = slog.LevelInfo

@@ -4,7 +4,7 @@ This page lists, newest first, what each breaking change of forgeapi changed and
 
 ## The message of a log line is a name
 
-Each message was a sentence. It is a name now, and what the sentence said beyond the name stands in the field `detail`. The other fields and the levels are the same. [Log lines](logs.md) lists them all.
+Each message was a sentence. It is a name now, and what the sentence said beyond the name stands in the field `detail`. The levels are the same, and so are the other fields but for two: `instance` is the host alone on each line, where the lines of stored credentials had the whole address, and `base_path` is gone. [Log lines](logs.md) lists them all.
 
 ### Edits, in order
 

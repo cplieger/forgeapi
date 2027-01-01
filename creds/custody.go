@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -288,10 +289,10 @@ func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, 
 	}
 	c.progressed(l, false, nil)
 	if !ok && owed.Usability == UsabilityUnmarked {
-		family, instance := owed.Family.String(), owed.WebBaseURL
+		family, instance := owed.Family.String(), serverOf(owed.WebBaseURL)
 		c.log(b, func(log *slog.Logger) {
 			log.Warn("forgeapi.renewal.dropped", "family", family, "instance", instance,
-				"detail", "the connection was replaced while its credential was renewed, so the renewed one was not kept")
+				"detail", "the connection was replaced or removed while its credential was renewed, so the renewed one was not kept")
 		})
 	}
 	return ok, nil
@@ -300,7 +301,7 @@ func (c *Custody) settle(ctx context.Context, b *observe.Batch, l *lane) (bool, 
 // outcome counts and logs, through b, one refresh of rec ending at reached:
 // at Info where it reached CredValid, else at Warn naming failure.
 func (c *Custody) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredState, status int, failure string) {
-	family, instance := rec.Family, rec.WebBaseURL
+	family, instance := rec.Family, serverOf(rec.WebBaseURL)
 	if n := c.counters; n.RefreshOutcome != nil {
 		b.Add(func() { n.RefreshOutcome(family, reached) })
 	}
@@ -312,6 +313,15 @@ func (c *Custody) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredSt
 		log.Log(context.Background(), level, "forgeapi.renewal.ended", "family", family.String(), "instance", instance,
 			"state", reached.String(), "status", status, "failure", failure)
 	})
+}
+
+// serverOf is the host of a web base, which is all that a log line shows of an address.
+func serverOf(web string) string {
+	u, err := url.Parse(web)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 // log hands line the custody's logger through b.

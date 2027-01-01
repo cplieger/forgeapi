@@ -446,8 +446,8 @@ func TestEqualBasesAreAmbiguous(t *testing.T) {
 		orders(t, map[string]string{"one": "https://forge.example/gitlab", "two": "https://forge.example/gitlab/"}, func(t *testing.T, s *store) {
 			c, l := &tally{}, &logs{}
 			checkDeclined(t, get(t, s.helper(t, c, l), "forge.example", "gitlab/x.git"), c, "ambiguous_owner")
-			if !strings.Contains(l.String(), "instance=forge.example base_path=/gitlab") || strings.Contains(l.String(), "a-one") || strings.Contains(l.String(), "b-one") {
-				t.Errorf("the log = %q, want the base and no key", l.String())
+			if !strings.Contains(l.String(), "instance=forge.example ") || strings.Contains(l.String(), "/gitlab") || strings.Contains(l.String(), "a-one") || strings.Contains(l.String(), "b-one") {
+				t.Errorf("the log = %q, want the server, and neither its path nor a key", l.String())
 			}
 		})
 	})

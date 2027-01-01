@@ -120,9 +120,9 @@ func (h *Helper) get(ctx context.Context, attrs attributes, out, diag io.Writer)
 			"detail", "a connection is saved under a path, so git must send the repository's path: set credential.useHttpPath")
 		return h.decline(reasonPathRequired, pathLine(o.base.instance), out, diag)
 	case reasonAmbiguousOwner:
-		h.logger.WarnContext(ctx, "gitcred.owner.ambiguous", "instance", o.base.instance, "base_path", o.base.basePath(),
-			"detail", "two connections are saved for one place, so neither was handed to git: remove one")
-		return h.decline(reasonAmbiguousOwner, ambiguousLine(o.base.instance+o.base.basePath()), out, diag)
+		h.logger.WarnContext(ctx, "gitcred.owner.ambiguous", "instance", o.base.instance,
+			"detail", "several connections are saved for one place, so none was handed to git: leave one of them")
+		return h.decline(reasonAmbiguousOwner, ambiguousLine(o.base.instance), out, diag)
 	}
 	rec, err := o.source.Current(ctx)
 	if err == nil && ctx.Err() != nil {
@@ -255,9 +255,9 @@ func pathLine(host string) string {
 		" is saved under a path, so git must send the repository's path; set credential.useHttpPath for this origin"
 }
 
-func ambiguousLine(place string) string {
-	return "git credential helper: two connections are saved for " + place +
-		", so neither was handed to git; remove one"
+func ambiguousLine(host string) string {
+	return "git credential helper: several connections to " + host +
+		" are saved for one place, so none was handed to git; leave one of them"
 }
 
 // declineLine is what a person reads when git exits naming no cause, so it

@@ -240,7 +240,7 @@ func start(ctx context.Context, b *observe.Batch, core *transport.Conn, ends *de
 		logger := core.Logger()
 		b.Add(func() {
 			logger.Log(context.Background(), slog.LevelWarn, "forgeapi.device_grant.refused",
-				"family", family.String(), "instance", instance, "failure", textUnshownPage)
+				"family", family.String(), "instance", serverOf(instance), "failure", textUnshownPage)
 		})
 		return nil, grantFailure(startOp, family, forgeapi.CodeGrantUnsupported, codes.KindUnsupported, h, textUnshownPage, 0, false)
 	}
