@@ -213,7 +213,7 @@ func (h ssrfLines) WithAttrs([]slog.Attr) slog.Handler           { return h }
 func (h ssrfLines) WithGroup(string) slog.Handler                { return h }
 
 func (h ssrfLines) Handle(_ context.Context, r slog.Record) error {
-	if strings.HasPrefix(r.Message, "ssrf ") {
+	if strings.HasPrefix(r.Message, "ssrf.") {
 		h.n.Add(1)
 	}
 	return nil
@@ -283,7 +283,7 @@ func TestADerivedDialLoggerKeepsItsAttrsAndGroup(t *testing.T) {
 	var out strings.Builder
 	logger := dialLogger(slog.New(slog.NewTextHandler(&out, nil))).With("peer", "forge").WithGroup("dial")
 	var b observe.Batch
-	logger.Log(observe.With(t.Context(), &b), slog.LevelWarn, "ssrf dial blocked", "reason", "non_public_ip")
+	logger.Log(observe.With(t.Context(), &b), slog.LevelWarn, "ssrf.dial.blocked", "reason", "non_public_ip")
 	if out.Len() != 0 {
 		t.Fatalf("the line was written before Deliver: %q", out.String())
 	}
