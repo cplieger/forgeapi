@@ -3147,7 +3147,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	}
 	// A fresh context, because most of these lines describe a context that is
 	// already done, and a handler that honours cancellation would drop them.
-	observe.Emit(ctx, func() { c.logger.Log(context.Background(), level, "forgeapi request", attrs...) })
+	observe.Emit(ctx, func() { c.logger.Log(context.Background(), level, "forgeapi.request.ended", attrs...) })
 }
 
 // upstreamRequestIDHeaders is every name an in-scope product returns its own

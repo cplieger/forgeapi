@@ -121,6 +121,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 - [Renamed and moved repositories](docs/renames.md) says what a call answers after a move.
 - [Request prices and the budget](docs/request-prices.md) covers call costs and pacing.
 - [The read cache](docs/read-cache.md) covers revalidated reads and the memory bound.
+- [Log lines](docs/logs.md) lists every line with its level and fields.
 - [Extensions](docs/extensions.md) gives the rule between the base and the extension packages, and lists them.
 - [Tested against](docs/tested-against.md) lists the measured instances and versions.
 - [Testing](docs/testing.md) covers the offline and live test lanes and the live cases still pending.

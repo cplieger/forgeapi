@@ -117,5 +117,6 @@ func protectWire(wire *http.Transport, logger *slog.Logger) {
 	}
 	wire.Protocols = new(http.Protocols)
 	wire.Protocols.SetHTTP1(true)
-	logger.Log(context.Background(), slog.LevelInfo, "forgeapi: HTTP/2 is off on this connection because Go's HTTP/2 debug log may print request headers")
+	logger.Log(context.Background(), slog.LevelInfo, "forgeapi.http2.off",
+		"detail", "Go's debug log for HTTP/2 may print request headers, so this connection uses HTTP/1")
 }

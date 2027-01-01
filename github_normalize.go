@@ -31,7 +31,7 @@ func (c *githubClient) unmappedQuoted(field transport.Quoted, value string) {
 	if counters := c.core.Counters(); counters.UnknownEnumValue != nil {
 		counters.UnknownEnumValue(transport.ProductGitHub, field)
 	}
-	c.core.Logger().Warn("forgeapi unmapped enumeration value",
+	c.core.Logger().Warn("forgeapi.value.unknown",
 		"family", FamilyGitHub.String(), "field", field.String(), "value", c.core.Enumerated(nil, value))
 }
 

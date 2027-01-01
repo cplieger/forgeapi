@@ -241,7 +241,7 @@ func TestConvertManifestKeepsItsCodeOutOfGosHTTP2Log(t *testing.T) {
 	if err := cmd.Run(); err != nil || !strings.Contains(stdout.String(), "--- PASS: TestConversionChild") {
 		t.Fatalf("the child = %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "HTTP/2 is off on this connection") {
+	if !strings.Contains(stderr.String(), "forgeapi.http2.off") {
 		t.Errorf("the child's standard error names no protected wire:\n%s", stderr.String())
 	}
 	if maskedtest.Leak(stdout.String()+stderr.String(), plantedCode) {

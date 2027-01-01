@@ -22,10 +22,13 @@ type Detected struct {
 // An anonymous connection carries no header, client certificate or proxy
 // login, so a conn holding one is refused [forgeapi.CodeConnectionInvalid]
 // with nothing sent: such a draft names its family and is checked instead.
+// It asks the forge for 45 seconds at most.
 func (c *Connector) Detect(ctx context.Context, conn forgeapi.Connection, reach Reach) (Detected, error) {
 	if err := c.open(); err != nil {
 		return Detected{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, c.within)
+	defer cancel()
 	conn.Credential, conn.Anonymous = nil, true
 	opts := c.options(reach)
 	cl, err := forgeapi.Open(ctx, conn, opts...)

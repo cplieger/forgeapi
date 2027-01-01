@@ -21,7 +21,9 @@ type Connector struct {
 	// person checks again after one.
 	tickets *sealed.Sealer
 	// now is the clock a ticket's expiry and a kept token's are judged by.
-	now     func() time.Time
+	now func() time.Time
+	// within is [answerTimeout], shorter in a test.
+	within  time.Duration
 	cfg     Config
 	devices devices
 	// removed are the keys whose connection was removed, so a ticket from before
@@ -61,7 +63,7 @@ func New(cfg Config) (*Connector, error) {
 	cfg.Checks = slices.Clone(cfg.Checks)
 	cfg.ClientOptions = slices.Clone(cfg.ClientOptions)
 	cfg.Require = slices.Clone(cfg.Require)
-	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral(), now: time.Now}
+	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral(), now: time.Now, within: answerTimeout}
 	_, _ = rand.Read(c.k[:]) // crypto/rand.Read never answers an error
 	return c, nil
 }
@@ -79,6 +81,11 @@ func (c *Connector) Close() {
 	}
 	c.devices.pollers.Wait()
 }
+
+// answerTimeout bounds what one call waits for the forge, all its requests
+// together. A proxy in front of the app often gives up after 60 seconds, and
+// the person then reads its error page and not what went wrong.
+const answerTimeout = 45 * time.Second
 
 // open answers [ErrClosed] once Close ran.
 func (c *Connector) open() error {

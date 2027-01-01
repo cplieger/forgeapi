@@ -475,7 +475,7 @@ func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 // never names a token.
 func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, f *appFailure, throttled bool) {
 	status, failure, held, found := f.status, f.text, f.held, f.found
-	logger, count, instance := s.core.Logger(), s.core.Counters().RefreshOutcome, s.instance
+	logger, count, instance := s.core.Logger(), s.core.Counters().RefreshOutcome, serverOf(s.instance)
 	level := slog.LevelWarn
 	if reached == forgeapi.CredValid || throttled {
 		level = slog.LevelInfo
@@ -485,12 +485,12 @@ func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, f *app
 			count(transport.ProductGitHub, int(reached))
 		}
 		if found != 0 {
-			logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
+			logger.Log(context.Background(), level, "forgeapi.renewal.ended", "family", forgeapi.FamilyGitHub.String(),
 				"instance", instance, "state", reached.String(), "status", status, "failure", failure,
 				"installation", held, "found", found)
 			return
 		}
-		logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
+		logger.Log(context.Background(), level, "forgeapi.renewal.ended", "family", forgeapi.FamilyGitHub.String(),
 			"instance", instance, "state", reached.String(), "status", status, "failure", failure)
 	})
 }

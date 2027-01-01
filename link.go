@@ -258,7 +258,7 @@ func (s seamConn) Unmapped(field transport.Quoted, value string) {
 	if counters := conn.Counters(); counters.UnknownEnumValue != nil {
 		counters.UnknownEnumValue(conn.Product(), field)
 	}
-	conn.Logger().Warn("forgeapi unmapped enumeration value",
+	conn.Logger().Warn("forgeapi.value.unknown",
 		"family", Family(conn.Product()).String(), "field", field.String(), "value", conn.Enumerated(nil, value))
 }
 
