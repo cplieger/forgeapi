@@ -2,6 +2,32 @@
 
 This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
+## The message of a log line is a name
+
+Each message was a sentence. It is a name now, and what the sentence said beyond the name stands in the field `detail`. The levels are the same, and so are the other fields but for two: `instance` is the host alone on each line, where the lines of stored credentials had the whole address, and `base_path` is gone. [Log lines](logs.md) lists them all.
+
+### Edits, in order
+
+1. If a test, an alert or a log query of yours looks for an old message, look for the name. A test that wants an old message to be absent passes without proving anything, so change it too.
+2. The lines of `ssrf` and `httpclient` have names too. The `docs/migrating.md` of each has its own table.
+3. If you search by `instance` for a whole address, search for its host.
+
+| Old message | Name |
+| --- | --- |
+| `forgeapi request` | `forgeapi.request.ended` |
+| `forgeapi unmapped enumeration value` | `forgeapi.value.unknown` |
+| `forgeapi: HTTP/2 is off on this connection because ...` | `forgeapi.http2.off` |
+| `forgeapi credential refresh` | `forgeapi.renewal.ended` |
+| `forgeapi refreshed credential dropped: ...` | `forgeapi.renewal.dropped` |
+| `forgeapi credential store failed` | `forgeapi.store.failed` |
+| `forgeapi device grant refused` | `forgeapi.device_grant.refused` |
+| `forgeapi git credential input refused` | `gitcred.input.refused` |
+| `forgeapi git credential helper cannot read the connections` | `gitcred.connections.unread` |
+| `forgeapi git credential needs the repository path` | `gitcred.path.missing` |
+| `forgeapi git credential owner is ambiguous` | `gitcred.owner.ambiguous` |
+| `forgeapi git credential declined` | `gitcred.credential.declined` |
+| `forgeapi git credential erase kept the connection` | `gitcred.connection.kept` |
+
 ## A failed call speaks in the shared sentences
 
 A call that got no answer said why in words of forgeapi's own, such as `nothing accepted the connection`. It says so in the sentence that `httpclient.Describe` has for every server now: `Nothing answers at the server's address and port.` The codes, the kinds and what is retried are the same. `Error.Describe` and `Error.CauseWord` are new: a sentence for a person, and a word for a log line.

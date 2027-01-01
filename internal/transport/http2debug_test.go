@@ -30,7 +30,7 @@ const (
 	plantedGateway = "planted-gateway-8b2d47"
 	plantedCode    = "planted-code-71d0e4"
 	controlCanary  = "control-canary-3f60"
-	http2OffLine   = "HTTP/2 is off on this connection"
+	http2OffLine   = "forgeapi.http2.off"
 
 	childModeEnv = "FORGEAPI_TEST_HTTP2_CHILD"
 	childURLEnv  = "FORGEAPI_TEST_HTTP2_URL"

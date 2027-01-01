@@ -75,7 +75,7 @@ func (p *place) storeFailure(b *observe.Batch, op string, err error) *transport.
 	id, family := transport.DiagID(), p.family
 	f.DiagID, f.Refusal = id, transport.KeepCause(err, textStoreFailed)
 	p.custody.log(b, func(l *slog.Logger) {
-		l.Warn("forgeapi credential store failed", "op", op, "family", family.String(),
+		l.Warn("forgeapi.store.failed", "op", op, "family", family.String(),
 			"code", forgeapi.CodeStoreFailed, "diag_id", id)
 	})
 	return f
