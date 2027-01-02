@@ -98,6 +98,24 @@ func deviceEndpointsOf(family forgeapi.Family) (deviceEndpoints, bool) {
 	return deviceEndpoints{}, false
 }
 
+// DeviceScopes are the scopes a device grant of an OAuth application asks for so
+// that its token reads and changes repositories, their workflow files included,
+// and reads the organizations of the account: repo, read:org and workflow at
+// GitHub, api at GitLab. An organization's own runners, runner groups and
+// variables need admin:org at GitHub, which it does not ask for. A GitHub App's
+// own permissions decide, and GitHub ignores scopes there. It is nil for a family
+// without a device grant. The answer is the caller's to change.
+func DeviceScopes(family forgeapi.Family) []string {
+	switch family {
+	case forgeapi.FamilyGitHub:
+		return []string{"repo", "read:org", "workflow"}
+	case forgeapi.FamilyGitLab:
+		return []string{"api"}
+	case forgeapi.FamilyUnknown, forgeapi.FamilyGitea:
+	}
+	return nil
+}
+
 // GrantRequest is what a device grant asks for: the consumer's own OAuth
 // application, which the record the grant answers names, and its scopes.
 type GrantRequest struct {

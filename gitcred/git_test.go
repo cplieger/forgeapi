@@ -38,7 +38,7 @@ func TestHelperProcess(t *testing.T) {
 	if app == "" {
 		return
 	}
-	resp, err := http.Post(app+"/"+os.Args[len(os.Args)-1], "text/plain", os.Stdin) //nolint:noctx // git ends this process
+	resp, err := http.Post(app+"/"+os.Args[len(os.Args)-1], "text/plain", os.Stdin)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		os.Exit(2)
 	}

@@ -70,7 +70,7 @@ func LimitCases(now time.Time) []LimitCase {
 	unlimited := figures(1, throttleLimit-1)
 	unlimited.Set("Content-Type", "application/json")
 	read := func(limited bool, remaining int, retryAfter time.Duration) forgeapi.Limit {
-		return forgeapi.Limit{Limited: limited, Remaining: remaining, Limit: throttleLimit, Reset: reset, Pool: throttle, RetryAfter: retryAfter}
+		return forgeapi.Limit{Limited: limited, Remaining: remaining, Limit: throttleLimit, Per: time.Minute, Reset: reset, Pool: throttle, RetryAfter: retryAfter}
 	}
 	return []LimitCase{
 		{
