@@ -495,16 +495,17 @@ EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spell
 EvidenceSwagger: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: forgeapi.giteaVersionPlaced
-Family: creds.Record
+Family: creds.DeviceScopes
 Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
 FamilyGitLab: creds.Custody.Source
 FamilyGitea: creds.Custody.Source
-FamilyUnknown: creds.RevokeRecord
+FamilyUnknown: creds.DeviceScopes
 Field: forgeapi.ConnectionCaps
 FieldArmPinsHead: forgeapi.Fields
 FieldChangesAtHead: forgeapi.Fields
 FieldMergeBlocked: forgeapi.Fields
+FieldMergeStrategy: forgeapi.Fields
 FieldMyPRsHead: forgeapi.Fields
 FieldReviewRequested: forgeapi.Fields
 FieldRunCreatedAt: forgeapi.Fields
@@ -635,6 +636,7 @@ LatestYes: forgeapi.githubLatestSent
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
+Limit.Per: forgeapi.ReadLimit
 Limit.PollInterval: forgeapi.ReadLimit
 Limit.Pool: forgeapi.ReadLimit
 Limit.Remaining: forgeapi.ReadLimit
@@ -1333,6 +1335,7 @@ DeviceGrant.Poll: creds.Example (test)
 DeviceGrant.UserCode: creds.Example (test)
 DeviceGrant.VerificationURI: creds.Example (test)
 DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
+DeviceScopes: creds.TestWhatADeviceSignInAsksFor (test)
 DigestDestination: creds.StartDeviceGrant
 EndCannotRefresh: creds.EndReason.text
 EndExpired: creds.EndReason.text

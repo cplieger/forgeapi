@@ -221,7 +221,7 @@ func TestReadLimitReadsEveryAnswer(t *testing.T) {
 		"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4999"}, "X-Ratelimit-Used": {"1"},
 		"X-Ratelimit-Reset": {"1790000000"}, "X-Ratelimit-Resource": {"core"},
 	}
-	unlimited := forgeapi.Limit{Remaining: 4999, Limit: 5000, Reset: reset, Pool: "core"}
+	unlimited := forgeapi.Limit{Remaining: 4999, Limit: 5000, Per: time.Hour, Reset: reset, Pool: "core"}
 	for _, test := range []struct {
 		header http.Header
 		want   forgeapi.Limit
@@ -242,7 +242,7 @@ func TestReadLimitReadsEveryAnswer(t *testing.T) {
 		{
 			name: "the_message_in_any_case", status: http.StatusForbidden, header: figures,
 			body: `{"message":"You have exceeded a SECONDARY RATE LIMIT."}`,
-			want: forgeapi.Limit{Limited: true, Secondary: true, Remaining: 4999, Limit: 5000, Reset: reset, Pool: "core"},
+			want: forgeapi.Limit{Limited: true, Secondary: true, Remaining: 4999, Limit: 5000, Per: time.Hour, Reset: reset, Pool: "core"},
 		},
 		{
 			name: "a_poll_interval", status: http.StatusOK, header: http.Header{"X-Poll-Interval": {"7200"}},
